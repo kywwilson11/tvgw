@@ -16,7 +16,9 @@ fixes is worse than none. So, with `UPDATE_INSTALL`:
 
 Nothing is installed outside the deploy window while the TV is quiet (`quiet.decide`, design decision
 63), except by the owner's own `tvgw updates --now`. A restart that an update needs waits for the same
-window and is followed by `tvgw verify` once the gateway is back. Never a minor or major version of AdGuard
+window and is followed by `tvgw verify` once the gateway is back; it comes only on proof that the next
+boot is sound (`may_reboot`, design decision 109), and a tvgw that is put back takes the store back with it
+when the new one had changed its format (`put_store_back`). Never a minor or major version of AdGuard
 Home without the owner, never a pre-release, never unattended-upgrades' own reboot, mail or removal of
 packages. Every install, rollback and restart is a line in the change ledger and in the store's
 `update_runs`, which the brief and `tvgw updates` read; nothing else is told, and nothing is sent anywhere
@@ -33,6 +35,7 @@ Everything that touches the system is a parameter (`Env`), so every decision is 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import glob
 import hashlib
 import json
@@ -52,7 +55,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO
 
-from tvgw import __version__, db, ledger, quiet
+from tvgw import __version__, backup, db, ledger, quiet
 from tvgw.config import Settings
 
 # ---- the requests -------------------------------------------------------------------------------------
@@ -607,6 +610,26 @@ APT_INSTALL_TIMEOUT = 30 * 60
 INSTALLED, ROLLED_BACK, WAITED, FAILED, NOTHING, HELD, SKIPPED = (
     "installed", "rolled_back", "waited", "failed", "nothing", "held", "skipped",
 )  # fmt: skip
+# (updates) design decision 109: what a run stands on, what a restart rests on, and the store's way back
+DPKG_AUDIT = ["dpkg", "--audit"]  # prints nothing, and exits 0, when no package is left half-done
+DPKG_CONFIGURE = ["dpkg", CONFOLD, "--configure", "-a"]  # finishes them, keeping changed configuration files
+DPKG_LOCK = "/var/lib/dpkg/lock-frontend"  # apt and dpkg hold its fcntl lock while they change packages
+KERNELS = ["dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\n", "linux-image-*"]
+_KERNEL = re.compile(r"linux-image-(\d\S*)")  # a kernel's own package, not the one that pulls it in
+BOOT = ("/boot", "/boot/firmware")  # each that is there: a Pi boots from the small firmware partition
+BOOT_FREE_MIN = 1 << 20  # bytes: under this a boot partition is full, and what was copied to it may be cut
+BUSY = "another install was running"
+DPKG_BROKEN = (
+    "packages were left half-installed and dpkg --configure -a did not finish them, so nothing was installed"
+)
+# the jobs that write the store, each a timer's oneshot (install.sh enables every timer): with the timers
+# and the services stopped, no scheduled writer opens the store while a rollback puts it back
+STORE_WRITERS = (
+    "tvgw-analyze", "tvgw-verify", "tvgw-autoblock", "tvgw-analyst", "tvgw-analyst-weekly", "tvgw-backup",
+)  # fmt: skip
+SYSTEMCTL_TIMEOUT = 300  # a writer stopped mid-run has its own TimeoutStopSec, 90 seconds by default
+PRE_UPDATE = "pre-update-{version}.db"  # in the backup directory, for the length of one swap
+ASIDE = ".from-"  # `tvgw.db.from-<version>-<stamp>`: a store a tvgw that was put back had changed
 
 
 @dataclass
@@ -620,6 +643,8 @@ class Step:
     count: int = 0
     security: int = 0
     names: list[str] = field(default_factory=list)
+    # (updates) an interrupt that came while a new tvgw was judged: raised again once the run is stored
+    interrupt: BaseException | None = field(default=None, repr=False, compare=False)
 
     def as_dict(self) -> dict:
         d = {"outcome": self.outcome}
@@ -647,13 +672,15 @@ class Env:
     remove: Callable[[str], None]
     store: Callable[[Callable[[sqlite3.Connection], object]], object]  # fn on a writer, committed
     spool: Callable[[list[str]], None]
-    reboot: Callable[[], None]
-    lock: Callable[[], contextlib.AbstractContextManager]
+    reboot: Callable[[], int]  # systemctl reboot's exit status: 0 once the restart is under way
+    lock: Callable[[], contextlib.AbstractContextManager]  # setup.InstallBusy when another install runs
     adguard_version: Callable[[], Version | None]
     adguard_upgrade: Callable[[str], list[str]]  # newbin -> what was done; RuntimeError rolled back
     adguard_extract: Callable[[Path, Path, Version], Path]  # tarball, stage, floor -> the new binary
     arch: Callable[[], str]
     installed: Callable[[], tuple[str | None, str]]  # ("package" | "source" | None, dpkg version)
+    dpkg_lock_free: Callable[[], bool]  # nobody holds DPKG_LOCK (lock_free)
+    statvfs: Callable[[str], os.statvfs_result]
     now: Callable[[], float] = time.time
     say: Callable[[str], None] = print
     tmpdir: Callable[[], contextlib.AbstractContextManager] = lambda: tempfile.TemporaryDirectory(
@@ -749,7 +776,11 @@ def tvgw_step(s: Settings, env: Env, workdir: Path, conn_check: Callable[[dict],
     checked against SHA256SUMS and GitHub's digest, the running version's package at hand to go back to
     (kept from the last install, or fetched from its own release and checked), installed with apt, then
     judged by verify once the settling checks have had their time; a failure reinstalls the kept package.
-    A gateway that runs from a source checkout is updated from that checkout and skipped."""
+    A gateway that runs from a source checkout is updated from that checkout and skipped.
+    (updates) Design decision 109: a checked copy of the store comes before the swap, or nothing is
+    installed; from the swap on, anything that ends the judgment, an exception or an interrupt, is a
+    failed judgment that puts the kept package back, and with it the store when the new one had changed
+    it (put_store_back). An interrupt is handed on in the step, to be raised once the run is stored."""
     kind, have_deb = env.installed()
     if kind == "source":
         return Step(SKIPPED, "this gateway runs tvgw from a source checkout, which is updated there")
@@ -783,27 +814,204 @@ def tvgw_step(s: Settings, env: Env, workdir: Path, conn_check: Callable[[dict],
         newpath = download_checked(env.http, rel.assets[deb].url, want, workdir / deb)
     except CheckError as e:
         return Step(SKIPPED, f"not installed: {e}", upstream(have_deb), new)
-    rc, _ = env.run(_apt_install(newpath), timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
-    failing = env.verify() if rc == 0 else []
-    if rc == 0 and not failing:
+    old = upstream(have_deb)
+    try:
+        copy = store_copy(s, env, old)
+    except (backup.NoSpace, backup.CheckFailed, sqlite3.Error, OSError) as e:
+        return Step(SKIPPED, f"not installed: the store could not be copied first ({e})"[:200], old, new)
+    stop: BaseException | None = None
+    try:
+        rc, _ = env.run(_apt_install(newpath), timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
+        if rc != 0:
+            why = f"apt stopped with status {rc}"
+        elif failing := env.verify():
+            why = "verify failed: " + ", ".join(failing)
+        else:
+            why = ""
+    except BaseException as e:  # nothing may leave the new package unjudged, not even an interrupt
+        why = f"the check after the install stopped: {type(e).__name__}: {str(e)[:120]}"
+        stop = None if isinstance(e, Exception) else e
+    if not why:
         with contextlib.suppress(OSError):  # the next run fetches its way back if this copy fails
             shutil.copy2(newpath, keep_dir / deb)
             for old_file in keep_dir.glob("tvgw_*.deb"):
                 if old_file.name != deb:
                     old_file.unlink(missing_ok=True)
-        return Step(INSTALLED, before=upstream(have_deb), after=new)
-    why = f"apt stopped with status {rc}" if rc != 0 else "verify failed: " + ", ".join(failing)
+        # the store needs no way back now, and a store an earlier attempt set aside is not needed either
+        _discard(copy, *glob.glob(glob.escape(s.db_path) + ASIDE + "*"))
+        return Step(INSTALLED, before=old, after=new)
     rc2, _ = env.run(_apt_install(kept, downgrade=True), timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
-    if rc2 != 0:
-        return Step(FAILED, f"{why}; putting {upstream(have_deb)} back also failed", upstream(have_deb), new)
-    still = env.verify()
+    if rc2 != 0:  # the copy stays where it is: with the kept package, the way back for the owner
+        return Step(FAILED, f"{why}; putting {old} back also failed", old, new, interrupt=stop)
+    try:
+        ok, store = put_store_back(s, env, copy, new)
+    except (sqlite3.Error, OSError) as e:
+        ok, store = False, f"; the store could not be read to tell whether {new} had changed it ({e})"
+    still = env.verify() if stop is None else []  # an interrupt asked to stop: no more waiting on verify
     after = f"; after it, verify fails: {', '.join(still)}" if still else ""
-    return Step(ROLLED_BACK, f"{why}; {upstream(have_deb)} was put back{after}", upstream(have_deb), new)
+    outcome = ROLLED_BACK if ok else FAILED  # a store left as the kept version cannot write is no rollback
+    return Step(outcome, f"{why}; {old} was put back{store}{after}", old, new, interrupt=stop)
 
 
 def _apt_install(path: Path, downgrade: bool = False) -> list[str]:
     argv = ["apt-get", "install", "-y", "-q", "-o", f"Dpkg::Options::={CONFOLD}"]
     return [*argv, *(["--allow-downgrades"] if downgrade else []), str(path)]
+
+
+# ---- (updates) the store's way back with a tvgw that is put back (design decision 109) ------------------
+def store_copy(s: Settings, env: Env, version: str) -> str | None:
+    """Before tvgw's package is swapped: a checked copy of the store as `version`, the one that runs, left
+    it, `<STATE_DIR>/backup/pre-update-<version>.db`. backup.copy_to refuses it with less free space than
+    the store's size plus backup.HEADROOM (512 MB), the margin of the nightly copy. None with no store."""
+    if not os.path.exists(s.db_path):
+        return None
+    dest = os.path.join(backup.directory(s.state_dir), PRE_UPDATE.format(version=version))
+    backup.copy_to(s.db_path, dest, env.statvfs)
+    return dest
+
+
+def store_schema(path: str) -> str | None:
+    """The schema version the store at `path` records, read without writing; None with no store."""
+    if not os.path.exists(path):
+        return None
+    conn = db.connect(path, readonly=True)
+    try:
+        return db.stored_version(conn)
+    finally:
+        conn.close()
+
+
+def put_store_back(s: Settings, env: Env, copy: str | None, new: str) -> tuple[bool, str]:
+    """Once the kept package is back: a store whose schema is above what this tvgw, the kept one, knows
+    (db.too_new) was migrated by `new`, and this one refuses to write to it. Its writers (STORE_WRITERS)
+    are stopped, the migrated store is moved aside and kept, never deleted, the copy made before the swap
+    takes its place, and the writers' timers start again, as install.sh started them. A store `new` left
+    alone is not touched, and the copy goes. Returns whether all of that held, and the words it adds to
+    the step's reason ('' when the store was left alone)."""
+    if not db.too_new(store_schema(s.db_path)):
+        _discard(copy)
+        return True, ""
+    timers = [f"{name}.timer" for name in STORE_WRITERS]
+    stopped, _ = env.run(
+        ["systemctl", "stop", *timers, *(f"{name}.service" for name in STORE_WRITERS)],
+        timeout=SYSTEMCTL_TIMEOUT,
+    )
+    stays = f"; the store {new} had changed stays, since"
+    ok, words = False, f"{stays} its writers did not stop (status {stopped})"
+    if stopped == 0:
+        try:
+            aside = _swap_store(s.db_path, copy, new, env.now())
+            ok, words = True, f" with the store from before ({new}'s is kept as {os.path.basename(aside)})"
+        except OSError as e:
+            words = f"{stays} the copy from before could not take its place ({e})"
+    started, _ = env.run(["systemctl", "start", *timers], timeout=SYSTEMCTL_TIMEOUT)
+    if started != 0:  # said, and a failed step: a gateway whose record stopped must not read as rolled back
+        ok, words = False, f"{words}; the store's writers did not start again (status {started})"
+    return ok, words
+
+
+def _swap_store(path: str, copy: str | None, new: str, t: float) -> str:
+    """The migrated store moved aside under a name of its own, with the journal a writer stopped mid-write
+    may have left (beside the copy, SQLite would play it into the copy); then the copy, given the store's
+    owner and mode, renamed into its place. A failure moves the migrated store back, so the store is never
+    missing. With no copy (no store before the swap) the writers start a new one. Returns the aside."""
+    aside = f"{path}{ASIDE}{new}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(t))}"
+    st = os.stat(path)
+    moved = [(path, aside)]
+    if os.path.exists(path + "-journal"):
+        moved.append((path + "-journal", aside + "-journal"))
+    for src, dst in moved:
+        os.rename(src, dst)
+    if copy is None:
+        return aside
+    try:
+        os.chown(copy, st.st_uid, st.st_gid)
+        os.chmod(copy, st.st_mode & 0o7777)
+        os.rename(copy, path)
+    except OSError:
+        for src, dst in moved:
+            os.rename(dst, src)
+        raise
+    return aside
+
+
+def _discard(*paths: str | None) -> None:
+    for path in paths:
+        if path:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+
+
+# ---- (updates) what a run stands on, and what a restart rests on (design decision 109) --------------------
+def lock_free(path: str) -> bool:
+    """Whether nobody holds the fcntl lock apt and dpkg take on `path` (DPKG_LOCK): taken without waiting
+    and let go at once. A file that is not there is free; one that cannot be opened cannot be shown free."""
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    try:
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:  # EAGAIN or EACCES: another process holds it
+        return False
+    finally:
+        os.close(fd)  # closing it lets the lock go
+
+
+def audit_clean(env: Env) -> bool:
+    """`dpkg --audit` prints nothing and exits 0: no package is left unpacked or half-configured."""
+    rc, out = env.run(DPKG_AUDIT, timeout=120)
+    return rc == 0 and not out.strip()
+
+
+def boot_problem(env: Env) -> str | None:
+    """Why the next boot may not come up, or None: the newest kernel dpkg has installed has its image in
+    /boot, and each boot partition there is has BOOT_FREE_MIN free. The newest by its release's numbers,
+    so 6.12.62 is newer than 6.12.9."""
+    _, listed = env.run(KERNELS, timeout=60)
+    releases = [
+        m.group(1)
+        for status, _, name in (line.partition("\t") for line in listed.splitlines())
+        if status == "installed" and (m := _KERNEL.fullmatch(name))
+    ]
+    if not releases:
+        return "no installed kernel was found"
+    newest = max(releases, key=lambda release: [int(n) for n in re.findall(r"\d+", release)])
+    if not any(env.exists(f"/boot/{image}-{newest}") for image in ("vmlinuz", "vmlinux")):
+        return f"the newest kernel, {newest}, has no image in /boot"
+    for part in BOOT:
+        if env.exists(part):
+            st = env.statvfs(part)
+            if st.f_bavail * st.f_frsize < BOOT_FREE_MIN:
+                return f"{part} is full"
+    return None
+
+
+def may_reboot(run: dict, env: Env) -> tuple[bool, str]:
+    """Whether the night's run may restart the gateway, and when not, why in plain words. All of: the
+    system's updates installed or had nothing to install; the checks after them held; tvgw's own step was
+    not put back and did not fail; dpkg's database is whole and nobody holds its lock; the next boot has
+    its kernel; and the TV is still quiet. Asked from the cheapest on, so a failed run runs no command."""
+    system, verify = (run.get("system") or {}).get("outcome"), run.get("verify")
+    tvgw = (run.get("tvgw") or {}).get("outcome")
+    if system not in (INSTALLED, NOTHING):
+        return False, f"the system's updates did not finish ({system or 'not run'})"
+    if verify not in (None, "held"):
+        return False, f"the gateway's checks failed after the updates ({verify.removeprefix('failed: ')})"
+    if tvgw in (ROLLED_BACK, FAILED):
+        return False, "tvgw's own update was put back" if tvgw == ROLLED_BACK else "tvgw's own update failed"
+    if not audit_clean(env):
+        return False, "dpkg says packages are left half-installed"
+    if not env.dpkg_lock_free():
+        return False, "another program is installing packages"
+    if (why := boot_problem(env)) is not None:
+        return False, why
+    if not env.quiet():
+        return False, NOT_QUIET
+    return True, ""
 
 
 def reboot_needed(env: Env) -> int | None:
@@ -814,10 +1022,12 @@ def reboot_needed(env: Env) -> int | None:
     return len({p for p in pkgs.split() if p})
 
 
-def remember(conn: sqlite3.Connection, run: dict) -> None:
+def remember(conn: sqlite3.Connection, run: dict, again: bool = False) -> None:
+    """The run at the end of `update_runs`; `again` replaces the last one, this run stored just before a
+    restart that then did not start."""
     runs = _load(conn, META_RUNS)
     runs = [r for r in runs if isinstance(r, dict)] if isinstance(runs, list) else []
-    db.set_meta(conn, META_RUNS, json.dumps([*runs, run][-RUNS_KEPT:]))
+    db.set_meta(conn, META_RUNS, json.dumps([*(runs[:-1] if again else runs), run][-RUNS_KEPT:]))
 
 
 def load_runs(conn: sqlite3.Connection | None) -> list[dict]:
@@ -841,14 +1051,35 @@ def _guarded(step: Callable[[], Step]) -> Step:
         return Step(FAILED, f"{type(e).__name__}: {e}"[:200])
 
 
+def _stopped(env: Env, run: dict, result: str, why: str) -> dict:
+    run.update(result=result, why=why)
+    env.store(lambda conn: remember(conn, run))
+    return run
+
+
 def install(s: Settings, env: Env, trigger: str) -> dict:
     """One run of the installs, `trigger` being `night` (the timer, in the window while the TV is quiet:
     the caller has asked) or `owner` (`tvgw updates --now`, which never restarts the gateway itself).
-    Returns the run as stored in `update_runs`."""
+    Returns the run as stored in `update_runs`. (updates) Design decision 109: the install lock is taken
+    without waiting, and one that is held makes a waited night; dpkg's database must be whole, after at
+    most one `dpkg --configure -a`, or nothing is installed; a restart comes only when may_reboot says so,
+    and one that does not start is said."""
+    from tvgw.setup import InstallBusy  # here: setup is heavy for verify, which imports this module
+
     mode = s.update_install
     t0 = env.now()
     run: dict = {"t": t0, "trigger": trigger, "mode": mode}
-    with env.lock(), env.tmpdir() as tmp:
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(env.lock())
+        except InstallBusy:  # a deploy or the owner's own install: this run waits, as for a TV in use
+            return _stopped(env, run, WAITED, BUSY)
+        tmp = held.enter_context(env.tmpdir())
+        if not audit_clean(env):  # an install cut short: finished once, as apt itself would ask
+            env.run(DPKG_CONFIGURE, timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
+            if not audit_clean(env):
+                return _stopped(env, run, FAILED, DPKG_BROKEN)
+            run["dpkg"] = "repaired"
         system = _guarded(lambda: system_step(env))
         run["system"] = system.as_dict()
         _spool_step(env, "system", system)
@@ -862,6 +1093,7 @@ def install(s: Settings, env: Env, trigger: str) -> dict:
             run["verify"] = "held" if not failing else "failed: " + ", ".join(failing)
     # tvgw last and outside the lock: its package's own install takes the lock, and from here on this
     # process may run beside a newer tvgw on disk, so it only runs commands and writes the store
+    stop = None
     if mode == "all":
 
         def check(found: dict) -> None:
@@ -878,21 +1110,36 @@ def install(s: Settings, env: Env, trigger: str) -> dict:
             tv = _guarded(lambda: tvgw_step(s, env, Path(tmp), check))
         run["tvgw"] = tv.as_dict()
         _spool_step(env, "tvgw", tv)
+        stop = tv.interrupt
     outcomes = [run[k]["outcome"] for k in ("system", "adguard", "tvgw") if k in run]
     run["result"] = next(
         (o for o in (ROLLED_BACK, FAILED, INSTALLED, WAITED, HELD) if o in outcomes), NOTHING
     )
+    if stop is not None:  # the run is stored, then stops as it was asked to: no restart is weighed
+        with contextlib.suppress(Exception):
+            env.store(lambda conn: remember(conn, run))
+        raise stop
     pending = reboot_needed(env)
     if pending is not None:
         run["reboot"] = "needed"
-        if trigger == "night" and env.quiet():
-            run["reboot"] = "done"
+        if trigger == "night":
+            ok, why = may_reboot(run, env)
+            if ok:
+                run["reboot"] = "done"
+            elif why != NOT_QUIET:  # a TV that woke is waited for; anything else is said at once
+                run["reboot"], run["reboot_why"] = "held", why
     env.store(lambda conn: remember(conn, run))
     if run.get("reboot") == "done":
-        env.write(os.path.join(s.state_dir, REBOOT_MARKER), json.dumps({"t": env.now(), "packages": pending}))
+        marker = os.path.join(s.state_dir, REBOOT_MARKER)
+        env.write(marker, json.dumps({"t": env.now(), "packages": pending}))
         env.spool(["update", "reboot", "system", str(pending)])
         env.say("tvgw updates: restarting the gateway to finish the updates")
-        env.reboot()
+        rc = env.reboot()
+        if rc != 0:  # no restart is coming: the next boot must not check one, and the record says so
+            env.remove(marker)
+            run["reboot"], run["reboot_why"] = "failed", f"systemctl reboot stopped with status {rc}"
+            env.store(lambda conn: remember(conn, run, again=True))
+            env.say(f"tvgw updates: the restart did not start: {run['reboot_why']}")
     return run
 
 
@@ -919,7 +1166,7 @@ def scheduled(s: Settings, env: Env) -> int:
         return 0
     try:
         run = install(s, env, "night")
-    except Exception as e:  # the install lock not had in 10 minutes, a store that cannot be written
+    except Exception as e:  # a store that cannot be written, or anything else no step caught
         run = {"t": env.now(), "trigger": "night", "mode": s.update_install, "result": FAILED}
         run["why"] = f"{type(e).__name__}: {e}"[:200]
         with contextlib.suppress(Exception):
@@ -969,18 +1216,20 @@ def after_reboot(s: Settings, env: Env) -> dict | None:
     return run
 
 
-def settled_failures(check: Callable[[], dict], sleep: Callable[[float], None] = time.sleep) -> list[str]:
+def settled_failures(
+    check: Callable[[], dict], settling: frozenset[str], sleep: Callable[[float], None] = time.sleep
+) -> list[str]:
     """The checks that FAIL, asked again every SETTLE_STEP seconds for up to SETTLE_WAIT while every one of
-    them is a settling check (verify.SETTLING: lists still downloading, services still starting)."""
-    from tvgw import verify  # here: verify imports this module
-
+    them is a settling check (verify.SETTLING: lists still downloading, services still starting).
+    (updates) The set is handed in, read before any package swap: imported here, after tvgw's package was
+    replaced, it read the new verify.py into the old process (design decision 109)."""
     waited_for = 0.0
     while True:
         result = check()
         failing = [c["name"] for c in result.get("checks", []) if not c.get("ok")]
         if not failing and result.get("checks") is None:
             return ["verify"]  # it printed nothing to read
-        if not failing or not set(failing) <= verify.SETTLING or waited_for >= SETTLE_WAIT:
+        if not failing or not set(failing) <= settling or waited_for >= SETTLE_WAIT:
             return failing
         sleep(SETTLE_STEP)
         waited_for += SETTLE_STEP
@@ -1026,8 +1275,12 @@ def _quiet(s: Settings) -> bool:
 
 
 def live_env(s: Settings, prof, conf: str) -> Env:
-    """The real system."""
-    from tvgw import adguardcfg, aghinstall, setup
+    """The real system. (updates) What it needs is imported here, before any package swap: after one, the
+    old process reads no module from disk, and the new package is judged only through `tvgw verify
+    --json`, a process of its own (design decision 109). guard is for _write, the restart's marker."""
+    from tvgw import adguardcfg, aghinstall, guard, setup, verify  # noqa: F401 (guard: imported now)
+
+    settling = verify.SETTLING
 
     def store(fn):
         conn = db.connect(s.db_path)
@@ -1049,7 +1302,7 @@ def live_env(s: Settings, prof, conf: str) -> Env:
         d = adguardcfg.desired(prof, s)
 
         def failing() -> set[str]:
-            return set(settled_failures(verify_json))
+            return set(settled_failures(verify_json, settling))
 
         return adguardcfg.upgrade(
             s.adguard_yaml,
@@ -1064,20 +1317,22 @@ def live_env(s: Settings, prof, conf: str) -> Env:
         run=_run,
         http=open_url,
         quiet=lambda: _quiet(s),
-        verify=lambda: settled_failures(verify_json),
+        verify=lambda: settled_failures(verify_json, settling),
         exists=os.path.exists,
         read=lambda p: Path(p).read_text(encoding="utf-8", errors="replace"),
         write=_write,
         remove=_remove,
         store=store,
         spool=lambda fields: ledger.append_spool(ledger.spool_path(s), fields),
-        reboot=lambda: _run(["systemctl", "reboot"]),
-        lock=lambda: setup.install_lock(say=print),
+        reboot=lambda: _run(["systemctl", "reboot"])[0],
+        lock=lambda: setup.install_lock(wait=0, say=print),  # never a wait: a held lock is a waited run
         adguard_version=lambda: adguardcfg.binary_version(exe),
         adguard_upgrade=upgrade,
         adguard_extract=lambda tar, stage, floor: aghinstall.extract(tar, stage, floor=floor),
         arch=aghinstall.arch,
         installed=installed_kind,
+        dpkg_lock_free=lambda: lock_free(DPKG_LOCK),
+        statvfs=os.statvfs,
     )
 
 
@@ -1229,6 +1484,8 @@ def run_sentence(run: dict, head: str | None = None) -> str:
         return _sentence(head, f"after its restart for an update, {held}")
     if run.get("result") == WAITED:
         return _sentence(head, f"the gateway waited: {run.get('why') or 'the TV was in use'}")
+    if run.get("result") == FAILED and run.get("why"):  # it stopped before, or outside, any step
+        return _sentence(head, f"the run stopped: {run['why']}")
     parts = []
     sysd, agh, tv = run.get("system") or {}, run.get("adguard") or {}, run.get("tvgw") or {}
     if sysd.get("outcome") == INSTALLED:
@@ -1255,9 +1512,14 @@ def run_sentence(run: dict, head: str | None = None) -> str:
         out.append(f"afterwards the gateway's checks found trouble ({v[8:]})")
     elif v == "held" and parts:
         out.append("its checks held afterwards")
-    if run.get("reboot") == "done":
+    reboot = run.get("reboot")
+    if reboot == "done":
         out.append("it restarted to finish them")
-    elif run.get("reboot") in ("needed", "waiting"):
+    elif reboot == "held":  # (updates) design decision 109
+        out.append(f"a restart is still needed to finish them, held back because {run.get('reboot_why')}")
+    elif reboot == "failed":
+        out.append(f"the restart to finish them did not start ({run.get('reboot_why')})")
+    elif reboot in ("needed", "waiting"):
         out.append("a restart is still needed to finish them")
     return _sentence(head, "; ".join(out) if out else "nothing needed installing")
 

@@ -375,3 +375,49 @@ def _drill(name: str, copy: str, db) -> Drill:
             "the scratch copy is removed; nothing was written anywhere else",
         ],
     )
+
+
+# ---- (updates) the copy an automatic update of tvgw takes before it swaps the package --------------------
+def copy_to(db_path: str, dest: str, statvfs: Callable[[str], os.statvfs_result] = os.statvfs) -> int:
+    """A checked copy of `db_path` at `dest`, made as run() makes the daily one: `VACUUM INTO` a temporary
+    file beside it from a read-only connection, `PRAGMA quick_check`, fsync, 640, renamed over `dest`,
+    the directory fsynced. Nothing is rotated, and the daily copies are not touched: `dest` is not named
+    like one. Returns its size. Raises NoSpace when the directory has less than the store's size plus
+    HEADROOM free (nothing is written), CheckFailed on a copy that does not check out (nothing is left
+    behind), and the error itself on any other I/O or SQLite failure."""
+    folder = os.path.dirname(dest)
+    os.makedirs(folder, mode=0o750, exist_ok=True)
+    need = COPIES * os.path.getsize(db_path) + HEADROOM
+    st = statvfs(folder)
+    free = st.f_bavail * st.f_frsize
+    if free < need:
+        raise NoSpace(
+            f"{free / 2**20:.0f} MiB free; a copy needs the store's size plus {HEADROOM // 2**20} MiB,"
+            f" {need / 2**20:.0f} MiB"
+        )
+    tmp = os.path.join(folder, f".{os.path.basename(dest)}.tmp")
+    with contextlib.suppress(FileNotFoundError):  # a run cut short left it; VACUUM INTO will not overwrite
+        os.unlink(tmp)
+    try:
+        src = sqlite3.connect(f"file:{os.path.abspath(db_path)}?mode=ro", uri=True, timeout=60)
+        try:
+            src.execute("VACUUM INTO ?", (tmp,))
+        finally:
+            src.close()
+        verdict = _quick_check(tmp)
+        if verdict != ["ok"]:
+            raise CheckFailed("quick_check on the copy: " + "; ".join(verdict)[:200])
+        with open(tmp, "rb") as fh:
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, dest)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    dfd = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+    return os.path.getsize(dest)

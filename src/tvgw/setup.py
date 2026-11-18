@@ -130,6 +130,11 @@ class SetupError(Exception):
     """A stop with a one-line reason for the owner; nothing after the failing step is done."""
 
 
+class InstallBusy(SetupError):
+    """(updates) Another install holds the install lock: a SetupError, so a caller that stops on one still
+    does, and one that only waits its turn (the night's updates) can tell it from a failure."""
+
+
 class Step(enum.Enum):
     PREFLIGHT = "preflight"
     DISCOVER = "discover"
@@ -422,7 +427,8 @@ def install_lock(
     """The installer's own lock, held from before the settings file is written until the installer is
     done, so a `make deploy` can never read a settings file setup is halfway through. The
     descriptor is handed to install.sh as its fd 8 with TVGW_INSTALL_LOCKED=1, the way sync-install.sh
-    hands it down; a second flock on a new descriptor would wait on itself."""
+    hands it down; a second flock on a new descriptor would wait on itself. (updates) `wait=0` is the
+    form that never waits: a lock held now is InstallBusy at once."""
     os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o644)
     try:
@@ -433,8 +439,10 @@ def install_lock(
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
+                if wait <= 0:
+                    raise InstallBusy("another install is running") from None
                 if time.monotonic() > deadline:
-                    raise SetupError("another install is running (waited 10 minutes)") from None
+                    raise InstallBusy("another install is running (waited 10 minutes)") from None
                 if not told:
                     say("waiting for another install to finish...")
                     told = True

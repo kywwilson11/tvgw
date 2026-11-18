@@ -63,6 +63,13 @@
 - **What you must do.** Nothing. Nothing the TV sends is refused or changed: only the test's own packets are.
 - For developers: `probe.WALLS`, `probe.BUDGET`, `probe.unwinding()`, `probe._owned()`, `probe._hop_answered()`; `ports_try`'s words `reset` and `expired`; `locked()` yields why a run may not go on; `control(left=)`, `_settled(left=)`, `Namespace.observe(timeout=)`, `Env.clock`, `ask(port=)`; `tvgw probe --budget`; `tcp_try` and `udp_try` are gone.
 
+### Automatic updates restart the gateway only on proof, and a tvgw that is put back takes its record back with it (2026-11-17)
+
+- **What went wrong.** With automatic installs on, three things could leave a gateway down or its record stopped. The gateway restarted itself after an update that stopped half way, even with its own checks failing, so a half-installed system could be started at night with nobody there. When the check of a new tvgw itself crashed, the new version stayed, never judged. And when a new tvgw that had changed the record's format was put back, the old one refused to write the record, which then stayed stopped until you acted.
+- **Now.** The gateway restarts for an update only when every install finished, its checks held, the system's package database is whole and free, the newest kernel is in place and the TV is still quiet ([design decision 109](docs/design-decisions.md#109-a-restart-after-an-automatic-update-comes-only-on-proof-a-new-tvgw-is-put-back-whatever-ends-its-check-and-the-store-goes-back-with-it)). Otherwise it holds the restart back, `tvgw updates` says why, and `tvgw verify` warns. A night's run first finishes, once, an install that a power cut left half done; when that does not work, nothing is installed. Another install running makes the night wait, not fail. Whatever stops the check of a new tvgw puts the old one back. Before it installs a new tvgw, the gateway copies the record; when the new one changed its format and is put back, the copy goes back too, and the changed record is kept beside it.
+- **What you must do.** Nothing. With automatic installs off, the default, none of this runs and nothing reads differently.
+- For developers: `updates.may_reboot`, `boot_problem`, `audit_clean`, `lock_free`, `store_copy`, `store_schema`, `put_store_back`, `STORE_WRITERS`, `DPKG_AUDIT`, `DPKG_CONFIGURE`, `KERNELS`, `BOOT_FREE_MIN`; `Env.reboot` returns the status, `Env.dpkg_lock_free`, `Env.statvfs`; `settled_failures(check, settling)`; `Step.interrupt`; `remember(again=)`; a run's `dpkg`, `reboot_why`, and `reboot` values `held` and `failed`; `setup.InstallBusy`; `backup.copy_to`.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

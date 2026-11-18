@@ -2510,8 +2510,9 @@ def updates_level(
     """(updates) WARN, never more (decision 58): security updates waiting over 14 days, package lists over
     30 days old, the weekly check failing 4 times in a row, and with UPDATE_INSTALL on: no
     unattended-upgrades, apt's configuration not tvgw's, a recent automatic run rolled back or failed, the
-    check after the gateway's own restart failed, or a restart still needed after 7 days. The detail holds
-    counts, ages and check names."""
+    check after the gateway's own restart failed, or a restart still needed after 7 days; (decision 109) or,
+    at once, a restart still needed that the last run to weigh one held back or could not start. The
+    detail holds counts, ages, check names and the run's own reason."""
     found: list[str] = []
     said: list[str] = []
     if reading is None:
@@ -2552,6 +2553,14 @@ def updates_level(
             found.append(f"{what} ({_ago(now - last['t'])} ago)")
         if reboot_t is not None and now - reboot_t > REBOOT_WAIT_WARN:
             found.append(f"a restart to finish an update has waited {_ago(now - reboot_t)}")
+        weighed = [r for r in recent if r.get("reboot") in ("done", "held", "failed")]
+        if reboot_t is not None and weighed and weighed[-1]["reboot"] != "done":
+            why = weighed[-1].get("reboot_why")
+            found.append(
+                f"a restart to finish an update was held back because {why}"
+                if weighed[-1]["reboot"] == "held"
+                else f"a restart to finish an update did not start ({why})"
+            )
     if found:
         return WARN, "; ".join(found)
     return OK, "; ".join(said)
