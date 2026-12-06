@@ -179,3 +179,19 @@ def test_the_tv_client_s_constants_come_without_an_event_loop_or_tls(tmp_path):
     assert "tvgw.lgwebos" in read and not {"asyncio", "ssl"} & read
     read = read_by(tmp_path, None, "from tvgw import lgwebos; lgwebos.asyncio.sleep; lgwebos.ssl.CERT_NONE")
     assert {"asyncio", "ssl"} <= read
+
+
+def test_a_recorded_check_keeps_what_is_counting_without_the_tv_client(tmp_path):
+    """`verify.keep_counting` asks whether the live reading stood down and which profile it is for, on
+    every recorded run. Neither question reads tvlive, which would bring an event loop with it."""
+    then = (
+        "from tvgw import config, counting, db, profile, verify\n"
+        f"s = config.Settings(state_dir={str(tmp_path)!r}, db_path={str(tmp_path / 'tvgw.db')!r},"
+        " live_reading='on')\n"
+        f"verify.STATUS = {str(tmp_path / 'status.txt')!r}\n"
+        "conn = db.connect(s.db_path)\n"
+        "verify.keep_counting(conn, s, profile.load('lg-webos'), verify.Result(t=1793000000.0))\n"
+        "assert 'live' in counting.load(conn), counting.load(conn)\n"
+    )
+    read = read_by(tmp_path, None, then)
+    assert "tvgw.counting" in read and "tvgw.tvlive" not in read and "asyncio" not in read

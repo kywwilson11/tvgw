@@ -9,7 +9,7 @@ import time
 import pytest
 from conftest import NOW, plan, statements
 
-from tvgw import config, db, dnsq, flowlog, guard, health, ingest, probe, queries, updates, verify
+from tvgw import config, db, dnsq, flowlog, guard, health, ingest, inpath, probe, queries, updates, verify
 from tvgw.config import Settings
 
 
@@ -276,6 +276,51 @@ QUIC_WEEK = {
 }
 
 
+# (one listing) what check() reads out of the one `nft -j list ruleset` of its run, where it once asked
+# again: a gateway's whole listing holds its tables, so the scripted gateway's holds these
+WHOLE = ("nft", "-j", "list", "ruleset")
+SHARED = (
+    ("table", "netdev", "tvgw_l2"),
+    ("set", "inet", "tvgw", "doh4"),
+    ("set", "inet", "tvgw_gate", "resolved4"),
+    ("set", "inet", "tvgw_gate", inpath.SET),
+    ("table", "inet", "tvgw_guard"),
+)
+
+
+def asked(part):
+    """The command that lists one of SHARED by itself."""
+    return ("nft", "-j", "list", *part)
+
+
+def whole_ruleset(cmds):
+    """`nft -j list ruleset` on a gateway whose commands answer as `cmds` says: what `cmds` gives for the
+    whole listing (the other tenants' rules), then each of SHARED that answers by itself, as nft lists it
+    there: after its table's own entry, every object naming its family and table. A whole listing that is
+    not one (a test's empty or unreadable listing) stays as the test gave it."""
+    try:
+        out = list(json.loads(cmds.get(WHOLE, ""))["nftables"])
+    except (ValueError, TypeError, KeyError):
+        return cmds.get(WHOLE, "")
+    tables = set()
+    for part in SHARED:
+        _kind, family, table = part[:3]
+        try:
+            objs = json.loads(cmds.get(asked(part), ""))["nftables"]
+        except (ValueError, TypeError, KeyError):
+            continue
+        if (family, table) not in tables:
+            tables.add((family, table))
+            out.append({"table": {"family": family, "name": table}})
+        out += [
+            {what: {**body, "family": family, "table": table}}
+            for obj in objs
+            for what, body in obj.items()
+            if what not in ("metainfo", "table")
+        ]
+    return json.dumps({"nftables": out})
+
+
 def gateway(
     overrides=None,
     files=None,
@@ -347,6 +392,7 @@ def gateway(
         updates.APT_SIM: APT_NOTHING,
     }
     cmds.update(overrides or {})
+    cmds[WHOLE] = whole_ruleset(cmds)  # (one listing)
     fs = {
         "/proc/sys/net/ipv4/ip_forward": "1\n",
         "/proc/sys/net/ipv4/conf/eth0/forwarding": "1\n",
@@ -676,6 +722,176 @@ def test_a_missing_ipv6_wire_guard_fails(lg):
     accepting = NETDEV_JSON.replace('{"drop": null}', '{"accept": null}')
     assert not named("ipv6_guard", lg, overrides={netdev: accepting}).ok
     assert named("ipv6_guard", lg).ok
+
+
+def ran(host):
+    """`host` with its `run` recording every command it is asked, in order: (host, the commands)."""
+    calls, real = [], host["run"]
+    return {**host, "run": lambda cmd: calls.append(tuple(cmd)) or real(cmd)}, calls
+
+
+def filled(overrides=None):
+    """(inpath) A gateway whose in-path filler is bound, live and wrote its status a moment ago, so its
+    check reaches the fill of its set: (the settings, the scripted gateway)."""
+    files = {
+        inpath.PROC_QUEUES: f"{inpath.QUEUE}   4242     0 2 65531     0     0     1234  1\n",
+        inpath.STATUS: json.dumps({"t": NOW - 5, "started": NOW - 3600, "live": True, "stats": {}}),
+    }
+    fill = json.dumps({"nftables": [{"set": {"name": inpath.SET, "size": 65536, "elem": ["203.0.113.1"]}}]})
+    cmds = {("nft", "list", "table", "inet", "tvgw_gate"): INPATH_TABLE, asked(SHARED[3]): fill}
+    return dataclasses.replace(S, dnsgate_fill="inpath"), gateway({**cmds, **(overrides or {})}, files=files)
+
+
+def test_the_whole_listing_answers_for_a_table_it_holds_and_asks_for_any_other():
+    """(one listing) `Listing` gives a table's and a set's part of `nft -j list ruleset`, in the listing's
+    order and from that table alone; what the listing does not hold it asks nft for, as before."""
+    drop = {"rule": {"family": "inet", "table": "a", "chain": "c", "comment": "x", "expr": [{"drop": None}]}}
+    twin = {"rule": {"family": "ip", "table": "a", "chain": "c", "comment": "x", "expr": [{"accept": None}]}}
+    mine = {"set": {"family": "inet", "table": "a", "name": "s", "elem": ["192.0.2.1"]}}
+    other = {"set": {"family": "inet", "table": "b", "name": "s", "elem": ["192.0.2.2", "192.0.2.3"]}}
+    named = {"set": {"family": "inet", "table": "a", "name": "t", "elem": []}}
+    objs = [
+        {"metainfo": {"version": "1.1.3"}},
+        {"table": {"family": "inet", "name": "a", "handle": 1}},
+        mine,
+        named,
+        {"chain": {"family": "inet", "table": "a", "name": "c"}},
+        drop,
+        {"table": {"family": "ip", "name": "a", "handle": 2}},
+        twin,
+        {"table": {"family": "inet", "name": "b", "handle": 3}},
+        other,
+        {"rule": {"family": "inet", "table": "gone", "chain": "c", "comment": "x", "expr": []}},
+    ]
+    calls = []
+    whole = verify.Listing(json.dumps({"nftables": objs}), lambda cmd: calls.append(cmd) or "alone")
+    assert whole.doc == {"nftables": objs}
+    assert whole.table("inet", "a") == {"nftables": objs[1:6]}
+    assert whole.table("ip", "a") == {"nftables": objs[6:8]}  # a family is part of a table's name
+    assert whole.set("inet", "a", "s") == {"nftables": [mine]} and whole.set("inet", "b", "s") == {
+        "nftables": [other]
+    }
+    assert whole.set("inet", "a", "none") == {"nftables": []}  # the table is there, so nft would list no set
+    assert verify.set_fill(whole.set("inet", "b", "s")) == (2, verify.GATE_SIZE) and calls == []
+    # a table the listing does not name, though a rule of it is there: nft is asked, and its text is the answer
+    assert whole.table("inet", "gone") == "alone" and whole.set("inet", "gone", "s") == "alone"
+    assert whole.table("netdev", "a") == "alone"
+    assert calls == [
+        ["nft", "-j", "list", "table", "inet", "gone"],
+        ["nft", "-j", "list", "set", "inet", "gone", "s"],
+        ["nft", "-j", "list", "table", "netdev", "a"],
+    ]
+    for unreadable in (
+        "",
+        "junk",
+        "[]",
+        '{"nftables": 7}',
+        '{"nftables": [7, {"table": 7}, {"table": {"name": "a"}}]}',
+    ):
+        calls.clear()
+        whole = verify.Listing(unreadable, lambda cmd: calls.append(cmd) or "alone")
+        assert (
+            whole.table("inet", "a") == "alone" and whole.set("inet", "a", "s") == "alone" and len(calls) == 2
+        )
+
+
+def test_a_run_lists_the_ruleset_once_and_asks_again_only_for_what_it_does_not_hold(lg):
+    """(one listing) A healthy run asks nft for the whole ruleset once and for none of the tables and sets
+    that listing holds. With a listing that cannot be read, each is asked for by itself, in the order it
+    is needed, and every check that reads one of them says what it said."""
+    shared = [asked(part) for part in SHARED]
+    on, host = filled()
+    host, calls = ran(host)
+    healthy = verify.check(on, lg, **host, resolve=resolver())
+    assert healthy.ok and calls.count(WHOLE) == 1 and not set(shared) & set(calls)
+    assert "bound and holding" in next(c.detail for c in healthy.checks if c.name == "dnsgate_inpath")
+    for unreadable in ("", "junk"):
+        host, calls = ran(filled({WHOLE: unreadable})[1])
+        alone = verify.check(on, lg, **host, resolve=resolver())
+        assert [c for c in calls if c in shared] == shared and calls.count(WHOLE) == 1
+        assert alone.counters == healthy.counters
+        # all but the three checks that read the whole listing itself, which say it could not be read
+        its_own = {"vpn_dnat_idle", "forward_policy", "input_policy"}
+        assert [c.line() for c in alone.checks if c.name not in its_own] == [
+            c.line() for c in healthy.checks if c.name not in its_own
+        ]
+        assert {c.name for c in alone.checks if c.line() not in [h.line() for h in healthy.checks]} <= its_own
+
+
+def test_another_tables_rule_or_set_is_never_read_as_the_tables_own(lg):
+    """(one listing) The whole listing holds every tenant's tables. A drop with the wire guard's comment, a
+    set named doh4 or resolved4 and a counter with the guard's last comment, each in a table that is not
+    the one the check reads, change nothing: each check reads its own table's part."""
+    foreign = [
+        {"table": {"family": "inet", "name": "other"}},
+        {
+            "set": {
+                "family": "inet",
+                "table": "other",
+                "name": "doh4",
+                "elem": [f"192.0.2.{i}" for i in range(99)],
+            }
+        },
+        {
+            "set": {
+                "family": "inet",
+                "table": "other",
+                "name": "resolved4",
+                "size": 4,
+                "elem": ["192.0.2.1"] * 4,
+            }
+        },
+        {
+            "rule": {
+                "family": "inet",
+                "table": "other",
+                "chain": "in",
+                "comment": verify.IPV6_GUARD,
+                "expr": [{"counter": {"packets": 9, "bytes": 9}}, {"drop": None}],
+            }
+        },
+        {
+            "rule": {
+                "family": "inet",
+                "table": "other",
+                "chain": "in",
+                "comment": guard.FINAL_DROP,
+                "expr": [{"counter": {"packets": 77, "bytes": 0}}],
+            }
+        },
+    ]
+    accepting = NETDEV_JSON.replace('{"drop": null}', '{"accept": null}')
+    thirty = json.dumps({"nftables": [{"set": {"name": "doh4", "elem": [f"1.0.0.{i}" for i in range(30)]}}]})
+    overrides = {
+        WHOLE: json.dumps({"nftables": foreign}),
+        asked(SHARED[0]): accepting,
+        asked(SHARED[1]): thirty,
+    }
+    after = {verify.RELOADS[0]: guard_json(), verify.RELOADS[1]: guard_json()}
+    host, calls = ran(
+        gateway(overrides, files=after, mtimes={verify.RELOADS[0]: NOW - 1800, verify.RELOADS[1]: NOW - 1799})
+    )
+    r = verify.check(S, lg, **host, resolve=resolver())
+    said = {c.name: c for c in r.checks}
+    assert not said["ipv6_guard"].ok and said["doh4_loaded"].detail == "30 addresses"
+    assert said["dnsgate"].line() == "OK   dnsgate: 3 addresses in the set"
+    assert said["guard_quiet"].line() == "OK   guard_quiet: nothing past inet tvgw since the last apply"
+    assert (guard.FINAL_DROP, 0, 0) in r.counters and (guard.FINAL_DROP, 77, 0) not in r.counters
+    assert not {asked(part) for part in SHARED} & set(calls)  # and none of it was asked for again
+
+
+def test_the_counters_are_still_listed_at_the_end_of_the_run_after_what_it_sends(lg):
+    """(one listing) The snapshot's counters are not read out of the early listing: inet tvgw, the gate's
+    and the clock servers' tables are listed where they always were, after the run's own lookups and its
+    ping to the home router, so a packet the run itself causes is counted in the run that sent it."""
+    lookups = []
+    answer = resolver()
+    host, calls = ran(gateway())
+    r = verify.check(S, lg, **host, resolve=lambda name: lookups.append(len(calls)) or answer(name))
+    assert r.ok and PING_ROUTER in calls
+    late = [calls.index(("nft", "-j", "list", "table", "inet", t)) for t in ("tvgw", "tvgw_gate", "tvgw_ntp")]
+    assert min(late) > calls.index(PING_ROUTER) and min(late) >= max(lookups)
+    assert calls.index(WHOLE) < min(lookups)  # the one listing comes before anything the run sends
 
 
 def test_doh_set_is_measured_in_addresses_not_merged_elements(lg):

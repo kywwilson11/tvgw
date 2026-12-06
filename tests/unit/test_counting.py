@@ -1267,6 +1267,15 @@ def test_verify_record_keeps_the_runs_and_writes_the_file(conn, lg, tmp_path, st
     assert "live" not in counting.load(conn)  # stood down: not counting
 
 
+def test_the_recorded_check_names_the_live_reading_as_tvlive_does():
+    """`verify.keep_counting` and the live reading's row name its stood-down file and its profile without
+    reading tvlive, which brings the TV's client and an event loop: the names are tvlive's all the same."""
+    from tvgw import attention
+
+    assert verify.LIVE_STOOD_DOWN == tvlive.STOOD_DOWN_FILE
+    assert attention.PROFILE == tvlive.PROFILE
+
+
 def test_verify_record_keeps_a_settled_runs_judgement_for_good(conn, lg, tmp_path, status_file):
     reached(conn, "ntp", since=T0 - WEEKS - DAY)
     db.set_meta(conn, "last_run", repr(T0 - 600))

@@ -6,6 +6,13 @@
 
 ### Status
 
+### The 10-minute check lists the firewall once, and a recorded run reads no TV client (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. `tvgw verify` listed the whole firewall once and then asked `nft` again for five parts of what it had just read: the table on the TV's wire, the DoH set, the DNS gate's two sets and the guard's table. A recorded run also read the live reading's TV client, and an event loop with it, for one file name.
+- **Now.** The five are read out of the one listing, so a run starts five commands fewer: 46 became 41 with every count switched on. A recorded run reads neither the TV client nor the event loop. Every check says what it said, and the counters a recorded run stores are still listed at the end of the run, after everything the run itself sends.
+- **What you must do.** Nothing.
+- For developers: `verify.Listing` holds one `nft -j list ruleset` and gives a table's or a set's part of it; a table the listing does not hold is asked for by itself, as before. `verify.inpath_check()` takes the listing as `whole`. `verify.LIVE_STOOD_DOWN` names the live reading's stood-down file and `counting` takes the profile from `attention.PROFILE`; `tests/unit/test_counting.py` holds both equal to `tvlive`'s. The tests' scripted gateway (`test_verify.gateway()`) gives a whole listing that holds its tables (`whole_ruleset()`), as a gateway's does.
+
 ## 0.7.0 (2026-12-06)
 
 ### Highlights

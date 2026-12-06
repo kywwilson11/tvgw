@@ -196,6 +196,39 @@ def test_verify_reads_the_guard_quiet_while_tvgw_is_loaded(guarded, net):
     assert check.ok and not check.warn, check.detail
 
 
+def _still(doc):
+    """A listing without what moves between two listings: every counter's values and a set element's
+    seconds to its expiry."""
+    if isinstance(doc, list):
+        return [_still(x) for x in doc]
+    if isinstance(doc, dict):
+        return {k: 0 if k == "counter" else _still(v) for k, v in doc.items() if k != "expires"}
+    return doc
+
+
+def test_the_whole_listing_holds_each_table_as_nft_lists_it_alone(guarded, net):
+    """`tvgw verify` reads five tables and sets out of one `nft -j list ruleset` (verify.Listing). On this
+    kernel, with this nft, each table's part of that listing is what `nft -j list table` prints for it and
+    each set's what `nft -j list set` prints: object for object, in the same order."""
+    verify = pytest.importorskip("tvgw.verify")
+
+    def nft(*argv):
+        return net.ns(net.gw, "nft", "-j", "list", *argv).stdout
+
+    whole = verify.Listing(nft("ruleset"), lambda cmd: pytest.fail(f"asked again: {cmd}"))
+    tables = [(o["table"]["family"], o["table"]["name"]) for o in whole.doc["nftables"] if "table" in o]
+    assert {("inet", "tvgw"), ("inet", "tvgw_gate"), ("inet", "tvgw_guard")} <= set(tables)
+    sets = 0
+    for family, name in tables:
+        alone = [o for o in json.loads(nft("table", family, name))["nftables"] if "metainfo" not in o]
+        assert _still(whole.table(family, name)["nftables"]) == _still(alone), (family, name)
+        for held in (o["set"]["name"] for o in alone if "set" in o):
+            one = [o for o in json.loads(nft("set", family, name, held))["nftables"] if "metainfo" not in o]
+            assert _still(whole.set(family, name, held)["nftables"]) == _still(one), (family, name, held)
+            sets += 1
+    assert sets >= 2  # the DoH set and the gate's
+
+
 @pytest.mark.skipif(
     shutil.which("systemd-run") is None or not os.path.isdir("/run/systemd/system"),
     reason="needs a running systemd for a transient scope",

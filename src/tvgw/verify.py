@@ -337,14 +337,60 @@ class Result:
         return [c.line() for c in self.checks if not c.ok]
 
 
-def _json(text: str):
+def _json(text: str | dict):
+    """What a command printed as JSON, None when it is not JSON. A listing `Listing` already read out of
+    the whole ruleset's comes as the document itself and is given back as it is, so a reader of a listing
+    takes either."""
+    if isinstance(text, dict):
+        return text
     try:
         return json.loads(text) if text.strip() else None
     except ValueError:
         return None
 
 
-def counters_from_table(text: str) -> list[tuple[str, int, int]]:
+class Listing:
+    """`nft -j list ruleset` as one run asked it, once, and each table's part of it.
+
+    nft writes a table the same way whether it is asked for alone or with the rest (the table, its sets
+    and chains, then its rules, each naming its family and table), so `table()` and `set()` give what
+    `nft -j list table` and `nft -j list set` would have printed at that moment, as the document, without
+    asking again. Only for a table the listing holds: one it does not show (not loaded, or a listing that
+    could not be read) is asked for by itself, as before, and the answer is that command's own text.
+    Nothing is concluded about a table from a listing that does not name it."""
+
+    def __init__(self, text: str, run: Runner) -> None:
+        self.doc = _json(text) or {}
+        self._run = run
+        self._held: set[tuple[str, str]] = set()
+        self._parts: dict[tuple[str, str], list[dict]] = {}
+        objs = self.doc.get("nftables") if isinstance(self.doc, dict) else None
+        for obj in objs if isinstance(objs, list) else []:
+            for kind, body in obj.items() if isinstance(obj, dict) else ():
+                if not isinstance(body, dict):
+                    continue
+                family, table = body.get("family"), body.get("name" if kind == "table" else "table")
+                if isinstance(family, str) and isinstance(table, str):
+                    self._parts.setdefault((family, table), []).append(obj)
+                    if kind == "table":
+                        self._held.add((family, table))
+
+    def table(self, family: str, name: str) -> dict | str:
+        """`nft -j list table <family> <name>`: the table's part of the listing, else the command's text."""
+        if (family, name) in self._held:
+            return {"nftables": self._parts[family, name]}
+        return self._run(["nft", "-j", "list", "table", family, name])
+
+    def set(self, family: str, table: str, name: str) -> dict | str:
+        """`nft -j list set <family> <table> <name>`, likewise: no set of that name in a table the listing
+        holds is a document without one, as the command prints nothing for it."""
+        if (family, table) in self._held:
+            sets = (obj for obj in self._parts[family, table] if isinstance(obj.get("set"), dict))
+            return {"nftables": [obj for obj in sets if obj["set"].get("name") == name]}
+        return self._run(["nft", "-j", "list", "set", family, table, name])
+
+
+def counters_from_table(text: str | dict) -> list[tuple[str, int, int]]:
     """(comment, packets, bytes) for every commented rule with a counter in an `nft -j list table`
     listing, in first-seen order. A comment is one series: rules sharing it are summed (the UDP and
     TCP DNS redirects in tvgw-apply share "TV DNS aimed elsewhere -> AdGuard")."""
@@ -583,7 +629,12 @@ def _check(
     # the wire-level IPv6 drop: tvgw-apply only warns when it does not load (it cannot while eth0 is
     # down), and nothing else notices it gone. disable_ipv6 still holds, so this is the second wall,
     # and the source of the brief's IPv6 line
-    l2 = run(["nft", "-j", "list", "table", "netdev", "tvgw_l2"])
+    # (one listing) the whole ruleset as JSON, asked once, here: the wire-level table, the VPN's chain (4),
+    # the DoH set (5), the gate's sets (7c), the guard's counters (7e) and the other firewalls' policies
+    # (7h) are read out of it. The counters of step 8 are not: they are listed where they always were, at
+    # the end of the run, after everything the run itself sends
+    whole = Listing(run(["nft", "-j", "list", "ruleset"]), run)
+    l2 = whole.table("netdev", "tvgw_l2")
     guard = any(
         rule.get("comment") == IPV6_GUARD
         and any(isinstance(e, dict) and "drop" in e for e in rule.get("expr", []))
@@ -610,7 +661,7 @@ def _check(
         )
 
     # 4. PIA's own DNS redirect for forwarded packets must never see a TV packet
-    everything = _json(run(["nft", "-j", "list", "ruleset"])) or {}
+    everything = whole.doc
     hits, seen = 0, False
     for obj in everything.get("nftables", []):
         rule = obj.get("rule")
@@ -631,7 +682,7 @@ def _check(
     )
 
     # 5. the DoH block set is populated
-    doh = _json(run(["nft", "-j", "list", "set", "inet", "tvgw", "doh4"])) or {}
+    doh = _json(whole.set("inet", "tvgw", "doh4")) or {}
     n = 0
     for obj in doh.get("nftables", []):
         if "set" in obj:
@@ -741,7 +792,7 @@ def _check(
         gate = run(["nft", "list", "table", "inet", "tvgw_gate"])
         needles = (("set resolved4", "set"), ("TV to an address DNS never returned", "counting rule"))
         missing = [what for needle, what in needles if needle not in gate]
-        n, size = set_fill(run(["nft", "-j", "list", "set", "inet", "tvgw_gate", "resolved4"]))
+        n, size = set_fill(whole.set("inet", "tvgw_gate", "resolved4"))
         detail = "missing: " + ", ".join(missing) if missing else f"{n} addresses in the set"
         # (events) a set near its size loses addresses: deep dive 06 F2 reports a 2026 stable fix for
         # elements removed without a grace period when the set is full, unverified for the Pi's 6.18.y.
@@ -753,7 +804,7 @@ def _check(
         r.checks.append(Check("dnsgate", not missing, detail, warn=full))
     # 7c2. (inpath) the gate's in-path filler (design decision 64): OK when the settings do not ask for
     #      it; with DNSGATE_FILL=inpath, whether it is bound and what it has held. A WARN at most
-    fill, fill_series = inpath_check(s, run, read, r.t, gate if s.dnsgate != "off" else None)
+    fill, fill_series = inpath_check(s, run, read, r.t, gate if s.dnsgate != "off" else None, whole)
     r.checks.append(fill)
     # 7c3. (namebound) the live name count (design decision 70): OK when NAME_BINDING=off; with count,
     #      whether its table is loaded, its group held and its status fresh. A WARN at most
@@ -767,7 +818,7 @@ def _check(
     r.checks.append(capture_check(s, run))
 
     # 7e. (guard) the guard table, its quiet, the co-tenants' filters and dnsmasq's capabilities
-    guard_json = run(["nft", "-j", "list", "table", "inet", "tvgw_guard"])
+    guard_json = whole.table("inet", "tvgw_guard")
     r.checks.append(guard_present_check(run, read))
     r.checks.append(guard_quiet_check(bool(ruleset.strip()), guard_json, read(RELOADS[1])))
     r.checks.append(cotenants_check(s, run))
@@ -1117,17 +1168,18 @@ def guard_present_check(run: Runner, read: Callable[[str], str]) -> Check:
     return Check("guard_present", True, "" if loaded else f"no baseline in {GUARD_APPLIED} yet")
 
 
-def _series(text: str, comment: str) -> int | None:
-    """One counter's packets from `nft -j` listings (one table per line, as tvgw-apply writes them)."""
+def _series(text: str | dict, comment: str) -> int | None:
+    """One counter's packets from `nft -j` listings (one table per line, as tvgw-apply writes them), or
+    from one table's document (`Listing.table`)."""
     found = None
-    for line in text.splitlines():
+    for line in text.splitlines() if isinstance(text, str) else [text]:
         for rule, packets, _ in counters_from_table(line):
             if rule == comment:
                 found = (found or 0) + packets
     return found
 
 
-def guard_quiet_check(tvgw_loaded: bool, guard_listing: str, after_apply: str) -> Check:
+def guard_quiet_check(tvgw_loaded: bool, guard_listing: str | dict, after_apply: str) -> Check:
     """While inet tvgw is loaded it drops before the guard, so the guard's last input counter should not
     move: a packet there is one inet tvgw's input chain accepted and should not have. Compared with the
     value tvgw-apply listed right after its last load, which is the start of the stretch inet tvgw has
@@ -1366,7 +1418,12 @@ INPATH_UNIT = "tvgw-dnsgate-inpath"
 
 
 def inpath_check(
-    s: Settings, run: Runner, read: Callable[[str], str], now: float, gate_listing: str | None = None
+    s: Settings,
+    run: Runner,
+    read: Callable[[str], str],
+    now: float,
+    gate_listing: str | None = None,
+    whole: Listing | None = None,
 ) -> tuple[Check, list[tuple[str, int, int]]]:
     """(inpath) The DNS gate's in-path filler (design decision 64), and its counts for the store.
 
@@ -1379,7 +1436,8 @@ def inpath_check(
     counters moving, which only a queue without fail-open does) is held at WARN until the check is
     promoted. The second value is the status file's counts as fw_counters series, among them the
     verdicts the kernel refused (answers it had dropped), empty unless the filler is bound and its
-    status fresh: a stale file must not repeat an old count as a new snapshot."""
+    status fresh: a stale file must not repeat an old count as a new snapshot. `whole` is the run's one
+    listing of the ruleset, where the in-path set's fill is then read; left out, the set is listed alone."""
     name = "dnsgate_inpath"  # held()'s key
     if not inpath.wanted(s):
         why = "DNSGATE=off" if s.dnsgate == "off" else "DNSGATE_FILL=passive"
@@ -1439,7 +1497,8 @@ def inpath_check(
             f" {inpath.STATUS}"
         )
         return Check("dnsgate_inpath", *held(name, WARN, detail)), series
-    fill_n, fill_size = set_fill(run(["nft", "-j", "list", "set", "inet", "tvgw_gate", inpath.SET]))
+    # (one listing) the in-path set out of the run's one listing of the ruleset, when the caller has one
+    fill_n, fill_size = set_fill((whole or Listing("", run)).set("inet", "tvgw_gate", inpath.SET))
     if fill_n > fill_size * GATE_FULL:
         detail = f"over {GATE_FULL:.0%} of {inpath.SET} is in use: an add past its size would be refused"
         return Check("dnsgate_inpath", *held(name, WARN, detail)), series
@@ -1558,7 +1617,7 @@ def attention_check(s: Settings, run: Runner, read: Callable[[str], str], now: f
     return Check("attention", True, detail + "; its counts are in the store (tvgw brief --full)")
 
 
-def set_fill(listing: str) -> tuple[int, int]:
+def set_fill(listing: str | dict) -> tuple[int, int]:
     """(elements, size) of an `nft -j list set` listing; the size is GATE_SIZE when it is not printed."""
     doc = _json(listing) or {}
     for obj in doc.get("nftables", []) if isinstance(doc, dict) else []:
@@ -3101,19 +3160,25 @@ def router_answers(s: Settings, run: Runner = run_cmd, read: Callable[[str], str
     return router_look(s, run, read, time.time()).state in (ANSWERS, THERE)
 
 
+# (counting) the file in STATE_DIR whose presence says the live reading stood down: tvlive.STOOD_DOWN_FILE,
+# named here as attention.PROFILE names tvlive.PROFILE, so that a recorded run does not read the TV's
+# client and an event loop for a file name (tests/unit/test_counting.py holds the two equal)
+LIVE_STOOD_DOWN = "tvlive-stood-down"
+
+
 def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Result) -> None:
     """(counting) What is counting (design decision 72): this run's look at each count-only mechanism, kept
     in the store's meta (`counting.observe`), with the judgement of each run's two weeks once they have
     settled (`keep`, design decision 97), and the runs in `counting.txt` beside STATUS for `tvgw status`.
     A failure is a line on stderr, never a failed check."""
-    from tvgw import budget, counting, tvlive  # here: only the recorded run needs them
+    from tvgw import budget, counting  # here: only the recorded run needs them
 
     try:
         obs = counting.Observation(
             s,
             {rule for rule, _packets, _bytes in r.counters},
             r.probe is not None,
-            os.path.exists(os.path.join(s.state_dir, tvlive.STOOD_DOWN_FILE)),
+            os.path.exists(os.path.join(s.state_dir, LIVE_STOOD_DOWN)),
             budget.load(conn),
             tvprobe.applied_clock(tvprobe.Env(applied=SETTINGS_APPLIED)),  # (decision 112)
         )

@@ -262,11 +262,11 @@ def _attention_active(o: Observation) -> bool:
 
 
 def _live_active(o: Observation) -> bool:
-    from tvgw import tvlive
+    from tvgw import attention  # its PROFILE is tvlive's, without the TV's client and its event loop
 
     return (
         getattr(o.s, "live_reading", "") == "on"
-        and getattr(o.s, "profile", "") == tvlive.PROFILE
+        and getattr(o.s, "profile", "") == attention.PROFILE
         and not o.stood_down
     )
 
