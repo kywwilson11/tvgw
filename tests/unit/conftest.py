@@ -194,6 +194,8 @@ def status_file(monkeypatch, status_dir):
     path = status_dir / "status.txt"
     path.unlink(missing_ok=True)
     (status_dir / "counting.txt").unlink(missing_ok=True)  # (counting) verify --record writes it beside
+    for name in (verify.NOTES, verify.ROUTER_SILENT, verify.REJOIN_LAST):  # (decision 114) and these
+        (status_dir / name).unlink(missing_ok=True)
     monkeypatch.setattr(verify, "STATUS", str(path))
     return path
 

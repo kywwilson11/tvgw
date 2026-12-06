@@ -620,10 +620,14 @@ def ingest_pcaps(
         ]
         syn443 = sum(1 for _, _, dport in syns if dport == 443)
         if syn443 >= SYN_CHECK and not hellos:  # (extractor) a nameless hello is a hello too
-            warn(
-                f"{name}: {syn443} connection attempts to :443 but no TLS hello:"
-                " check the capture filter and tshark"
+            # (decision 114) the TV's tries go out unanswered while the home router answers nothing: the
+            # ledger as the store holds it now says so, its spool loaded by this run's `changes` step before
+            hour = ledger.pcap_hour(name)
+            silent = hour is not None and bool(ledger.silences(conn, hour, hour + 3600))
+            why = (
+                "the home router was not answering then" if silent else "check the capture filter and tshark"
             )
+            warn(f"{name}: {syn443} connection attempts to :443 but no TLS hello: {why}")
         conn.executemany(
             "INSERT INTO tls(t,dst,dport,sport,sni,ech,ja4,transport,partial) VALUES (?,?,?,?,?,?,?,?,?)", tls
         )

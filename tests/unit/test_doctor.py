@@ -392,6 +392,7 @@ def test_the_disk_fix_prunes_the_recordings_and_trims_the_copies(lg):
         "tv_paths",
         "tv_port_neighbours",
         "uplink_quality",  # (uplink quality)
+        "uplink_router",  # (decision 114)
     ],
 )
 def test_explain_only_findings_change_nothing(lg, name):

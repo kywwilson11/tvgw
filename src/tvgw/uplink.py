@@ -4,8 +4,9 @@ Every 10 minutes `tvgw verify --record` stores a sample of the gateway's own cou
 (`ledger.sample`, with LEDGER=on): for the uplink (WAN_IF) its Wi-Fi signal, its receive and send link
 rates and failed sends from `iw dev <WAN_IF> station dump`, its carrier changes and its byte counters, and
 the carrier changes and byte counters of the TV's port (TV_IF). This module judges them, passively: it
-sends nothing, so there is no speed test and no ping, which would contact a third party and load the line
-while the TV plays.
+sends nothing, so there is no speed test, which would contact a third party and load the line while the TV
+plays. The one packet tvgw sends on a schedule to anything but its own resolver is verify's `uplink_router`
+ping to the home router, one every 10 minutes and nothing beyond the home (design decision 114).
 
 Two consecutive samples of one boot, at most `MAX_GAP` apart, make an interval. An interval counts as the
 TV in use when the TV port's counters label it streaming or awake (`activity.buckets`, read up to MAX_GAP
@@ -24,6 +25,10 @@ either side of the window, so an interval at its edge has its label), and when n
 - **TV cable dropped**: the TV port lost its link at least `TV_DROPS` times in an interval in use whose
   neighbours on both sides were in use too, since many TVs drop their link when switched off, and a
   restart or a software update drops it once.
+
+(decision 114) Before them, **no answer from the router**: the window holds the start of a silence of the
+home router (an `uplink_dead` row of the change ledger, `ledger.silences`): it answered nothing, or gave the
+gateway no address. In use or not, with or without samples; such a window's verdict is never good.
 
 A carrier change is a loss or a return of the link, so one drop is two changes; an odd count ends on a
 loss not yet seen to return and is one more drop. The failed sends are reported and not judged.
@@ -60,7 +65,20 @@ RECENT = 3600  # seconds: what verify's uplink_quality reads
 RECENT_WEAK = 3  # samples of the last hour under WEAK_DBM that make uplink_quality warn
 
 DROPPED, WEAK, NEAR, TV_CABLE = "dropped", "weak", "near its limit", "TV cable dropped"
-FINDINGS = (DROPPED, WEAK, NEAR, TV_CABLE)  # the order the verdict and the plain lines take
+DEAD = "no answer from the router"  # (decision 114)
+FINDINGS = (DEAD, DROPPED, WEAK, NEAR, TV_CABLE)  # the order the verdict and the plain lines take
+# (decision 114) the words tvgw status and the plain brief share for a silence of the router not ended, by
+# its cause (ledger.WHY's values), and their advice for both
+SINCE = {
+    "silent": "The TV has had no internet since {}: your router is not answering the gateway.",
+    "no address": "The TV has had no internet since {}: your router has given the gateway no address.",
+}
+RESTART_ROUTER = "Restart your router. If the TV is still offline after that, restart the gateway."
+# (decision 114) what the router did, by the cause: (ended, not ended)
+SILENCE_WORDS = {
+    "silent": ("did not answer the gateway", "has not answered the gateway"),
+    "no address": ("gave the gateway no address", "has given the gateway no address"),
+}
 GOOD, IDLE, NO_SAMPLES = "good", "TV not in use", "no samples"
 WIRELESS, WIRED = "wireless", "wired"
 NO_LEDGER = "no samples (LEDGER=off: the gateway keeps no 10-minute samples)"
@@ -156,6 +174,7 @@ def empty(ledger_on: bool, iface: str | None) -> dict:
         "peak_share": None,
         "peak_minutes": None,
         "wired_mbps": None,
+        "silences": [],  # (decision 114) [start, end or None, cause] of each silence begun in it
         "findings": [],
         "verdict": NO_SAMPLES,
     }
@@ -175,7 +194,29 @@ def judge(
     """The uplink over [a, b) while the TV was in use, as plain data: the figures, the findings in
     FINDINGS' order, and the verdict (the findings joined, GOOD, IDLE or NO_SAMPLES). `uplink_if` is
     WAN_IF, for a cable's speed and whether the link is wireless now; None judges the samples alone.
-    A cable's speed is read only when the window ended at most CABLE_FRESH before `now`."""
+    A cable's speed is read only when the window ended at most CABLE_FRESH before `now`. (decision 114) A
+    silence of the router that began in the window comes first, whatever the samples say."""
+    out = _judge(conn, a, b, ledger_on=ledger_on, uplink_if=uplink_if, read=read, exists=exists, now=now)
+    if ledger_on:
+        out["silences"] = [[s, e, why] for s, e, why in ledger.silences(conn, a, b) if a <= s < b]
+    if out["silences"]:
+        out["findings"] = [DEAD, *out["findings"]]
+        out["verdict"] = ", ".join(out["findings"])
+    return out
+
+
+def _judge(
+    conn: sqlite3.Connection,
+    a: float,
+    b: float,
+    *,
+    ledger_on: bool = True,
+    uplink_if: str | None = None,
+    read: Callable[[str], str | None] = ledger.read_text,
+    exists: Callable[[str], bool] = os.path.exists,
+    now: float | None = None,
+) -> dict:
+    """judge() from the samples alone."""
     out = empty(ledger_on, uplink_if)
     if not ledger_on:
         return out
@@ -287,6 +328,23 @@ def recent(samples: Iterable[Sample], now: float) -> dict:
 
 
 # ---- the engineering brief's section and `tvgw uplink` --------------------------------------------------
+def length(minutes: int) -> str:
+    """(decision 114) A length in words: `8 hours 43 minutes`, `2 hours`, minutes only under an hour."""
+    hours, mins = divmod(minutes, 60)
+    words = [f"{hours} hour{'' if hours == 1 else 's'}"] if hours else []
+    return " ".join(words + ([f"{mins} minute{'' if mins == 1 else 's'}"] if mins or not hours else []))
+
+
+def silence_text(start: float, end: float | None, why: str = "silent") -> str:
+    """(decision 114) One silence of the router, as `tvgw uplink` and the brief's Uplink line say it."""
+    ended, still = SILENCE_WORDS.get(why, SILENCE_WORDS["silent"])
+    at = time.strftime("%H:%M", time.localtime(start))
+    if end is None:
+        return f"The home router {still} since {at}."
+    till, minutes = time.strftime("%H:%M", time.localtime(end)), round((end - start) / 60)
+    return f"The home router {ended} for {length(minutes)} ({at} to {till})."
+
+
 def mbps(x: float) -> str:
     """A rate in Mbit/s: one decimal under 10, whole above."""
     return f"{x:.1f}" if x < 10 else f"{x:.0f}"

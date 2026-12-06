@@ -206,6 +206,12 @@ ADGUARD_LISTEN=gateway
 # change ledger and the brief. It refuses nothing: the apply goes on as before. off, also what a file
 # without this line means: nothing is asked. The next apply reads it.
 ADMIT=off
+# One try an hour to rejoin this computer's Wi-Fi while the home router answers nothing
+# (docs/reference/verify-checks.md#the-checks). on: a 10-minute check that finds the router silent in it and
+# in the check before, or the Wi-Fi up with no address from the router, brings the Wi-Fi connection up again
+# through NetworkManager, at most once an hour, and writes the try to the change ledger. off, also what a file without this line means: nothing runs.
+# Never on a cable, and never without NetworkManager. The next check reads it.
+UPLINK_REJOIN=off
 
 # ---- data retention ----
 DB_DAYS=365        # rows in /var/lib/tvgw/tvgw.db

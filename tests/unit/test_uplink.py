@@ -402,7 +402,13 @@ def test_the_constants_are_the_designs():
     )
     assert (uplink.WAN_DROPS, uplink.TV_DROPS, uplink.RECENT, uplink.RECENT_WEAK) == (1, 2, 3600, 3)
     assert (uplink.BASIC_RATE, uplink.CABLE_FRESH) == (12.0, 86400)
-    assert uplink.FINDINGS == ("dropped", "weak", "near its limit", "TV cable dropped")
+    assert uplink.FINDINGS == (
+        "no answer from the router",
+        "dropped",
+        "weak",
+        "near its limit",
+        "TV cable dropped",
+    )
 
 
 # ---- the plain brief ------------------------------------------------------------------------------------------
@@ -475,6 +481,7 @@ KEYS = {
     "ledger", "interface", "kind", "samples", "use_known", "in_use_minutes", "signal_min", "signal_median",
     "weak_minutes", "rx_min_mbps", "tx_failed", "wan_drops", "tv_drops", "tv_busiest_mbps", "peak_mbps",
     "peak_link_mbps", "peak_share", "peak_minutes", "wired_mbps", "findings", "verdict",
+    "silences",  # (decision 114)
 }  # fmt: skip
 
 

@@ -9,6 +9,7 @@ the logic is testable away from the gateway.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import functools
 import glob
@@ -22,7 +23,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from tvgw import (
     attention,
@@ -322,6 +323,8 @@ class Result:
     doh_hold: dict | None = None
     # (updates) a new reading of the system's waiting updates, for the store (`system_updates`)
     system: dict | None = None
+    # (decision 114) the home router as this run found it, for what a recorded run keeps (keep_after)
+    router: Router | None = None
 
     @property
     def ok(self) -> bool:
@@ -788,7 +791,10 @@ def _check(
     recorded = record  # (pause) read once above
     r.checks.append(store_version_check(recorded))
     r.checks.append(jobs_check(run, recorded, doh_held=bool(r.doh_hold)))  # (decision 92)
-    r.checks += depth_checks(s, run, read, everything, statvfs, recorded, r.t, mtime(CONF), samples)
+    r.router = router_look(s, run, read, r.t)  # (decision 114) one ping to the home router
+    r.checks += depth_checks(
+        s, run, read, everything, statvfs, recorded, r.t, mtime(CONF), samples, router=r.router
+    )
     # 7h1b. (updates) what waits to be installed and how the gateway installs it (design decision 77): apt's
     #       own reading, taken again once a day or after its lists or dpkg's status changed. A WARN at most
     up, r.system = updates_check(s, run, mtime, recorded, r.t, read)
@@ -1618,6 +1624,10 @@ def must_allow_check(
 # check names, interface names, paths of tvgw's own and fixed words: never an address, a MAC or a host
 # name: a detail is printed where others may read it.
 OK, WARN, FAIL = "ok", "warn", "fail"
+# (decision 114) a check's level as a recorded run keeps it: HELD_BACK is a finding of FAIL level that held()
+# keeps a warning (Check.held)
+HELD_BACK = "held"
+LEVELS = (OK, WARN, HELD_BACK, FAIL)
 FAIL_AFTER: dict[str, str] = {
     "disk": FAIL,  # under DISK_FAIL free, or the state directory's filesystem is read-only
     "clock_synced": FAIL,  # the system clock is not synchronized
@@ -1651,6 +1661,9 @@ FAIL_AFTER: dict[str, str] = {
     "jobs": FAIL,
     # (bounds) lookups from another address on the TV's side in the last day, which the record does not hold
     "tv_side_others": FAIL,
+    # (decision 114) the home router answered neither a ping nor with its neighbour entry, in this recorded
+    # run and the one before: the TV has no internet, though every check of the gateway's own may pass
+    "uplink_router": FAIL,
 }
 PROMOTED: frozenset[str] = frozenset()
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -1863,13 +1876,20 @@ def uplink_level(run: Runner, wan_if: str, exists: Callable[[str], bool]) -> tup
     IPv6, or only a link-local address, leaves the TV with no way out."""
     if not exists(wan_if):
         return FAIL, f"{wan_if} does not exist"
+    if has_ipv4(run, wan_if):
+        return OK, f"{wan_if} has an IPv4 address"
+    return FAIL, f"{wan_if} has no IPv4 address"
+
+
+def has_ipv4(run: Runner, wan_if: str) -> bool:
+    """An IPv4 address of global scope on WAN_IF, outside 169.254.0.0/16 (`ip -j -4 addr show`)."""
     links = _json(run(["ip", "-j", "-4", "addr", "show", "dev", wan_if])) or []
     for link in links if isinstance(links, list) else []:
         for a in link.get("addr_info", []) if isinstance(link, dict) else []:
             local = str(a.get("local", "")) if isinstance(a, dict) else ""
             if a.get("family") == "inet" and a.get("scope") == "global" and not local.startswith("169.254."):
-                return OK, f"{wan_if} has an IPv4 address"
-    return FAIL, f"{wan_if} has no IPv4 address"
+                return True
+    return False
 
 
 def wan_gateway_level(s: Settings, run: Runner, read: Callable[[str], str]) -> tuple[str, str]:
@@ -1898,6 +1918,133 @@ def wan_gateway_level(s: Settings, run: Runner, read: Callable[[str], str]) -> t
     if not up:
         return OK, f"{s.wan_if} has no carrier; the dispatcher restores table {RT_TABLE} when it comes back"
     return OK, f"table {RT_TABLE} routes the TV out by {s.wan_if}"
+
+
+# ---- (decision 114) does the home router answer the gateway? ----------------------------------------------
+# The one packet tvgw sends on a schedule to anything but its own resolver: one ping every 10 minutes to the
+# home router WAN_IF's default route names, never beyond the home. A router whose Wi-Fi link stays up while
+# it answers nothing passed every other check for hours on the reference gateway. The detail never holds
+# the router's address.
+# beside STATUS: the first silent recorded run's time, kept while the router stays silent
+ROUTER_SILENT = "router.silent"
+# beside STATUS: the time of the first recorded run that found WAN_IF with carrier and no IPv4 address of
+# global scope, kept while it has none: the router stopped honouring the lease, and with no address there is
+# no route to ask the router by
+NO_ADDRESS = "uplink.noaddr"
+# the cause of a silence, as the change ledger's spool line ends (SILENT for a line without one)
+WHY_SILENT, WHY_NO_ADDRESS = "silent", "no_address"
+ANSWERS, THERE, SILENT, NOT_ASKED = "answers", "there", "silent", "not asked"
+_RECEIVED = re.compile(r"\b(\d+) (?:packets )?received\b")  # ping's summary: iputils' and busybox's
+
+
+@dataclass(frozen=True)
+class RouterAnswer:
+    """What one ask found: the router WAN_IF's default route in the main table goes through (None: none is
+    known, and nothing was sent), whether the ping came back, and the states of its neighbour entry after."""
+
+    router: str | None
+    answered: bool = False
+    states: frozenset[str] = frozenset()
+
+
+def _listing(text: str) -> list:
+    found = _json(text)
+    return found if isinstance(found, list) else []
+
+
+def ask_router(run: Runner, wan_if: str) -> RouterAnswer:
+    """One ping to the home router, then its neighbour entry, which the ping wakes: the test `tvgw doctor`
+    makes before it judges the lookup checks, and the one `uplink_router` makes. Whether the ping came back
+    is read from its own summary (`1 received`), since `run` gives the output alone."""
+    routes = _listing(run(["ip", "-j", "route", "show", "default", "dev", wan_if]))
+    router = next((r.get("gateway") for r in routes if isinstance(r, dict) and r.get("gateway")), None)
+    if not router:
+        return RouterAnswer(None)
+    said = _RECEIVED.search(run(["ping", "-c", "1", "-W", "2", "-I", wan_if, router]))
+    states: set[str] = set()
+    for n in _listing(run(["ip", "-j", "neigh", "show", "dev", wan_if, router])):
+        st = n.get("state") if isinstance(n, dict) else None
+        states |= {st} if isinstance(st, str) else set(st) if isinstance(st, list) else set()
+    return RouterAnswer(router, bool(said and int(said[1])), frozenset(states))
+
+
+@dataclass(frozen=True)
+class Router:
+    """The home router as one run found it: `state` (ANSWERS, THERE, SILENT or NOT_ASKED), the level and
+    detail of `uplink_router`, and `kept`, the first silent run's time ROUTER_SILENT held when it looked;
+    `no_address`, WAN_IF with carrier and no IPv4 address of global scope, and `no_address_kept`, the time
+    NO_ADDRESS held when it looked."""
+
+    state: str
+    level: str
+    detail: str
+    kept: float | None = None
+    no_address: bool = False
+    no_address_kept: float | None = None
+
+
+def router_look(s: Settings, run: Runner, read: Callable[[str], str], now: float) -> Router:
+    """`uplink_router`'s finding, and whether WAN_IF has carrier and no IPv4 address (has_ipv4), which no
+    check's level shows: it leaves no route to ask the router by, so the check says `not asked`."""
+    up = read(f"/sys/class/net/{s.wan_if}/carrier").strip() == "1"
+    found = _router_finding(s, run, _number(read(beside(ROUTER_SILENT)).strip()), up)
+    bare = up and not has_ipv4(run, s.wan_if)
+    return replace(found, no_address=bare, no_address_kept=_number(read(beside(NO_ADDRESS)).strip()))
+
+
+def _router_finding(s: Settings, run: Runner, kept: float | None, up: bool) -> Router:
+    """Not asked, OK, with no link on WAN_IF or no router known on it. Asked: OK when the ping comes back, or
+    when it does not but the router's neighbour entry is up (a router that ignores pings). Else the router
+    is silent in this run: a WARN the first time; of FAIL level when the recorded run before was silent
+    too, which ROUTER_SILENT (`kept`) says, and the detail says since when."""
+    if not up:
+        return Router(NOT_ASKED, OK, f"not asked: {s.wan_if} has no link", kept)
+    asked = ask_router(run, s.wan_if)
+    if asked.router is None:
+        return Router(NOT_ASKED, OK, f"not asked: no router is known on {s.wan_if}", kept)
+    if asked.answered:
+        return Router(ANSWERS, OK, "the home router answers", kept)
+    if asked.states & NEIGH_STATES:
+        return Router(THERE, OK, "the home router is there but does not answer a ping", kept)
+    if kept is None:
+        return Router(SILENT, WARN, "the home router did not answer", kept)
+    since = time.strftime("%H:%M", time.localtime(kept))
+    return Router(SILENT, FAIL, f"the home router has not answered since {since}", kept)
+
+
+def router_after(router: Router, before: str | None, t: float) -> tuple[float | None, list[str]]:
+    """What a recorded run at `t` leaves of the router's silence: the time ROUTER_SILENT holds after it (None:
+    no file) and the change ledger's line, if any. `before` is `uplink_router`'s level in the recorded run
+    before (keep_levels; None when not known).
+
+    Silent: the first silent run keeps its own time, and the run that first reaches FAIL level (the run
+    before only warned) notes the silence and its start. Asked and not silent: the file goes, and a silence
+    that reached FAIL level notes that it ended and its minutes. Not asked: a silence that reached FAIL level
+    goes on through it, since a lease that runs out while the router answers nothing takes the router's
+    route with it; after one silent run alone it ends there, with no line."""
+    if router.state == SILENT:
+        if router.kept is None:
+            return t, []
+        dead = ["uplink", "dead", f"{router.kept:.0f}", WHY_SILENT]
+        return router.kept, (dead if before in (WARN, None) else [])
+    if router.kept is None:
+        return None, []
+    if router.state == NOT_ASKED:
+        return (None if before == WARN else router.kept), []
+    return None, ([] if before == WARN else ["uplink", "back", f"{(t - router.kept) / 60:.0f}", WHY_SILENT])
+
+
+def no_address_after(router: Router, t: float) -> tuple[float | None, list[str]]:
+    """What a recorded run at `t` leaves of WAN_IF with carrier and no address: the time NO_ADDRESS holds
+    after it (None: no file) and the change ledger's line, if any. The first run that finds it keeps its
+    own time and notes the start; the first that finds an address, or no carrier, ends it with its minutes."""
+    if router.no_address:
+        if router.no_address_kept is None:
+            return t, ["uplink", "dead", f"{t:.0f}", WHY_NO_ADDRESS]
+        return router.no_address_kept, []
+    if router.no_address_kept is None:
+        return None, []
+    return None, ["uplink", "back", f"{(t - router.no_address_kept) / 60:.0f}", WHY_NO_ADDRESS]
 
 
 def neighbours_level(run: Runner, tv_if: str, tv_mac: str) -> tuple[str, str]:
@@ -2207,10 +2354,12 @@ def depth_checks(
     now: float,
     conf_t: float | None = None,
     samples: Callable[[], list[ledger.Sample] | None] | None = None,
+    router: Router | None = None,
 ) -> list[Check]:
     """The checks of design 7.2, in their run order; wan_gateway only in direct mode, as policy_rule.
     `conf_t` is the settings file's mtime, for installed_at(). (uplink quality) `samples` gives the
-    store's recent gateway samples; left out, recent_samples() reads them."""
+    store's recent gateway samples; left out, recent_samples() reads them. (decision 114) `router` is what
+    this run found of the home router; left out, router_look() asks it."""
 
     def exists(dev: str) -> bool:
         return read(f"/proc/sys/net/ipv4/conf/{dev}/forwarding") != ""
@@ -2223,6 +2372,8 @@ def depth_checks(
         Check("ingest_fresh", *held("ingest_fresh", *ingest_level(meta, now, _uptime(read), since))),
         Check("uplink_ipv4", *held("uplink_ipv4", *uplink_level(run, s.wan_if, exists))),
     ]
+    router = router or router_look(s, run, read, now)
+    out.append(Check("uplink_router", *held("uplink_router", router.level, router.detail)))  # (decision 114)
     if s.uplink == "direct":
         out.append(Check("wan_gateway", *held("wan_gateway", *wan_gateway_level(s, run, read))))
     out += [
@@ -2662,6 +2813,7 @@ def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: 
         except (sqlite3.Error, OSError) as e:  # stderr keeps --json's stdout parseable
             print(f"tvgw verify: could not record the run: {e}", file=sys.stderr)
             ok = False
+        keep_after(s, r)  # (decision 114)
     return 0 if ok else 1
 
 
@@ -2676,6 +2828,205 @@ def note_recheck(s: Settings, first: Result) -> None:
         )
     except OSError as e:
         print(f"tvgw verify: could not note the second look in the change ledger: {e}", file=sys.stderr)
+
+
+# ---- (decision 114) what a recorded run carries to the next one -------------------------------------------
+LEVELS_FILE = "check-levels.json"  # in STATE_DIR: the last recorded run's time and each check's level
+NOTES = "notes.txt"  # beside STATUS: `<key> <epoch>` for each note that holds, for `tvgw status`
+REJOIN_LAST = "rejoin.last"  # beside STATUS: when the gateway last tried to rejoin its Wi-Fi
+REJOIN_EVERY = 3600  # seconds: one try an hour at most
+REJOIN_WAIT = 60  # seconds: a try that has not ended by then is killed (nmcli itself waits 45)
+
+
+def beside(name: str) -> str:
+    """A file of the recorded runs' beside STATUS, in /run/tvgw: STATUS is looked up now, so a test that
+    points it elsewhere moves these with it."""
+    return os.path.join(os.path.dirname(STATUS), name)
+
+
+def level_of(c: Check) -> str:
+    """The level a recorded run keeps for a check (LEVELS)."""
+    return FAIL if not c.ok else HELD_BACK if c.held else WARN if c.warn else OK
+
+
+def keep_after(s: Settings, r: Result) -> None:
+    """What a recorded run carries to the next one and tells the change ledger: each check's level and its
+    changes (keep_levels), the home router's silence (router_after), the notes `tvgw status` reads
+    (write_notes), and with UPLINK_REJOIN=on one try to rejoin the Wi-Fi (rejoin). None of it fails the
+    run: what cannot be read is not known, and what cannot be written is one line on stderr."""
+    levels = {c.name: level_of(c) for c in r.checks}
+    before = keep_levels(s, levels, r.t)
+    notes: dict[str, float] = {}
+    if r.router is not None:
+        router = r.router
+        silent, line = router_after(router, (before or {}).get("uplink_router"), r.t)
+        _keep_time(s, ROUTER_SILENT, silent, router.kept, line, r.t, "the home router's silence")
+        bare, line = no_address_after(router, r.t)
+        _keep_time(s, NO_ADDRESS, bare, router.no_address_kept, line, r.t, "the uplink with no address")
+        if levels.get("uplink_router") in (HELD_BACK, FAIL) and router.kept is not None:
+            notes["uplink_router"] = router.kept
+        if bare is not None and router.no_address:
+            notes["uplink_no_address"] = bare
+    write_notes(notes, beside(NOTES))
+    if notes:  # after the notes, which a try that takes its minute must not hold back from `tvgw status`
+        rejoin(s, r.t)
+
+
+def _keep_time(
+    s: Settings, name: str, now: float | None, was: float | None, line: list[str], t: float, what: str
+) -> None:
+    """The change ledger's `line`, if any, then `name` beside STATUS left holding `now` (None: removed);
+    a time it already holds is not written again."""
+    if line:
+        _note(s, line, t, what)
+    try:
+        if now is None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(beside(name))
+        elif now != was:
+            guard.write_atomic(beside(name), f"{now:.0f}\n", 0o644)
+    except OSError as e:
+        print(f"tvgw verify: could not keep {what}: {e}", file=sys.stderr)
+
+
+def _note(s: Settings, fields: list[str], t: float, what: str) -> None:
+    """One `verify` line in the change ledger's spool; one that cannot be written is a line on stderr."""
+    try:
+        ledger.append_spool(ledger.spool_path(s), ["verify", *fields], t)
+    except OSError as e:
+        print(f"tvgw verify: could not note {what} in the change ledger: {e}", file=sys.stderr)
+
+
+def keep_levels(s: Settings, levels: dict[str, str], t: float) -> dict[str, str] | None:
+    """Each check's level against the last recorded run's, kept in STATE_DIR's LEVELS_FILE: one change-ledger
+    line, `verify level <check> <before> <now>`, for each check whose level changed, then the file replaced
+    with this run's time and levels, mode 640 (names and levels only: a detail can hold an interface or a
+    path). A check with no level before (a new check, a first run, a file that cannot be read) writes no
+    line. Returns the levels before, None when they are not known."""
+    path = os.path.join(s.state_dir, LEVELS_FILE)
+    kept = _json(read_file(path))
+    before = kept.get("levels") if isinstance(kept, dict) else None
+    before = before if isinstance(before, dict) else None
+    for name, now in levels.items():
+        was = (before or {}).get(name)
+        if was in LEVELS and was != now:
+            _note(s, ["level", name, was, now], t, "a check's new level")
+    try:
+        guard.write_atomic(path, json.dumps({"t": t, "levels": levels}) + "\n", 0o640)
+    except OSError as e:
+        print(f"tvgw verify: could not keep the checks' levels: {e}", file=sys.stderr)
+    return before
+
+
+def levels_report(conn: sqlite3.Connection, since: float, now: float) -> list[str]:
+    """`tvgw verify --levels`, from the store alone: one line a check, in run order (PLAIN's, then any other
+    name the store keeps), with its level now and the time it spent at each level other than ok since
+    `since`, from the kept changes (`check_level`), or `quiet the whole <window>` with none. A check whose
+    first kept change is younger than the window says `kept since <day>` instead of claiming all of it; so
+    does a check with no change kept while the store's first kept change of any check is, since a level that
+    never changed is not in the store. Last, the checks FAIL_AFTER would make fail and PROMOTED does not name
+    yet that were quiet the whole window. It promotes nothing."""
+    try:
+        rows = conn.execute(
+            "SELECT t, subject, detail FROM changes WHERE kind = 'check_level' AND t < ? ORDER BY t", (now,)
+        ).fetchall()
+    except sqlite3.OperationalError:  # a store from before the ledger
+        rows = []
+    kept: dict[str, list[tuple[float, str, str]]] = {}
+    for t, name, detail in rows:
+        d = _json(detail or "")
+        if isinstance(d, dict) and d.get("from") in LEVELS and d.get("to") in LEVELS:
+            kept.setdefault(name, []).append((t, d["from"], d["to"]))
+    first_any = min((changes[0][0] for changes in kept.values()), default=None)
+    window, out, quiet = _span(now - since), [], []
+    for name in dict.fromkeys([*PLAIN, *kept]):
+        changes = kept.get(name, [])
+        first = changes[0][0] if changes else first_any
+        if first is None:
+            out.append(f"{name}: {OK}; no change kept yet")
+            continue
+        start = max(since, first)
+        level = next((to for t, _, to in reversed(changes) if t <= start), changes[0][1] if changes else OK)
+        t0, spent = start, dict.fromkeys(LEVELS, 0.0)
+        for t, _, to in changes:
+            if t > start:
+                spent[level] += t - t0
+                level, t0 = to, t
+        spent[level] += now - t0
+        said = [f"{lv} for {_ago(spent[lv])}" for lv in LEVELS if lv != OK and spent[lv]]
+        if start > since:
+            said.append(f"kept since {time.strftime('%Y-%m-%d', time.localtime(start))}")
+        elif not said:
+            said.append(f"quiet the whole {window}")
+            quiet += [name] if FAIL_AFTER.get(name) == FAIL and name not in PROMOTED else []
+        out.append(f"{name}: {level}; {', '.join(said)}")
+    return [*out, f"Quiet for {window} and not yet promoted: {', '.join(quiet) or 'none'}"]
+
+
+def _span(seconds: float) -> str:
+    """A window in whole days, or in hours when it is not whole days: `7 days`, `6 hours`."""
+    hours = round(seconds / 3600)
+    n, unit = (hours // 24, "day") if hours and hours % 24 == 0 else (hours, "hour")
+    return f"{n} {unit}{'' if n == 1 else 's'}"
+
+
+def write_notes(notes: dict[str, float], path: str) -> None:
+    """Replace `path` whole, mode 644, with one line `<key> <epoch>` for each note that holds, and nothing
+    when none does: keys and times only, since every account may read it. Never raises, as write_status."""
+    try:
+        guard.write_atomic(path, "".join(f"{key} {t:.0f}\n" for key, t in notes.items()), 0o644)
+    except OSError as e:
+        if os.geteuid() == 0:
+            print(f"tvgw verify: could not write {path}: {e}", file=sys.stderr)
+
+
+def run_for(cmd: list[str], timeout: float) -> tuple[int | None, str]:
+    """A command's exit status and output; None for one that could not start or was killed at `timeout`."""
+    try:
+        done = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None, ""
+    return done.returncode, done.stdout
+
+
+def rejoin(
+    s: Settings,
+    t: float,
+    run: Callable[[list[str], float], tuple[int | None, str]] = run_for,
+    read: Callable[[str], str] = read_file,
+    exists: Callable[[str], bool] = os.path.exists,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    """With UPLINK_REJOIN=on, one try to rejoin the gateway's Wi-Fi, from a recorded run in which
+    `uplink_router` is of FAIL level, when all hold: WAN_IF is Wi-Fi and has carrier, no try was made in the
+    last REJOIN_EVERY seconds (REJOIN_LAST), and NetworkManager manages the device and names its connection.
+    The try is `nmcli connection up` of that connection: a fresh association and a fresh lease, and the
+    dispatcher's `up` re-applies the firewall as it always does. Its time is kept before it starts, so one
+    that hangs (killed at REJOIN_WAIT) counts too. Returns ok or failed, written as one change-ledger line,
+    or None when nothing ran and nothing was written."""
+    dev = s.wan_if
+    if s.uplink_rejoin != "on" or not exists(f"/sys/class/net/{dev}/wireless"):
+        return None
+    last = _number(read(beside(REJOIN_LAST)).strip())
+    if read(f"/sys/class/net/{dev}/carrier").strip() != "1" or (last is not None and t - last < REJOIN_EVERY):
+        return None
+    if which("nmcli") is None:
+        return None
+    state = run(["nmcli", "-g", "GENERAL.STATE", "device", "show", dev], ledger.CMD_TIMEOUT)[1].strip()
+    uuid = run(["nmcli", "-g", "GENERAL.CON-UUID", "device", "show", dev], ledger.CMD_TIMEOUT)[1].strip()
+    if not state or "unmanaged" in state or not uuid:
+        return None
+    try:
+        guard.write_atomic(beside(REJOIN_LAST), f"{t:.0f}\n", 0o644)
+    except OSError as e:  # the try is not made: without its time kept it could be made every 10 minutes
+        print(f"tvgw verify: could not keep the time of a try to rejoin the Wi-Fi: {e}", file=sys.stderr)
+        return None
+    rc, _ = run(["nmcli", "-w", "45", "connection", "up", "uuid", uuid, "ifname", dev], REJOIN_WAIT)
+    outcome = "ok" if rc == 0 else "failed"
+    _note(s, ["uplink", "rejoin", outcome], t, "the try to rejoin the Wi-Fi")
+    return outcome
 
 
 def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Result) -> None:
@@ -3020,6 +3371,12 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Check that the gateway is connected to your router, by its cable or its Wi-Fi. "
         "If your router gives out only the newer kind of address, the gateway cannot work with it yet.",
     ),
+    # (decision 114) a WARN the first time; of FAIL level, held while the check is new, the second in a row
+    "uplink_router": (
+        "Your router did not answer this computer, though this computer's connection to it is up.",
+        "The TV has no internet.",
+        "Restart your router. If the TV is still offline after that, restart the gateway.",
+    ),
     "wan_gateway": (
         "The gateway's note of your router's address does not match the router this computer uses, "
         "or the TV's way out to the router is missing.",
@@ -3155,6 +3512,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "store_backup",
         "ingest_fresh",
         "uplink_ipv4",
+        "uplink_router",  # (decision 114)
         "wan_gateway",
         "gateway_health",  # (reliability)
         "iptables_legacy",

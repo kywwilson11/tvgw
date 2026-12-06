@@ -40,6 +40,7 @@ NEW = (
     "updates",  # (updates) design decision 77: its own tests are in test_updates.py
     "jobs",  # (decision 92) the timers' services: below
     "tv_side_others",  # (bounds) design decision 107: below
+    "uplink_router",  # (decision 114) its own tests are in test_uplink_router.py
 )
 TV_MAC = "00:00:5e:00:53:17"  # documentation MACs (RFC 7042)
 OTHER_MAC = "00:00:5e:00:53:99"
@@ -133,8 +134,11 @@ def broken_host():
             ),
             # (web) the page runs with WEB=off, open on every address
             ("systemctl", "is-active", verify.WEB_UNIT): "active\n",
+            # (decision 114) the router answers nothing, and the recorded run before found it silent too
+            ("ping", "-c", "1", "-W", "2", "-I", "wlan0", ROUTER): "1 packets transmitted, 0 received\n",
         },
         "files": {
+            verify.beside(verify.ROUTER_SILENT): f"{NOW - 600:.0f}\n",
             "/proc/net/ip_tables_names": "filter\nnat\n",  # (reliability) a legacy iptables user
             "/etc/hostname": "gateway-under-test\n",
             inpath.PROC_QUEUES: f"{inpath.QUEUE}   4242     0 2 65531     3     0     1234  1\n",

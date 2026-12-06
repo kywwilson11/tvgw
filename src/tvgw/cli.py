@@ -2571,6 +2571,11 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("verify", help="check that firewall, routing, resolver and services still hold")
     v.add_argument("--record", action="store_true", help="also store the verdict and firewall counters")
     v.add_argument("--json", action="store_true")
+    # (decision 114) the kept changes of each check's level, from the store; it runs no check
+    v.add_argument(
+        "--levels", action="store_true", help="each check's time at each level since SINCE, from the store"
+    )
+    v.add_argument("--since", type=_when, default="7d", help="with --levels: 2h, 1d, 7d (the default)")
     v.set_defaults(fn=cmd_verify)
     t = sub.add_parser(
         "tvcheck", help="read the TV over its LAN API (LG webOS once paired; Samsung Tizen without pairing)"
@@ -3086,6 +3091,9 @@ def cmd_uplink(a, s, prof) -> int:
     print(clean(uplink.title(days[0])))
     table([uplink.table_row(d["day"], d, today=i == 0) for i, d in enumerate(days)], uplink.TABLE_HEADERS)
     print(uplink.LEGEND)
+    for d in days:  # (decision 114) each silence of the router that began on the day, in words
+        for silence in d["silences"]:
+            print(f"{d['day']}: {uplink.silence_text(*silence)}")
     return 0
 
 
@@ -4311,6 +4319,10 @@ def cmd_profile(a, s, prof) -> int:
 def cmd_verify(a, s, prof) -> int:
     from tvgw import verify
 
+    if a.levels:  # (decision 114) reads the store, runs no check and changes nothing
+        for line in verify.levels_report(_ro(s), a.since, time.time()):
+            print(line)
+        return 0
     return verify.main(s, prof, record_to_store=a.record, as_json=a.json)
 
 

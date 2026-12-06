@@ -8,6 +8,9 @@ file cannot be read. The first line says whether the protection held at the last
 old that check is, the third what to do; then one line for each mechanism that counts and refuses nothing,
 since when and when its two weeks end or what they counted, under up to two headings (what no wall is built
 for, then what has one: design decision 112), and none when nothing counts or the file is not there.
+(decision 114) A note the last recorded run left in `notes.txt` beside the status takes the third line's
+place: a router that has stopped answering the gateway, or has given it no address, is said in plain words,
+with what to do.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -23,7 +26,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple
 
-from tvgw import counting, verify
+from tvgw import counting, uplink, verify
 
 STALE = 30 * 60  # tvgw-verify.timer runs every 10 minutes: three missed runs are a stopped check
 ACT_CHECKS = frozenset({"tv_paths"})  # failed checks whose fix is on the TV, not on the gateway
@@ -31,6 +34,7 @@ FINE = "Nothing needs your attention."
 DOCTOR = "Run: sudo tvgw doctor"
 ACT = "On the TV: switch Wi-Fi and Wi-Fi Direct off and forget every saved network."
 FINE_EXIT, DOCTOR_EXIT, ACT_EXIT = 0, 1, 2
+OWN_CHECKS_PASS = "The gateway's own checks pass."  # (decision 114) said only when no check failed
 
 
 class Verdict(NamedTuple):
@@ -141,10 +145,46 @@ def _file_age(path: str, now: float) -> float | None:
         return None
 
 
+def read_notes(path: str, now: float) -> dict[str, float]:
+    """(decision 114) The notes a recorded run left (verify.write_notes): `<key> <epoch>` a line. None from a
+    file that is missing, cannot be read or is older than STALE; a line that is not one is skipped."""
+    age, text = _file_age(path, now), read_status(path)
+    if age is None or age > STALE or not text:
+        return {}
+    notes = {}
+    for line in text.splitlines():
+        key, _, t = line.partition(" ")
+        try:
+            notes[key] = float(int(t))
+        except ValueError:
+            continue
+    return notes
+
+
+# (decision 114) the notes this version reads, each with its silence's cause, the first that holds alone said:
+# with no address there is no route to ask the router by, so that note is the one that says what is wrong
+NOTES = {"uplink_no_address": "no address", "uplink_router": "silent"}
+
+
+def router_lines(since: float, now: float, failed: bool, why: str = "silent") -> list[str]:
+    """(decision 114) What takes the third line's place while the home router does not answer the gateway or
+    has given it no address."""
+    said = [uplink.SINCE[why].format(_when(since, now))]
+    return [*said, *([] if failed else [OWN_CHECKS_PASS]), uplink.RESTART_ROUTER]
+
+
 def main(path: str | None = None, now: float | None = None, out: Callable[[str], None] = print) -> int:
     path = path or verify.STATUS
     now = time.time() if now is None else now
-    shown, code = lines(read_status(path), now)
+    text = read_status(path)
+    shown, code = lines(text, now)
+    # (decision 114) a key this version does not know is not read
+    notes = read_notes(os.path.join(os.path.dirname(path), verify.NOTES), now)
+    held = next(((notes[key], why) for key, why in NOTES.items() if key in notes), None)
+    got = parse(text or "")
+    if held is not None and got is not None:
+        said = router_lines(held[0], now, got.word == "fail", held[1])
+        shown, code = [*shown[:2], *said], max(code, DOCTOR_EXIT)
     # (counting) what counts and refuses nothing, from the file verify --record leaves beside the status
     beside = counting.file_beside(path)
     shown += counting.status_lines(read_status(beside), now, _file_age(beside, now))
