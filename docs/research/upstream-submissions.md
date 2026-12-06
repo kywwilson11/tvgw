@@ -90,7 +90,7 @@ Not in the list or its regexes on 2026-11-01:
 | `lgchhomeapp.lgtvcommon.com` | LG Channels home app | LG Channels' home screen |
 | `netflixvoice.lgtvcommon.com` | LG speech service for Netflix voice search | voice search |
 | `itsmy.tv` | LG Channels promo thumbnails over plain HTTP, from the 2026-10-25 capture | the thumbnails themselves |
-| `www.ueiwsp.com`, `quicksetcloud.com` | Universal Electronics QuickSet device fingerprinting, polled about every 45 seconds | automatic setup of other devices and remotes ([design decision 16](../design-decisions.md#16-quickset-and-hue-stay-blocked-with-the-cost-written-down)) |
+| `www.ueiwsp.com`, `quicksetcloud.com` | Universal Electronics QuickSet device fingerprinting, polled about every 45 seconds | automatic setup of other devices and remotes ([design decision 16](../history/design-decisions-1-95.md#16-quickset-and-hue-stay-blocked-with-the-cost-written-down)) |
 
 ### Additions for the preinstalled apps
 
@@ -117,9 +117,9 @@ Found while building the Samsung profile, not on hardware, and offered as a note
 ## Not proposed
 
 - **Must-allow hosts as allowlist requests.** HaGeZi's LG list blocks none of them, and Perflyst already exempts the clock host.
-- **The GFTS file service.** It carries app packages and the ACR configuration under the same host names, so only a URL filter can split it ([design decision 8](../design-decisions.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block)); a DNS list cannot express that.
+- **The GFTS file service.** It carries app packages and the ACR configuration under the same host names, so only a URL filter can split it ([design decision 8](../history/design-decisions-1-95.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block)); a DNS list cannot express that.
 - **Rules the rules file marks unverified,** and the owner's choices that are not tracking: ThinQ (`lgtviot.com`, `lgthinq.com`), the voice back-ends, Philips Hue discovery, and the thumbnails of other services.
 
 ## Licensing
 
-A submission is host names and this project's own description of them. Nothing from HaGeZi's GPL-3.0 lists, Perflyst's list or the PoPETs 2027 list (CC BY-NC-ND 4.0) is copied back into tvgw, which is MIT; the profiles cite them and subscribe to the first two ([design decision 32](../design-decisions.md#32-a-vendor-profile-without-hardware-is-dns-only-cited-and-subscribed)).
+A submission is host names and this project's own description of them. Nothing from HaGeZi's GPL-3.0 lists, Perflyst's list or the PoPETs 2027 list (CC BY-NC-ND 4.0) is copied back into tvgw, which is MIT; the profiles cite them and subscribe to the first two ([design decision 32](../history/design-decisions-1-95.md#32-a-vendor-profile-without-hardware-is-dns-only-cited-and-subscribed)).

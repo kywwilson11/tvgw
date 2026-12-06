@@ -23,7 +23,7 @@ make hardware PI=<ssh-host>
 
 A push to `main` deploys nothing: no job of any workflow runs on a gateway ([how a change reaches the gateway](../../deploy/README.md#how-a-change-reaches-the-gateway)). `make deploy` does not wait for the quiet window: before you deploy a change to how the gateway treats the TV, ask the gateway with `sudo tvgw tv quiet --wait 0` and choose the moment ([the quiet window](../../deploy/README.md#the-quiet-window)). During a deploy AdGuard Home restarts only when its config changed, and the firewall is re-applied in place rather than restarted: the counters reset, and the stop path's blackout is avoided.
 
-`tvgw adguard apply` run by itself uses the profile inside the installed package, not the files in `/opt/tvgw/src` ([design decision 6](../design-decisions.md#6-adguard-home-is-configured-as-code)). Change policy by deploying; editing the copy on the gateway changes nothing.
+`tvgw adguard apply` run by itself uses the profile inside the installed package, not the files in `/opt/tvgw/src` ([design decision 6](../history/design-decisions-1-95.md#6-adguard-home-is-configured-as-code)). Change policy by deploying; editing the copy on the gateway changes nothing.
 
 ## Rolling back the code
 
@@ -33,7 +33,7 @@ On your workstation:
 2. Run `make deploy PI=<ssh-host>`. `sync-install.sh` replaces the tree on the gateway with `rsync --delete`, and the installer reinstalls the package, scripts and units and re-applies AdGuard from the older profile.
 3. Finish with steps 3 to 5 of [deploying](#deploying).
 
-Rolling back to a commit from before the `ct_events` chain (2026-11-01) takes two more commands on the gateway, since the older installer and `tvgw-apply` leave the conntrack events switch at `0` with no rule to mark the TV, and the flow log would record nothing ([design decision 43](../design-decisions.md#43-the-flow-log-hears-the-tv-alone-and-the-gates-day-starts-at-each-answer)):
+Rolling back to a commit from before the `ct_events` chain (2026-11-01) takes two more commands on the gateway, since the older installer and `tvgw-apply` leave the conntrack events switch at `0` with no rule to mark the TV, and the flow log would record nothing ([design decision 43](../history/design-decisions-1-95.md#43-the-flow-log-hears-the-tv-alone-and-the-gates-day-starts-at-each-answer)):
 
 ```sh
 sudo rm /etc/sysctl.d/60-tvgw.conf

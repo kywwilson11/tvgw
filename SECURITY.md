@@ -33,7 +33,7 @@ tvgw is maintained by one person, so there is no fixed response time.
 
 ## Out of scope
 
-- The TV's own firmware, its radios and its apps. tvgw neither roots nor changes the TV ([design decision 4](docs/design-decisions.md#4-no-rooting-of-the-tv)); a flaw in webOS goes to LG.
+- The TV's own firmware, its radios and its apps. tvgw neither roots nor changes the TV ([design decision 4](docs/history/design-decisions-1-95.md#4-no-rooting-of-the-tv)); a flaw in webOS goes to LG.
 - Traffic the owner chooses to allow: the must-allow hosts, the expected categories, and anything the owner unblocks.
 - What tvgw states it does not do: it does not decrypt TLS, hide the home's public address, or remove ads stitched into a video stream ([what it cannot stop](docs/what-it-stops.md#what-it-cannot-stop)).
 - Flaws in AdGuard Home, nginx, dnsmasq, the kernel or the gateway's other services, which go to their own projects. How tvgw configures or confines them is in scope.

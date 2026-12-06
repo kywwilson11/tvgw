@@ -10,11 +10,11 @@ ACR is screen fingerprinting: the TV reports what is on its screen to an ad comp
 
 ### acr_uploader
 
-The brief's ACR test (`queries.acr_uploader` in `src/tvgw/queries.py`). It groups the TV's flows into cells, the registrable domain of the TLS name (or the server's /24 when no hello named it) and the server port, and flags a cell outside the expected categories that uploads as LG's ACR client does: in a day at least 1 MB of payload up at 4 times the payload down over 24 connections (`ACR_DAILY`), or in a clock hour 500 KB, 4 times and 5 connections (`ACR_HOURLY`). Each hit is an `ACR-shaped upload` red line. See [design decision 45](../design-decisions.md#45-the-acr-red-line-is-an-upload-test-and-a-port-wall).
+The brief's ACR test (`queries.acr_uploader` in `src/tvgw/queries.py`). It groups the TV's flows into cells, the registrable domain of the TLS name (or the server's /24 when no hello named it) and the server port, and flags a cell outside the expected categories that uploads as LG's ACR client does: in a day at least 1 MB of payload up at 4 times the payload down over 24 connections (`ACR_DAILY`), or in a clock hour 500 KB, 4 times and 5 connections (`ACR_HOURLY`). Each hit is an `ACR-shaped upload` red line. See [design decision 45](../history/design-decisions-1-95.md#45-the-acr-red-line-is-an-upload-test-and-a-port-wall).
 
 ### adtech port wall
 
-The firewall rule that resets the TV's TCP connections to the ports LG's ad tech used in a published 2026 lab trace of a newer LG: 4001, 4431, 4445, 4447, 8180 and 8883. With `ADTECH_PORT_WALL=yes`, the default, and `PROFILE=lg-webos`, it sits in `tv_out` before the odd-port rules, counts as `LG adtech port` and logs a sample with the `tvgw-adport:` prefix into the `adport` table; the counter's rise is the `ACR port attempts` red line. `no`, or any other profile, leaves the ports to the odd-port rules. See design decisions [45](../design-decisions.md#45-the-acr-red-line-is-an-upload-test-and-a-port-wall) and [62](../design-decisions.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists).
+The firewall rule that resets the TV's TCP connections to the ports LG's ad tech used in a published 2026 lab trace of a newer LG: 4001, 4431, 4445, 4447, 8180 and 8883. With `ADTECH_PORT_WALL=yes`, the default, and `PROFILE=lg-webos`, it sits in `tv_out` before the odd-port rules, counts as `LG adtech port` and logs a sample with the `tvgw-adport:` prefix into the `adport` table; the counter's rise is the `ACR port attempts` red line. `no`, or any other profile, leaves the ports to the odd-port rules. See design decisions [45](../history/design-decisions-1-95.md#45-the-acr-red-line-is-an-upload-test-and-a-port-wall) and [62](../history/design-decisions-1-95.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists).
 
 ### analyst
 
@@ -22,7 +22,7 @@ The firewall rule that resets the TV's TCP connections to the ports LG's ad tech
 
 ### armed canary
 
-A [canary](#canary) waiting for someone to watch: a block applied while the TV is not awake with a streaming app in front, as at the 03:50 analyst run, is recorded with its canary `armed`, and the hourly check runs the 10-minute watch at the first reading that shows the TV so, one watch per run. A watch the process does not finish stays armed for the next check. See [design decision 41](../design-decisions.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
+A [canary](#canary) waiting for someone to watch: a block applied while the TV is not awake with a streaming app in front, as at the 03:50 analyst run, is recorded with its canary `armed`, and the hourly check runs the 10-minute watch at the first reading that shows the TV so, one watch per run. A watch the process does not finish stays armed for the next check. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
 
 ### auto.rules
 
@@ -30,7 +30,7 @@ The machine's rules file: the file the `AUTO_RULES` setting names, which only th
 
 ### autonomous block
 
-A block rule the gateway applies on its own with `ANALYST_APPLY=auto`, under [design decision 20](../design-decisions.md#20-the-gateway-blocks-on-its-own-under-three-watches): a block that passes the code's gates and a second model is applied, watched live for 10 minutes by the [canary](#canary), and kept on [probation](#probation) for at least a day, one rule at a time. The machine can only add blocks, and each one stays on probation until the hourly judge passes it, or untested when the TV was hardly watched. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+A block rule the gateway applies on its own with `ANALYST_APPLY=auto`, under [design decision 20](../history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches): a block that passes the code's gates and a second model is applied, watched live for 10 minutes by the [canary](#canary), and kept on [probation](#probation) for at least a day, one rule at a time. The machine can only add blocks, and each one stays on probation until the hourly judge passes it, or untested when the TV was hardly watched. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
 
 ## B
 
@@ -50,7 +50,7 @@ The nftables set of addresses the owner blocks by hand, loaded from `block4.txt`
 
 ### canary
 
-The live 10-minute watch of an autonomous block while the TV is on with an app in front. It reads the bytes the gateway sends the TV and the foreground app, and takes the rule out again when the downloads collapse or the app gives way to the launcher. A block applied with nobody watching arms the canary, and the hourly judge runs the watch the first time it finds the TV so ([design decision 41](../design-decisions.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided)). See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+The live 10-minute watch of an autonomous block while the TV is on with an app in front. It reads the bytes the gateway sends the TV and the foreground app, and takes the rule out again when the downloads collapse or the app gives way to the launcher. A block applied with nobody watching arms the canary, and the hourly judge runs the watch the first time it finds the TV so ([design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided)). See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
 
 ### capture filter
 
@@ -74,11 +74,11 @@ A name the TV must look up to set its clock, because webOS has no battery clock 
 
 ### co-tenant
 
-(guard) A unit of other software on the gateway that never talks to the TV, such as Samba, xrdp, shairport-sync, avahi, sshd or JupyterHub, named in `CO_TENANT_UNITS`. Each installed one gets the drop-in `10-tvgw-not-from-tv.conf` with `IPAddressDeny=TV_NET` and `IPAddressAllow=GW_IP/32`, a cgroup filter that keeps the TV subnet off it with every nftables table gone. dnsmasq, nginx, AdGuard Home and tvgw's own units are refused, since they serve the TV. See [design decision 42](../design-decisions.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).
+(guard) A unit of other software on the gateway that never talks to the TV, such as Samba, xrdp, shairport-sync, avahi, sshd or JupyterHub, named in `CO_TENANT_UNITS`. Each installed one gets the drop-in `10-tvgw-not-from-tv.conf` with `IPAddressDeny=TV_NET` and `IPAddressAllow=GW_IP/32`, a cgroup filter that keeps the TV subnet off it with every nftables table gone. dnsmasq, nginx, AdGuard Home and tvgw's own units are refused, since they serve the TV. See [design decision 42](../history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).
 
 ### conntrack event mark
 
-(events) What the `ct_events` chain of `inet tvgw` gives each new connection from the TV subnet: `ct event set destroy`, so conntrack reports it when it ends. `tvgw-apply` sets `nf_conntrack_events=0` once the chain is loaded, so no unmarked connection makes events and `tvgw-flowlog` hears the TV alone. See [design decision 43](../design-decisions.md#43-the-flow-log-hears-the-tv-alone-and-the-gates-day-starts-at-each-answer).
+(events) What the `ct_events` chain of `inet tvgw` gives each new connection from the TV subnet: `ct event set destroy`, so conntrack reports it when it ends. `tvgw-apply` sets `nf_conntrack_events=0` once the chain is loaded, so no unmarked connection makes events and `tvgw-flowlog` hears the TV alone. See [design decision 43](../history/design-decisions-1-95.md#43-the-flow-log-hears-the-tv-alone-and-the-gates-day-starts-at-each-answer).
 
 ### Coverage
 
@@ -92,7 +92,7 @@ The line near the top of the brief that says, per source, how many rows landed i
 
 ### DNS-gated egress, gate and gate sample
 
-The count-only check of [design decision 18](../design-decisions.md#18-dns-gated-egress-starts-as-a-count-in-its-own-table): `tvgw-dnsgate` adds every IPv4 address the resolver hands the TV to the set `resolved4` in table `inet tvgw_gate`, and the gate counts each new connection to an address the set does not hold. A gate sample is one such connection, logged with the `tvgw-gate:` prefix and stored in the `gate` table; nothing is blocked. See [the firewall](../../deploy/nftables/README.md).
+The count-only check of [design decision 18](../history/design-decisions-1-95.md#18-dns-gated-egress-starts-as-a-count-in-its-own-table): `tvgw-dnsgate` adds every IPv4 address the resolver hands the TV to the set `resolved4` in table `inet tvgw_gate`, and the gate counts each new connection to an address the set does not hold. A gate sample is one such connection, logged with the `tvgw-gate:` prefix and stored in the `gate` table; nothing is blocked. See [the firewall](../../deploy/nftables/README.md).
 
 ### DoH set
 
@@ -106,7 +106,7 @@ Encrypted ClientHello, a TLS extension that hides the server name from the captu
 
 ### evidence grade
 
-The confidence a profile gives a generation or hardware row, one of `observed`, `community`, `spec` or `low`, under [design decision 15](../design-decisions.md#15-blocklist-entries-come-from-evidence-with-grades). The code does not check it; review does. See [the profile format](profile-format.md).
+The confidence a profile gives a generation or hardware row, one of `observed`, `community`, `spec` or `low`, under [design decision 15](../history/design-decisions-1-95.md#15-blocklist-entries-come-from-evidence-with-grades). The code does not check it; review does. See [the profile format](profile-format.md).
 
 ### evidence pack
 
@@ -124,11 +124,11 @@ The profile's categories that are the TV doing its job (`expected_categories`). 
 
 ### fail-closed
 
-How the firewall fails: a rule set that does not load, or a stopped `tvgw.service`, leaves the TV with no route out rather than an unfiltered one, under [design decision 5](../design-decisions.md#5-fail-closed). See [the firewall](../../deploy/nftables/README.md).
+How the firewall fails: a rule set that does not load, or a stopped `tvgw.service`, leaves the TV with no route out rather than an unfiltered one, under [design decision 5](../history/design-decisions-1-95.md#5-fail-closed). See [the firewall](../../deploy/nftables/README.md).
 
 ### Firewall held
 
-The brief's line of packets each counted firewall rule stopped in the window, summed from the counter snapshots that `tvgw verify --record` stores, under [design decision 13](../design-decisions.md#13-counters-not-logs-prove-the-firewall-held). See [the brief's sections](brief-sections.md#sections).
+The brief's line of packets each counted firewall rule stopped in the window, summed from the counter snapshots that `tvgw verify --record` stores, under [design decision 13](../history/design-decisions-1-95.md#13-counters-not-logs-prove-the-firewall-held). See [the brief's sections](brief-sections.md#sections).
 
 ### flow
 
@@ -146,15 +146,15 @@ The computer running tvgw; the reference gateway is the owner's Raspberry Pi 5, 
 
 ### general profile
 
-The bundled profile `generic-tv`, for a TV no vendor profile is assigned to on evidence or by its owner's answer. It blocks only what two shared lists block, has no must-allow hosts, URL filter or LAN-API reader, gets no LG port wall and raises no clock red line. The settings template names it. See [the general profile](../../src/tvgw/profiles/README.md#the-general-profile) and [design decision 62](../design-decisions.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists).
+The bundled profile `generic-tv`, for a TV no vendor profile is assigned to on evidence or by its owner's answer. It blocks only what two shared lists block, has no must-allow hosts, URL filter or LAN-API reader, gets no LG port wall and raises no clock red line. The settings template names it. See [the general profile](../../src/tvgw/profiles/README.md#the-general-profile) and [design decision 62](../history/design-decisions-1-95.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists).
 
 ### GFTS
 
-LG's plain-HTTP file service, whose hosts carry app packages and icons as well as the ACR config file and other side channels. tvgw splits it with the URL filter instead of blocking it, under [design decision 8](../design-decisions.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block). See [the URL filter](../../deploy/nginx/README.md).
+LG's plain-HTTP file service, whose hosts carry app packages and icons as well as the ACR config file and other side channels. tvgw splits it with the URL filter instead of blocking it, under [design decision 8](../history/design-decisions-1-95.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block). See [the URL filter](../../deploy/nginx/README.md).
 
 ### guard
 
-(guard) The nftables table `inet tvgw_guard`, which `tvgw-guard.service` loads at boot from `/etc/tvgw/guard.nft`, before the TV port comes up, and never unloads: the unit has no stop path and refuses a manual stop. Its input, forward and output chains run after `inet tvgw`'s and can only narrow what it allows, so the gateway stays closed to the TV, but for DHCP, DNS, nginx and pings, whether or not `inet tvgw` is loaded. See [the guard](../../deploy/nftables/README.md#the-guard) and [design decision 42](../design-decisions.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).
+(guard) The nftables table `inet tvgw_guard`, which `tvgw-guard.service` loads at boot from `/etc/tvgw/guard.nft`, before the TV port comes up, and never unloads: the unit has no stop path and refuses a manual stop. Its input, forward and output chains run after `inet tvgw`'s and can only narrow what it allows, so the gateway stays closed to the TV, but for DHCP, DNS, nginx and pings, whether or not `inet tvgw` is loaded. See [the guard](../../deploy/nftables/README.md#the-guard) and [design decision 42](../history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).
 
 ### gap (app in front)
 
@@ -228,7 +228,7 @@ The profile's own check (`Profile.lint` in `src/tvgw/profile.py`), which refuses
 
 ### local.rules
 
-The owner's site rules: the file the `LOCAL_RULES` setting names, `/etc/tvgw/local.rules` by default, which only `tvgw allow`, `tvgw block`, `tvgw unallow` and `tvgw unblock` write and which `tvgw adguard apply` puts after the profile's rules and before the machine's, under the same lint. It does not exist until the first of those commands. See [your own rules](../use/blocking.md#your-own-rules) and [design decision 59](../design-decisions.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint).
+The owner's site rules: the file the `LOCAL_RULES` setting names, `/etc/tvgw/local.rules` by default, which only `tvgw allow`, `tvgw block`, `tvgw unallow` and `tvgw unblock` write and which `tvgw adguard apply` puts after the profile's rules and before the machine's, under the same lint. It does not exist until the first of those commands. See [your own rules](../use/blocking.md#your-own-rules) and [design decision 59](../history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint).
 
 ### live reading
 
@@ -242,17 +242,17 @@ A block rule in the machine's rules file, put there by the gateway itself and re
 
 ### must-allow
 
-A host in the profile's `[must_allow]` table, which the TV needs to work. Each one becomes a generated `@@||host^$important` exception that outranks any list's block, under [design decision 7](../design-decisions.md#7-must-allow-exceptions-are-generated-from-the-toml). See [the profile format](profile-format.md).
+A host in the profile's `[must_allow]` table, which the TV needs to work. Each one becomes a generated `@@||host^$important` exception that outranks any list's block, under [design decision 7](../history/design-decisions-1-95.md#7-must-allow-exceptions-are-generated-from-the-toml). See [the profile format](profile-format.md).
 
 ## N
 
 ### name-bound
 
-(namebound) A TLS connection whose hello names something the filter answered with that connection's address in the day before it: the question or any name of the answer's CNAME chain. The brief's server names section puts every other TLS connection in a class of its own: an address answered only for other names (a server shared by many names), an address never answered, no name, ECH, or not assessed. Counted, never refused. See [design decision 70](../design-decisions.md#70-each-tls-connection-is-checked-against-the-names-the-filter-answered-with-its-address-a-report-from-the-store-a-live-count-from-copies-and-nothing-refused) and [the brief's sections](brief-sections.md#server-names-against-the-filters-answers).
+(namebound) A TLS connection whose hello names something the filter answered with that connection's address in the day before it: the question or any name of the answer's CNAME chain. The brief's server names section puts every other TLS connection in a class of its own: an address answered only for other names (a server shared by many names), an address never answered, no name, ECH, or not assessed. Counted, never refused. See [design decision 70](../history/design-decisions-1-95.md#70-each-tls-connection-is-checked-against-the-names-the-filter-answered-with-its-address-a-report-from-the-store-a-live-count-from-copies-and-nothing-refused) and [the brief's sections](brief-sections.md#server-names-against-the-filters-answers).
 
 ### NODATA
 
-(autonomy) The hourly judge's answer when a trial has ended with fewer than two TV hours with demand in it: not a verdict. The trial runs a day longer, up to 14 days after the block (`TRIAL_CEILING` in `src/tvgw/autoblock.py`), and a rule still without the hours there ends [untested](#untested). Judge v2 answers NODATA the same way for clean hours. See [design decision 41](../design-decisions.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
+(autonomy) The hourly judge's answer when a trial has ended with fewer than two TV hours with demand in it: not a verdict. The trial runs a day longer, up to 14 days after the block (`TRIAL_CEILING` in `src/tvgw/autoblock.py`), and a rule still without the hours there ends [untested](#untested). Judge v2 answers NODATA the same way for clean hours. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
 
 ### NOT ASSESSED
 
@@ -260,7 +260,7 @@ The Coverage word for a source that was not read recently or whose input was mis
 
 ### novelty and quiet day
 
-Novelty is the list of reasons a window deserves a request to the model, such as names first seen, red lines or blocked names still reached (`novelty()` in `src/tvgw/analyst.py`). A window with none is a quiet day: the analyst writes a one-line file and sends nothing. A routine name, first seen under a domain the store knew, in an expected category, allowed and carrying content, is no reason for the daily pass ([when no request is made](../how-it-works/analyst-and-autonomy.md#when-no-request-is-made)). A quiet verdict is the `judgments` row a pass leaves for a name it looked at and proposed nothing about; it keeps the daily pass from asking about the same name for a week, and the weekly review ignores it. A name that reads like an instruction gets a held verdict instead, which keeps the daily pass quiet only while the name's evidence is unchanged ([design decision 22](../design-decisions.md#22-a-pass-that-proposes-nothing-is-remembered)). See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+Novelty is the list of reasons a window deserves a request to the model, such as names first seen, red lines or blocked names still reached (`novelty()` in `src/tvgw/analyst.py`). A window with none is a quiet day: the analyst writes a one-line file and sends nothing. A routine name, first seen under a domain the store knew, in an expected category, allowed and carrying content, is no reason for the daily pass ([when no request is made](../how-it-works/analyst-and-autonomy.md#when-no-request-is-made)). A quiet verdict is the `judgments` row a pass leaves for a name it looked at and proposed nothing about; it keeps the daily pass from asking about the same name for a week, and the weekly review ignores it. A name that reads like an instruction gets a held verdict instead, which keeps the daily pass quiet only while the name's evidence is unchanged ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)). See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
 
 ## O
 
@@ -310,13 +310,13 @@ One item of the analyst's answer: a `block`, `allow`, `unblock`, `watch` or `que
 
 ### queued
 
-(autonomy) The state of a block that cleared the code's gates while another rule was on trial, or while older blocks waited: it waits in the `auto_queue` table. When its turn comes, at an analyst run, the vetting and the gates run again on the evidence read up to then before the second model is asked; a block that waits over 14 days is dropped. The brief and `tvgw autoblock list` show it as `queued`. See [design decision 41](../design-decisions.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
+(autonomy) The state of a block that cleared the code's gates while another rule was on trial, or while older blocks waited: it waits in the `auto_queue` table. When its turn comes, at an analyst run, the vetting and the gates run again on the evidence read up to then before the second model is asked; a block that waits over 14 days is dropped. The brief and `tvgw autoblock list` show it as `queued`. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
 
 ## R
 
 ### red line
 
-A sentence at the top of the brief that must never be true, such as a must-allow name blocked or the firewall watchdog not running, under [design decision 14](../design-decisions.md#14-red-lines-are-the-alarm-model). See [the red lines](../use/daily-brief.md#red-lines).
+A sentence at the top of the brief that must never be true, such as a must-allow name blocked or the firewall watchdog not running, under [design decision 14](../history/design-decisions-1-95.md#14-red-lines-are-the-alarm-model). See [the red lines](../use/daily-brief.md#red-lines).
 
 ### refused stamp
 
@@ -362,7 +362,7 @@ The SQLite file that holds everything tvgw records. The report commands open it 
 
 ### STRICT_PORTS
 
-The setting that turns odd-port counting into rejection, which stays off until two clean weeks of briefs under [design decision 17](../design-decisions.md#17-strict_ports-stays-off-until-two-clean-weeks). See [STRICT_PORTS](../use/blocking.md#strict_ports).
+The setting that turns odd-port counting into rejection, which stays off until two clean weeks of briefs under [design decision 17](../history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks). See [STRICT_PORTS](../use/blocking.md#strict_ports).
 
 ### session (app in front)
 
@@ -388,7 +388,7 @@ The setting that turns odd-port counting into rejection, which stays off until t
 
 ### three watches
 
-What judges an autonomous block once it is applied, in the title of [design decision 20](../design-decisions.md#20-the-gateway-blocks-on-its-own-under-three-watches): the live [canary](#canary) for the first 10 minutes, the [hourly judge](#hourly-judge) for the [probation](#probation), and the owner's `sudo tvgw undo` at any time. See [taking a rule out](../use/analyst.md#taking-a-rule-out).
+What judges an autonomous block once it is applied, in the title of [design decision 20](../history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches): the live [canary](#canary) for the first 10 minutes, the [hourly judge](#hourly-judge) for the [probation](#probation), and the owner's `sudo tvgw undo` at any time. See [taking a rule out](../use/analyst.md#taking-a-rule-out).
 
 ### traffic shape
 
@@ -414,7 +414,7 @@ The brief's category for flows that no TLS hello named, often only until the nex
 
 ### untested
 
-(autonomy) The verdict of a machine rule whose trial reached 14 days without two TV hours with demand, or whose three days before the block held nothing to compare with. The rule stays in place, is judged for harm every hour, never passes on its own, and is listed in the brief every day as `on probation, untested` until the owner keeps it, adopts it into the profile or undoes it. See [design decision 41](../design-decisions.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
+(autonomy) The verdict of a machine rule whose trial reached 14 days without two TV hours with demand, or whose three days before the block held nothing to compare with. The rule stays in place, is judged for harm every hour, never passes on its own, and is listed in the brief every day as `on probation, untested` until the owner keeps it, adopts it into the profile or undoes it. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
 
 ### upload budget
 
@@ -422,7 +422,7 @@ The brief's category for flows that no TLS hello named, often only until the nex
 
 ### uplink
 
-The way the TV's traffic leaves the gateway, set by `UPLINK`. `direct` sends it through `WAN_IF` to the home router, and `vpn` sends it into the tunnel `VPN_IF` names or finds (`tun0` or `wgpia0`) and drops it while the tunnel is down; the gateway uses `direct` under [design decision 1](../design-decisions.md#1-the-tv-uses-the-direct-uplink-not-the-vpn). See [the settings file](settings.md).
+The way the TV's traffic leaves the gateway, set by `UPLINK`. `direct` sends it through `WAN_IF` to the home router, and `vpn` sends it into the tunnel `VPN_IF` names or finds (`tun0` or `wgpia0`) and drops it while the tunnel is down; the gateway uses `direct` under [design decision 1](../history/design-decisions-1-95.md#1-the-tv-uses-the-direct-uplink-not-the-vpn). See [the settings file](settings.md).
 
 ### URL filter
 
@@ -444,10 +444,10 @@ A copy of the gateway built from Linux network namespaces, with a namespace TV a
 
 ### VPN_IF
 
-(events) The setting that names the VPN client's tunnel. `auto`, the default, takes `tun0` (PIA's OpenVPN interface) if it exists when `tvgw-apply` runs, else `wgpia0` (its WireGuard one); `none` says the gateway runs no VPN client, so the leak counters count nothing, the leak red line is off and `UPLINK=vpn` is refused; any other value is the tunnel's interface name. The input chain drops new connections from `tun0` and `wgpia0` whatever it says. See [the settings file](settings.md) and [design decision 44](../design-decisions.md#44-the-tunnel-is-a-setting-and-the-pis-own-leaks-are-counted).
+(events) The setting that names the VPN client's tunnel. `auto`, the default, takes `tun0` (PIA's OpenVPN interface) if it exists when `tvgw-apply` runs, else `wgpia0` (its WireGuard one); `none` says the gateway runs no VPN client, so the leak counters count nothing, the leak red line is off and `UPLINK=vpn` is refused; any other value is the tunnel's interface name. The input chain drops new connections from `tun0` and `wgpia0` whatever it says. See [the settings file](settings.md) and [design decision 44](../history/design-decisions-1-95.md#44-the-tunnel-is-a-setting-and-the-pis-own-leaks-are-counted).
 
 ## W
 
 ### watermark
 
-The entry `hosts_wm` in the `meta` table, which holds, per source table, the highest row id already counted into `hosts` and that row's time, so that a late row is counted once, under [design decision 11](../design-decisions.md#11-row-id-watermarks-for-the-hosts-counters). See [the tables](data-model.md#tables).
+The entry `hosts_wm` in the `meta` table, which holds, per source table, the highest row id already counted into `hosts` and that row's time, so that a late row is counted once, under [design decision 11](../history/design-decisions-1-95.md#11-row-id-watermarks-for-the-hosts-counters). See [the tables](data-model.md#tables).

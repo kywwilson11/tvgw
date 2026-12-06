@@ -204,7 +204,7 @@ The feeder always sends the same timeout and no expiration, so neither branch ru
 
 - An address the TV looks up every day expires exactly 24 hours after its *first* lookup, however recently it was looked up again.
 - The TV's next connection to it in the minutes after that is counted by the gate as "an address DNS never returned".
-- [Design decision 22](../../design-decisions.md#22-a-pass-that-proposes-nothing-is-remembered) names "the gate's day-long memory running out" as one of two causes of the gate's noise. This is that cause, and it is avoidable.
+- [Design decision 22](../../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered) names "the gate's day-long memory running out" as one of two causes of the gate's noise. This is that cause, and it is avoidable.
 
 **The fix** is one word in `dnsgate.batch`:
 
@@ -257,7 +257,7 @@ A flowtable (`flowtable ft { hook ingress priority 0; devices = { eth0, wlan0 };
 - **ct helpers.** None are needed: the TV uses TCP 80 and 443, DNS, and pings. The `nf_conntrack_helper` automatic-assignment sysctl no longer exists in 6.18; it is absent from [nf_conntrack-sysctl.rst](https://raw.githubusercontent.com/torvalds/linux/v6.18/Documentation/networking/nf_conntrack-sysctl.rst). A helper now runs only where a ruleset assigns one with `ct helper set`. Add nothing, and have `tvgw verify` assert that `nft list ct helpers` is empty in the tvgw tables.
 - **Position-based capture (capture v2): continuations restart the count.** `ct original packets <= 8` counts packets per conntrack entry, and the count can be read "with or without a direction" ([nft(8)](https://www.netfilter.org/projects/nftables/manpage.html)).
   - With `nf_conntrack_tcp_loose` at its default of 1, the kernel picks up established connections mid-stream ([nf_conntrack-sysctl.rst](https://raw.githubusercontent.com/torvalds/linux/v6.18/Documentation/networking/nf_conntrack-sysctl.rst)).
-  - The [decision 21](../../design-decisions.md#21-a-continuation-inherits-its-name) continuations are exactly that: a new entry, starting at packet 1, in the middle of a TLS stream.
+  - The [decision 21](../../history/design-decisions-1-95.md#21-a-continuation-inherits-its-name) continuations are exactly that: a new entry, starting at packet 1, in the middle of a TLS stream.
   - So a first-8-packets rule would capture 8 mid-stream segments of each continuation, which is TLS ciphertext from the TV. That breaks the privacy page's "never encrypted payload" promise.
   - Do not fix this by setting `tcp_loose=0`: continuations would be dropped as invalid, and the connections would die. Remember a fresh SYN in a 5-tuple set instead, `add @fresh4 { ip saddr . ip daddr . th sport . th dport timeout 2m }` on `tcp flags & (syn|ack) == syn`, and capture only tuples in it.
   - Do not use `ct mark` for this: the VPN client already marks packets (the `undo PIA routed-packet tag` rule), and a collision is unverified but plausible.
@@ -554,7 +554,7 @@ net.ipv4.conf.all.send_redirects = 0
 net.ipv4.conf.all.accept_redirects = 0
 ```
 
-- **Leave out `nf_conntrack_tcp_loose = 0`.** It would kill the continuations ([decision 21](../../design-decisions.md#21-a-continuation-inherits-its-name)).
+- **Leave out `nf_conntrack_tcp_loose = 0`.** It would kill the continuations ([decision 21](../../history/design-decisions-1-95.md#21-a-continuation-inherits-its-name)).
 - **Leave out `kernel.panic`.** The watchdog covers it (§F6).
 - **Leave out `net.core.rmem_max`.** It has no effect on a socket set with `SO_RCVBUFFORCE`, and the conntrack bug (§F1) means raising it does nothing for the flow log either.
 

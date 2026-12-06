@@ -20,7 +20,7 @@ The fourth pass ([state-of-the-art-2026-11-05.md](state-of-the-art-2026-11-05.md
 
 ## How a proposal relates to the code
 
-A proposal describes the code as it stood on its date and argues for a change. Each proposal says at its top that it is a proposal and that nothing in it is implemented. Parts of the survey were built later: [design decision 18](../design-decisions.md#18-dns-gated-egress-starts-as-a-count-in-its-own-table) records one, and [the changelog](../../CHANGELOG.md) marks the others "from the R&D survey". For the gateway as built, read the pages under `docs/`, which describe the code now.
+A proposal describes the code as it stood on its date and argues for a change. Each proposal says at its top that it is a proposal and that nothing in it is implemented. Parts of the survey were built later: [design decision 18](../history/design-decisions-1-95.md#18-dns-gated-egress-starts-as-a-count-in-its-own-table) records one, and [the changelog](../../CHANGELOG.md) marks the others "from the R&D survey". For the gateway as built, read the pages under `docs/`, which describe the code now.
 
 ## Changing it
 

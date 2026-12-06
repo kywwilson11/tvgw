@@ -83,7 +83,7 @@ MOVING = frozenset({"move", "merge", "split"})
 
 # the records: a move edits their links and never their text (design decision D9 of the restructure)
 RECORDS = ("CHANGELOG.md", "docs/design-decisions.md", "docs/incidents.md")
-RECORD_FOLDERS = ("docs/research/",)
+RECORD_FOLDERS = ("docs/research/", "docs/history/")
 
 # the old paths that released code prints (v0.2.0's messages and comments, its workflows, its release
 # notes and issue forms, and the settings template copied once into /etc/tvgw/tvgw.conf), each kept as a

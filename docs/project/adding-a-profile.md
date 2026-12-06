@@ -140,13 +140,13 @@ A TV without a battery clock takes its time from a vendor server; on webOS that 
    tvgw sql "select qtype, count(*) from dns group by qtype"
    ```
 
-7. Add a `[url_filter]` only if the vendor serves wanted and unwanted files over plain HTTP from the same host names ([design decision 8](../design-decisions.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block)).
+7. Add a `[url_filter]` only if the vendor serves wanted and unwanted files over plain HTTP from the same host names ([design decision 8](../history/design-decisions-1-95.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block)).
 8. Write the blocks in the `.rules` file, each group under a dated reason ([the rules file](../reference/profile-format.md#the-rules-file)).
 9. Run the lint, write the tests, and work through the [checklist before you deploy](#checklist-before-you-deploy).
 
 ## Let tvgw discover recognize the vendor
 
-`tvgw discover`, which `install.sh` runs on a first install, and `tvgw setup` name the TV's vendor from three tables in src/tvgw/discover.py, and `discover.assign()` gives it a profile only on evidence ([design decision 62](../design-decisions.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists)). Each value is `(vendor, platform, profile name or None)`.
+`tvgw discover`, which `install.sh` runs on a first install, and `tvgw setup` name the TV's vendor from three tables in src/tvgw/discover.py, and `discover.assign()` gives it a profile only on evidence ([design decision 62](../history/design-decisions-1-95.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists)). Each value is `(vendor, platform, profile name or None)`.
 
 - `PORT_SIGNATURES` is keyed by the TCP ports the TV's LAN API listens on. Every port of a signature must accept a connection. The signatures are tried in order and the first full match wins; a partial match is listed as evidence only.
 - `HOSTNAME_HINTS` is keyed by a substring of the host name the TV announced over DHCP, compared in lower case. The first substring found wins.

@@ -58,7 +58,7 @@ The categories keep their file order, and the brief's "By category" table lists 
 
 A table of `host = "reason"`: the names that break the TV when blocked. The reason is for the next reader, and it must be a string, or the load fails naming `must_allow.<host>`.
 
-Each host becomes the exception `@@||host^$important` in AdGuard's custom rules, which also covers its subdomains. The `$important` modifier is what makes the exception hold against any list, whatever the order ([design decision 7](../design-decisions.md#7-must-allow-exceptions-are-generated-from-the-toml)). Never write these in the `.rules` file; an exact copy there is dropped as a duplicate.
+Each host becomes the exception `@@||host^$important` in AdGuard's custom rules, which also covers its subdomains. The `$important` modifier is what makes the exception hold against any list, whatever the order ([design decision 7](../history/design-decisions-1-95.md#7-must-allow-exceptions-are-generated-from-the-toml)). Never write these in the `.rules` file; an exact copy there is dropped as a duplicate.
 
 The must-allow hosts are also read by the lint, by `tvgw verify`, by the brief's red line, by the hardware suite and by the analyst. After an apply, `tvgw adguard apply` waits for the resolver to resolve the first must-allow host, or `example.com` when the list is empty.
 
@@ -72,14 +72,14 @@ The must-allow hosts are also read by the lint, by `tvgw verify`, by the brief's
 
 | Key | Type | Default | Meaning | Refused at load when |
 |---|---|---|---|---|
-| `filters` | list of `{ name = "...", url = "...", sentinel = "...", role = "..." }` | `[]` | Blocklists that `tvgw adguard apply` makes sure exist and are enabled, matched by URL, with the name set. `sentinel` is optional: a name the list blocks and that answers `0.0.0.0` once the list is in force. (pause) `role` is `tracking`, the default, for a list of trackers, which `tvgw pause` switches off for its minutes, or `bypass` for a list that closes a way around the filter (the list of encrypted-DNS servers), which no pause touches ([design decision 79](../design-decisions.md#79-a-pause-lifts-only-the-shared-tracker-lists-for-at-most-an-hour-through-the-plan-ends-on-its-own-two-ways-and-then-names-what-the-lists-were-stopping)). Every bundled profile marks its DoH list `bypass`, and the list is `bypass` whatever its entry says: found by a URL that ends `/doh.txt` or by the sentinel `h4g3z1-doh.web.app`, so an entry written without a `role` does not make it pausable ([design decision 102](../design-decisions.md#102-the-machines-and-the-proposals-lint-is-the-one-tvgw-block-runs-autonomy-needs-a-tv-that-is-watched-and-the-doh-list-is-never-pausable)). | an entry lacks a string `name` or `url`, its `sentinel` is not a lower-case DNS name of two labels or more, its `role` is neither `tracking` nor `bypass`, or it has a key other than these four |
+| `filters` | list of `{ name = "...", url = "...", sentinel = "...", role = "..." }` | `[]` | Blocklists that `tvgw adguard apply` makes sure exist and are enabled, matched by URL, with the name set. `sentinel` is optional: a name the list blocks and that answers `0.0.0.0` once the list is in force. (pause) `role` is `tracking`, the default, for a list of trackers, which `tvgw pause` switches off for its minutes, or `bypass` for a list that closes a way around the filter (the list of encrypted-DNS servers), which no pause touches ([design decision 79](../history/design-decisions-1-95.md#79-a-pause-lifts-only-the-shared-tracker-lists-for-at-most-an-hour-through-the-plan-ends-on-its-own-two-ways-and-then-names-what-the-lists-were-stopping)). Every bundled profile marks its DoH list `bypass`, and the list is `bypass` whatever its entry says: found by a URL that ends `/doh.txt` or by the sentinel `h4g3z1-doh.web.app`, so an entry written without a `role` does not make it pausable ([design decision 102](../design-decisions.md#102-the-machines-and-the-proposals-lint-is-the-one-tvgw-block-runs-autonomy-needs-a-tv-that-is-watched-and-the-doh-list-is-never-pausable)). | an entry lacks a string `name` or `url`, its `sentinel` is not a lower-case DNS name of two labels or more, its `role` is neither `tracking` nor `bypass`, or it has a key other than these four |
 | `strip_qtypes` | list of strings | `[]` | Record types withheld from the TV. | an entry is not in `STRIPPABLE_QTYPES = ("HTTPS", "SVCB")` in src/tvgw/profile.py |
 
 `tvgw adguard apply` leaves lists the profile does not name as they are, and removing a list from `filters` does not disable it in AdGuard.
 
 `tvgw verify`'s `list_sentinels` check looks up one sentinel per list and expects `0.0.0.0` ([what tvgw verify checks](verify-checks.md)). It takes the entry's own `sentinel` first, else the one `SENTINELS` in src/tvgw/verify.py knows for a piece of the URL; a list with neither is not checked.
 
-`strip_qtypes = ["HTTPS", "SVCB"]` generates one rule, `||*^$dnstype=HTTPS|SVCB,client=<TV_IP>`. It is scoped to those types and to the TV's address, so the TV's A lookups and every other client are untouched. HTTPS and SVCB records carry Encrypted ClientHello keys, which would hide every server name from the capture ([design decision 6](../design-decisions.md#6-adguard-home-is-configured-as-code)). The lint treats a `$dnstype` rule as a typed rule, not as a block.
+`strip_qtypes = ["HTTPS", "SVCB"]` generates one rule, `||*^$dnstype=HTTPS|SVCB,client=<TV_IP>`. It is scoped to those types and to the TV's address, so the TV's A lookups and every other client are untouched. HTTPS and SVCB records carry Encrypted ClientHello keys, which would hide every server name from the capture ([design decision 6](../history/design-decisions-1-95.md#6-adguard-home-is-configured-as-code)). The lint treats a `$dnstype` rule as a typed rule, not as a block.
 
 ## `[url_filter]`
 
@@ -162,17 +162,17 @@ Optional. How the TV sets its clock, which decides whether the brief's clock red
 |---|---|---|---|---|
 | `model` | string | none; required with the table | `vendor-https` (from the vendor's own HTTPS reply, as webOS reads LG's SDP reply), `ntp`, `mixed` (both), or `none` (not known). | it is missing or not one of the four (`CLOCK_MODELS` in src/tvgw/profile.py) |
 
-With `model = "none"` the brief raises no clock red line, whatever `clock_hosts` says ([design decision 62](../design-decisions.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists)). The other three models, and a profile without the table, keep the red line `clock_hosts` gives.
+With `model = "none"` the brief raises no clock red line, whatever `clock_hosts` says ([design decision 62](../history/design-decisions-1-95.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists)). The other three models, and a profile without the table, keep the red line `clock_hosts` gives.
 
 ## `[firewall]`
 
-(ports) What the gateway's firewall lets this TV reach beyond the web ([design decision 71](../design-decisions.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall)). Optional; a key it does not know fails the load, since a misspelt `nntp` would read as a table that keeps the port open.
+(ports) What the gateway's firewall lets this TV reach beyond the web ([design decision 71](../history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall)). Optional; a key it does not know fails the load, since a misspelt `nntp` would read as a table that keeps the port open.
 
 | Key | Type | Default | Meaning | Refused at load when |
 |---|---|---|---|---|
 | `ntp` | string | `"any"` | Which clock servers the TV may send NTP (UDP port 123) to: `any`; `resolved`, only an address one of its own lookups returned; `none`, no server. `tvgw-apply` builds it when `CLOCK_PORT=profile`, the default, reading it through `tvgw profile --firewall`; `CLOCK_PORT` in the settings file overrides it for one gateway ([the settings](settings.md)). | it is not one of `NTP_POLICIES` in src/tvgw/profile.py |
 
-A narrowing is held back on a live gateway where it could cut the TV's clock off: `none` while the gateway's NTP count shows the TV used NTP in the last 14 days, or its record cannot be read, `resolved` until decision 71's missing pieces exist. Every bundled profile keeps `any`; `lg-webos` says so outright, where the decision on the reference gateway's evidence will be written. A change to this table changes how the gateway treats the TV, so its commit carries `Deploy-window: tv-off` ([design decision 63](../design-decisions.md#63-behavior-changing-deploys-to-the-reference-wait-for-a-quiet-window-decided-on-the-gateway-nothing-the-gateway-prints-where-others-can-read-it-carries-a-home-identifier-acceptance-that-needs-systemd-runs-in-a-container-tier)).
+A narrowing is held back on a live gateway where it could cut the TV's clock off: `none` while the gateway's NTP count shows the TV used NTP in the last 14 days, or its record cannot be read, `resolved` until decision 71's missing pieces exist. Every bundled profile keeps `any`; `lg-webos` says so outright, where the decision on the reference gateway's evidence will be written. A change to this table changes how the gateway treats the TV, so its commit carries `Deploy-window: tv-off` ([design decision 63](../history/design-decisions-1-95.md#63-behavior-changing-deploys-to-the-reference-wait-for-a-quiet-window-decided-on-the-gateway-nothing-the-gateway-prints-where-others-can-read-it-carries-a-home-identifier-acceptance-that-needs-systemd-runs-in-a-container-tier)).
 
 ## `[support]`
 
@@ -239,7 +239,7 @@ Optional reference rows, one per privacy setting on the TV: what it controls, th
 
 ## Provenance
 
-Every `[[lan_api]]` and `[[privacy_setting]]` row carries these keys, and `from_dict` checks them ([design decision 31](../design-decisions.md#31-reference-records-name-their-evidence-or-their-source)):
+Every `[[lan_api]]` and `[[privacy_setting]]` row carries these keys, and `from_dict` checks them ([design decision 31](../history/design-decisions-1-95.md#31-reference-records-name-their-evidence-or-their-source)):
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -252,7 +252,7 @@ A load fails, naming the key, for a verified row without evidence, an unverified
 
 ## Evidence grades
 
-Every `[[generations]]` and `[[hardware]]` row carries a `confidence` grade ([design decision 15](../design-decisions.md#15-blocklist-entries-come-from-evidence-with-grades)), and every `[[lan_api]]` and `[[privacy_setting]]` row a `grade`. The grades are `GRADES` in src/tvgw/profile.py, strongest first:
+Every `[[generations]]` and `[[hardware]]` row carries a `confidence` grade ([design decision 15](../history/design-decisions-1-95.md#15-blocklist-entries-come-from-evidence-with-grades)), and every `[[lan_api]]` and `[[privacy_setting]]` row a `grade`. The grades are `GRADES` in src/tvgw/profile.py, strongest first:
 
 | Grade | Meaning |
 |---|---|
@@ -266,7 +266,7 @@ For `[[generations]]` and `[[hardware]]` the code does not validate the grade, a
 
 ## Grading evidence
 
-A profile tells the gateway what it may never block and what it must block. A wrong entry either breaks the TV or leaks what the owner meant to stop, so every entry says how it is known. This section is the rubric the bundled profiles are held to ([design decision 31](../design-decisions.md#31-reference-records-name-their-evidence-or-their-source)).
+A profile tells the gateway what it may never block and what it must block. A wrong entry either breaks the TV or leaks what the owner meant to stop, so every entry says how it is known. This section is the rubric the bundled profiles are held to ([design decision 31](../history/design-decisions-1-95.md#31-reference-records-name-their-evidence-or-their-source)).
 
 ### What verified means
 
@@ -295,7 +295,7 @@ Everything else is unverified, and an unverified entry must cite where it came f
 - a `[must_allow]` reason contains the word `unverified` and names its report;
 - a `.rules` group's comment block contains the word `unverified` and at least one URL. `profile.uncited_rules()` lists the rules no URL stands over; the comment block that opens a group cites every rule in it, and a blank line ends the group. For the DNS-only profiles `test_every_vendor_rule_is_cited_and_marked_unverified` in tests/unit/test_vendor_profiles.py requires the list to be empty.
 
-Cite the primary source: the paper, the list's file, the issue. A blocklist with a restrictive licence is cited and subscribed to, never copied into the repository: HaGeZi's lists are GPL-3.0 and the PoPETs 2027 list is CC BY-NC-ND 4.0, while tvgw is MIT ([design decision 32](../design-decisions.md#32-a-vendor-profile-without-hardware-is-dns-only-cited-and-subscribed)).
+Cite the primary source: the paper, the list's file, the issue. A blocklist with a restrictive licence is cited and subscribed to, never copied into the repository: HaGeZi's lists are GPL-3.0 and the PoPETs 2027 list is CC BY-NC-ND 4.0, while tvgw is MIT ([design decision 32](../history/design-decisions-1-95.md#32-a-vendor-profile-without-hardware-is-dns-only-cited-and-subscribed)).
 
 ### How a profile graduates
 
@@ -315,7 +315,7 @@ A DNS-only profile becomes a verified one entry by entry, never all at once:
 - The file must exist beside the TOML. An empty file is the capture-phase profile.
 - A missing or unreadable file fails the load, because a profile loaded without its rules would lint clean and block nothing.
 - One rule per line. Lines that start with `!` are comments. Blank lines and comments are dropped, each line is trimmed, and a repeated line is kept once (`parse_rules` in src/tvgw/profile.py).
-- (listguard) A block written `||name^` or `/regex/`, with no modifier, whose name the profile files under a red-line category is loaded with `$important` (`held_rule`), so a plain exception in a subscribed list cannot lift it ([design decision 68](../design-decisions.md#68-a-lists-plain-exception-no-longer-lifts-the-profiles-red-line-blocks-the-lists-are-scanned-for-lines-that-act-on-the-tvs-rules-each-update-is-previewed-against-the-tvs-lookups-and-a-doh-list-refresh-that-drops-more-than-a-set-share-is-held-back)). The red-line categories (`held_category`) are content recognition, any category whose name starts with `ACR`, and the vendor's own `<vendor> ads`, `<vendor> telemetry` and `<vendor> fingerprint`; `3rd-party ads` is not one. A regex takes the category of the first name, made by filling each `*` of a category pattern with nothing, `0`, `zz`, `zz-` or `us` (`_FILLS`), that it matches (`regex_category`). Do not write `$important` yourself: the categories decide. A rule that already carries a modifier and a hosts-file line (`0.0.0.0 name`) stay as written.
+- (listguard) A block written `||name^` or `/regex/`, with no modifier, whose name the profile files under a red-line category is loaded with `$important` (`held_rule`), so a plain exception in a subscribed list cannot lift it ([design decision 68](../history/design-decisions-1-95.md#68-a-lists-plain-exception-no-longer-lifts-the-profiles-red-line-blocks-the-lists-are-scanned-for-lines-that-act-on-the-tvs-rules-each-update-is-previewed-against-the-tvs-lookups-and-a-doh-list-refresh-that-drops-more-than-a-set-share-is-held-back)). The red-line categories (`held_category`) are content recognition, any category whose name starts with `ACR`, and the vendor's own `<vendor> ads`, `<vendor> telemetry` and `<vendor> fingerprint`; `3rd-party ads` is not one. A regex takes the category of the first name, made by filling each `*` of a category pattern with nothing, `0`, `zz`, `zz-` or `us` (`_FILLS`), that it matches (`regex_category`). Do not write `$important` yourself: the categories decide. A rule that already carries a modifier and a hosts-file line (`0.0.0.0 name`) stay as written.
 
 `Profile.adguard_rules()` builds AdGuard's custom rules in this order:
 
@@ -324,7 +324,7 @@ A DNS-only profile becomes a verified one entry by entry, never all at once:
 3. `||*^$dnstype=<types>,client=<TV_IP>` when `strip_qtypes` is set.
 4. The lines of the `.rules` file, as loaded (red-line blocks with `$important`), less any line equal to a generated rule.
 
-`tvgw adguard apply` then appends the rules the gateway added on its own, from the file `AUTO_RULES` names, after linting each beside the profile ([design decision 20](../design-decisions.md#20-the-gateway-blocks-on-its-own-under-three-watches)). The result replaces AdGuard's `user_rules` whole. Order decides nothing in AdGuard's precedence; the `$important` modifier does.
+`tvgw adguard apply` then appends the rules the gateway added on its own, from the file `AUTO_RULES` names, after linting each beside the profile ([design decision 20](../history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches)). The result replaces AdGuard's `user_rules` whole. Order decides nothing in AdGuard's precedence; the `$important` modifier does.
 
 Write the file the way `lg-webos.rules` is written:
 

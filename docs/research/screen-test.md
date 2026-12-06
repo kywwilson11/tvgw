@@ -1,6 +1,6 @@
 # The screen test: research behind the numbers
 
-This page holds the evidence and the statistics behind the constants in `src/tvgw/screentest.py`, the module for the screen test. It is for a reader of that code, or of [design decision 88](../design-decisions.md#88-the-screen-test-a-random-half-of-fixed-slots-an-exact-rank-test-of-each-destinations-uploads-and-a-first-stage-that-plays-nothing), who wants to know where each number comes from. The lab figures are aggregates from two public studies, read on 2026-11-12; no row of any trace is reproduced here.
+This page holds the evidence and the statistics behind the constants in `src/tvgw/screentest.py`, the module for the screen test. It is for a reader of that code, or of [design decision 88](../history/design-decisions-1-95.md#88-the-screen-test-a-random-half-of-fixed-slots-an-exact-rank-test-of-each-destinations-uploads-and-a-first-stage-that-plays-nothing), who wants to know where each number comes from. The lab figures are aggregates from two public studies, read on 2026-11-12; no row of any trace is reproduced here.
 
 ## Where the constants come from
 

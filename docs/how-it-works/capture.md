@@ -2,7 +2,7 @@
 
 This page owns the packet capture: the hourly dumpcap ring, the two capture modes `CAPTURE_MODE` chooses between, how the ingest tells a finished file from the one being written, how to move between the modes, and what has to be measured on the gateway before the headers mode can become the default. It is for the owner running the gateway and for whoever changes the capture. What the full capture keeps, frame class by frame class, is in [what the capture keeps](privacy-and-retention.md#what-the-capture-keeps); the units' sandboxes are in [the units](../../deploy/systemd/README.md#units).
 
-Capture v2 implements two rows of the October 2026 survey ([state of the art, section 1.2](../research/state-of-the-art-2026-10.md#12-verdicts)): dumpcap in place of tcpdump (ADOPT NOW) and position-based capture (PROTOTYPE), which is its top recommendation 5. The choices are [design decision 38](../design-decisions.md#38-dumpcap-writes-the-hourly-ring) and [design decision 39](../design-decisions.md#39-the-first-packets-of-each-connection-behind-a-switch).
+Capture v2 implements two rows of the October 2026 survey ([state of the art, section 1.2](../research/state-of-the-art-2026-10.md#12-verdicts)): dumpcap in place of tcpdump (ADOPT NOW) and position-based capture (PROTOTYPE), which is its top recommendation 5. The choices are [design decision 38](../history/design-decisions-1-95.md#38-dumpcap-writes-the-hourly-ring) and [design decision 39](../history/design-decisions-1-95.md#39-the-first-packets-of-each-connection-behind-a-switch).
 
 ## The two modes
 

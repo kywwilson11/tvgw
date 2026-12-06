@@ -1,6 +1,6 @@
 # The URL filter and TLS passthrough
 
-This folder holds the two nginx files that filter LG's plain-HTTP file service (GFTS) by URL and hand its HTTPS through by server name, undecrypted. `install.sh` writes both into place on every run when nginx is installed. Why the file service gets a URL filter instead of a DNS block is in [design decision 8](../../docs/design-decisions.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block).
+This folder holds the two nginx files that filter LG's plain-HTTP file service (GFTS) by URL and hand its HTTPS through by server name, undecrypted. `install.sh` writes both into place on every run when nginx is installed. Why the file service gets a URL filter instead of a DNS block is in [design decision 8](../../docs/history/design-decisions-1-95.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block).
 
 ## Files
 
@@ -14,7 +14,7 @@ This folder holds the two nginx files that filter LG's plain-HTTP file service (
 
 ## The sandbox
 
-nginx's workers parse the TV's HTTP requests and TLS hellos, and Debian's `nginx.service` has no sandbox. `install.sh` writes the drop-in `nginx.service.d/tvgw.conf` with the start order and `Restart=on-failure`, then the lines of `tvgw-hardening.conf` ([design decision 42](../../docs/design-decisions.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds)):
+nginx's workers parse the TV's HTTP requests and TLS hellos, and Debian's `nginx.service` has no sandbox. `install.sh` writes the drop-in `nginx.service.d/tvgw.conf` with the start order and `Restart=on-failure`, then the lines of `tvgw-hardening.conf` ([design decision 42](../../docs/history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds)):
 
 - `CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_OVERRIDE CAP_KILL`. `CAP_KILL` lets the root master signal workers that run as `www-data` when the channel to them fails (`ngx_signal_worker_processes`).
 - `NoNewPrivileges`, `ProtectSystem=strict` with `/var/log/nginx`, `/var/log/tvgw`, `/var/lib/nginx` and `/run` writable, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, the kernel protections, `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `SystemCallArchitectures=native` and `SystemCallFilter=@system-service`.

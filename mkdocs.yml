@@ -168,6 +168,7 @@ nav:
       - Post-deploy validation, 2026-11-01: project/validation-2026-11-01.md
       - Records:
           - Design decisions: design-decisions.md
+          - Design decisions 1 to 95: history/design-decisions-1-95.md
           - Incidents: incidents.md
           - Research: research/README.md
           - Changelog: https://github.com/kywwilson11/tvgw/blob/main/CHANGELOG.md

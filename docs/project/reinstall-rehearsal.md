@@ -194,7 +194,7 @@ TV off or on. The fresh install holds an empty store and the template's choices.
 
 ## Roll back
 
-If the install stops, `tvgw verify` keeps a `FAIL` you cannot fix in the slot, or the TV does not stream, put the old gateway back from the moved directories. The TV stays dark meanwhile, never unfiltered ([design decision 5](../design-decisions.md#5-fail-closed)).
+If the install stops, `tvgw verify` keeps a `FAIL` you cannot fix in the slot, or the TV does not stream, put the old gateway back from the moved directories. The TV stays dark meanwhile, never unfiltered ([design decision 5](../history/design-decisions-1-95.md#5-fail-closed)).
 
 1. Stop whatever the fresh install started, as in step 1 of [remove the install](#remove-the-install).
 2. Put the moved directories back:
