@@ -520,7 +520,18 @@ def fake_env(tmp_path, **kw) -> updates.Env:
         installed=kw.pop("installed", lambda: ("source", "")),
         dpkg_lock_free=kw.pop("dpkg_lock_free", lambda: True),
         statvfs=kw.pop("statvfs", lambda path: space(1 << 40)),
+        # (decision 120) the update guard's: a router that answers, a file system with no file on it
+        router=kw.pop("router", lambda: True),
+        rejoin=kw.pop("rejoin", lambda: "not tried"),
+        lstat=kw.pop("lstat", lambda path: os.lstat(tmp_path / "no such file")),
+        tar=kw.pop("tar", lambda path, members: files.__setitem__(path, "\n".join(members))),
+        rename=lambda src, dst: (
+            files.__setitem__(dst, files.pop(src)),
+            order.append(f"rename {Path(src).name}"),
+        ),
+        mkdir=lambda path: None,
         now=lambda: NOW,
+        sleep=kw.pop("sleep", lambda seconds: order.append("sleep")),
         say=kw.pop("say", lambda line: None),
         tmpdir=lambda: contextlib.nullcontext(str(tmp_path / "work")),
     )
