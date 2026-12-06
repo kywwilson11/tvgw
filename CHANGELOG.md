@@ -91,6 +91,13 @@
 - **What you must do.** Nothing. The first apply after this install makes the tables again once, and every later one changes them in place. The rules are the same as before; only the way they are loaded changed.
 - For developers: `tvgw-apply`'s `load_table`, `load_text`, `loaded`, `quiet_queue` and `drop_table`, the records `/run/tvgw/loaded.<family>-<table>`, and the spool line's fifth field; `tests/unit/test_apply_inplace.py` (a model of nf_tables' objects, and every pair of test_fwcheck's variants) and `tests/virtual/test_virtual_inplace.py`.
 
+### Ad breaks a service marks with names of its own are counted apart (2026-12-05)
+
+- **What was missing.** `tvgw experiment adbreaks` counts a break only when several outside advertising firms are refused together, so an app that reports its ads from its own servers read "no break seen". One such app, through a four-hour live event with ads, had the TV ask for 28 names made for one break each: a fresh random label under one refused name of its own, asked for about four minutes and never again.
+- **Now.** The report also reads those names: a refused name asked 3 times or more within 10 minutes and never again in the day after, 5 or more of them with long machine-made labels under one name. An app with such stretches gets a second line, `by one-time names under a name of its own: 7 stretches, about 41 minutes`, and is no longer told "no break seen". One line at the end says under which name the TV asked how many such names, and that this has not been checked against breaks marked by hand ([design decision 119](docs/design-decisions.md#119-ad-breaks-a-service-marks-with-one-time-names-of-its-own-are-read-as-a-second-kind-reported-apart)). Breaks of advertising firms are read as before, and no lookup counts for both.
+- **What you must do.** Nothing. It is a report: nothing is stored, refused or changed.
+- For developers: `adbreaks.one_time()`, `adbreaks.families()`, `adbreaks.stretches()`, `adbreaks.Mark`, `ONCE_MIN`, `ONCE_SPAN`, `ONCE_AFTER`, `FAMILY_MIN`, `FAMILY_DAYS`, `LABEL_MIN`, `TOKEN`; the report's `own_stretches`, `own_minutes` and `families`.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

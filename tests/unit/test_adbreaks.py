@@ -1,6 +1,8 @@
 """(adbreaks) Ad breaks read from the lookups an ad makes (design decision 89): the rule on cases worked
 by hand, on a stand-in evening (adbreak_synth.py) and on anything at all; the timers; how long a TV
-holds a refusal; the shipped list of advertising firms; and the report's numbers and words."""
+holds a refusal; the shipped list of advertising firms; and the report's numbers and words. Then the
+breaks a service marks with one-time names of its own (design decision 119): their rule at each bound,
+an evening of a live event with made-up names, and their words."""
 
 import itertools
 import random
@@ -13,7 +15,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tvgw import adbreaks, appfront, companies, experiments
-from tvgw.adbreaks import CHAIN, NEED, TAIL, UNBROKEN, WINDOW, Break
+from tvgw.adbreaks import CHAIN, NEED, TAIL, UNBROKEN, WINDOW, Break, Mark
 
 # four firms; the first has a second domain
 FIRMS = {"a.test": "A", "a-cdn.test": "A", "b.test": "B", "c.test": "C", "d.test": "D"}
@@ -565,6 +567,7 @@ AD = ("s.innovid.com", "ad.doubleclick.net", "ib.adnxs.com")  # three firms of t
 
 TIMER_BEATS = 48  # four hours of one lookup every five minutes
 LONG, SHORT = 2 * 30 + 0.6 + TAIL, 0.6 + TAIL  # a break of three ads, and of one: seconds, at least
+NO_OWN = {"own_stretches": 0, "own_minutes": 0.0}  # an app's row with no stretch marked by its own names
 
 
 def ad_break(store: Store, t: float, ads: int = 1) -> None:
@@ -616,10 +619,13 @@ def first_day(store: Store) -> dict:
 def test_the_report_counts_breaks_by_the_app_in_front_and_says_what_it_cannot_see(fortnight):
     r = experiments.run("adbreaks", fortnight.conn, None, H0 + 9 * DAY, 9, "10.10.10.1")
     assert r["apps"] == [
-        {"app": PEACOCK, "hours": 12.0, "breaks": 6, "minutes": pytest.approx(3 * (LONG + SHORT) / 60)},
-        {"app": appfront.app_label(YT), "hours": 12.0, "breaks": 0, "minutes": 0.0},
-        {"app": appfront.app_label(NF), "hours": 3.0, "breaks": 0, "minutes": 0.0},  # less its idle hour
+        {"app": PEACOCK, "hours": 12.0, "breaks": 6, "minutes": pytest.approx(3 * (LONG + SHORT) / 60)}
+        | NO_OWN,
+        {"app": appfront.app_label(YT), "hours": 12.0, "breaks": 0, "minutes": 0.0} | NO_OWN,
+        {"app": appfront.app_label(NF), "hours": 3.0, "breaks": 0, "minutes": 0.0}
+        | NO_OWN,  # less its idle hour
     ]  # most breaks first, then most hours; and no row for the half hour of Prime Video
+    assert r["families"] == []  # so the lines below are, byte for byte, what they were before them
     assert r["unknown"] == {"breaks": 1, "minutes": pytest.approx(LONG / 60)}
     ads = 3 * (3 + 1) + 3  # Peacock's three evenings, and the input's one break
     assert (r["breaks"], r["firms"], r["labels"], r["timers"]) == (7, 3, 3 * ads, 1)  # three firms an ad
@@ -707,7 +713,14 @@ def a_report(**changed) -> dict:
         "hold": {"names": 31, "seconds": 60.2},
         "list": {"domains": 2416, "trouble": None},
         "long": {"stretches": 0, "minutes": 0.0},
+        "families": [],
     } | changed
+
+
+def app_row(hours: float, breaks: int, minutes: float, own: int = 0, own_minutes: float = 0.0) -> dict:
+    """App A's row as `adbreaks.report` hands it over."""
+    row = {"app": "A", "hours": hours, "breaks": breaks, "minutes": minutes}
+    return row | {"own_stretches": own, "own_minutes": own_minutes}
 
 
 @pytest.mark.parametrize(
@@ -731,10 +744,7 @@ def a_report(**changed) -> dict:
     ],
 )
 def test_an_apps_line_says_its_hours_its_breaks_and_what_they_allow(row, line):
-    hours, breaks, minutes = row
-    lines = adbreaks.render(
-        a_report(apps=[{"app": "A", "hours": hours, "breaks": breaks, "minutes": minutes}])
-    )
+    lines = adbreaks.render(a_report(apps=[app_row(*row)]))
     assert lines[3:5] == [line, ""]  # and no line of breaks with no app known, when there was none
     assert lines[-1] == "This TV asks a refused name again after about 60 seconds (31 names)."
 
@@ -749,8 +759,9 @@ def test_an_apps_line_says_its_hours_its_breaks_and_what_they_allow(row, line):
     ids=["none", "one", "two"],
 )
 def test_a_stretch_past_ten_minutes_is_said_and_said_to_be_no_break(stretches, said):
-    row = {"app": "A", "hours": 2.0, "breaks": 3, "minutes": 4.0}
-    lines = adbreaks.render(a_report(apps=[row], long={"stretches": stretches, "minutes": 120.6}))
+    lines = adbreaks.render(
+        a_report(apps=[app_row(2.0, 3, 4.0)], long={"stretches": stretches, "minutes": 120.6})
+    )
     if said is None:
         assert lines[4] == "" and len(lines) == 9
     else:
@@ -826,3 +837,358 @@ def test_with_no_app_in_front_for_an_hour_the_report_says_so(tmp_path):
     r = adbreaks.report(store.conn, experiments.timeline(store.conn, H0, H0 + DAY), H0, H0 + DAY)
     assert adbreaks.render(r)[3] == "  No app was in front for 1 hour or more."
     store.conn.close()
+
+
+# ---- one-time names ---------------------------------------------------------------------------------
+def test_the_rule_of_one_time_names_is_the_one_set_before_any_break_was_marked():
+    """A one-time name is refused 3 times or more, all within ten minutes, and never again in a record
+    that runs a day past its last lookup. Five of them under one parent, on one viewing day or more, are
+    a family, counting only first labels of 16 characters or more of letters, digits and hyphens. These
+    were fixed before any break was marked by hand. Change one and the report's figures are no longer of
+    the rule design decision 119 records: number a new decision first."""
+    assert (adbreaks.ONCE_MIN, adbreaks.ONCE_SPAN, adbreaks.ONCE_AFTER) == (3, 600.0, 86400.0)
+    assert (adbreaks.FAMILY_MIN, adbreaks.FAMILY_DAYS, adbreaks.LABEL_MIN) == (5, 1, 16)
+
+
+def token(i: int) -> str:
+    """The `i`th made-up label of 32 hex digits, as a service makes one for a break."""
+    return f"{random.Random(f'token {i}').getrandbits(128):032x}"
+
+
+def asked(name: str, first: float, times: int, over: float) -> list[tuple[float, str]]:
+    """`name` refused `times` times, evenly from `first` over `over` seconds."""
+    return [(first + over * i / (times - 1), name) for i in range(times)]
+
+
+ONCE = f"{token(0)}.breaks.example"
+
+
+@pytest.mark.parametrize(
+    ("refused", "end", "mark"),
+    [
+        (asked(ONCE, H0, 3, 600.0), H0 + 600.0 + DAY, Mark(H0, H0 + 600.0, 3)),
+        (asked(ONCE, H0, 2, 60.0), H0 + 2 * DAY, None),
+        (asked(ONCE, H0, 3, 600.01), H0 + 2 * DAY, None),
+        (asked(ONCE, H0, 3, 600.0), H0 + 600.0 + DAY - 0.01, None),
+        ([*asked(ONCE, H0, 10, 245.0), (H0 + 2 * DAY, ONCE)], H0 + 4 * DAY, None),
+        (asked(ONCE, H0, 10, 245.0), H0 + 245.0 + 3 * HOUR, None),
+        (asked(f"{token(0)}.a.test", H0, 10, 245.0), H0 + 2 * DAY, None),
+    ],
+    ids=[
+        "three lookups in ten minutes, the record a day past the last",
+        "two are any name's",
+        "a moment over ten minutes",
+        "a record a moment short of a day past it: too young to tell",
+        "asked again two days later",
+        "its last lookup 3 hours before the record ends: not judged",
+        "an advertising firm's name is a label, never a one-time name",
+    ],
+)
+def test_a_one_time_name_is_refused_a_few_times_within_ten_minutes_and_not_again_for_a_day(
+    refused, end, mark
+):
+    assert adbreaks.one_time(refused, FIRMS, end) == ({refused[0][1]: mark} if mark else {})
+
+
+def under(parent: str, labels: list[str]) -> dict[str, Mark]:
+    """One-time names under `parent` with the first labels `labels`, ten minutes apart."""
+    t0 = H0 + 20 * HOUR
+    return {f"{label}.{parent}": Mark(t0 + 600 * i, t0 + 600 * i + 245, 9) for i, label in enumerate(labels)}
+
+
+TOKENS = [token(i) for i in range(5)]
+HOSTS = ["www", "cdn", "img"]
+
+
+@pytest.mark.parametrize(
+    ("once", "names"),
+    [
+        (under("breaks.example", TOKENS), 5),
+        (dict(reversed(under("breaks.example", TOKENS).items())), 5),
+        (under("breaks.example", TOKENS[:4]), None),
+        (under("breaks.example", [label[:16] for label in TOKENS]), 5),
+        (under("breaks.example", [label[:15] for label in TOKENS]), None),
+        (under("breaks.example", [label[:8] for label in TOKENS]), None),
+        (under("breaks.example", [f"{label[:8].upper()}-{label[8:16]}" for label in TOKENS]), 5),
+        (under("breaks.example", [f"{label[:15]}_" for label in TOKENS]), None),
+        (under("breaks.example", [*TOKENS, *HOSTS]), 5),
+        (under("breaks.example", [*TOKENS[:4], *HOSTS]), None),
+        (under("one.example", TOKENS[:3]) | under("two.example", TOKENS[3:]), None),
+        ({label: Mark(H0, H0 + 245, 9) for label in TOKENS}, None),
+    ],
+    ids=[
+        "five under one parent",
+        "and in time order, however they come",
+        "four: no family",
+        "labels of 16 characters",
+        "of 15",
+        "of 8: host names",
+        "capitals and a hyphen are machine-made too",
+        "an underscore is not",
+        "host names beside five tokens leave them a family",
+        "and do not make a family of four",
+        "five under two parents",
+        "a name of one label has no parent",
+    ],
+)
+def test_five_one_time_names_with_machine_made_labels_under_one_parent_are_a_family(once, names):
+    got = adbreaks.families(once)
+    assert {parent: len(marks) for parent, marks in got.items()} == (
+        {"breaks.example": names} if names else {}
+    )
+    assert all(marks == sorted(marks) for marks in got.values())
+
+
+@pytest.mark.parametrize(
+    ("marks", "stretches"),
+    [
+        ([Mark(0, 245, 9)], [Break(0, 245, 1, 1)]),
+        ([Mark(0, 245, 9), Mark(245 + CHAIN, 490 + CHAIN, 9)], [Break(0, 490 + CHAIN, 1, 2)]),
+        (
+            [Mark(0, 245, 9), Mark(245.01 + CHAIN, 490, 9)],
+            [Break(0, 245, 1, 1), Break(245.01 + CHAIN, 490, 1, 1)],
+        ),
+        (
+            [Mark(30, 100, 3), Mark(0, 245, 9), Mark(245 + CHAIN, 300 + CHAIN, 3)],
+            [Break(0, 300 + CHAIN, 1, 3)],
+        ),
+    ],
+    ids=[
+        "a mark alone",
+        "one that begins at the chain's end of the last is in the stretch",
+        "one a moment later begins another",
+        "in any order, the chain running from the stretch's last lookup and not its last mark's",
+    ],
+)
+def test_a_familys_marks_within_the_chain_of_one_another_are_one_stretch(marks, stretches):
+    assert adbreaks.stretches(marks) == stretches
+
+
+LIVE, SHORT_APP = "com.example.live", "com.example.short"  # made-up apps that call no outside firm
+GROUPS, PER_GROUP, SPREAD = 7, 4, 245.0  # the evening's breaks, the names each asks, a name's seconds
+EVENING = H0 + 20 * HOUR
+
+
+def refuse(store: Store, lookups: list[tuple[float, str]]) -> None:
+    """Each of `lookups`, (when, name), refused."""
+    store.conn.executemany("INSERT INTO dns(t, qname, qtype, blocked) VALUES (?, ?, 'A', 1)", lookups)
+    store.conn.commit()
+
+
+def sessions(store: Store, *watch: tuple[float, float, str]) -> None:
+    """The TV on with one app in front for each (from, to, app) of `watch`."""
+    events = [e for t0, t1, app in watch for e in watched(t0, t1, (t0, app))]
+    store.conn.executemany(
+        "INSERT INTO tv_events(t, kind, value, detail) VALUES (?, ?, ?, ?)",
+        [(e.t, e.kind, e.value, e.detail) for e in events],
+    )
+    store.conn.commit()
+
+
+def first_days(store: Store, days: int) -> dict:
+    """The report of the store's first `days` days: an evening's names have a day of record after them."""
+    a, b = H0, H0 + days * DAY
+    return adbreaks.report(store.conn, experiments.timeline(store.conn, a, b), a, b)
+
+
+@pytest.fixture()
+def live_event(tmp_path):
+    """The reference's evening of a live event with ads, with made-up names: four hours of an app that
+    calls no outside firm. At each of 7 breaks, half an hour apart, it asks 4 one-time names under a
+    name of its own, 30 seconds apart, each 9 or 10 times over 245 seconds; and 4 names under the same
+    parent are asked every five minutes all evening."""
+    store = Store(tmp_path / "tvgw.db")
+    once = [
+        lookup
+        for i in range(GROUPS * PER_GROUP)
+        for lookup in asked(
+            f"{token(i)}.breaks.example",
+            EVENING + 600 + 1800 * (i // PER_GROUP) + 30 * (i % PER_GROUP),
+            9 + (i % 3 == 0),
+            SPREAD,
+        )
+    ]
+    all_evening = [
+        (EVENING + 300 * beat + k, f"{token(100 + k)}.breaks.example") for k in range(4) for beat in range(48)
+    ]
+    refuse(store, [*once, *all_evening])
+    sessions(store, (EVENING, EVENING + 4 * HOUR, LIVE))
+    yield store
+    store.conn.close()
+
+
+def test_a_service_that_marks_each_break_with_one_time_names_of_its_own_is_read_by_them(live_event):
+    """What was missing: four hours of a live event with ads read "no break seen", since its app calls no
+    outside firm. Its 28 one-time names are 28 marks, the 4 names asked all evening are none, and each
+    break's marks are one stretch."""
+    refused = live_event.conn.execute("SELECT t, qname FROM dns ORDER BY t").fetchall()
+    once = adbreaks.one_time(refused, companies.snapshot(companies.ADFIRMS)[1], H0 + 2 * DAY)
+    assert sorted(once) == sorted(f"{token(i)}.breaks.example" for i in range(GROUPS * PER_GROUP))
+    family = adbreaks.families(once)
+    assert family == {"breaks.example": sorted(once.values())}
+    last = 30 * (PER_GROUP - 1) + SPREAD  # the break's last name, asked from 90 seconds in
+    starts = [EVENING + 600 + 1800 * group for group in range(GROUPS)]
+    assert adbreaks.stretches(family["breaks.example"]) == [Break(s, s + last, 1, PER_GROUP) for s in starts]
+    r = first_days(live_event, 2)
+    assert r["apps"] == [
+        {"app": LIVE, "hours": 4.0, "breaks": 0, "minutes": 0.0}
+        | {"own_stretches": GROUPS, "own_minutes": pytest.approx(GROUPS * (last + TAIL) / 60)}
+    ]
+    assert r["families"] == [{"parent": "breaks.example", "names": 28, "lookups": 9, "seconds": SPREAD}]
+    assert (r["breaks"], r["labels"]) == (0, 0)  # the first kind reads nothing here, as before
+    assert adbreaks.render(r) == [
+        "Ad breaks, read from the lookups an ad makes: the last 2 days.",
+        "A break is 3 or more advertising firms refused within 10 seconds; it lasts while more follow.",
+        "",
+        "  com.example.live: 4.0 hours in front",
+        "  by one-time names under a name of its own: 7 stretches, about 41 minutes",
+        "",
+        "There may be more: an ad that calls fewer than 3 refused firms is not counted, nor one the service"
+        " reports from its own servers.",
+        "The minutes are an estimate: a break's start is known to the second, its end to within one ad.",
+        "It has not been checked against breaks marked by hand.",
+        "This TV asks a refused name again after about 300 seconds (4 names).",
+        "One-time names: under breaks.example the TV asked for 28 names once each, about 9 times over about"
+        " 4 minutes, and never again. A service that marks each ad break with a new name does that. This has"
+        " not been checked against breaks marked by hand.",
+    ]
+
+
+def test_a_stretch_is_the_apps_in_front_when_it_began_and_past_ten_minutes_or_with_no_app_no_ones(tmp_path):
+    """Five families, their names 100 seconds apart. One's stretch is ten minutes exactly, in an app's
+    four hours; another's, of six names, runs past ten minutes; a third's begins in another app's half
+    hour, which lists that app; the fourth's has nothing in front, and the fifth's an input. Every
+    family is said, by its parent alone, with the medians of its names' lookups and seconds."""
+    store = Store(tmp_path / "tvgw.db")
+    families = {  # parent: (its first lookup, (lookups, seconds) of each name)
+        "one.example": (EVENING + 600, [(3, 180.0)] * 5),
+        "two.example": (EVENING + 2 * HOUR, [(3, 180.0)] * 6),
+        "three.example": (
+            EVENING + 5 * HOUR + 60,
+            [(3, 100.0), (4, 150.0), (5, 180.0), (3, 120.0), (3, 60.0)],
+        ),
+        "four.example": (EVENING + 6 * HOUR, [(3, 180.0)] * 5),
+        "five.example": (EVENING + 7 * HOUR + 60, [(3, 180.0)] * 5),
+    }
+    refuse(
+        store,
+        [
+            lookup
+            for parent, (t0, names) in families.items()
+            for i, (times, over) in enumerate(names)
+            for lookup in asked(f"{token(i)}.{parent}", t0 + 100 * i, times, over)
+        ],
+    )
+    sessions(
+        store,
+        (EVENING, EVENING + 4 * HOUR, LIVE),
+        (EVENING + 5 * HOUR, EVENING + 5.5 * HOUR, SHORT_APP),
+        (EVENING + 7 * HOUR, EVENING + 7.5 * HOUR, HDMI),
+    )
+    r = first_days(store, 3)
+    store.conn.close()
+    assert r["apps"] == [
+        {"app": LIVE, "hours": 4.0, "breaks": 0, "minutes": 0.0, "own_stretches": 1, "own_minutes": 10.0},
+        {"app": SHORT_APP, "hours": 0.5, "breaks": 0, "minutes": 0.0, "own_stretches": 1, "own_minutes": 8.0},
+    ]
+    assert r["families"] == [
+        {"parent": parent, "names": names, "lookups": 3, "seconds": seconds}
+        for parent, names, seconds in (
+            ("two.example", 6, 180.0),
+            ("five.example", 5, 180.0),
+            ("four.example", 5, 180.0),
+            ("one.example", 5, 180.0),
+            ("three.example", 5, 120.0),
+        )
+    ]  # most names first, then by name
+
+
+def test_an_advertising_firms_one_time_names_are_labels_of_the_first_kind_alone(tmp_path):
+    """Five ads, 30 seconds apart, each calling three firms of the shipped list, the first by a name made
+    for that ad alone: one break of the first kind, and no family."""
+    store = Store(tmp_path / "tvgw.db")
+    ads = [(f"{token(i)}.innovid.com", *AD[1:]) for i in range(5)]
+    refuse(
+        store,
+        [
+            (EVENING + 30 * i + 0.3 * k + 2 * n, ad[k])
+            for i, ad in enumerate(ads)
+            for k in range(3)
+            for n in range(3)
+        ],
+    )
+    r = first_days(store, 2)
+    store.conn.close()
+    assert (r["breaks"], r["unknown"]["breaks"], r["families"]) == (1, 1, [])
+
+
+@pytest.mark.parametrize(
+    ("row", "lines"),
+    [
+        (
+            app_row(12.0, 0, 0.0, 7, 41.4),
+            [
+                "  A: 12.0 hours in front",
+                "  by one-time names under a name of its own: 7 stretches, about 41 minutes",
+            ],
+        ),
+        (
+            app_row(0.5, 0, 0.0, 1, 0.99),
+            [
+                "  A: 0.5 hours in front",
+                "  by one-time names under a name of its own: 1 stretch, under a minute",
+            ],
+        ),
+        (
+            app_row(2.0, 1, 3.4, 2, 1.0),
+            [
+                "  A: 2.0 hours in front, 1 break, 0.5 an hour, about 3 minutes of ads",
+                "  by one-time names under a name of its own: 2 stretches, about 1 minute",
+            ],
+        ),
+    ],
+    ids=["no longer told no break seen", "one stretch, under a minute", "after the first kind's breaks"],
+)
+def test_an_apps_stretches_marked_by_its_own_names_are_said_after_its_line(row, lines):
+    assert adbreaks.render(a_report(apps=[row]))[3:6] == [*lines, ""]
+
+
+HOLD = "This TV asks a refused name again after about 60 seconds (31 names)."
+
+
+def family(parent: str, names: int, lookups: float, seconds: float) -> dict:
+    return {"parent": parent, "names": names, "lookups": lookups, "seconds": seconds}
+
+
+@pytest.mark.parametrize(
+    ("families", "said"),
+    [
+        ([], None),
+        (
+            [family("p.example", 5, 3, 59.9)],
+            "under p.example the TV asked for 5 names once each, about 3 times within a minute, and never again",
+        ),
+        (
+            [family("p.example", 5, 3, 60.0)],
+            "under p.example the TV asked for 5 names once each, about 3 times over about 1 minute, and never"
+            " again",
+        ),
+        (
+            [family("p.example", 6, 4, 300.0), family("q.example", 5, 3, 120.0)],
+            "under p.example the TV asked for 6 names once each, about 4 times over about 5 minutes, and never"
+            " again; under q.example the TV asked for 5 names once each, about 3 times over about 2 minutes,"
+            " and never again",
+        ),
+    ],
+    ids=["none: nothing", "within a minute", "from a minute", "two families in one line"],
+)
+def test_the_families_are_said_once_at_the_end_by_their_parent_alone(families, said):
+    lines = adbreaks.render(a_report(families=families))
+    assert lines[lines.index(HOLD) + 1 :] == (
+        [
+            f"One-time names: {said}. A service that marks each ad break with a new name does that. This has"
+            " not been checked against breaks marked by hand."
+        ]
+        if said
+        else []
+    )

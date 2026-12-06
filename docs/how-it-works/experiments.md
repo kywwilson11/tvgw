@@ -89,7 +89,7 @@ Apps and servers change on their own, so a domain above the floor is a lead to c
 
 ## Ad breaks from an ad's lookups
 
-`tvgw experiment adbreaks [--days N]` counts ad breaks over the last N days (14 by default), per app the TV said was in front when each began. It exists because most services send an ad down the connection the show comes down, so no connection says "this is an ad". But an ad is measured: when one starts, the player calls the firms that count it, several within a second or two, and each call begins with a lookup of the firm's name. The filter refuses those names, so the lookups are in the record already ([design decision 89](../design-decisions.md#89-ad-breaks-are-read-from-the-lookups-an-ad-makes-a-report-first-nothing-stored-nothing-refused)).
+`tvgw experiment adbreaks [--days N]` counts ad breaks over the last N days (14 by default), per app the TV said was in front when each began, and apart from them the stretches a service marks with one-time names of its own. It exists because most services send an ad down the connection the show comes down, so no connection says "this is an ad". But an ad is measured: when one starts, the player calls the firms that count it, several within a second or two, and each call begins with a lookup of the firm's name. The filter refuses those names, so the lookups are in the record already ([design decision 89](../design-decisions.md#89-ad-breaks-are-read-from-the-lookups-an-ad-makes-a-report-first-nothing-stored-nothing-refused)).
 
 What it reads: the refused lookups of the window, the list of advertising firms (`src/tvgw/data/adfirms.txt`, the advertising rows of the companies snapshot, read through `companies.snapshot(companies.ADFIRMS)`) and the app in front from the same timeline the other experiments use. Only refused names count. A name the filter answers is kept by the TV for as long as the answer says, so its lookups are no clock, and the general names the database also files under advertising, such as a search engine's, are answered and never count.
 
@@ -106,12 +106,24 @@ A slower timer pauses between lookups as an ad's name does between breaks, so it
 
 A stretch of labels that runs past ten minutes is not counted as a break either. The report sets it aside, counts it nowhere else and says how many there were: most likely names on slower timers that the test above could not tell apart, and a real break that long is set aside with them.
 
+A service that reports its ads from its own servers calls no outside firm, but it may mark each break with a name made for that break: a fresh random label under one refused name of its own, asked for a few minutes and never again. The report reads those as a second kind, apart from the breaks above, and no lookup counts for both ([design decision 119](../design-decisions.md#119-ad-breaks-a-service-marks-with-one-time-names-of-its-own-are-read-as-a-second-kind-reported-apart)):
+
+- a one-time name is a refused name asked 3 times or more (`ONCE_MIN`), all within 10 minutes (`ONCE_SPAN`), and never again in the window, which must run 24 hours (`ONCE_AFTER`) past its last lookup: a name too young to tell is not one. An advertising firm's name is never one, since it is a label;
+- its parent is the name without its first label. A parent with 5 one-time names or more (`FAMILY_MIN`), on 1 viewing day or more (`FAMILY_DAYS`), is a family, counting only the names whose first label is 16 characters or more (`LABEL_MIN`) of letters, digits and hyphens. A short or dictionary label is a host name, not a token;
+- each name of a family is a mark, from its first lookup to its last. Marks of one family within 65 seconds (`CHAIN`) of each other are one marked stretch, which ends 20 seconds (`TAIL`) after its last lookup. A stretch past ten minutes is set aside, as a break is.
+
+A stretch belongs to the app in front when it began. An app with any has a second line, `by one-time names under a name of its own: 7 stretches, about 41 minutes`, and is no longer said to show no break. A stretch with no app known in front, or past ten minutes, is counted for no app. One line at the end names each family by its parent alone, with its number of names and how many times and for how long a name was asked, at the median.
+
 What it cannot show:
 
-- There may be more breaks than it counts. An ad whose player calls fewer than 3 refused firms opens nothing, and an ad that the service's own servers report leaves no lookup at all.
-- An app with 10 hours or more in front and no break is one whose ads cannot be seen this way. That is not a finding that it shows none.
+- There may be more breaks than it counts. An ad whose player calls fewer than 3 refused firms opens nothing, and an ad that the service's own servers report leaves no lookup of a firm: it is seen only where the service marks its breaks with one-time names.
+- An app with 10 hours or more in front and no break of either kind is one whose ads cannot be seen this way. That is not a finding that it shows none.
 - The minutes are an estimate: a break's start is known to the second and its end to within one ad.
-- The rule was set before any break was marked by hand and has not been checked against one.
+- Neither rule has been checked against breaks marked by hand. Each was set before any break was marked.
+- A service that marks its breaks with one fixed name, or with names the filter answers, leaves no one-time name.
+- A family whose names are a session's tokens and not an ad's is read as breaks all the same.
+- A name the TV goes on retrying for longer than 10 minutes is no one-time name.
+- A name last asked in the window's last 24 hours is not judged yet: the record after it is too short.
 - Three firms that keep one beat of a few minutes read as a break at each turn.
 - A name on a fast beat that runs only in spells shorter than ten minutes, as an app's own beacon does when the app is opened for a few minutes at a time, is known for neither kind of timer. One carries breaks on; several in step read as breaks of their own.
 - A refused ad call that the player goes on retrying for some minutes after a break carries the break on for as long, and the minutes with it.
