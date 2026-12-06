@@ -6,6 +6,21 @@
 
 ### Status
 
+## 0.6.0 (2026-12-06)
+
+### Highlights
+
+- An apply that changes nothing no longer interrupts the TV: the firewall is changed in place, and a renewed address that did not change is not an apply at all.
+- With automatic installs on, updates install at night and the gateway restarts only when the TV is quiet; if it then cannot reach your router, it puts the firmware and kernel from before back, once, and says so.
+- `tvgw status` says more in plain words: what is counting and what its two weeks found, a home router that has stopped answering or given the gateway no address, and a restart that is held back.
+- The daily brief counts what the TV tried, not every repeated lookup, and names what it left out: lookups aimed at another resolver, the connections that sent most, an app that updated itself, the analyst's advice.
+- Three new counts and reports that refuse nothing: admission by name, `tvgw receipt --offscreen`, and ad breaks that a service marks with names of its own.
+- AdGuard Home 1.0.1 is the tested version and six more jobs run with limits. The made-up-address count and `tvgw evidence` are removed, and the decision log keeps only the decisions since 0.5.0 in full.
+
+### Status
+
+Tested on the reference gateway, a Raspberry Pi 5 with an LG CX: every change in this release was deployed there from source as it landed, and the gateway's own checks passed after each deploy. Not tested on hardware: a package install, an upgrade from 0.5.0's package, and the way back after a restart that leaves the router out of reach, which has not run on a gateway and is covered by tests alone. Still off or not built: every new wall only counts and refuses nothing; automatic installs are off for a new install (`UPDATE_INSTALL`), and a gateway set up with an older version keeps its own choice; `UPLINK_REJOIN` is off unless you set it; and a gateway that runs the older AdGuard Home moves to 1.0.1 only when its owner runs `sudo tvgw adguard upgrade --fetch`.
+
 ### A silence in the record is no longer told as "nothing happened" (2026-11-16)
 
 - **What went wrong.** The reports said "No lookup was refused while the app was in front" of a session with not one lookup on record, or whose query log the gateway had found cut short; `tvgw refused` began "Nothing was refused for the TV in the last 10 minutes" when it could not read the log back that far; and `tvgw requests` said "the TV sent these nothing through it" of a company whose lookups were all refused, though the TV had sent megabytes to an address that company's names were given earlier. The brief judged each log by whether it was read today, so a day the gateway missed five hours of looked whole; the flow log could stop for an hour of streaming, or the live reading go quiet while the TV was on, and nothing said so.
