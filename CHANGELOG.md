@@ -146,6 +146,13 @@
 - **What you must do.** On a gateway that runs v0.107.80, nothing changes until you run one command, at a time nobody watches the TV: `sudo tvgw adguard upgrade --fetch`. It downloads v1.0.1, checks it, tests your settings with it, and swaps it in; if the filter then does not answer or a check fails, it puts v0.107.80 back. The night's updates do not do it for you: they install only the small fixes of the version that runs. Until you run it, `tvgw updates` says the running one is older and names the command. A new install gets v1.0.1.
 - For developers: `aghinstall.PIN`; `adguardcfg.SCHEMA_CEILING` is 35; `AGH_PIN` in `deploy/install.sh`, `packaging/scripts/preinst` and `packaging/get.sh.in`; `AGH_VERSION` in `packaging/install-check.sh`; `SCHEMA_OF` in `tests/unit/test_aghinstall.py`.
 
+### Two finished experiments are removed: the made-up-address count and the evidence file (2026-12-05)
+
+- **What went wrong.** Two parts were switched off for good and had answered their question. The made-up-address count (`MINT=shadow`) ran three weeks on the reference gateway: every connection it would have refused was one app's video, at addresses that app's own service gives it, and for an hour after each firewall apply it could not judge at all. The name count measures the same connections without that gap. The evidence file (`tvgw evidence`) was run by nothing and never written on the reference gateway, and its check said "the chain does not hold" where there was simply no file.
+- **Now.** Both are gone: `tvgw mint` and `tvgw evidence` are no longer commands, `MINT` is no longer a setting, and `tvgw verify` has no `mint_shadow` check. On a gateway that ran the count, the first apply after the update takes its firewall table away. A settings file that still has `MINT` loads as before, and `sudo tvgw doctor` says once that the key is no longer read. `tvgw forget` still deletes an evidence file an older version wrote. The trial record (`TRIAL=record`) stays ([design decision 123](docs/design-decisions.md#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file)).
+- **What you must do.** Nothing. You may delete the `MINT` line from `/etc/tvgw/tvgw.conf`.
+- For developers: `tvgw.mint`, `tvgw.mintreplay`, `tvgw.mintshadow` and `tvgw.evidence` are gone, with `inpath.read_packet(..., named=)`, `Parsed.named` and the filler's `shadow`, `verify.mint_check`, the `mint` mechanism and `fwpolicy`'s relation for `MINT`; `doctor.RETIRED` and `doctor.retired_notes()`; one retired line in `tvgw-apply` drops `inet tvgw_mint` where `settings.applied` says `MINT=shadow`.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

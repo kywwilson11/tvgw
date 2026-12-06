@@ -31,12 +31,11 @@ pytestmark = pytest.mark.virtual
 
 SCENARIOS = {s.name: s.settings for s in vnet.parse_matrix(vnet.MATRIX.read_text(encoding="utf-8"))}
 DIRECT = SCENARIOS["direct"]
-COUNTING = {  # every table of a counting switch: the in-path half, the capture, the names, mint, attention
+COUNTING = {  # every table of a counting switch: the in-path half, the capture, the names, attention
     **DIRECT,
     "DNSGATE_FILL": "inpath",
     "CAPTURE_MODE": "headers",
     "NAME_BINDING": "count",
-    "MINT": "shadow",
     "LIVE_READING": "on",
 }
 # (old, new, whether the second apply changes every table that stands in place: only a table whose chains
@@ -51,8 +50,8 @@ PAIRS = {
     "every counting table taken away": (COUNTING, DIRECT, True),
     "every counting table made": (DIRECT, COUNTING, True),
 }
-OURS = ("tvgw", "tvgw_l2", "tvgw_gate", "tvgw_ntp", "tvgw_attn", "tvgw_capture", "tvgw_names", "tvgw_mint")
-LOADED = ("tvgw", "tvgw_l2", "tvgw_capture", "tvgw_names", "tvgw_mint")  # the tables load_table loads
+OURS = ("tvgw", "tvgw_l2", "tvgw_gate", "tvgw_ntp", "tvgw_attn", "tvgw_capture", "tvgw_names")
+LOADED = ("tvgw", "tvgw_l2", "tvgw_capture", "tvgw_names")  # the tables load_table loads
 RUNTIME = {  # (table, set): what fills it as the gateway runs
     ("tvgw_gate", "resolved4"): "tvgw-dnsgate, from the answers it captures",
     ("tvgw_gate", "seen4"): "the gate's own rule, each counted tuple",

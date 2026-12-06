@@ -262,8 +262,8 @@ The TV is untrusted. It reaches DHCP, DNS, ports 80 and 443 and pings on `10.10.
 | `tvgw-backup` | root; read-only system but the state directory | Copies the store |
 | `tvgw prune-pcaps` (`tvgw-prune`) | root, bounded to `CAP_DAC_OVERRIDE` and `CAP_SYS_PTRACE`; no sockets; read-only system but the pcap directory; the service system calls; 128 MB of memory | Deletes pcaps the store has read |
 | `tvgw adguard apply` | root | Stops and starts AdGuard Home and rewrites its YAML |
-| The read-only commands (`brief`, `report`, `host`, `sql`, (experiments) `experiment`, `evidence --verify`, `requests` without `--draft`) | Any member of `adm` | Open the store `mode=ro`; `sql` also sets `query_only` |
-| (experiments) `tvgw evidence`, `tvgw requests --draft` | root | Read the store `mode=ro`; append to `/var/lib/tvgw/evidence/evidence.jsonl`, or write the request drafts under `/var/lib/tvgw/requests/` or the directory `--out` names; never open a connection ([the experiments](experiments.md)) |
+| The read-only commands (`brief`, `report`, `host`, `sql`, (experiments) `experiment`, `requests` without `--draft`) | Any member of `adm` | Open the store `mode=ro`; `sql` also sets `query_only` |
+| (experiments) `tvgw requests --draft` | root | Read the store `mode=ro`; write the request drafts under `/var/lib/tvgw/requests/` or the directory `--out` names; never open a connection ([the experiments](experiments.md)) |
 | dnsmasq | Its package's unit, as the `dnsmasq` user after start; bounded without `CAP_NET_ADMIN` and `CAP_NET_RAW`, read-only system, DHCP addresses only | Gives the TV its lease; tvgw writes its configuration and the hardening drop-in, which `install.sh` takes out again if dnsmasq will not serve with it |
 | nginx | Its package's unit, workers as `www-data`; read-only system but its logs and state, no new privileges, the service system calls | The URL filter and the passthrough; tvgw writes its configuration and a drop-in with the restart and the sandbox |
 | AdGuard Home | Its own unit, with `--no-check-update` | tvgw writes its configuration, a working-directory drop-in and the `--no-check-update` drop-in |
