@@ -17,6 +17,7 @@ from conftest import NOW, ROOT
 from test_cli_rich import EVERY_SECTION, full_brief
 
 from tvgw import cli, config, db, ledger, plain, profile, queries
+from tvgw.names import registrable_domain
 
 DAY = 86400
 
@@ -54,12 +55,13 @@ def measured_day() -> dict:
 
 
 def test_the_measured_day_reads_as_the_design_shows_it(lg):
-    """Design section 2.5, line for line (the hours and the check count are its illustration)."""
+    """Design section 2.5, line for line (the hours and the check count are its illustration), but for the
+    TV line's count, which holds the 46 lookups a blocklist refused in Other too (design decision 113)."""
     o = measured_day()
     assert plain.plain_brief(o, plain.activity_from_readings(o), None, profile=lg) == [
         "tvgw brief, Wednesday 4 November (yesterday, 24 hours)",
         "  Protection: held all day (144 of 144 checks passed).",
-        "  The TV: on about 5 hours. It asked for known tracking services 3,983 times; every one was refused.",
+        "  The TV: on about 5 hours. It asked for known tracking services 4,029 times; every one was refused.",
         "  Blocked most: other advertisers, device fingerprinting, LG usage reporting.",
         "  New: nothing new.",
         "  Action: nothing needs your attention.",
@@ -201,7 +203,7 @@ def test_hours_estimated_from_traffic_say_so_and_no_reading_says_nothing():
     o = measured_day()
     line = plain.plain_brief(o, plain.Activity(3.4, estimated=True))[2]
     assert line.startswith("  The TV: on about 3 hours (estimated from its traffic). It asked")
-    assert plain.plain_brief(o, None)[2].startswith("  The TV: asked for known tracking services 3,983")
+    assert plain.plain_brief(o, None)[2].startswith("  The TV: asked for known tracking services 4,029")
     unknown = {**o, "tvstate": [{"time": "09:20", "power": "unknown", "app": ""}]}
     assert plain.activity_from_readings(unknown) is None  # nothing was asked: not "off"
     off = {**o, "tvstate": [{"time": "09:20", "power": "unreachable", "app": ""}]}
@@ -229,6 +231,72 @@ def test_tracking_lookups_that_were_answered_are_counted_apart():
     assert plain.plain_brief(o)[2] == (
         "  The TV: asked for known tracking services 10 times; 7 were refused and 3 answered"
         " (tvgw brief --full lists them)."
+    )
+
+
+def test_a_name_a_blocklist_refused_under_streaming_counts_on_the_tv_line_and_is_named_for_what_it_is(lg):
+    """(decision 113) One evening's brief said "known tracking services 2,162 times" when 3,174 lookups were
+    refused, and "Blocked most: device fingerprinting, streaming, other advertisers": a streaming service's
+    own log upload, refused by a blocklist and filed under Streaming, was in neither number, and the brief
+    called its refusals streaming."""
+    o = measured_day()
+    o["categories"] = [
+        {"category": "LG fingerprint", "lookups": 100, "blocked": 100},
+        {"category": "Streaming", "lookups": 900, "blocked": 40},
+        {"category": "LG core", "lookups": 300, "blocked": 0},
+    ]
+    assert plain.plain_brief(o, None, profile=lg)[2:4] == [
+        "  The TV: asked for known tracking services 140 times; every one was refused.",
+        "  Blocked most: device fingerprinting, streaming services' own reporting.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("category", "words"),
+    [
+        ("Streaming", "streaming services' own reporting"),
+        ("Other", "other names on a blocklist"),
+        ("Voice", "voice services names on a blocklist"),
+        ("LG core", "LG's own services names on a blocklist"),
+        ("3rd-party ads", "other advertisers"),  # a tracking category keeps its words
+    ],
+)
+def test_blocked_most_names_a_category_outside_tracking_by_what_a_blocklist_refused_in_it(
+    lg, category, words
+):
+    o = {**measured_day(), "categories": [{"category": category, "lookups": 9, "blocked": 4}]}
+    assert plain.plain_brief(o, None, profile=lg)[3] == f"  Blocked most: {words}."
+
+
+def test_a_day_with_nothing_refused_outside_the_tracking_categories_reads_as_it_did(lg):
+    """The design's measured day with its 46 refusals in Other answered instead: byte for byte the brief it
+    was before design decision 113."""
+    o = measured_day()
+    o["categories"] = [
+        c if plain.is_tracking(c["category"]) else {**c, "blocked": 0} for c in o["categories"]
+    ]
+    assert plain.plain_brief(o, plain.activity_from_readings(o), None, profile=lg) == [
+        "tvgw brief, Wednesday 4 November (yesterday, 24 hours)",
+        "  Protection: held all day (144 of 144 checks passed).",
+        "  The TV: on about 5 hours. It asked for known tracking services 3,983 times; every one was refused.",
+        "  Blocked most: other advertisers, device fingerprinting, LG usage reporting.",
+        "  New: nothing new.",
+        "  Action: nothing needs your attention.",
+        "Engineering report: tvgw brief --full",
+    ]
+
+
+def test_an_apps_own_reporting_is_filed_apart_from_its_streaming_names_and_counts_as_tracking(lg):
+    """(decision 113) The profile's two names of one streaming app's own reporting win over the Streaming
+    pattern of their domain, as a more specific entry does, and their category is a tracking one."""
+    names = [pattern for pattern, cat in lg.rules if cat == "App telemetry"]
+    assert len(names) == 2
+    for name in names:
+        assert lg.categorize(name) == lg.categorize(f"aic.x.{name}") == "App telemetry"
+        assert lg.categorize(f"www.{registrable_domain(name)}") == "Streaming"
+    assert (
+        plain.is_tracking("App telemetry")
+        and plain.category_label("App telemetry", lg) == "App usage reporting"
     )
 
 
@@ -339,6 +407,42 @@ def test_a_list_update_that_took_content_away_is_news_and_one_without_content_is
         "  New: a blocklist update now blocks media0.example, media1.example, media2.example and 2 more,"
         " which the TV downloaded from."
     )
+
+
+MOVED = (
+    "your router gave the gateway a new address at 03:12{} while the TV had nothing open (a reservation in the"
+    " router's settings stops this)."
+)
+
+
+@pytest.mark.parametrize(
+    ("hours", "cut", "action", "new"),
+    [
+        (
+            [3.2],
+            3,
+            "Your router gave the gateway a new address, and 3 of the TV's connections were cut. To stop this,"
+            " reserve this computer's address in your router's settings.",
+            "nothing new.",
+        ),
+        ([3.2], 0, None, MOVED.format("")),
+        ([4.5, 3.2], 0, None, MOVED.format(", and again at 04:30")),
+        ([3.2, 4.5, 5.0], 0, None, MOVED.format(", and again at 04:30 and 1 more time")),
+        ([3.2, 4.5, 5.0, 6.0], 0, None, MOVED.format(", and again at 04:30 and 2 more times")),
+    ],
+    ids=["connections cut", "none cut", "twice", "three times", "four times"],
+)
+def test_an_address_change_that_cut_nothing_is_news_with_its_hour_and_no_action(lg, hours, cut, action, new):
+    """(decision 113) A change at night with the TV off was an act-tier item with no hour, on the Action line
+    and at login, as if it had cut the TV's streams."""
+    o = measured_day()
+    events = [{"t": o["since"] + h * 3600, "kind": "wan_addr_change"} for h in hours]
+    o["changes_in_effect"] = {
+        "groups": {"Uplink": {"events": [{"t": o["since"], "kind": "wan_link_down"}, *events]}},
+        "evidence": {"by_cause": {"uplink address changed": cut}},
+    }
+    assert plain.action(o, lg) == (("act", action) if action else None)
+    assert plain.plain_brief(o, None, profile=lg)[4] == f"  New: {new}"
 
 
 def test_the_new_line_names_the_company_behind_a_name_where_the_snapshot_knows_one(lg):
