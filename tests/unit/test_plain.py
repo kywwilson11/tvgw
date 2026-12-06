@@ -23,18 +23,33 @@ DAY = 86400
 
 
 # ---- the golden lines ---------------------------------------------------------------------------------
+def cat(category: str, lookups: int, blocked: int, names: int = 1, blocked_names: int | None = None) -> dict:
+    """A By category row of a day without twins: each lookup is a try of its own (decision 115), and
+    every name has a refused lookup when any lookup was refused, unless `blocked_names` says otherwise."""
+    refused_names = (names if blocked else 0) if blocked_names is None else blocked_names
+    return {
+        "category": category,
+        "lookups": lookups,
+        "tries": lookups,
+        "blocked": blocked,
+        "blocked_tries": blocked,
+        "names": names,
+        "blocked_names": refused_names,
+    }
+
+
 def measured_day() -> dict:
-    """The day of design section 2.5: the LG CX's measured lookups in the four tracking categories
-    (docs/tv/lg-cx-measured.md), every check passed, five hourly readings with the TV on."""
+    """The day of design section 2.5: the LG CX's measured lookups in the four tracking categories and
+    their names (docs/tv/lg-cx-measured.md), every check passed, five hourly readings with the TV on."""
     since, until = queries.day_bounds("2026-11-04")
     cats = [
-        ("LG ads", 29, 29),
-        ("LG telemetry", 155, 155),
-        ("LG fingerprint", 1056, 1056),
-        ("LG core", 300, 0),
-        ("3rd-party ads", 2743, 2743),
-        ("Streaming", 266, 0),
-        ("Other", 46, 46),
+        ("LG ads", 29, 29, 3),
+        ("LG telemetry", 155, 155, 3),
+        ("LG fingerprint", 1056, 1056, 2),
+        ("LG core", 300, 0, 4),
+        ("3rd-party ads", 2743, 2743, 16),
+        ("Streaming", 266, 0, 37),
+        ("Other", 46, 46, 4),
     ]
     return {
         "day": "2026-11-04",
@@ -43,7 +58,7 @@ def measured_day() -> dict:
         "generated": until + 10 * 3600,  # read the morning after
         "coverage": {"not_assessed": [], "warnings": [], "sources": {}},
         "dns": {"lookups": 4595, "blocked": 4029, "names": 300},
-        "categories": [{"category": c, "lookups": n, "blocked": b} for c, n, b in cats],
+        "categories": [cat(*c) for c in cats],
         "firewall": {"runs": 144, "failed": 0, "expected": 144},
         "tvstate": [{"time": f"{h}:20", "power": "Active", "app": "netflix"} for h in range(18, 23)]
         + [{"time": "23:20", "power": "Active Standby", "app": ""}],
@@ -56,12 +71,14 @@ def measured_day() -> dict:
 
 def test_the_measured_day_reads_as_the_design_shows_it(lg):
     """Design section 2.5, line for line (the hours and the check count are its illustration), but for the
-    TV line's count, which holds the 46 lookups a blocklist refused in Other too (design decision 113)."""
+    TV line's count, which holds the 46 lookups a blocklist refused in Other too (design decision 113), and
+    (decision 115) the names they were: a day without twins reads the same numbers as before."""
     o = measured_day()
     assert plain.plain_brief(o, plain.activity_from_readings(o), None, profile=lg) == [
         "tvgw brief, Wednesday 4 November (yesterday, 24 hours)",
         "  Protection: held all day (144 of 144 checks passed).",
-        "  The TV: on about 5 hours. It asked for known tracking services 4,029 times; every one was refused.",
+        "  The TV: on about 5 hours. It asked for known tracking services 4,029 times (28 different names);"
+        " every one was refused.",
         "  Blocked most: other advertisers, device fingerprinting, LG usage reporting.",
         "  New: nothing new.",
         "  Action: nothing needs your attention.",
@@ -225,12 +242,28 @@ def test_hours_on_count_clock_hours_not_readings():
     assert plain.activity_from_readings(week) == plain.Activity(hours=2.0)
 
 
-def test_tracking_lookups_that_were_answered_are_counted_apart():
+@pytest.mark.parametrize(
+    ("names", "clause"),
+    [(1, "(1 name)"), (2, "(2 different names)"), (1116, "(1,116 different names)")],
+)
+@pytest.mark.parametrize(
+    ("blocked_tries", "refused"),
+    [
+        (6300, "every one was refused."),
+        (6000, "6,000 were refused and 300 answered (tvgw brief --full lists them)."),
+    ],
+)
+def test_the_tv_line_counts_tries_and_says_the_names_once(names, clause, blocked_tries, refused):
+    """(decision 115) The TV line counted lookups as the resolver logged them: one app's log upload, asked of
+    two resolvers at once, read as 12,565 refusals where there were 6,300 tries, and "64,511 refused" hid
+    that they were 116 names."""
     o = measured_day()
-    o["categories"] = [{"category": "3rd-party ads", "lookups": 10, "blocked": 7}]
-    assert plain.plain_brief(o)[2] == (
-        "  The TV: asked for known tracking services 10 times; 7 were refused and 3 answered"
-        " (tvgw brief --full lists them)."
+    o["categories"] = [
+        {**cat("App telemetry", 12_565, 12_565, names), "tries": 6300, "blocked_tries": blocked_tries}
+    ]
+    assert (
+        plain.plain_brief(o)[2]
+        == f"  The TV: asked for known tracking services 6,300 times {clause}; {refused}"
     )
 
 
@@ -241,12 +274,12 @@ def test_a_name_a_blocklist_refused_under_streaming_counts_on_the_tv_line_and_is
     called its refusals streaming."""
     o = measured_day()
     o["categories"] = [
-        {"category": "LG fingerprint", "lookups": 100, "blocked": 100},
-        {"category": "Streaming", "lookups": 900, "blocked": 40},
-        {"category": "LG core", "lookups": 300, "blocked": 0},
+        cat("LG fingerprint", 100, 100, 2),
+        cat("Streaming", 900, 40, 30, 1),
+        cat("LG core", 300, 0),
     ]
     assert plain.plain_brief(o, None, profile=lg)[2:4] == [
-        "  The TV: asked for known tracking services 140 times; every one was refused.",
+        "  The TV: asked for known tracking services 140 times (3 different names); every one was refused.",
         "  Blocked most: device fingerprinting, streaming services' own reporting.",
     ]
 
@@ -264,21 +297,23 @@ def test_a_name_a_blocklist_refused_under_streaming_counts_on_the_tv_line_and_is
 def test_blocked_most_names_a_category_outside_tracking_by_what_a_blocklist_refused_in_it(
     lg, category, words
 ):
-    o = {**measured_day(), "categories": [{"category": category, "lookups": 9, "blocked": 4}]}
+    o = {**measured_day(), "categories": [cat(category, 9, 4)]}
     assert plain.plain_brief(o, None, profile=lg)[3] == f"  Blocked most: {words}."
 
 
 def test_a_day_with_nothing_refused_outside_the_tracking_categories_reads_as_it_did(lg):
-    """The design's measured day with its 46 refusals in Other answered instead: byte for byte the brief it
-    was before design decision 113."""
+    """The design's measured day with its 46 refusals in Other answered instead: the brief it was before
+    design decision 113, with (decision 115) the names of the tracking categories alone."""
     o = measured_day()
     o["categories"] = [
-        c if plain.is_tracking(c["category"]) else {**c, "blocked": 0} for c in o["categories"]
+        c if plain.is_tracking(c["category"]) else cat(c["category"], c["lookups"], 0, c["names"])
+        for c in o["categories"]
     ]
     assert plain.plain_brief(o, plain.activity_from_readings(o), None, profile=lg) == [
         "tvgw brief, Wednesday 4 November (yesterday, 24 hours)",
         "  Protection: held all day (144 of 144 checks passed).",
-        "  The TV: on about 5 hours. It asked for known tracking services 3,983 times; every one was refused.",
+        "  The TV: on about 5 hours. It asked for known tracking services 3,983 times (24 different names);"
+        " every one was refused.",
         "  Blocked most: other advertisers, device fingerprinting, LG usage reporting.",
         "  New: nothing new.",
         "  Action: nothing needs your attention.",
@@ -365,10 +400,7 @@ def test_no_form_of_the_brief_says_there_was_no_tracking(lg, cats):
     form has a sentence of absence. It failed on the plain form's "asked for no known tracking
     service." before the words "by name"."""
     o = measured_day()
-    o["categories"] = [
-        {"category": c, "lookups": n, "blocked": b, "names": 1, "conns": 0, "bytes_up": 0, "bytes_down": 0}
-        for c, n, b in cats
-    ]
+    o["categories"] = [{**cat(c, n, b), "conns": 0, "bytes_up": 0, "bytes_down": 0} for c, n, b in cats]
     plain_lines = plain.plain_brief(o, plain.activity_from_readings(o), None, profile=lg)
     rich = {**full_brief(), "categories": o["categories"]}
     out = io.StringIO()
@@ -505,6 +537,153 @@ def test_what_the_brief_cannot_vouch_for_follows_the_action_and_is_no_action(lg)
     ]
     assert plain.action(o, lg) is None
     assert len(plain.plain_brief(measured_day(), profile=lg)) == 7  # a report without the key
+
+
+# ---- (units) the lines of decisions 115 and 118 -------------------------------------------------------------
+def said(o: dict, head: str) -> list[str]:
+    return [line for line in plain.plain_brief(o) if line.startswith(f"  {head}:")]
+
+
+RESOLVER = (
+    "  Resolver: the TV sent {} lookups to a resolver that is not the gateway's. The gateway answered every"
+    " one itself, by its own rules."
+)
+ONCE = (
+    " This has come 3 days running, so the short brief leaves it out until it changes (tvgw brief --full"
+    " keeps it)."
+)
+
+
+@pytest.mark.parametrize(
+    ("lookups", "run", "line"),
+    [
+        (99, None, None),
+        (100, None, RESOLVER.format(100)),
+        (12_735, 2, RESOLVER.format("12,735")),
+        (100, 3, RESOLVER.format(100) + ONCE),
+        (100, 4, None),
+    ],
+)
+def test_a_day_the_tv_aimed_lookups_at_another_resolver_has_one_line(lookups, run, line):
+    """(decision 115) The firewall counted every lookup it redirected from another resolver to the gateway,
+    12,735 packets in two weeks, and no brief said the TV aimed any elsewhere."""
+    o = {**measured_day(), "outside_resolver": {"lookups": lookups, "days_running": run}}
+    assert said(o, "Resolver") == ([line] if line else [])
+
+
+MB = 1024**2
+
+
+@pytest.mark.parametrize(
+    ("up", "down", "line"),
+    [
+        (10 * MB, int(0.4 * MB), "stayed open about 4 hours and sent 10.0 MB, receiving 0.4 MB"),
+        (5_000_000 + MB, MB, "stayed open about 4 hours and sent 5.8 MB, receiving 1.0 MB"),  # SENT_LINE net
+        (5_000_000 + MB, MB + 1, None),
+        (4 * MB, 0, None),  # in the engineering brief's section alone
+    ],
+)
+def test_a_connection_that_sent_5_mb_more_than_it_received_has_one_line(up, down, line):
+    """(decision 115) One connection to a streaming service's own name sent 10.0 MB in an evening and
+    received 0.4 MB, and no report named it."""
+    row = {"name": "x.alphonso.tv", "seconds": 14520, "bytes_up": up, "bytes_down": down, "category": "ACR"}
+    o = {**measured_day(), "sent_most": [row]}
+    full = io.StringIO()
+    cli.render_brief({**full_brief(), "sent_most": [row]}, full)
+    assert said(o, "Sent") == (
+        [f"  Sent: one connection to x.alphonso.tv (LG Group) {line}. Nothing was stopped."] if line else []
+    )
+    assert "Sent most (connections that sent more than they received):\nname" in full.getvalue()
+    assert said({**o, "sent_most": []}, "Sent") == []
+
+
+def test_the_engineering_brief_lists_what_sent_most_or_none_over_1_mb():
+    row = {
+        "name": queries.NO_NAME,
+        "seconds": 600,
+        "bytes_up": 4 * MB,
+        "bytes_down": 10,
+        "category": "Unresolved",
+    }
+    shown = []
+    for sent in ([row], []):
+        out = io.StringIO()
+        cli.render_brief({**full_brief(), "sent_most": sent}, out)
+        shown.append(out.getvalue().split("\nSent most", 1)[1].split("\n\n", 1)[0].splitlines())
+    assert shown == [
+        [
+            " (connections that sent more than they received):",
+            "name                     category    open    up    down",
+            "an address with no name  Unresolved  10 min  4.0M  10B ",
+        ],
+        [" (connections that sent more than they received): none over 1 MB"],
+    ]
+
+
+def test_an_app_that_updated_itself_is_on_the_new_line_with_both_versions():
+    """(decision 115) An app replaced itself with a new major version in standby and nothing said so."""
+    o = measured_day()
+    o["app_versions"] = [{"product": f"App{i}", "old": f"{i}.0", "new": f"{i + 1}.0"} for i in range(4)]
+    assert plain.plain_brief(o)[4] == (
+        "  New: App0 on the TV updated itself (0.0 to 1.0); App1 on the TV updated itself (1.0 to 2.0); App2 on"
+        " the TV updated itself (2.0 to 3.0)."
+    )
+
+
+def analyst_line(conn, day: str) -> list[str]:
+    a, b = queries.day_bounds(day)
+    return said(
+        {**measured_day(), "since": a, "until": b, "analyst": queries.analyst_suggestion(conn, b)}, "Analyst"
+    )
+
+
+def suggest(conn, day: str, *kinds: str) -> None:
+    t = queries.day_bounds(day)[0] + 4 * 3600
+    conn.executemany(
+        "INSERT INTO judgments(name, kind, t, source) VALUES (?, ?, ?, 'x')",
+        [(f"n{i}.{day}.example", kind, t) for i, kind in enumerate(kinds)],
+    )
+
+
+@pytest.mark.parametrize(
+    ("kinds", "rules", "words"),
+    [
+        (["block"], [], "blocking 1 name"),
+        (["block", "block", "allow", "watch"], [], "blocking 2 names and allowing 1 name"),
+        (["unblock"], ["||n0.2026-11-04.example^"], "allowing 1 name"),  # the block it takes away is in place
+        (["unblock"], [], None),  # and gone
+        (["watch", "question", "quiet", "held"], [], None),  # nothing the owner is asked to change
+    ],
+)
+def test_a_day_the_analyst_suggests_a_change_has_one_line(tmp_path, kinds, rules, words):
+    """(decision 118) The analyst made 8 suggestions in 18 days and no brief showed one: with ANALYST_APPLY=off
+    its proposals are files nobody opens."""
+    conn = db.connect(str(tmp_path / "s.db"))
+    suggest(conn, "2026-11-04", *kinds)
+    conn.executemany(
+        "INSERT INTO rules(kind, text, first_seen, last_seen) VALUES ('adguard', ?, 0, 0)",
+        [(r,) for r in rules],
+    )
+    line = f"  Analyst: it suggests {words} the TV used (sudo tvgw analyst --show). Nothing was changed."
+    assert analyst_line(conn, "2026-11-04") == ([line] if words else [])
+    assert analyst_line(conn, "2026-11-03") == []
+
+
+def test_the_analysts_line_comes_back_every_7th_day_until_its_names_are_in_the_rules(tmp_path):
+    conn = db.connect(str(tmp_path / "s.db"))
+    suggest(conn, "2026-11-04", "block", "allow")
+    days = ("2026-11-04", "2026-11-07", "2026-11-11", "2026-11-18")
+    assert [len(analyst_line(conn, d)) for d in days] == [1, 0, 1, 1]
+    rules = [
+        ("||n0.2026-11-04.example^", 1793900000.0),
+        ("@@||n1.2026-11-04.example^$important", 1794500000.0),
+    ]
+    conn.executemany(
+        "INSERT INTO rules(kind, text, first_seen, last_seen) VALUES ('adguard', ?, ?, ?)",
+        [(r, t, t) for r, t in rules],
+    )
+    assert analyst_line(conn, "2026-11-11")[0].startswith("  Analyst: it suggests allowing 1 name the TV")
+    assert [analyst_line(conn, d) for d in ("2026-11-18", "2026-11-25")] == [[], []]
 
 
 def test_a_store_younger_than_a_day_prints_the_first_day_line():

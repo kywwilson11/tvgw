@@ -144,11 +144,11 @@ Firewall held: no counter snapshots yet; no checks recorded
 Clock hosts: 1 lookups (0 blocked), first at 09:14
 
 By category:
-category    lookups  blocked  names  conns  up    down 
-LG ads      1        1        1      0      0B    0B   
-LG core     1        0        1      0      0B    0B   
-Unresolved  0        0        0      1      2.2K  10.5K
-Gateway     0        0        0      1      64B   145B 
+category    lookups  tries  blocked  names  conns  up    down 
+LG ads      1        1      1        1      0      0B    0B   
+LG core     1        1      0        1      0      0B    0B   
+Unresolved  0        0      0        0      1      2.2K  10.5K
+Gateway     0        0      0        0      1      64B   145B 
 
 New hosts (4):
 name                          category  dns  tls  http  state              
@@ -168,6 +168,8 @@ name  category  lookups
 Top upload (per TLS name; IP when no hello was captured; payload<= strips 40 B of headers per packet):
 name           dst            port  conns  up    payload<=  down 
 (no TLS name)  142.251.219.1  443   1      2.2K  1.5K       10.5K
+
+Sent most (connections that sent more than they received): none over 1 MB
 
 GFTS URL filter (status biz_code: requests):
   200 APP_STORE: 1, 403 PREMIUM: 1

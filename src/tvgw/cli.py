@@ -246,6 +246,28 @@ def render_upload_budget(sec: dict | None, out=None) -> None:
         table([(*row(e), hb(e["late_net"])) for e in sec["late"]], [*head, "late"], out)
 
 
+def render_sent_most(rows: list[dict] | None, out=None) -> None:
+    """(units) "Sent most": the connections that sent at least `queries.SENT_FLOOR` bytes and more than they
+    received, the largest net first, whatever their name (design decision 115), or `none over 1 MB`.
+    Nothing on a report that does not carry the key."""
+    out = out or sys.stdout
+    if rows is None:
+        return
+    head = "\nSent most (connections that sent more than they received):"
+    if not rows:
+        print(f"{head} none over 1 MB", file=out)
+        return
+    print(head, file=out)
+    table(
+        [
+            (r["name"], r["category"], _span(r["seconds"]), hb(r["bytes_up"]), hb(r["bytes_down"]))
+            for r in rows
+        ],
+        ["name", "category", "open", "up", "down"],
+        out,
+    )
+
+
 # (attention) the brief's words for each counted state and each class of name (design decision 69)
 ATTENTION_STATES = (
     ("idle", "screen saver on"),
@@ -839,6 +861,7 @@ def render_brief(o: dict, out=None) -> None:
                 (
                     c["category"],
                     c["lookups"],
+                    c["tries"],  # (units) a lookup with its twins, design decision 115
                     c["blocked"],
                     c["names"],
                     c["conns"],
@@ -847,7 +870,7 @@ def render_brief(o: dict, out=None) -> None:
                 )
                 for c in o["categories"]
             ],
-            ["category", "lookups", "blocked", "names", "conns", "up", "down"],
+            ["category", "lookups", "tries", "blocked", "names", "conns", "up", "down"],
             out,
         )
     if o.get("dns_bypass"):
@@ -916,6 +939,7 @@ def render_brief(o: dict, out=None) -> None:
         ["name", "dst", "port", "conns", "up", "payload<=", "down"],
         out,
     )
+    render_sent_most(o.get("sent_most"), out)  # (units) whatever their name, design decision 115
     try:  # (budget) a row nothing here wrote must not cost the rest of the brief
         render_upload_budget(o.get("upload_budget"), out)
     except Exception as e:

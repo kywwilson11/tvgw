@@ -9,7 +9,10 @@ the same day gives the same lines. After the TV notes come (tripwire) a `While o
 TV went online between two readings that found it off, and (budget) an `Uploads:` line on a day with an
 hour over the upload budget (design decision 66), and (uplink quality) an `Uplink:` line on a day the
 gateway's link to the router had a finding (design decision 78), and (ports) a `Clock:` line on a day the
-closed clock port refused the TV's clock requests (design decision 71); none is ever an action.
+closed clock port refused the TV's clock requests (design decision 71); (units) a `Resolver:` line on a day
+the TV aimed lookups at another resolver, a `Sent:` line on a day one connection sent far more than it
+received (design decision 115), and an `Analyst:` line on a day the analyst suggests a change (design
+decision 118); none is ever an action.
 
 Red lines come in three tiers (`TIERS`): `act` needs a person at the TV or the router, `doctor` is the
 gateway's own trouble, which `sudo tvgw doctor` explains where this version has it (`doctor_action()`),
@@ -33,7 +36,7 @@ from tvgw.lgwebos import ACR_KEY
 from tvgw.namebound import named_shares
 from tvgw.names import registrable_domain
 from tvgw.profile import OTHER, PrivacySetting, Profile
-from tvgw.queries import AWAKE, REPEAT_DAYS, clock_port_refusals
+from tvgw.queries import AWAKE, OUTSIDE_LINE, REPEAT_DAYS, clock_port_refusals
 
 TIERS = ("act", "doctor", "detail")
 UNKNOWN_TIER = "doctor"  # a red line no row names: the gateway's own trouble until a row says otherwise
@@ -50,6 +53,10 @@ STORE_DAY = 86400  # seconds: a store younger than this has no whole day to tell
 NOT_A_GAP = ("tvstate", "verify")
 SHOWN_NAMES = 3  # registrable domains named on the New line before "and N more"
 HELD_ALL_DAY = 0.9  # share of the owed self-checks that makes "all day" true
+SENT_LINE = 5_000_000  # (units) bytes one connection sent beyond what it received before a Sent line
+# (decision 118) the Analyst line's words for the analyst's kinds (queries.SUGGESTIONS): an unblock takes
+# a block away, so it lets the name through as an allow does
+SUGGESTED = (("blocking", ("block",)), ("allowing", ("allow", "unblock")))
 # power readings that say nothing about the TV: nobody asked (not paired), or the answer had none
 NO_READING = ("unknown", "", None)
 
@@ -355,23 +362,29 @@ def _protection(o: dict) -> str:
 
 
 def _the_tv(o: dict, activity: Activity | None) -> str:
-    """The TV line. Its tracking half counts lookups of names in the known tracking categories, and the
-    refused lookups in every other category: a name a blocklist refuses that the profile files with what
-    the TV is for, such as a streaming service's own log upload (design decision 113). That is all the
-    wire shows: ads a server stitches into the stream, an app's own logging and matching by the home's
-    address never reach it (docs/what-it-stops.md), so a day with none says "by name" and never that there
-    was no tracking (tests/unit/test_plain.py holds every form of the brief to that)."""
+    """The TV line. Its tracking half counts tries of names in the known tracking categories, and the
+    refused tries in every other category: a name a blocklist refuses that the profile files with what
+    the TV is for, such as a streaming service's own log upload (design decision 113). A try is a lookup
+    with its twins, so an app that asks two resolvers at once is counted once, and the names are said once
+    by the same rule (design decision 115). That is all the wire shows: ads a server stitches into the
+    stream, an app's own logging and matching by the home's address never reach it (docs/what-it-stops.md),
+    so a day with none says "by name" and never that there was no tracking (tests/unit/test_plain.py holds
+    every form of the brief to that)."""
     cats = o.get("categories") or []
-    asked = sum(c.get("lookups" if is_tracking(c["category"]) else "blocked", 0) for c in cats)
-    refused = sum(c.get("blocked", 0) for c in cats)
+    asked = sum(c.get("tries" if is_tracking(c["category"]) else "blocked_tries", 0) for c in cats)
+    refused = sum(c.get("blocked_tries", 0) for c in cats)
+    names = sum(c.get("names" if is_tracking(c["category"]) else "blocked_names", 0) for c in cats)
+    said = "(1 name)" if names == 1 else f"({_n(names)} different names)"
     if not asked:
         tracking = "asked for no known tracking service by name."
     elif refused == asked:
-        tracking = f"asked for known tracking services {_plural(asked, 'time')}; every one was refused."
+        tracking = (
+            f"asked for known tracking services {_plural(asked, 'time')} {said}; every one was refused."
+        )
     else:
         tracking = (
-            f"asked for known tracking services {_plural(asked, 'time')}; {_n(refused)} were refused and"
-            f" {_n(asked - refused)} answered (tvgw brief --full lists them)."
+            f"asked for known tracking services {_plural(asked, 'time')} {said}; {_n(refused)} were refused"
+            f" and {_n(asked - refused)} answered (tvgw brief --full lists them)."
         )
     named = _named(o)
     if activity is None:
@@ -424,6 +437,10 @@ def _new(o: dict, update: str | None) -> str:
     fwc = o.get("firmware_changes") or []
     if fwc:
         news.append(f"the TV's software updated to {fwc[-1]['firmware']}")
+    news += [  # (units) the product and version an app writes into its plain-HTTP requests (decision 115)
+        f"{x['product']} on the TV updated itself ({x['old']} to {x['new']})"
+        for x in (o.get("app_versions") or [])[:SHOWN_NAMES]
+    ]
     # a new name under a known domain is churn (a rotating video node); only a new domain is news
     domains = list(
         dict.fromkeys(
@@ -724,6 +741,9 @@ def plain_brief(
         *_starts_note(o),  # (did it work)
         *_counting_note(o),  # (counting)
         *_names_note(o),  # (namebound)
+        *_resolver_note(o),  # (units)
+        *_sent_note(o),  # (units)
+        *_analyst_note(o),  # (decision 118)
         *_uplink_note(o),  # (uplink quality)
         *_clock_note(o),  # (ports)
         *_attention_note(o),  # (attention)
@@ -835,6 +855,58 @@ def _names_note(o: dict) -> list[str]:
     return [
         f"  Names: {did}{shown}. A server shared by many sites can explain it, or an app that finds its"
         f" servers on its own. Nothing was stopped.{_repeats(run)}"
+    ]
+
+
+def _resolver_note(o: dict) -> list[str]:
+    """(units) A day the TV aimed at least OUTSIDE_LINE lookups at another resolver, which the firewall
+    redirected to the gateway (`outside_resolver`, design decision 115): how many. Left out after
+    REPEAT_DAYS days running; count-only, never an action."""
+    sec = o.get("outside_resolver") or {}
+    n, run = sec.get("lookups", 0), sec.get("days_running") or 1
+    if n < OUTSIDE_LINE or run > REPEAT_DAYS:
+        return []
+    return [
+        f"  Resolver: the TV sent {_n(n)} lookups to a resolver that is not the gateway's. The gateway"
+        f" answered every one itself, by its own rules.{_repeats(run)}"
+    ]
+
+
+def _sent_note(o: dict) -> list[str]:
+    """(units) The connection that sent most, when it sent at least SENT_LINE bytes more than it received
+    (`sent_most`, design decision 115): to which service, how long it stayed open and both sizes. It names
+    a destination, never a time of day; it is not the upload budget's line, and never an action."""
+    top = (o.get("sent_most") or [None])[0]
+    if top is None or top["bytes_up"] - top["bytes_down"] < SENT_LINE:
+        return []
+    return [
+        f"  Sent: one connection to {named(top['name'])} stayed open {_minutes(round(top['seconds'] / 60))}"
+        f" and sent {_mb(top['bytes_up'])}, receiving {_mb(top['bytes_down'])}. Nothing was stopped."
+    ]
+
+
+def _analyst_note(o: dict) -> list[str]:
+    """(decision 118) A day the analyst suggested blocking or allowing names the rules do not already take
+    (`analyst`): how many of each, and where to read them. The same line every 7 days after while the
+    newest suggestion's names are still not in the rules (`updates.weekly`). It names no host, and nothing
+    is applied by it."""
+    from tvgw import updates
+
+    sec = o.get("analyst") or {}
+    kinds = sec.get("kinds") or {}
+    said = [
+        f"{words} {_plural(n, 'name')}" for words, of in SUGGESTED if (n := sum(kinds.get(k, 0) for k in of))
+    ]
+    if (
+        not said
+        or "since" not in o
+        or "until" not in o
+        or not updates.weekly(sec.get("t"), o["since"], o["until"])
+    ):
+        return []
+    return [
+        f"  Analyst: it suggests {' and '.join(said)} the TV used (sudo tvgw analyst --show). Nothing was"
+        " changed."
     ]
 
 
