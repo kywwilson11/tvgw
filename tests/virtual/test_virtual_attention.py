@@ -241,6 +241,30 @@ def test_a_reapply_keeps_the_essentials_and_the_samples(gw):
     assert "198.51.100.200" in listing
 
 
+def test_a_set_of_other_properties_has_the_table_made_again(gw):
+    """The apply reads the table's sets out of one terse listing of the table: a set the kernel holds with
+    other properties (an older build's, or one made by hand) is found there as this nft prints it, and the
+    table is made again before the load, which the kernel would otherwise refuse whole."""
+    idle = attention.STATE_SETS[attention.IDLE]
+    gw.ns(gw.gw, "nft", "delete", "table", "inet", attention.TABLE)
+    gw.ns(gw.gw, "nft", "add", "table", "inet", attention.TABLE)
+    gw.ns(
+        gw.gw,
+        "nft",
+        "add",
+        "set",
+        "inet",
+        attention.TABLE,
+        idle,
+        "{ type ipv4_addr; flags timeout; size 64; }",
+    )
+    out = apply(gw, LIVE, "other-properties")
+    assert "held a set of other properties" in out.stderr and "table not loaded" not in out.stderr
+    text = gw.ns(gw.gw, "nft", "-j", "list", "set", "inet", attention.TABLE, idle).stdout
+    (found,) = [obj["set"] for obj in json.loads(text)["nftables"] if "set" in obj]
+    assert found["size"] == 8
+
+
 # ---- the dead-man entries -----------------------------------------------------------------------------
 def test_the_screen_saver_counts_a_connection_outside_the_essentials_once_and_samples_it(live):
     net, reading, _ = live

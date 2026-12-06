@@ -266,15 +266,29 @@ def test_leaving_resolved_takes_its_chain_and_its_set_while_the_queue_is_quiet(t
     run_apply(tmp_path / "any", conf=CONF + "DNSGATE_FILL=inpath\n")
     calls = nft_calls(tmp_path / "any")
     gone = calls.index("flush chain inet tvgw_gate clock; delete chain inet tvgw_gate clock")
-    assert calls[gone + 1] == "delete set inet tvgw_gate ntp_ok4" and gone > calls.index(
-        "delete chain inet tvgw_gate answers"
-    )
+    # the set is listed, and deleted where it stands, as the stub says it does
+    assert calls[gone + 1 : gone + 3] == [
+        "-t list set inet tvgw_gate ntp_ok4",
+        "delete set inet tvgw_gate ntp_ok4",
+    ] and gone > calls.index("delete chain inet tvgw_gate answers")
     assert gone < calls.index("-f -")
     apply_with(
         tmp_path / "again", monkeypatch, CONF + "CLOCK_PORT=resolved\nDNSGATE_FILL=inpath\n", text=supported()
     )
     again = nft_calls(tmp_path / "again")
     assert not [c for c in again if c.startswith("flush chain inet tvgw_gate") or c.startswith("delete ")]
+
+
+def test_a_set_that_is_not_there_is_not_asked_to_go(tmp_path):
+    """Only a narrowed clock port makes ntp_ok4, so where the in-path half stands every apply asked the kernel
+    to delete a set it did not hold, and a delete the kernel refuses holds nf_tables' lock while it is undone,
+    the in-path filler's additions waiting. The set is listed first, and nothing is asked where it is not."""
+    absent = STUBS["nft"].replace(
+        'case "$*" in\n', 'case "$*" in\n"-t list set inet tvgw_gate ntp_ok4") exit 1 ;;\n', 1
+    )
+    assert run_apply(tmp_path, conf=CONF + "DNSGATE_FILL=inpath\n", stubs={"nft": absent}).returncode == 0
+    calls = nft_calls(tmp_path)
+    assert "-t list set inet tvgw_gate ntp_ok4" in calls and "delete set inet tvgw_gate ntp_ok4" not in calls
 
 
 # ---- the switch itself -----------------------------------------------------------------------------------

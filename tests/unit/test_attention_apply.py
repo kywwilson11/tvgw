@@ -151,11 +151,11 @@ def test_the_copy_that_supports_refuse_refuses_in_the_screen_saver_and_input_sta
 
 
 def listed(sets: dict[str, str]) -> str:
-    """The stub nft, answering `-t list set inet tvgw_attn <name>` with the given listing for each name."""
-    arms = "".join(
-        f"\"-t list set inet tvgw_attn {name}\") printf %s '{body}' ;;\n" for name, body in sets.items()
-    )
-    stub = test_apply.STUBS["nft"].replace('case "$*" in\n', 'case "$*" in\n' + arms, 1)
+    """The stub nft, answering `-t list table inet tvgw_attn` with a table holding the given sets, each as
+    `nft -t list set` prints it alone (a table's listing prints a set as the set's own listing does)."""
+    blocks = "\n".join(body.split("\n", 1)[1].rsplit("}\n", 1)[0] for body in sets.values())
+    arm = f"\"-t list table inet tvgw_attn\") printf %s 'table inet tvgw_attn {{\n{blocks}}}\n' ;;\n"
+    stub = test_apply.STUBS["nft"].replace('case "$*" in\n', 'case "$*" in\n' + arm, 1)
     assert stub != test_apply.STUBS["nft"]
     return stub
 
@@ -193,9 +193,21 @@ def test_a_table_whose_sets_are_as_written_is_kept_with_its_essentials_and_sampl
     out = run_apply(tmp_path, conf=LIVE, stubs={"nft": listed(sets)})
     assert out.returncode == 0, out.stderr
     assert "delete table inet tvgw_attn" not in nft_calls(tmp_path) and "other properties" not in out.stderr
-    assert sum(1 for c in nft_calls(tmp_path) if c.startswith("-t list set inet tvgw_attn ")) == len(
-        AS_WRITTEN
-    )
+    # the nine sets are read from one listing of the table, not a listing each
+    calls = nft_calls(tmp_path)
+    assert calls.count("-t list table inet tvgw_attn") == 1
+    assert not [c for c in calls if c.startswith("-t list set inet tvgw_attn ")]
+    assert len([s for s in scripts(tmp_path) if s.startswith("add table inet tvgw_attn")]) == 1
+
+
+@pytest.mark.parametrize("missing", [None, "app4"], ids=["no table yet", "a set an older build did not have"])
+def test_a_set_not_there_yet_is_made_by_the_load_and_nothing_goes(tmp_path, missing):
+    """A set the table's listing does not hold differs from nothing: the load makes it as written, and the
+    table, its essentials and its samples stay. Where the table is not there at all, nft lists nothing."""
+    sets = {name: body for name, body in AS_WRITTEN.items() if name != missing}
+    out = run_apply(tmp_path, conf=LIVE, stubs={"nft": listed(sets)} if missing else None)
+    assert out.returncode == 0, out.stderr
+    assert "delete table inet tvgw_attn" not in nft_calls(tmp_path) and "other properties" not in out.stderr
     assert len([s for s in scripts(tmp_path) if s.startswith("add table inet tvgw_attn")]) == 1
 
 

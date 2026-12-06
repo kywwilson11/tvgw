@@ -470,6 +470,7 @@ QUIET = [  # the drain's commands, before a hook goes where an earlier apply lef
 # the in-path load makes again (design decision 71)
 CLOCK = [
     "flush chain inet tvgw_gate clock; delete chain inet tvgw_gate clock",
+    "-t list set inet tvgw_gate ntp_ok4",  # listed first; the stub says it stands, so the delete follows
     "delete set inet tvgw_gate ntp_ok4",
 ]
 REST = [  # after them, when the settings no longer ask for the filler; the chain it looks for goes last

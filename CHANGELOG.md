@@ -6,6 +6,13 @@
 
 ### Status
 
+### The firewall apply reads the attention table's sets in one listing, and asks the kernel to delete no set that is not there (2026-12-06)
+
+- **What went wrong.** Nothing you could see. Each apply ran nft nine times to check the attention table's sets, once for each. And where the in-path filler's half stands and the clock port is not narrowed, every apply asked the kernel to delete a set (`ntp_ok4`) it did not hold; the kernel refused, and while it undoes a refused change it holds the firewall's lock for about 8 ms, which the filler waits out before it can add a DNS answer's addresses.
+- **Now.** One listing of the table answers the nine checks, and the clock port's set is deleted only where it stands: a re-apply on a gateway set up like the reference runs nft 33 times instead of 41 and sends no change the kernel refuses. The rules, messages, records and exit status are what they were, byte for byte, over 1,490 cases of the old and new script run side by side.
+- **What you must do.** Nothing.
+- For developers: `attn_set_ok` reads its set's block out of the one `nft -t list table inet tvgw_attn` that `attn_sets_ok` takes (its local `listing`); `inpath_quiet` runs `nft -t list set inet tvgw_gate ntp_ok4` before that set's delete. The test stubs answer the table's listing, and the recorded call lists hold the set's listing before its delete.
+
 ### The in-path filler and the name count read an answer's packet with one reader (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. The filler and the name count each had their own copy of the code that finds the DNS messages in an answer's packet (IPv4, UDP, TCP and DNS over TCP, with the same limits): about forty lines written twice.

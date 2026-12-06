@@ -26,7 +26,8 @@ from test_fwcheck import COUNTING, SETTINGS, WALLS, vnet
 # text when it deletes that table, and is added to it otherwise. Three files make it fail as nft can: a
 # script that matches a line of `refuse` is refused, as the kernel refuses a transaction, and leaves a
 # `#refused` line after its call; with `unlisted` the tables cannot be listed, and with
-# `unlistable.<family>.<table>` that table cannot. `set.<table>.<set>` is that set's terse listing.
+# `unlistable.<family>.<table>` that table cannot. `set.<table>.<set>` is that set's terse listing, and
+# (attention) the attention table's terse listing holds each of its sets as that listing has it.
 REMEMBERING_NFT = r"""#!/bin/sh
 printf '%s\n' "$*" >>"$STUB_DIR/nft.calls"
 named() {
@@ -63,6 +64,10 @@ case "$*" in
 		END { exit !on }' "$STUB_DIR/table.$3.$4" ;;
 "delete table "*) rm "$STUB_DIR/table.$3.$4" 2>/dev/null ;;
 "-t list set "*) cat "$STUB_DIR/set.$5.$6" 2>/dev/null || true ;;
+"-t list table inet tvgw_attn")
+	echo 'table inet tvgw_attn {'
+	for f in "$STUB_DIR"/set.tvgw_attn.*; do [ ! -e "$f" ] || sed '1d;$d' "$f"; done
+	echo '}' ;;
 "-j -t list table "*) echo '{"nftables": []}' ;;
 *) printf '%s\n' "$*" | tr ';' '\n' | sed 's/^ *//' | remember ;;
 esac

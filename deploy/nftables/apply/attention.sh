@@ -50,15 +50,13 @@ ATTENTION_REFUSE_SUPPORTED=no
 # Written with `add` statements, as the gate is, so an apply keeps the essentials, the samples and the
 # entries; only the chain is flushed and its rules written again. The kernel never changes an existing
 # set's properties, and an `add set` that differs fails the whole batch, so before the load each set the
-# table already holds is read with `nft -t list set` (attn_set_ok), as the NTP count's is: only a set of
-# other properties (an older build's, or one made by hand) has the table deleted and made again, empty,
-# with a line saying so. Any other failure to load only warns and leaves the table as it was, its
-# essentials and samples kept. Not in MANAGED_TABLES above, nor in a confirmed apply's last-good: on a
-# live gateway it counts only, as the NTP count does.
-ATTN=off
-if [ "$LIVE_READING" = on ] && [ "$PROFILE" = lg-webos ] && [ "$ATTENTION_WALL" != off ]; then
-	ATTN=$ATTENTION_WALL
-fi
+# table already holds is read from one terse listing of the table (attn_set_ok), as the NTP count reads its
+# set: only a set of other properties (an older build's, or one made by hand) has the table deleted and
+# made again, empty, with a line saying so. Any other failure to load only warns and leaves the table as
+# it was, its essentials and samples kept. Not in MANAGED_TABLES above, nor in a confirmed apply's
+# last-good: on a live gateway it counts only, as the NTP count does.
+ATTN=off # the wall the settings ask for where the live reading runs for the LG profile (off: no table)
+[ "$LIVE_READING" != on ] || [ "$PROFILE" != lg-webos ] || ATTN=$ATTENTION_WALL
 if [ "$ATTN" = refuse ] && [ "$ATTENTION_REFUSE_SUPPORTED" != yes ]; then
 	echo "tvgw: ATTENTION_WALL=refuse is not supported on a live gateway yet (design decision 69 says what it lacks); the attention rules count, as with count, and refuse nothing" >&2
 	ATTN=count
@@ -91,15 +89,16 @@ add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @livetv4 ct state new 
 EOF
 }
 attn_set_ok() { # $1: a set's name, $2: its type, $3: its flags (a regex), $4: its size, $5: its timeout or ""
-	local have
-	have=$(nft -t list set inet tvgw_attn "$1" 2>/dev/null || true)
-	[ -n "$have" ] || return 0 # not there (or the table is not): the load makes it as written
+	local end=$'\n\t}' have=${listing#*$'\n\tset '"$1 {"} # its block in attn_sets_ok's listing, as its own prints it
+	[ "$have" != "$listing" ] || return 0 # not there (or the table is not): the load makes it as written
+	have=${have%%"$end"*} # to the block's end, so that no line of another set is read as its own
 	grep -Eq "^[[:space:]]*type $2\$" <<<"$have" && grep -Eq "^[[:space:]]*size $4$NFT_COUNT\$" <<<"$have" &&
 		grep -Eq "^[[:space:]]*flags ($3)\$" <<<"$have" &&
 		{ [ -z "$5" ] || grep -Eq "^[[:space:]]*timeout $5\$" <<<"$have"; }
 }
 attn_sets_ok() { # every set of the table as attn_rules writes it, or the table is not there
-	local tuple='ipv4_addr \. inet_proto \. inet_service \. inet_service' set
+	local tuple='ipv4_addr \. inet_proto \. inet_service \. inet_service' set listing
+	listing=$(nft -t list table inet tvgw_attn 2>/dev/null || true) # one for the nine sets; -t: no elements
 	attn_set_ok platform4 ipv4_addr timeout 65536 "" || return 1
 	for set in idle4 input4 livetv4 app4; do
 		attn_set_ok "$set" ipv4_addr timeout 8 "" || return 1

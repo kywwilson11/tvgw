@@ -61,13 +61,13 @@ inpath_drain() {
 inpath_quiet() {
 	[ "$CHECK_ONLY" = no ] && nft list chain inet tvgw_gate forward_inpath >/dev/null 2>&1 || return 0
 	if [ "$CLOCK_USED" != resolved ]; then
-		# (ports) the clock port's resolved chain lives beside the in-path sets; with CLOCK_USED=resolved
-		# the clock load replaces its rules in place
+		# (ports) the clock port's resolved chain and its set live beside the in-path sets; with CLOCK_USED=resolved
+		# the clock load replaces its rules in place. Each goes where it stands: a refused delete holds the lock
 		if nft list chain inet tvgw_gate clock >/dev/null 2>&1; then
 			quiet_queue
 			nft 'flush chain inet tvgw_gate clock; delete chain inet tvgw_gate clock' 2>/dev/null || true
 		fi
-		nft delete set inet tvgw_gate ntp_ok4 2>/dev/null || true # its addresses go with it
+		! nft -t list set inet tvgw_gate ntp_ok4 >/dev/null 2>&1 || nft delete set inet tvgw_gate ntp_ok4 2>/dev/null || true # its addresses go with it
 	fi
 	if [ "$DNSGATE" != count ] || [ "$DNSGATE_FILL" != inpath ]; then
 		quiet_queue # the queue rules' chain and inpath_live go first
