@@ -3130,7 +3130,7 @@ def _add_updates_parser(sub) -> None:
     guard.add_argument(
         "--take-again",
         action="store_true",
-        help="install again what the update guard put back; a night's restart finishes it (root)",
+        help="install again what the update guard put back (root)",
     )
     guard.add_argument(
         "--guard-drill",

@@ -19,7 +19,7 @@ When an update needs a restart, the gateway restarts itself in the same hours an
 
 Before a night's updates that bring firmware, the gateway saves the firmware's files. After the restart it asks your router for up to 8 minutes. If the router never answers, it puts the firmware from before back and restarts once more, then says so in `tvgw status`. A new kernel is never taken back: if the gateway cannot reach your router after one, it stays so until someone starts it on another kernel by hand.
 
-Run `sudo tvgw updates --take-again` when you want those updates back; the gateway restarts for them at night. To try the way back on a quiet night, run `sudo tvgw updates --guard-drill`; the TV is offline while the gateway restarts twice.
+Run `sudo tvgw updates --take-again` when you want those updates back; it says whether a restart is needed. To try the way back on a quiet night, run `sudo tvgw updates --guard-drill`; the TV is offline while the gateway restarts twice.
 
 It never installs a larger version of the filter on its own, and never a test release. It sends no alert of any kind. Each setting is described in [the settings](../reference/settings.md).
 
