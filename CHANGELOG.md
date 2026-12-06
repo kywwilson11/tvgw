@@ -6,6 +6,20 @@
 
 ### Status
 
+## 0.7.0 (2026-12-06)
+
+### Highlights
+
+- An efficiency release: nothing is new to see or to set, and every report prints what it printed before. The gateway does the same work with less.
+- A DNS answer no longer waits behind a firewall request the gateway knew would be refused. It sent one every 2 seconds, and each held the firewall's lock for 8 ms or more.
+- A packet of a connection already open leaves the attention count at its first rule: 295 ns a packet became 51 on the reference gateway.
+- Every `tvgw` command starts in about half the time, and the services that run all day hold about 6 MB less each.
+- A day's brief takes a third less time, and the hourly report and the receipt a fifth less.
+
+### Status
+
+Tested on the reference gateway, a Raspberry Pi 5 with an LG CX: each change in this release was deployed there alone as it landed, its figure was read there before and after, and the gateway's own checks passed after each deploy. Every report was compared byte for byte, old code against new, over a real store of 40 days: 148 of 148 the same. Not tested on hardware: a package install and an upgrade from 0.6.0's package. Not yet read: the in-path filler's median hold over a full day after its change. Still not built: the rest of the efficiency list, which is tabled: the counter snapshots' index, verify's reads of the kernel, the services' idle turns and the query log's reader.
+
 ### The brief and the receipt ask what a name is once, not at every connection (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. The reports that show the app in front asked the profile what a name is at every hello, every connection and every refused lookup: tens of thousands of times for a few hundred names. The interactive brief also read and learned the same four weeks of hellos twice, and summed the day's firewall counters twice.
