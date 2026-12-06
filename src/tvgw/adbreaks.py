@@ -64,6 +64,31 @@ break's start is known to the second and its end to within one ad, so the minute
 TV that asks a refused name again much sooner than a minute they run long, and the report says that
 when `hold` finds it. Nothing here has yet been checked against breaks marked by hand, and the report
 says that too.
+
+**A service may mark its breaks with names of its own** (design decision 119), and those are read as
+a second kind, reported apart. A service that reports its ads from its own servers calls no outside
+firm, but it may have the TV look up a name made for one break: a fresh random label under one refused
+name of its own, asked for a few minutes and never again. The rule is set before any break has been
+marked by hand, and a test pins it:
+
+- a **one-time name** is a refused name asked ONCE_MIN times or more, all within ONCE_SPAN seconds,
+  and never asked again in the record, which runs ONCE_AFTER seconds or more past its last lookup: a
+  name too young to tell is not one. An advertising firm's name is never one, since it is a label: the
+  two kinds do not count the same lookup twice;
+- its **parent** is the name without its first label. A parent with FAMILY_MIN one-time names or more,
+  on FAMILY_DAYS viewing days or more, is a **family of one-time names**, counting only the names whose
+  first label is machine-made: LABEL_MIN characters or more of letters, digits and hyphens. A short or
+  dictionary label is a host name, not a token;
+- each one-time name of a family is a **mark**, from its first lookup to its last. Marks of one family
+  within CHAIN seconds of each other are one **marked stretch**, which ends TAIL seconds after its last
+  lookup; a stretch longer than LONG_BREAK is set aside, as a break is.
+
+Refused names only, for the labels' reason: a name the filter answers is kept by the TV for as long as
+the answer says, so its lookups are no clock. A stretch is its app's, the app in front when it began,
+and a family is named by its parent alone. What it cannot see: a service that marks its breaks with one
+fixed name, or with names the filter answers; a family whose names are a session's tokens and not an
+ad's, which it reads as breaks all the same; and a name the TV goes on retrying for longer than
+ONCE_SPAN, which is no one-time name. Nothing of it has been checked against breaks marked by hand.
 """
 
 from __future__ import annotations
@@ -72,6 +97,7 @@ import bisect
 import itertools
 import sqlite3
 import statistics
+import string
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -99,6 +125,17 @@ HOLD_OVER, HOLD_UNDER, HOLD_GAPS = 5.0, 3600.0, 20
 HOLD_SHORT = 45.0  # a TV that asks again sooner than this is not the TV the rule's minutes are set for
 LISTED_HOURS = 1.0  # an app is listed with this many hours in front, or with a break
 BLIND_HOURS = 10.0  # hours in front without one break after which an app's ads "cannot be seen this way"
+# a one-time name (design decision 119): refused ONCE_MIN times or more, since a name asked once or twice
+# may be any host the TV met in passing; all within ONCE_SPAN seconds, as long as no break lasts
+# (LONG_BREAK); and never again in the ONCE_AFTER seconds of record after it, a day, so that a name asked
+# again the next evening is no name made for one break
+ONCE_MIN, ONCE_SPAN, ONCE_AFTER = 3, 600.0, 86400.0
+# a family: FAMILY_MIN one-time names or more under one parent, so that the few names a service asks
+# once each in passing are none; on FAMILY_DAYS viewing days or more, since one evening of breaks is
+# enough to read; and a first label of LABEL_MIN characters or more, since a short or dictionary label
+# is a host name, not a token
+FAMILY_MIN, FAMILY_DAYS, LABEL_MIN = 5, 1, 16
+TOKEN = frozenset(string.ascii_letters + string.digits + "-")  # what a machine-made label is made of
 
 Lookup = tuple[float, str]  # when a name was refused, and the name
 Label = tuple[float, str]  # when a firm was refused, and the firm (its company's name)
@@ -115,6 +152,15 @@ class Break:
     def seconds(self) -> float:
         """Its length, as near as the lookups say: to TAIL after its last label."""
         return self.last + TAIL - self.start
+
+
+@dataclass(frozen=True, order=True)
+class Mark:
+    """A one-time name, without the name: when it was first refused, when last, and how many times."""
+
+    first: float
+    last: float
+    lookups: int
 
 
 def _unbroken(times: Sequence[float]) -> int:
@@ -227,6 +273,52 @@ def breaks(marks: Sequence[Label]) -> list[Break]:
     return out
 
 
+def one_time(refused: Sequence[Lookup], adfirms: Mapping[str, str], end: float) -> dict[str, Mark]:
+    """The one-time names among `refused`, which is in time order, of a record that ends at `end`: each
+    name refused ONCE_MIN times or more, every time within ONCE_SPAN seconds, with ONCE_AFTER seconds of
+    record after its last. An advertising firm's name (`adfirms`) is none: its lookups are labels."""
+    asked: dict[str, list[float]] = {}
+    for t, name in refused:
+        asked.setdefault(name, []).append(t)
+    return {
+        name: Mark(times[0], times[-1], len(times))
+        for name, times in asked.items()
+        if len(times) >= ONCE_MIN
+        and times[-1] - times[0] <= ONCE_SPAN
+        and end - times[-1] >= ONCE_AFTER
+        and companies.company(name, adfirms) is None
+    }
+
+
+def families(once: Mapping[str, Mark]) -> dict[str, list[Mark]]:
+    """The families among the one-time names `once`: each parent (a name without its first label) with
+    FAMILY_MIN names or more whose first label is machine-made, on FAMILY_DAYS viewing days or more, and
+    the marks of those names in time order. A name of one label has no parent."""
+    under: dict[str, list[Mark]] = {}
+    for name, mark in once.items():
+        label, _dot, parent = name.partition(".")
+        if parent and len(label) >= LABEL_MIN and set(label) <= TOKEN:
+            under.setdefault(parent, []).append(mark)
+    return {
+        parent: sorted(marks)
+        for parent, marks in under.items()
+        if len(marks) >= FAMILY_MIN and len({appfront.viewing_day(m.first) for m in marks}) >= FAMILY_DAYS
+    }
+
+
+def stretches(marks: Sequence[Mark]) -> list[Break]:
+    """The marked stretches of one family's `marks`, in time order: a mark that begins within CHAIN
+    seconds of the stretch's last lookup is in it, as a label is in a break. A stretch is a Break of one
+    firm, the service, whose labels are its marks."""
+    out: list[Break] = []
+    for mark in sorted(marks):
+        if out and mark.first - out[-1].last <= CHAIN:
+            out[-1] = Break(out[-1].start, max(out[-1].last, mark.last), 1, out[-1].labels + 1)
+        else:
+            out.append(Break(mark.first, mark.last, 1, 1))
+    return out
+
+
 def hold(refused: Sequence[Lookup]) -> tuple[int, float | None]:
     """How long this TV waits before it asks a refused name again: (the names with HOLD_GAPS gaps or
     more, the median over them of each name's shortest usual gap, about its 5th percentile). None with
@@ -256,11 +348,16 @@ def app_seconds(tl: appfront.Timeline) -> dict[str, float]:
 
 def report(conn: sqlite3.Connection, tl: appfront.Timeline, a: float, b: float) -> dict:
     """The breaks of [a, b) by the app the TV said was in front when each began (`tl` is the window's
-    timeline). Counts, hours and minutes only: no name and no time of day. `apps` lists an app with
-    LISTED_HOURS in front or a break, most breaks first and then most hours; `unknown` is the breaks that
-    began with no app known in front, and `long` the stretches past LONG_BREAK, which are no breaks and
-    are counted nowhere else. A break that began
-    behind the screen saver is its app's all the same, though the app's hours leave that time out."""
+    timeline). Counts, hours and minutes only: no name but a family's parent, and no time of day. `apps`
+    lists an app with LISTED_HOURS in front or a break of either kind, most breaks first and then most
+    hours; `unknown` is the breaks that began with no app known in front, and `long` the stretches past
+    LONG_BREAK, which are no breaks and are counted nowhere else. A break that began behind the screen
+    saver is its app's all the same, though the app's hours leave that time out.
+
+    An app's `own_stretches` and `own_minutes` are the stretches marked by one-time names that began
+    while it was in front; one with no app known, or past LONG_BREAK, is counted for no app. `families`
+    gives each family's parent, its number of names, and a name's usual (median) lookups and seconds.
+    The record the one-time names are judged in ends at `b`."""
     refused = conn.execute(
         "SELECT t, qname FROM dns WHERE blocked AND t >= ? AND t < ? ORDER BY t", (a, b)
     ).fetchall()
@@ -268,8 +365,10 @@ def report(conn: sqlite3.Connection, tl: appfront.Timeline, a: float, b: float) 
     regular = timers(refused, adfirms)
     marks = labels(refused, adfirms, regular)
     found = breaks(marks)
+    family = families(one_time(refused, adfirms, b))
     in_front = app_seconds(tl)
-    tally = {app: [0, 0.0] for app, seconds in in_front.items() if seconds >= LISTED_HOURS * 3600}
+    # an app's breaks and their seconds, then its stretches marked by one-time names and theirs
+    tally = {app: [0, 0.0, 0, 0.0] for app, seconds in in_front.items() if seconds >= LISTED_HOURS * 3600}
     unknown = [0, 0.0]
     long = [0, 0.0]  # stretches past LONG_BREAK: no breaks, and counted nowhere else
     for brk in found:
@@ -278,9 +377,15 @@ def report(conn: sqlite3.Connection, tl: appfront.Timeline, a: float, b: float) 
         if brk.seconds > LONG_BREAK:
             row = long
         else:
-            row = tally.setdefault(session.app, [0, 0.0]) if known else unknown
+            row = tally.setdefault(session.app, [0, 0.0, 0, 0.0]) if known else unknown
         row[0] += 1
         row[1] += brk.seconds
+    for stretch in (s for marked in family.values() for s in stretches(marked)):
+        session = tl.at(stretch.start)[1]
+        if stretch.seconds <= LONG_BREAK and session is not None and session.kind == appfront.APP:
+            row = tally.setdefault(session.app, [0, 0.0, 0, 0.0])
+            row[2] += 1
+            row[3] += stretch.seconds
     names, floor = hold(refused)
     return {
         "window": [a, b],
@@ -296,14 +401,25 @@ def report(conn: sqlite3.Connection, tl: appfront.Timeline, a: float, b: float) 
                 "hours": in_front.get(app, 0.0) / 3600,
                 "breaks": n,
                 "minutes": seconds / 60,
+                "own_stretches": own,
+                "own_minutes": own_seconds / 60,
             }
-            for app, (n, seconds) in sorted(
+            for app, (n, seconds, own, own_seconds) in sorted(
                 tally.items(), key=lambda row: (-row[1][0], -in_front.get(row[0], 0.0))
             )
         ],
         "unknown": {"breaks": unknown[0], "minutes": unknown[1] / 60},
         "hold": {"names": names, "seconds": floor},
         "list": {"domains": len(adfirms), "trouble": companies.trouble(companies.ADFIRMS)},
+        "families": [
+            {
+                "parent": parent,
+                "names": len(marked),
+                "lookups": statistics.median(m.lookups for m in marked),
+                "seconds": statistics.median(m.last - m.first for m in marked),
+            }
+            for parent, marked in sorted(family.items(), key=lambda item: (-len(item[1]), item[0]))
+        ],
     }
 
 
@@ -312,19 +428,50 @@ def _count(n: float, word: str) -> str:
     return f"{n:.0f} {word}{'' if round(n) == 1 else 's'}"
 
 
+def _minutes(minutes: float) -> str:
+    """Minutes the lookups estimate: so `about`, and never `about 0`."""
+    return "under a minute" if minutes < 1 else f"about {_count(minutes, 'minute')}"
+
+
 def _ads(minutes: float) -> str:
-    """A break's or an app's minutes of ads: an estimate, so `about`, and never `about 0`."""
-    return "under a minute of ads" if minutes < 1 else f"about {_count(minutes, 'minute')} of ads"
+    """A break's or an app's minutes of ads."""
+    return f"{_minutes(minutes)} of ads"
 
 
 def _app_line(row: dict) -> str:
-    front = f"  {row['app']}: {row['hours']:.1f} hours in front, "
+    front = f"  {row['app']}: {row['hours']:.1f} hours in front"
     if row["breaks"]:
         rate = f", {row['breaks'] / row['hours']:.1f} an hour" if row["hours"] >= LISTED_HOURS else ""
-        return f"{front}{_count(row['breaks'], 'break')}{rate}, {_ads(row['minutes'])}"
+        return f"{front}, {_count(row['breaks'], 'break')}{rate}, {_ads(row['minutes'])}"
+    if row["own_stretches"]:  # the next line says its breaks, marked by its own names
+        return front
     if row["hours"] >= BLIND_HOURS:
-        return f"{front}no break seen: if it shows ads, they cannot be seen this way"
-    return f"{front}no break seen (under {BLIND_HOURS:g} hours is too few to say)"
+        return f"{front}, no break seen: if it shows ads, they cannot be seen this way"
+    return f"{front}, no break seen (under {BLIND_HOURS:g} hours is too few to say)"
+
+
+def _own_line(row: dict) -> str:
+    n = row["own_stretches"]
+    return (
+        f"  by one-time names under a name of its own: {n} stretch{'' if n == 1 else 'es'},"
+        f" {_minutes(row['own_minutes'])}"
+    )
+
+
+def _families_line(found: list[dict]) -> str:
+    """The families of one-time names, each by its parent alone, in one line."""
+    said = []
+    for family in found:
+        minutes = family["seconds"] / 60
+        over = f"over about {_count(minutes, 'minute')}" if minutes >= 1 else "within a minute"
+        said.append(
+            f"under {family['parent']} the TV asked for {family['names']} names once each, about"
+            f" {family['lookups']:.0f} times {over}, and never again"
+        )
+    return (
+        f"One-time names: {'; '.join(said)}. A service that marks each ad break with a new name does that."
+        " This has not been checked against breaks marked by hand."
+    )
 
 
 def _hold_line(names: int, seconds: float | None) -> str:
@@ -338,7 +485,8 @@ def _hold_line(names: int, seconds: float | None) -> str:
 
 def render(r: dict) -> list[str]:
     """The report in the words of a user page. Whenever it gives a figure it says what the figure
-    leaves out, that the minutes are an estimate, and that nothing is checked against marked breaks."""
+    leaves out, that the minutes are an estimate, and that nothing is checked against marked breaks. An
+    app's stretches marked by one-time names follow its line, and the families end the report."""
     lines = [
         f"Ad breaks, read from the lookups an ad makes: the last {_count(_days(r), 'day')}.",
         f"A break is {NEED} or more advertising firms refused within {WINDOW:g} seconds; it lasts while"
@@ -348,7 +496,9 @@ def render(r: dict) -> list[str]:
         return [*lines, f"The list of advertising firms could not be read: {r['list']['trouble']}"]
     if not r["refused"]:
         return [*lines, "The filter refused nothing in this window, so there is nothing to read."]
-    lines += ["", *map(_app_line, r["apps"])]
+    lines.append("")
+    for row in r["apps"]:
+        lines += [_app_line(row), *([_own_line(row)] if row["own_stretches"] else [])]
     if not r["apps"]:
         lines.append(f"  No app was in front for {LISTED_HOURS:g} hour or more.")
     if r["unknown"]["breaks"]:
@@ -370,6 +520,7 @@ def render(r: dict) -> list[str]:
         "The minutes are an estimate: a break's start is known to the second, its end to within one ad.",
         "It has not been checked against breaks marked by hand.",
         _hold_line(r["hold"]["names"], r["hold"]["seconds"]),
+        *([_families_line(r["families"])] if r["families"] else []),
     ]
 
 
