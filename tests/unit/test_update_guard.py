@@ -79,12 +79,17 @@ def lstat(tree: dict):
 class Box:
     """A gateway's packages as dpkg and apt answer for them: `installed` until unattended-upgrade runs and
     `upgraded` from then on; `apt-get remove` takes its packages and every one in `depends` on them away,
-    and `apt-get install` brings its own. Each command is logged in the env's order by its first two words."""
+    and `apt-get install` brings its own and what each `pulls` in. The kernel `running` is uname's. Each
+    command is logged in the env's order by its first two words."""
 
-    def __init__(
-        self, installed, upgraded=None, depends=(), remove_rc=0, untar_rc=0, install_rc=0, audit=(0, "")
-    ):
-        self.start, self.installed = set(installed), set(installed)
+    def __init__(self, installed, upgraded=None, depends=(), remove_rc=0, untar_rc=0, install_rc=0,
+                 audit=(0, ""), running=OLD, pulls=None):  # fmt: skip
+        self.start, self.installed, self.running, self.pulls = (
+            set(installed),
+            set(installed),
+            running,
+            pulls or {},
+        )
         self.upgraded, self.depends = set(upgraded or installed), set(depends)
         self.remove_rc, self.untar_rc, self.install_rc, self.audit = remove_rc, untar_rc, install_rc, audit
 
@@ -116,7 +121,7 @@ class Box:
         elif argv == updates.DPKG_AUDIT:
             return self.audit
         elif argv[0] == "uname":
-            return 0, f"{OLD}\n"
+            return 0, f"{self.running}\n"
         elif argv[0] == "tar":
             return self.untar_rc, ""
         elif argv[:4] == ["apt-get", "-y", "-q", "remove"]:
@@ -124,8 +129,9 @@ class Box:
                 self.installed -= {*argv[4:], *self.depends}
             return self.remove_rc, ""
         elif argv[:2] == ["apt-get", "install"]:
+            names = {word for word in argv[6:] if not word.startswith("-")}
             self.installed |= (
-                {word for word in argv[6:] if not word.startswith("-")} if not self.install_rc else set()
+                set() if self.install_rc else {*names, *(p for n in names for p in self.pulls.get(n, ()))}
             )
             return self.install_rc, ""
         return 0, ""
@@ -503,9 +509,9 @@ def test_tvgw_updates_says_what_was_put_back_when_and_the_command_while_the_reco
     assert drill.startswith("Put back: a drill of the update guard put back the firmware of bluez-firmware.")
 
 
-def taken(tmp_path, box, quiet=True, now=False):
+def taken(tmp_path, box, quiet=True, now=False, removed=(f"linux-image-{NEW}", "linux-image-rpi-2712")):
     s = on(tmp_path)
-    used = {**KEPT, "removed": [f"linux-image-{NEW}", "linux-image-rpi-2712"]}
+    used = {**KEPT, "removed": list(removed)}
     said = []
     env = box.env(
         tmp_path, files={at(s, updates.GUARD_USED): json.dumps(used)}, quiet=lambda: quiet, say=said.append
@@ -516,12 +522,15 @@ def taken(tmp_path, box, quiet=True, now=False):
 def test_take_again_saves_a_set_first_reinstalls_the_firmware_installs_the_removed_and_then_drops_the_record(
     tmp_path,
 ):
-    box = Box(UPGRADED - {f"linux-image-{NEW}", "linux-image-rpi-2712"})
+    """The removed kernel's own release is left to the package that pulls kernels in: an archive keeps only its
+    newest kernel, so `apt-get install` of the release removed could fail for ever."""
+    pulls = {"linux-image-rpi-2712": [f"linux-image-{NEW}"]}
+    box = Box(UPGRADED - {f"linux-image-{NEW}", "linux-image-rpi-2712"}, pulls=pulls)
     s, env, rc, said = taken(tmp_path, box)
     installs = [c for c in box.calls if c[:2] == ["apt-get", "install"]]
     assert rc == 0 and installs == [
         ["apt-get", "install", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", "--reinstall", "bluez-firmware", "firmware-brcm80211"],
-        ["apt-get", "install", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", f"linux-image-{NEW}", "linux-image-rpi-2712"],
+        ["apt-get", "install", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", "linux-image-rpi-2712"],
     ]  # fmt: skip
     assert box.order.index("dpkg -L") < box.order.index("apt-get install")  # the set first
     assert json.loads(env.files[at(s, updates.GUARD_JSON)])["kernels_new"] == [f"linux-image-{NEW}"]
@@ -529,6 +538,13 @@ def test_take_again_saves_a_set_first_reinstalls_the_firmware_installs_the_remov
     assert said[-1].endswith(
         "A restart is needed to finish them; the gateway makes it in its next quiet night window, as usual."
     )
+
+
+def test_take_again_installs_the_removed_kernels_own_packages_when_nothing_else_was_removed(tmp_path):
+    removed = [f"linux-headers-{NEW}", f"linux-image-{NEW}"]
+    box = Box(UPGRADED - set(removed))
+    rc = taken(tmp_path, box, removed=removed)[2]
+    assert rc == 0 and [c[6:] for c in box.calls if c[:2] == ["apt-get", "install"]][-1] == removed
 
 
 def test_take_again_keeps_the_record_when_apt_fails_and_refuses_while_the_tv_is_in_use_unless_now(tmp_path):
@@ -645,8 +661,8 @@ def test_the_commands_the_notes_and_the_report_name_exist_in_this_version():
 def drill(tmp_path, quiet=True, now=False, with_kernel=True, box=None):
     s = on(tmp_path)
     said = []
-    box = box or Box(UPGRADED)
-    files = {f"/boot/vmlinuz-{OLD}": "", f"/boot/vmlinuz-{NEW}": ""}
+    box = box or Box(UPGRADED, running=NEW)
+    files = {f"/boot/vmlinuz-{r}": "" for r in (OLD, NEW, *REFERENCE)}
     env = box.env(tmp_path, files=files, quiet=lambda: quiet, say=said.append)
     return s, env, updates.guard_drill(s, env, with_kernel=with_kernel, now=now), said
 
@@ -681,9 +697,48 @@ def test_the_drill_refuses_while_the_tv_is_in_use_unless_now_which_says_the_tv_g
     )
 
 
-def test_with_kernel_needs_an_older_kernel_with_its_image_to_go_back_to(tmp_path):
-    s, env, rc, said = drill(tmp_path, box=Box(UPGRADED - {f"linux-image-{OLD}"}))
-    assert rc == 1 and "there is none" in said[-1] and not kept_files(s, env)
+# the reference gateway's kernels: two flavours of each release, and a package that pulls in each flavour
+REFERENCE = [f"6.18.{v}+rpt-rpi-{kind}" for v in (50, 60, 65) for kind in ("2712", "v8")]
+REF_PACKAGES = {*(f"linux-image-{r}" for r in REFERENCE), "linux-image-rpi-2712", "linux-image-rpi-v8"}
+
+
+@pytest.mark.parametrize(
+    "installed, running, said",
+    [
+        (REF_PACKAGES, "6.18.65+rpt-rpi-2712", None),
+        (REF_PACKAGES, "6.18.60+rpt-rpi-2712", "the running kernel to be the newest installed of its kind"),
+        (REF_PACKAGES - {"linux-image-6.18.50+rpt-rpi-2712", "linux-image-6.18.60+rpt-rpi-2712"},
+         "6.18.65+rpt-rpi-2712", "an older kernel installed with its image in /boot"),  # only the v8 flavour's
+        (UPGRADED - {f"linux-image-{OLD}"}, NEW, "an older kernel installed with its image in /boot"),
+    ],
+    ids=["reference", "a-newer-one-waits", "only-another-flavour-older", "no-older"],
+)  # fmt: skip
+def test_with_kernel_the_drill_removes_the_running_kernel_for_an_older_one_of_its_flavour(
+    tmp_path, installed, running, said
+):
+    """On the reference it removed 6.18.65+rpt-rpi-2712 and said the next kernel was 6.18.65+rpt-rpi-v8,
+    which that board does not start: the newest and the older one were taken across both flavours."""
+    s, env, rc, told = drill(tmp_path, box=Box(installed, running=running))
+    if said:
+        assert rc == 1 and said in told[-1] and not kept_files(s, env)
+    else:
+        kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
+        assert (kept["kernels_new"], kept["kernel_before"]) == (
+            ["linux-image-6.18.65+rpt-rpi-2712"],
+            "6.18.60+rpt-rpi-2712",
+        )
+
+
+@pytest.mark.parametrize(
+    "release, kind",
+    [
+        ("6.18.65+rpt-rpi-2712", "+rpt-rpi-2712"),
+        ("6.1.0-28-amd64", "-amd64"),
+        ("6.8.0-45-generic", "-generic"),
+    ],
+)
+def test_a_kernels_flavour_is_its_release_without_the_leading_version(release, kind):
+    assert updates.flavour(release) == kind
 
 
 @pytest.mark.parametrize("flag", [True, False])

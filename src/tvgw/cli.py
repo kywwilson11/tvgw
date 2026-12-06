@@ -3140,7 +3140,7 @@ def _add_updates_parser(sub) -> None:
     u.add_argument(
         "--with-kernel",
         action="store_true",
-        help="with --guard-drill: also remove the newest kernel, where an older one is installed",
+        help="with --guard-drill: also remove the running kernel, the newest of its kind, for an older one",
     )
     u.set_defaults(fn=cmd_updates)
 

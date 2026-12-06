@@ -1054,6 +1054,13 @@ def release_order(release: str) -> list[int]:
     return [int(n) for n in re.findall(r"\d+", release)]
 
 
+def flavour(release: str) -> str:
+    """(decision 120) The kind of kernel a release is, its leading version taken off: `+rpt-rpi-2712` of
+    6.18.65+rpt-rpi-2712, `-amd64` of 6.1.0-28-amd64. A board starts one kind, so a kernel to go back to must
+    be of the running one's."""
+    return re.sub(r"^[0-9.]+(-[0-9]+)?", "", release)
+
+
 def has_image(env: Env, release: str) -> bool:
     """The kernel of that release has its image in /boot, compressed or not as the architecture has it."""
     return any(env.exists(f"/boot/{image}-{release}") for image in ("vmlinuz", "vmlinux"))
@@ -1348,6 +1355,7 @@ SYNC_TIMEOUT = 120
 PUT_BACK = "put back"  # the restart marker's `guard` after a put-back: the boot after it guards nothing
 NOT_TRIED = "not tried"
 _PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+")  # a Debian package's name
+_VERSIONED = re.compile(r"linux-(?:image|headers)-\d\S*")  # a kernel's own package or its headers'
 GUARD_OFF = (
     "tvgw updates: the update guard works only while the gateway installs updates itself, and"
     " UPDATE_INSTALL is off, so nothing was done."
@@ -1647,8 +1655,10 @@ def take_again(s: Settings, env: Env, now: bool = False) -> int:
     """`sudo tvgw updates --take-again`, never automatic: the firmware a put-back put back is reinstalled and
     the packages it removed are installed again, as a guarded run of its own (guard_save first, guard_after
     after, so the restart that finishes them is guarded again), and guard.used.json goes once apt succeeded.
-    It never restarts the gateway: the night does, as usual. While the TV is not quiet it refuses, unless
-    `now`. Exits 0 when done or when nothing was put back, else 1."""
+    An archive keeps only its newest kernel, so a removed kernel image or headers of one release is left
+    out whenever another removed package remains, the one that pulls the current kernel in; with none
+    other, all are installed. It never restarts the gateway: the night does, as usual. While the TV is not
+    quiet it refuses, unless `now`. Exits 0 when done or when nothing was put back, else 1."""
     from tvgw.setup import InstallBusy  # here, as in install()
 
     if s.update_install == "off":
@@ -1664,6 +1674,7 @@ def take_again(s: Settings, env: Env, now: bool = False) -> int:
     used = _read_json(env, path)
     firmware = [name for name in _names(used.get("firmware")) if name.startswith(GUARD_FIRMWARE)]
     removed = _names(used.get("removed"))
+    removed = [name for name in removed if not _VERSIONED.fullmatch(name)] or removed
     install = ["apt-get", "install", "-y", "-q", "-o", f"Dpkg::Options::={CONFOLD}"]
     rc = 0
     try:
@@ -1694,8 +1705,9 @@ def take_again(s: Settings, env: Env, now: bool = False) -> int:
 
 def guard_drill(s: Settings, env: Env, with_kernel: bool = False, now: bool = False) -> int:
     """`sudo tvgw updates --guard-drill [--with-kernel]`: the way back tried for real. A set from what is
-    installed now (the firmware packages' current files; with `with_kernel`, and only when an older kernel
-    with its image in /boot is installed, the newest kernel as the one to remove), the drill's flag, the
+    installed now (the firmware packages' current files; with `with_kernel`, the running kernel as the one
+    to remove, only when it is the newest installed of its flavour and an older one of that flavour has its
+    image in /boot, which is the one the board starts next), the drill's flag, the
     restart's marker, what the next two boots will do, and a restart. While the TV is not quiet it refuses,
     unless `now`, which first says the TV will be offline. Exits 0 once the restart is under way, else 1."""
     from tvgw.setup import InstallBusy
@@ -1720,16 +1732,24 @@ def _drill(s: Settings, env: Env, with_kernel: bool) -> int:
     marker = os.path.join(s.state_dir, REBOOT_MARKER)
     try:
         releases = sorted(installed_kernels(env), key=release_order)
-        kernels_new, before = [], env.run(["uname", "-r"], timeout=10)[1].strip()
-        if with_kernel:
-            older = [r for r in releases[:-1] if has_image(env, r)]
+        running = env.run(["uname", "-r"], timeout=10)[1].strip()
+        kernels_new, before = [], running
+        if with_kernel:  # a board starts one flavour: the way back stays in the running kernel's
+            mine = [r for r in releases if flavour(r) == flavour(running)]
+            if mine[-1:] != [running]:
+                env.say(
+                    "tvgw updates: --with-kernel needs the running kernel to be the newest installed of its"
+                    " kind, and a newer one waits for a restart, so there was no drill."
+                )
+                return 1
+            older = [r for r in mine[:-1] if has_image(env, r)]
             if not older:
                 env.say(
                     "tvgw updates: --with-kernel needs an older kernel installed with its image in /boot to"
                     " go back to, and there is none, so there was no drill."
                 )
                 return 1
-            kernels_new, before = [f"linux-image-{releases[-1]}"], older[-1]
+            kernels_new, before = [f"linux-image-{running}"], older[-1]
         _drop_set(s, env)
         env.mkdir(guard_dir(s))
         firmware = sorted(name for name in installed_packages(env) if name.startswith(GUARD_FIRMWARE))
