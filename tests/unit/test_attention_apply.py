@@ -303,6 +303,24 @@ def test_the_holder_holds_one_capability_and_can_reach_no_address():
     assert "Requires" not in u and "BindsTo" not in u  # bound to neither the firewall nor the live reading
 
 
+def test_every_deadline_of_the_holder_keeps_the_margin_it_has():
+    """Seconds between the latest a healthy holder does a thing and the moment that thing is late. The
+    holder does each on a turn of its loop (a turn is POLL), so each is a turn late at most."""
+    u = unit_values(UNIT)
+    # the watchdog is fed on every turn (test_attention runs the loop and counts): a stall is forgiven
+    assert float(u["WatchdogSec"][0]) - attention.POLL == 4.75
+    # a dead-man entry is renewed this long before the kernel lets it go
+    assert attention.HOLD - attention.RENEW_EVERY - attention.POLL == 5.75
+    # and after a renewal the kernel refused, the next try still comes before it goes
+    assert attention.HOLD - attention.RENEW_EVERY - attention.RETRY_EVERY - 2 * attention.POLL == 3.5
+    # the live reading writes its word every WRITE_EVERY, a turn of its own loop (1 s at most) late
+    assert attention.FRESH - attention.WRITE_EVERY - 1.0 == 3.0
+    # the status is written this long before `tvgw verify` and `tvgw attention` call it stale
+    assert attention.STATUS_STALE - attention.STATUS_EVERY - attention.POLL == 49.75
+    # a stop is seen within a turn; what is left is one transaction that empties the sets
+    assert float(u["TimeoutStopSec"][0]) - attention.POLL == 9.75
+
+
 def test_the_live_reading_writes_its_word_in_memory_and_still_holds_no_capability():
     u = unit_values(LIVE_UNIT)
     assert u["RuntimeDirectory"] == ["tvgw-tvlive"] and u["RuntimeDirectoryMode"] == ["0700"]

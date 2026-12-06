@@ -6,6 +6,13 @@
 
 ### Status
 
+### The attention holder opens the live reading's word only when it is a new one (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. Four times a second `tvgw-attention` opened, read and closed the small file in which the live reading says the TV's state, though that file is replaced once a second while a session holds and not at all while the TV is off.
+- **Now.** It looks at the file four times a second as before, and opens it only when the live reading has replaced it. A turn of its loop with the word unchanged makes 3 system calls where it made 6. What it holds in the firewall, how soon a new state gets there, when a word is too old to count, when an entry is renewed and how often its watchdog is fed are what they were.
+- **What you must do.** Nothing.
+- For developers: `attention.WordReader(path)` is what `attention.main` hands the `Holder` as `read`; each call answers what `read_word(path)` answers. It keeps the file it read last open, so that the file's number is given to no other file while the two are compared. `read_word` stays as it was.
+
 ### The 10-minute check lists the firewall once, and a recorded run reads no TV client (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. `tvgw verify` listed the whole firewall once and then asked `nft` again for five parts of what it had just read: the table on the TV's wire, the DoH set, the DNS gate's two sets and the guard's table. A recorded run also read the live reading's TV client, and an event loop with it, for one file name.

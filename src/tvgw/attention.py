@@ -23,8 +23,9 @@ Two processes stand between the TV's word and the kernel, and either one dying o
   file in its runtime directory (`STATE_FILE`, on a memory file system, never the SD card) whenever the
   state changes and at least every WRITE_EVERY seconds while its session answers. It writes the class of
   state only: never the app, never a time but its own steady clock. A session that ends writes None.
-- tvgw-attention (`Holder`, `main`), which holds CAP_NET_ADMIN and no network socket, reads that file
-  every POLL seconds. A word older than FRESH seconds is no word. It moves the TV's address from one
+- tvgw-attention (`Holder`, `main`), which holds CAP_NET_ADMIN and no network socket, takes the word
+  from that file every POLL seconds (`WordReader`: it opens the file only when the live reading has
+  replaced it). A word older than FRESH seconds is no word. It moves the TV's address from one
   state's set to the next in one netlink transaction, at once when the state changes (by event, under a
   second, never by waiting for a timeout), and renews the element while the word stays fresh.
 
@@ -212,6 +213,57 @@ def read_word(path: str = STATE_FILE) -> tuple[str | None, float] | None:
         return None
     finally:
         os.close(fd)
+
+
+class WordReader:
+    """The holder's reader: each call answers what `read_word(path)` would answer then, and opens the file
+    again only when the path names another file than the one it read last. The live reading replaces the
+    word by rename and never writes into it, so the file a path names is the file last read exactly when it
+    has that file's device and number. The file last read stays open until another is read, and a number
+    is given to no other file while one that has it is open: so the same number is the same file. Its
+    time of change and its size are compared too, for a hand that did write into it."""
+
+    def __init__(self, path: str = STATE_FILE):
+        self.path = path
+        self._fd = -1  # the file `_word` was read from, held open while `_key` is its key
+        self._key: tuple[int, int, int, int] | None = None
+        self._word: tuple[str | None, float] | None = None
+
+    @staticmethod
+    def _key_of(st: os.stat_result) -> tuple[int, int, int, int]:
+        return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size
+
+    def __call__(self) -> tuple[str | None, float] | None:
+        if self._key is not None:
+            try:
+                if self._key_of(os.lstat(self.path)) == self._key:
+                    return self._word
+            except OSError:
+                pass  # no file there now: the open below says so, as read_word's does
+            self.close()
+        try:
+            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            return None
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return None
+            word = decode_word(os.read(fd, STATE_MAX + 1))
+            self._fd, self._key, self._word, fd = fd, self._key_of(st), word, -1  # read: kept open
+            return word
+        except OSError:
+            return None
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+    def close(self) -> None:
+        """Let the file go: the next call opens whatever the path names then."""
+        fd, self._fd, self._key, self._word = self._fd, -1, None, None
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
 
 
 class Word:
@@ -415,7 +467,8 @@ def main(s: Settings, status_path: str = STATUS, state_path: str = STATE_FILE) -
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stopping.set())
     nft = inpath.NftSocket()
-    holder = Holder(nft.transact, addr, read=lambda: read_word(state_path))
+    read = WordReader(state_path)  # read_word's answer on every turn, the file opened only when it is new
+    holder = Holder(nft.transact, addr, read=read)
     holder.clear()  # whatever an earlier holder left: the TV in no state until the live reading speaks
     started, next_status = time.time(), 0.0
     _notify("READY=1")
@@ -432,6 +485,7 @@ def main(s: Settings, status_path: str = STATUS, state_path: str = STATE_FILE) -
         _notify("STOPPING=1")
         holder.clear()
         nft.close()
+        read.close()
     print(f"tvgw attention-hold: stopped ({holder.stats.changes} changes, {holder.stats.failures} refused)")
     return 0
 

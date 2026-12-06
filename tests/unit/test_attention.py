@@ -10,6 +10,7 @@ a word that stops, or a holder that stops, leaves it in none within FRESH or HOL
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import random
@@ -998,6 +999,255 @@ def test_the_word_is_read_from_a_regular_file_only_never_through_a_link_or_a_fif
         os.close(writer)
         os.close(keep)
     assert attention.read_word(str(tmp_path)) is None  # a directory
+
+
+# ---- the holder's reader: read_word's answer, the file opened only when it is another -----------------
+def test_the_holders_reader_answers_as_read_word_does_whatever_becomes_of_the_file(tmp_path):
+    import os
+    import shutil
+
+    path = str(tmp_path / "attention")
+    other = str(tmp_path / "elsewhere")
+    reader = attention.WordReader(path)
+    rng = random.Random(69)
+
+    def gone() -> None:
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(path)
+
+    def replaced(data: bytes) -> None:  # as write_word does it: another file, renamed over the path
+        if os.path.isdir(path) and not os.path.islink(path):
+            gone()
+        with open(f"{path}.tmp", "wb") as fh:
+            fh.write(data)
+        os.replace(f"{path}.tmp", path)
+
+    def word() -> None:
+        replaced(attention.encode_word(rng.choice([*attention.STATES, None]), rng.randrange(10_000) / 8))
+
+    def link() -> None:
+        gone()
+        attention.write_word(other, attention.IDLE, 5.0)
+        os.symlink(other, path)
+
+    def fifo() -> None:
+        gone()
+        os.mkfifo(path)
+
+    def folder() -> None:
+        gone()
+        os.mkdir(path)
+
+    def written_into() -> None:  # no writer of the word does this: a hand that did is still read
+        replaced(attention.encode_word(attention.IDLE, 7.0))
+        assert reader() == (attention.IDLE, 7.0)
+        was = os.lstat(path)
+        with open(path, "r+b") as fh:  # the same file, the same size, a later time
+            fh.write(attention.encode_word(attention.IDLE, 8.0))
+        os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns + 1_000_000))
+        assert os.lstat(path).st_size == was.st_size
+
+    def grown() -> None:
+        replaced(attention.encode_word(attention.IDLE, 7.0))
+        assert reader() == (attention.IDLE, 7.0)
+        was = os.lstat(path)
+        with open(path, "r+b") as fh:  # the same file, the same time (a coarse clock's), another size
+            fh.write(attention.encode_word(attention.LIVETV, 7.0))
+        os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+        assert os.lstat(path).st_mtime_ns == was.st_mtime_ns
+
+    steps = [
+        word,
+        word,
+        word,
+        gone,
+        link,
+        fifo,
+        folder,
+        written_into,
+        grown,
+        lambda: replaced(b"not a word\n"),
+        lambda: replaced(b"x" * (attention.STATE_MAX + 1)),
+        lambda: replaced(b""),
+    ]
+    try:
+        assert reader() is None  # no file yet
+        seen = set()
+        for _ in range(400):
+            rng.choice(steps)()
+            for _look in range(
+                rng.randrange(1, 4)
+            ):  # the first look after a change, and looks at it unchanged
+                got = reader()
+                assert got == attention.read_word(path)
+                seen.add(got)
+        assert {st for st, _ in seen - {None}} == {*attention.STATES, None} and None in seen
+    finally:
+        reader.close()
+
+
+def test_a_word_is_opened_once_while_it_stays_and_a_new_one_is_read_at_the_next_look(tmp_path, monkeypatch):
+    import os
+
+    path = str(tmp_path / "attention")
+    opened = []
+    real_open = os.open
+
+    def counting(name, *args, **kwargs):
+        if name == path:
+            opened.append(name)
+        return real_open(name, *args, **kwargs)
+
+    reader = attention.WordReader(path)
+    try:
+        attention.write_word(path, attention.IDLE, 5.0)
+        monkeypatch.setattr(os, "open", counting)
+        assert [reader() for _ in range(100)] == [(attention.IDLE, 5.0)] * 100
+        assert len(opened) == 1  # a turn of the holder with the word unchanged looks and opens nothing
+        # the file last read is held open, so its number names no other file while it is compared
+        assert os.fstat(reader._fd).st_ino == os.lstat(path).st_ino
+        for n in range(2, 12):  # the live reading's next words: each is read by the first look after it
+            monkeypatch.setattr(os, "open", real_open)
+            attention.write_word(path, attention.STATES[n % 4], float(n))
+            monkeypatch.setattr(os, "open", counting)
+            assert [reader(), reader(), reader()] == [(attention.STATES[n % 4], float(n))] * 3
+            assert len(opened) == n
+    finally:
+        monkeypatch.setattr(os, "open", real_open)
+        reader.close()
+
+
+def test_a_new_word_of_the_same_size_and_the_same_instant_is_still_another_file(tmp_path):
+    import os
+
+    path = str(tmp_path / "attention")
+    reader = attention.WordReader(path)
+    try:
+        attention.write_word(path, attention.IDLE, 5.0)
+        assert reader() == (attention.IDLE, 5.0)
+        was = os.lstat(path)
+        for state, mono in ((attention.IDLE, 6.0), (attention.APP, 5.25), (attention.IDLE, 7.0)):
+            attention.write_word(path, state, mono)
+            os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))  # as a coarse clock would stamp it
+            now = os.lstat(path)
+            assert (now.st_mtime_ns, now.st_size) == (was.st_mtime_ns, was.st_size)
+            assert reader() == (state, mono)
+    finally:
+        reader.close()
+
+
+def test_the_reader_lets_a_file_go_when_it_is_gone_and_when_it_is_closed(tmp_path):
+    import os
+
+    path = str(tmp_path / "attention")
+    reader = attention.WordReader(path)
+    attention.write_word(path, attention.LIVETV, 5.0)
+    assert reader() == (attention.LIVETV, 5.0) and reader._fd >= 0
+    held = reader._fd
+    os.unlink(path)
+    assert reader() is None and reader._fd == -1 and reader._key is None
+    with pytest.raises(OSError):
+        os.fstat(held)  # closed, not left behind
+    attention.write_word(path, attention.APP, 6.0)
+    assert reader() == (attention.APP, 6.0)
+    held = reader._fd
+    reader.close()
+    reader.close()  # twice is once
+    assert reader._fd == -1
+    with pytest.raises(OSError):
+        os.fstat(held)
+    assert reader() == (attention.APP, 6.0)  # and it reads again after it
+    reader.close()
+
+
+def test_the_reader_takes_a_regular_file_only_as_read_word_does(tmp_path):
+    import os
+
+    real, link, fifo = tmp_path / "attention", tmp_path / "link", tmp_path / "fifo"
+    attention.write_word(str(real), attention.IDLE, 5.0)
+    link.symlink_to(real)
+    os.mkfifo(fifo)
+    keep = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)  # a reader, so that the writer may open
+    writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+    try:
+        os.write(writer, attention.encode_word(attention.IDLE, 5.0))  # a FIFO that does hold a word
+        for path in (link, fifo, tmp_path):
+            reader = attention.WordReader(str(path))
+            assert reader() is None and reader() is None and reader._fd == -1
+    finally:
+        os.close(writer)
+        os.close(keep)
+
+
+def test_the_service_pings_on_every_turn_holds_a_new_word_at_the_next_and_lets_everything_go(
+    tmp_path, monkeypatch, capsys
+):
+    import signal
+    import time
+
+    word, status = str(tmp_path / "attention"), str(tmp_path / "status.json")
+    kernel = Kernel(time.monotonic)
+    closed = []
+
+    class Nft:
+        transact = staticmethod(kernel.transact)
+
+        def close(self):
+            closed.append("nft")
+
+    readers = []
+
+    class Reader(attention.WordReader):
+        def __init__(self, path):
+            super().__init__(path)
+            readers.append(self)
+
+    said, held_at_ping, turns = [], [], [0]
+    real_tick = attention.Holder.tick
+
+    def tick(self):
+        turns[0] += 1
+        if turns[0] > 60:  # a loop that lost its way ends here, and the counts below say so
+            signal.raise_signal(signal.SIGTERM)
+        real_tick(self)
+
+    def notify(state):
+        said.append(state)
+        if state != "WATCHDOG=1":
+            return
+        held_at_ping.append(kernel.holding())
+        n = len(held_at_ping)
+        if n == 2:
+            attention.write_word(word, attention.IDLE, time.monotonic())
+        elif n == 4:
+            attention.write_word(word, attention.APP, time.monotonic())
+        elif n == 6:
+            signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.setattr(inpath, "NftSocket", Nft)
+    monkeypatch.setattr(attention, "WordReader", Reader)
+    monkeypatch.setattr(attention, "_notify", notify)
+    monkeypatch.setattr(attention.Holder, "tick", tick)
+    monkeypatch.setattr(attention, "POLL", 0.001)  # the wait between two turns, not what a turn does
+    before = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        assert attention.main(ON, status, word) == 0  # ON's TV is the model kernel's TV
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+    # READY once the sets are empty, then one ping a turn (a turn is POLL: the unit's watchdog is fed on
+    # each), then the goodbye before the sets are emptied again
+    assert said == ["READY=1", *["WATCHDOG=1"] * 6, "STOPPING=1"] and turns[0] == 6
+    # a word written during turn 2 is in the kernel when turn 3 pings, and the one of turn 4 at turn 5
+    assert held_at_ping == [[], [], [attention.IDLE], [attention.IDLE], [attention.APP], [attention.APP]]
+    assert kernel.holding() == [] and closed == ["nft"]
+    assert len(readers) == 1 and readers[0].path == word and readers[0]._fd == -1  # one reader, closed
+    doc = attention.read_status(status)  # the first turn's: the next is STATUS_EVERY later
+    assert doc["stats"]["changes"] == 0 and doc["held"] is None
+    assert "stopped (2 changes, 0 refused)" in capsys.readouterr().out
 
 
 def test_the_passive_feeder_fills_the_essentials_only_where_it_is_the_gates_one_filler(lg):
