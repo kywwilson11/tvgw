@@ -134,7 +134,7 @@ In these 14 days, names seen with only one app were reached 53 times while that 
 ```
 
 - **Each block** is one app whose own names were reached while it was not in front, the most first.
-- **starting** is the moment just before the TV reported the app in front. An app opens connections as it starts.
+- **starting** is the half minute before the TV reported the app in front. An app opens connections as it starts.
 - **leaving** is the two minutes after the app left the front.
 - **another app**, **an input or live TV**, **the home screen**, **screen saver** and **the TV off** say what was in front instead.
 - **not known** means nothing says what was in front then.

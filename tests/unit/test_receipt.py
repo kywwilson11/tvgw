@@ -843,7 +843,7 @@ EVENTS += [power(EVENING + 4800, "Active", "Request Power Off"), down(EVENING + 
 # a connection to PLAYER's own site in each place it can be, by its second of the evening
 WHERE = {
     "the home screen": 300,
-    "starting": 599,  # a second before PLAYER reached the front: the timeline's lead
+    "starting": 599,  # a second before the TV reported PLAYER in front
     "on screen": 900,
     "leaving": 1920,  # PLAYER left the front at 1800: two minutes before, to the second
     "another app": 2100,
@@ -943,12 +943,17 @@ def test_a_site_two_apps_share_or_the_tv_tracking_or_plumbing_holds_is_never_an_
     assert places(off(screens, lg), PLAYER)["an input or live TV"] == 2  # an ordinary name of its site
 
 
-def test_the_lead_seconds_are_starting_and_two_minutes_after_a_reported_end_are_leaving(screens, lg):
-    """The lead seconds are the starting app's alone: in another app's, an app is where the TV said. An
-    app leaves the front only where the TV said so: after the gateway lost the TV, where it was is not
-    known."""
+def test_the_half_minute_before_a_reported_start_is_starting_and_two_minutes_after_an_end_leaving(
+    screens, lg
+):
+    """An app is starting in the half minute before the TV reported it in front, whatever was in front
+    then; in the timeline's lead seconds before another app, it is where the TV said. An app leaves the
+    front only where the TV said so: after the gateway lost the TV, where it was is not known, and a
+    session the gateway connected into has no start before it."""
     screens.talk(EVENING + 1799, OWN)  # in NEWS's lead seconds, with PLAYER still in front
-    screens.talk(EVENING + 1799, "cdn.news.example")  # NEWS starting
+    for second in (1769, 1770, 1771, 1799):  # NEWS's own site, 31, 30, 29 and 1 s before it reached the front
+        screens.talk(EVENING + second, "cdn.news.example")
+    screens.talk(EVENING + 3900, "cdn.news.example")  # behind the screen saver over PLAYER
     screens.talk(EVENING + 1921, OWN)  # a second past the two minutes after PLAYER left
     r = off(screens, lg)
     assert {p: places(r, PLAYER)[p] for p in ("starting", "on screen", "leaving", "another app")} == {
@@ -957,11 +962,13 @@ def test_the_lead_seconds_are_starting_and_two_minutes_after_a_reported_end_are_
         "leaving": 1,
         "another app": 2,
     }
-    assert places(r, NEWS) == {"starting": 1, "on screen": 1, "another app": 1}
+    assert places(r, NEWS) == {"starting": 3, "on screen": 1, "another app": 2, "screen saver": 1}
     lost = [e for e in EVENTS if e.detail != "Request Power Off"]  # PLAYER still in front when lost at 5400
-    screens.talk(EVENING + 5460, OWN)  # a minute after
+    lost += [up(EVENING + 5480), power(EVENING + 5480, "Active"), app(EVENING + 5480, PLAYER)]
+    lost += [down(EVENING + 5900)]  # found again with PLAYER in front, 20 s after the next connection
+    screens.talk(EVENING + 5460, OWN)
     r = receipt.offscreen(receipt.gather(screens.conn, lg, GW, *WINDOW, lost, now=WINDOW[1]))
-    assert (places(r, PLAYER)["leaving"], places(r, PLAYER)["not known"]) == (1, 2)
+    assert [places(r, PLAYER)[p] for p in ("starting", "leaving", "not known")] == [1, 1, 2]
 
 
 def test_a_place_names_its_three_most_used_sites(screens, lg):

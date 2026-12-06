@@ -1266,6 +1266,11 @@ def render_replay(r: dict) -> list[str]:
 # ---- off screen: where an app was when its own sites were reached (design decision 117) -------------------
 OFFSCREEN_DAYS = 14  # the window `--offscreen` reads without --since
 LEAVING = 120  # seconds after an app left the front in which it may still be saving where you stopped
+# seconds before the TV reported an app in front in which a connection to its own site is its start: an app
+# opens connections well before the TV reports it (a hand replay over the reference gateway's record found
+# about 90 in 14 days within 30 s, far more than within the timeline's 3 s lead), and this report asks what
+# a rule that waited for the TV's report would have refused
+STARTING = 30.0
 # where an app was when a connection to a site of its own started, in the order the view prints them; on
 # screen first, for it is printed apart, for scale
 PLACES = (
@@ -1298,8 +1303,12 @@ def offscreen(rec: Record) -> dict:
     earlier = _earlier(rec.ev, appfront.viewing_day(rec.a))
     own = appfront.owners(earlier)
     bare = replace(rec.tl, lead=0.0)  # the piece a moment falls in, its lead seconds not taken from it
-    left: dict[str, list[float]] = {}  # each app's ends the TV reported, in order: sessions do not overlap
+    # each app's starts and ends the TV reported, in order: sessions do not overlap
+    begun: dict[str, list[float]] = {}
+    left: dict[str, list[float]] = {}
     for s in rec.tl.sessions:
+        if s.start_exact:
+            begun.setdefault(s.app, []).append(s.start)
         if s.end_exact:
             left.setdefault(s.app, []).append(s.end)
     tallies: dict[str, dict[str, dict]] = {}
@@ -1314,7 +1323,7 @@ def offscreen(rec: Record) -> dict:
             thin["conns"] += 1
             thin["names"].add(kind.domain)
             continue
-        place = _where(rec.tl, bare, app, left.get(app, []), c.t)
+        place = _where(bare, app, begun.get(app, []), left.get(app, []), c.t)
         tally = tallies.setdefault(app, {p: _tally() for p in PLACES})[place]
         tally["conns"] += 1
         tally["down"] += c.down
@@ -1364,18 +1373,19 @@ def _earlier(ev: appfront.Evidence, day: int) -> appfront.Evidence:
     )
 
 
-def _where(tl: Timeline, bare: Timeline, app: str, left: list[float], t: float) -> str:
-    """Where `app` was at `t`, one of PLACES. The timeline gives the lead seconds before its session to it:
-    here they are `starting`, for the TV had not said yet. In another app's lead seconds it is where the
-    TV said it was. `left` is when the TV reported it leaving the front."""
-    _, coming, lead = tl.at(t)
-    if lead and coming.app == app:
-        return "starting"
+def _where(bare: Timeline, app: str, begun: list[float], left: list[float], t: float) -> str:
+    """Where `app` was at `t`, one of PLACES, from the piece of `bare` (a timeline without lead seconds)
+    that holds `t`. In its own session it was on screen, or behind the screen saver. Within STARTING before
+    the TV reported it in front (`begun`) it was starting, whatever was in front: a rule that waited for
+    the report had not heard yet. `left` is when the TV reported it leaving the front."""
     cls, s, _ = bare.at(t)
+    if s is not None and s.app == app:
+        return "screen saver" if s.is_idle(t) else "on screen"
+    i = bisect.bisect_right(begun, t)
+    if i < len(begun) and begun[i] - t <= STARTING:
+        return "starting"
     if s is not None and s.is_idle(t):
         return "screen saver"
-    if s is not None and s.app == app:
-        return "on screen"
     i = bisect.bisect_right(left, t) - 1
     if i >= 0 and t - left[i] <= LEAVING:
         return "leaving"
