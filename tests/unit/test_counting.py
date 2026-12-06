@@ -1,15 +1,32 @@
 """(counting) What is counting (design decision 72): each count-only mechanism's run, kept by `tvgw verify
 --record` and backfilled from its own record; the judging of two weeks; the brief's Counting section and the
-plain brief's line; and the file `tvgw status` reads."""
+plain brief's line; and the file `tvgw status` reads, with (design decision 112) its two groups."""
 
 import dataclasses
 import io
+import itertools
 import json
 import os
 
 import pytest
 
-from tvgw import budget, cli, counting, db, inpath, plain, queries, receipt, status, tvlive, verify
+from tvgw import (
+    attention,
+    budget,
+    cli,
+    counting,
+    db,
+    inpath,
+    mintshadow,
+    namebound,
+    nametap,
+    plain,
+    queries,
+    receipt,
+    status,
+    tvlive,
+    verify,
+)
 from tvgw.config import Settings
 
 DAY = 86400.0
@@ -35,8 +52,14 @@ def snapshots(conn, rule: str, start: float, end: float, packets: int = 0, size:
     conn.commit()
 
 
-def obs(s=None, counters=(), probed=False, stood_down=False, budget_row=None):
-    return counting.Observation(s or Settings(), set(counters), probed, stood_down, budget_row)
+def counter(conn, rule: str, steps: list[tuple[float, int]], end: float) -> None:
+    """A series that reads `n` from each `(t, n)` of `steps` to the next, and the last to `end`."""
+    for (t, n), (t_next, _n) in itertools.pairwise([*steps, (end, 0)]):
+        snapshots(conn, rule, t, t_next, packets=n)
+
+
+def obs(s=None, counters=(), probed=False, stood_down=False, budget_row=None, clock="any"):
+    return counting.Observation(s or Settings(), set(counters), probed, stood_down, budget_row, clock)
 
 
 def by_key(rows):
@@ -88,6 +111,133 @@ def test_each_mechanism_counts_only_when_its_own_run_shows_it():
     assert active["budget"](obs(budget_row={"state": budget.FIXED}))
     assert not active["budget"](obs(budget_row={"state": budget.PENDING}))
     assert active["ntp"](obs(counters={queries.NTP_SET_ROW})) and not active["ntp"](obs())
+
+
+NAMES = {rule for _key, rule in nametap.SERIES}  # what `tvgw verify --record` stores of the name count
+ATTENTION = set(attention.RULES.values())  # and of the attention count's table
+
+
+@pytest.mark.parametrize(
+    ("key", "settings", "counters", "active"),
+    [
+        ("names", {"name_binding": "count"}, NAMES, True),
+        ("names", {}, NAMES, False),
+        ("names", {"name_binding": "count"}, NAMES - {nametap.SERIES[0][1]}, False),
+        ("attention", {"live_reading": "on"}, ATTENTION, True),
+        ("attention", {"live_reading": "on", "attention_wall": "off"}, ATTENTION, False),
+        ("attention", {}, ATTENTION, False),
+        ("attention", {"live_reading": "on"}, ATTENTION - {attention.RULES[attention.IDLE]}, False),
+    ],
+    ids=[
+        "names: NAME_BINDING=count, its series stored",
+        "names: NAME_BINDING=off",
+        "names: a series missing",
+        "attention: ATTENTION_WALL=count with the live reading on, its rules stored",
+        "attention: ATTENTION_WALL=off",
+        "attention: the live reading off",
+        "attention: a rule missing",
+    ],
+)
+def test_the_name_count_and_the_attention_count_count_when_their_settings_and_series_are_there(
+    key, settings, counters, active
+):
+    """C3: both counted on the reference gateway and neither was on the list."""
+    m = by_key(counting.MECHANISMS)[key]
+    assert m.active(obs(Settings(**settings), counters)) is active
+
+
+@pytest.mark.parametrize(("clock", "shown"), [("none", False), ("any", True), ("resolved", True)])
+def test_the_clock_server_count_leaves_the_list_while_the_clock_port_is_closed(conn, lg, clock, shown):
+    """C2: three weeks after the clock port was closed the count was still listed as counting and refusing
+    nothing: its table stays loaded with the port closed, and only the table was looked at. Its run now
+    ends as any run ends when its mechanism goes."""
+    counting.observe(conn, obs(counters={queries.NTP_SET_ROW}), T0)
+    applied = obs(counters={queries.NTP_SET_ROW}, clock=clock)
+    later = T0 + counting.RUN_GAP + 600
+    for t in (T0 + counting.RUN_GAP, later):
+        counting.observe(conn, applied, t)
+    text = counting.file_text(counting.status(conn, later, profile=lg, judge=False))
+    ntp = (
+        "  the TV's requests to time servers: since 7 November; its two weeks end on 21 November. To close the"
+        " clock port: CLOCK_PORT=none"
+    )
+    want = ["Counting, and refusing nothing until you decide:", ntp] if shown else []
+    assert counting.status_lines(text, later) == want
+
+
+@pytest.mark.parametrize(("used", "counting_ntp"), [("none", False), ("any", True)])
+def test_verify_record_reads_the_clock_port_as_the_last_apply_built_it(
+    conn, lg, tmp_path, monkeypatch, used, counting_ntp
+):
+    applied = tmp_path / "settings.applied"
+    applied.write_text(f"CLOCK_PORT=none\nCLOCK_PORT_USED={used}\n", encoding="utf-8")
+    monkeypatch.setattr(verify, "SETTINGS_APPLIED", str(applied))
+    r = verify.Result(checks=[verify.Check("ruleset", True)], t=T0)
+    r.counters = [(queries.NTP_SET_ROW, 0, 1024)]
+    verify.keep_counting(conn, Settings(state_dir=str(tmp_path)), lg, r)
+    assert ("ntp" in counting.load(conn)) is counting_ntp
+
+
+LIVE = Settings(live_reading="on")
+SWITCHED_OFF = [  # (key, a look that sees it counting, a look whose settings no longer ask for it)
+    ("ntp", obs(counters={queries.NTP_SET_ROW}), obs(counters={queries.NTP_SET_ROW}, clock="none")),
+    ("inpath", obs(Settings(dnsgate_fill="inpath"), {inpath.MISS_RULE}), obs(Settings(), {inpath.MISS_RULE})),
+    ("mint", obs(Settings(mint="shadow"), {mintshadow.NEVER_RULE}), obs(Settings(), {mintshadow.NEVER_RULE})),
+    ("names", obs(Settings(name_binding="count"), NAMES), obs(Settings(), NAMES)),
+    ("attention", obs(LIVE, ATTENTION), obs(Settings(live_reading="on", attention_wall="off"), ATTENTION)),
+    ("attention", obs(LIVE, ATTENTION), obs(Settings(), ATTENTION)),
+    ("probe", obs(Settings(tv_probe="on"), probed=True), obs(Settings())),  # verify probes only with it on
+    ("live", obs(LIVE), obs(Settings())),
+    ("trials", obs(Settings(trial="record")), obs(Settings())),
+]
+SWITCHES = [
+    "CLOCK_PORT_USED=none",
+    "DNSGATE_FILL=passive",
+    "MINT=off",
+    "NAME_BINDING=off",
+    "ATTENTION_WALL=off",
+    "LIVE_READING=off, for the attention count",
+    "TV_PROBE=off",
+    "LIVE_READING=off",
+    "TRIAL=off",
+]
+
+
+def listed(conn, lg, key: str, t: float) -> bool:
+    """Whether `tvgw status` lists `key` as `tvgw verify --record` leaves the file at `t`."""
+    counts = by_key(counting.MECHANISMS)[key].counts
+    lines = counting.status_lines(counting.file_text(counting.status(conn, t, profile=lg, judge=False)), t)
+    return any(line.startswith(f"  {counts}:") for line in lines)
+
+
+@pytest.mark.parametrize(("key", "on", "off"), SWITCHED_OFF, ids=SWITCHES)
+def test_a_count_the_settings_no_longer_ask_for_leaves_the_list_at_the_next_look(conn, lg, key, on, off):
+    """On the reference gateway the made-up-address count was still listed 20 minutes after MINT=off, and
+    any such count until RUN_GAP had passed: a run not seen ended only then."""
+    counting.observe(conn, on, T0)
+    assert listed(conn, lg, key, T0)
+    counting.observe(conn, off, T0 + 600)
+    assert by_key(counting.status(conn, T0 + 600, judge=False))[key].state == "stopped"
+    assert not listed(conn, lg, key, T0 + 600)
+
+
+@pytest.mark.parametrize(
+    ("key", "on", "unseen"),
+    [
+        ("ntp", obs(counters={queries.NTP_SET_ROW}), obs()),
+        ("inpath", obs(Settings(dnsgate_fill="inpath"), {inpath.MISS_RULE}), obs(Settings(dnsgate_fill="inpath"))),
+        ("mint", obs(Settings(mint="shadow"), {mintshadow.NEVER_RULE}), obs(Settings(mint="shadow"))),
+        ("names", obs(Settings(name_binding="count"), NAMES), obs(Settings(name_binding="count"))),
+        ("attention", obs(LIVE, ATTENTION), obs(LIVE)),
+        ("probe", obs(Settings(tv_probe="on"), probed=True), obs(Settings(tv_probe="on"))),
+    ],
+)  # fmt: skip
+def test_a_count_asked_for_but_not_seen_in_one_look_keeps_its_run(conn, lg, key, on, unseen):
+    """A restart or a missing snapshot is not the settings switching it off: RUN_GAP still decides."""
+    counting.observe(conn, on, T0)
+    counting.observe(conn, unseen, T0 + 600)
+    assert by_key(counting.status(conn, T0 + 600, judge=False))[key].state == "counting"
+    assert listed(conn, lg, key, T0 + 600)
 
 
 def test_a_stand_down_of_the_live_reading_ends_its_run_at_once(conn):
@@ -299,8 +449,8 @@ def test_clean_two_weeks_with_a_request_since_they_ended_are_not_said_to_be_clea
         "the TV asked 1 time server 5 times since they ended",
     )
     assert "has counted for two weeks" in counting.plain_line(row.as_dict(), T0 + WEEKS + DAY)
-    gone = by_key(counting.status(conn, T0 + WEEKS + 3 * DAY, profile=lg))["ntp"]  # the line no longer shows
-    assert gone.judgement.clean is True
+    later = by_key(counting.status(conn, T0 + WEEKS + 3 * DAY, profile=lg))["ntp"]  # the plain line is gone
+    assert later.judgement == row.judgement  # (decision 112) and the request is still said
 
 
 def test_the_clock_ports_exposure_is_the_tvs_starts_not_its_hours_on(conn, lg):
@@ -439,6 +589,29 @@ def test_the_in_path_count_and_the_live_reading_are_the_owners_to_judge(conn, lg
     assert judged(conn, lg, "live").judgement.said == "the gateway never saw it stop on its own"
 
 
+def test_the_name_count_and_the_attention_count_are_the_owners_to_judge(conn, lg):
+    series, end = dict(nametap.SERIES), T0 + WEEKS + DAY
+    counter(conn, series[namebound.SHARED], [(T0, 0), (T0 + DAY, 3)], end)
+    counter(conn, series[namebound.NEVER], [(T0, 0), (T0 + 2 * DAY, 4)], end)
+    counter(conn, series[namebound.BOUND], [(T0, 0), (T0 + DAY, 900)], end)
+    counter(conn, series[namebound.NONAME], [(T0, 0), (T0 + DAY, 50)], end)  # neither class: not counted
+    reached(conn, "names")
+    j = judged(conn, lg, "names").judgement
+    assert (j.clean, j.events) == (None, 7)
+    assert j.found == "7 connections whose name had not been looked up for the address; 900 whose name had"
+    assert j.said == "7 connections carried a name the TV had not looked up for that address"
+    samples = [T0 - 1, T0, T0 + DAY, T0 + WEEKS - 1, T0 + WEEKS]  # three in its two weeks
+    conn.executemany("INSERT INTO attention(t, state) VALUES (?, 'idle')", [(t,) for t in samples])
+    reached(conn, "attention")
+    row = judged(conn, lg, "attention")
+    words = (
+        "3 connections sampled outside the TV's essentials with the screen saver on, an input in front or live"
+        " TV in front"
+    )
+    assert (row.judgement.clean, row.judgement.events, row.after) == (None, None, None)
+    assert (row.judgement.found, row.judgement.said) == (words, words)
+
+
 def test_two_weeks_of_the_budget_are_clean_with_no_hour_over_its_ceiling(conn, lg, monkeypatch):
     reached(conn, "budget")
     tv_on(conn, 5)
@@ -449,9 +622,13 @@ def test_two_weeks_of_the_budget_are_clean_with_no_hour_over_its_ceiling(conn, l
         "no hour went over it across 70 on-hours on 14 days: fewer than 1 on-hour in 23 would have been capped",
     )
     events = [{"hour": T0 + 3600}, {"hour": T0 + 3600}, {"hour": T0 + 7200}]
-    monkeypatch.setattr(budget, "report", lambda *a, **k: {"ceiling": 1_465_000, "events": events})
+    monkeypatch.setattr(  # over the ceiling in the two weeks only
+        budget,
+        "report",
+        lambda c, a, *rest: {"ceiling": 1_465_000, "events": events if a < T0 + WEEKS else []},
+    )
     row = judged(conn, lg, "budget", ceiling="4M")
-    assert (row.judgement.clean, row.judgement.said) == (False, "2 hours went over it")
+    assert (row.judgement.clean, row.judgement.said, row.after) == (False, "2 hours went over it", 0)
 
 
 def test_two_weeks_of_the_probe_with_no_run_kept_are_never_clean(conn, lg):
@@ -544,6 +721,163 @@ def test_a_run_read_from_its_own_record_is_judged_and_keeps_nothing(conn, lg):
     assert (
         rows["ntp"].judgement.found.startswith("0 requests") and db.get_meta(conn, counting.META_KEY) is None
     )
+
+
+# ---- what came after the two weeks (design decision 112) ------------------------------------------------------
+LATER = T0 + WEEKS + 13 * DAY  # 13 days after the two weeks ended
+
+
+def address_check(conn, until: float = LATER) -> None:
+    """The address check's run since T0, its two weeks settled: 7 connections in them, then 109 on one
+    evening, and 4 more an hour after LATER."""
+    db.set_meta(conn, counting.META_KEY, json.dumps({"inpath": {"since": T0, "last": LATER}}))
+    db.set_meta(conn, "last_run", repr(LATER))  # the hourly ingest has read past them: verify keeps them
+    steps = [(T0, 0), (T0 + 5 * DAY, 7), (T0 + WEEKS + 6 * DAY, 116), (LATER + 1800, 120)]
+    counter(conn, inpath.MISS_RULE, steps, LATER + 2 * 3600)
+
+
+def judged_stretches(monkeypatch, key: str) -> list[tuple[float, float]]:
+    """Every stretch `key`'s judge is asked about from now on, as (since, until)."""
+    calls = []
+
+    def spied(m):
+        def judge(conn, a, b, profile, ceiling):
+            calls.append((a, b))
+            return m.judge(conn, a, b, profile, ceiling)
+
+        return dataclasses.replace(m, judge=judge)
+
+    monkeypatch.setattr(
+        counting, "MECHANISMS", tuple(spied(m) if m.key == key else m for m in counting.MECHANISMS)
+    )
+    return calls
+
+
+def recorded(conn, lg, t: float, key: str = "inpath") -> counting.Row:
+    """`key`'s row as `tvgw verify --record` sees it at `t`."""
+    return by_key(counting.status(conn, t, profile=lg, judge=False, keep=True))[key]
+
+
+def test_a_reached_run_says_what_it_counted_since_its_two_weeks_however_long_ago(conn, lg, monkeypatch):
+    """C1: 13 days after the address check's two weeks ended, its sentence still said their 7 connections
+    after it had counted 109 more on one evening: what came after was read only beside a clean judgement,
+    and only for 3 days. The recorded check now keeps that look beside the two weeks, and a report reads
+    both back without judging anything."""
+    address_check(conn)
+    assert recorded(conn, lg, LATER).after == 109
+    kept = counting.load(conn)["inpath"]
+    later = {
+        "t": LATER,
+        "events": 109,
+        "found": "109 connections to addresses the filler never added; 0 answers the kernel passed without it",
+        "said": "109 connections went to addresses missing from the gateway's list of looked-up addresses",
+    }
+    assert kept["after"] == later and "since they ended" not in kept["judged"]["j"]["found"]
+    stretches = judged_stretches(monkeypatch, "inpath")
+    row = by_key(counting.status(conn, LATER, profile=lg))["inpath"]
+    j = row.judgement
+    assert (stretches, row.after, j.events, j.clean) == ([], 109, 7, None)
+    later_report = by_key(counting.status(conn, LATER + 2 * 3600, profile=lg))["inpath"]  # no check since
+    assert (stretches, later_report.after) == ([], 109)  # a report reads the kept look back whatever its age
+    assert j.found == f"{kept['judged']['j']['found']}; since they ended, {later['found']}"
+    assert j.said == (
+        "7 connections went to addresses missing from the gateway's list of looked-up addresses; since they"
+        f" ended, {later['said']}"
+    )
+    assert counting.load(conn)["inpath"] == kept and row.as_dict()["after"] == 109  # the two weeks unwritten
+
+
+def test_the_recorded_check_looks_once_an_hour_and_reads_its_look_back_in_between(conn, lg, monkeypatch):
+    address_check(conn)
+    stretches = judged_stretches(monkeypatch, "inpath")
+    assert recorded(conn, lg, LATER).after == 109
+    assert stretches == [(T0, T0 + WEEKS), (T0 + WEEKS, LATER)]  # the two weeks once, and what came after
+    stretches.clear()
+    assert [recorded(conn, lg, LATER + t).after for t in (600, 3600)] == [109, 109]
+    assert stretches == []  # 10 minutes later, and an hour to the second: read back
+    assert recorded(conn, lg, LATER + 61 * 60).after == 113
+    assert stretches == [(T0 + WEEKS, LATER + 61 * 60)]
+    assert counting.load(conn)["inpath"]["after"]["t"] == LATER + 61 * 60
+
+
+def test_a_report_looks_itself_only_where_no_check_has_kept_a_look_and_keeps_nothing(conn, lg, monkeypatch):
+    """As on a gateway whose last check ran an earlier version: its two weeks kept, nothing beside them."""
+    address_check(conn)
+    recorded(conn, lg, LATER)
+    state = counting.load(conn)
+    del state["inpath"]["after"]
+    db.set_meta(conn, counting.META_KEY, json.dumps(state))
+    stretches = judged_stretches(monkeypatch, "inpath")
+    assert by_key(counting.status(conn, LATER, profile=lg))["inpath"].after == 109
+    assert stretches == [(T0 + WEEKS, LATER)] and counting.load(conn) == state
+
+
+@pytest.mark.parametrize(
+    ("judged", "report"),
+    [
+        ({"since": T0 - DAY, "j": {"clean": None, "found": "x", "said": "x", "events": 3}}, 109),
+        ({"since": T0, "j": {"bogus": 1}}, 999),  # the same run's: a report may read its look
+    ],
+    ids=["an earlier run's", "one this version cannot read"],
+)
+def test_a_look_goes_with_the_judgement_beside_it(conn, lg, judged, report):
+    """A report never reads a look kept beside another run's judgement, and the check that keeps a new
+    judgement drops the look beside the old one."""
+    address_check(conn)
+    stale = {"t": LATER, "events": 999, "found": "an old look", "said": "an old look"}
+    run = {"since": T0, "last": LATER, "judged": judged, "after": stale}
+    db.set_meta(conn, counting.META_KEY, json.dumps({"inpath": run}))
+    assert by_key(counting.status(conn, LATER + 600, profile=lg))["inpath"].after == report
+    assert recorded(conn, lg, LATER + 600).after == 109
+    assert counting.load(conn)["inpath"]["after"]["events"] == 109
+
+
+def test_a_kept_look_that_does_not_read_as_one_is_dropped(conn):
+    good = {"t": LATER, "events": None, "found": "f", "said": "s"}
+    bad = [{"t": "x", "events": 1, "found": "f", "said": "s"}, {**good, "events": "3"}, {**good, "found": 1}]
+    bad.append({"t": LATER, "events": 1, "found": "f"})
+    rows = {f"k{n}": {"since": T0, "last": T0, "after": after} for n, after in enumerate([good, *bad])}
+    db.set_meta(conn, counting.META_KEY, json.dumps(rows))
+    assert {key: "after" in row for key, row in counting.load(conn).items()} == {
+        "k0": True, "k1": False, "k2": False, "k3": False, "k4": False
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("key", ["live", "attention", "ntp"])
+def test_a_judgement_that_counts_no_events_never_gets_a_look(conn, lg, monkeypatch, key):
+    """The live reading and the attention count count no events, and an NTP count whose record has a hole
+    could not."""
+    reached(conn, key)
+    db.set_meta(conn, "last_run", repr(T0 + WEEKS + DAY))
+    stretches = judged_stretches(monkeypatch, key)
+    row = recorded(conn, lg, T0 + WEEKS + DAY, key)
+    assert (row.judgement.events, row.after, stretches) == (None, None, [(T0, T0 + WEEKS)])
+    assert "after" not in counting.load(conn)[key]
+    assert by_key(counting.status(conn, T0 + WEEKS + DAY, profile=lg))[key].after is None
+
+
+def test_clean_two_weeks_with_failures_long_after_them_are_no_longer_clean(conn, lg):
+    db.set_meta(conn, counting.META_KEY, json.dumps({"probe": {"since": T0, "last": LATER}}))
+    probe_runs(conn, {T0 + 600 * k: "pass" for k in range(int((LATER - T0) // 600))})
+    probe_runs(conn, {T0 + WEEKS + 6 * DAY + 30 + 60 * k: "fail" for k in range(6)})  # one evening
+    row = by_key(counting.status(conn, LATER, profile=lg))["probe"]
+    assert (row.judgement.clean, row.judgement.events, row.after) == (False, 0, 6)
+    assert row.judgement.said == "6 tests failed and 0 changes would have been undone since they ended"
+
+
+@pytest.mark.parametrize(("key", "after"), [("ntp", 0), ("live", None)])
+def test_with_nothing_counted_since_them_the_judgement_is_the_two_weeks_own(conn, lg, key, after):
+    ntp_reached(conn)
+    reached(conn, key)
+    row = by_key(counting.status(conn, T0 + WEEKS + DAY, profile=lg))[key]
+    m = by_key(counting.MECHANISMS)[key]
+    assert (row.judgement, row.after) == (counting.judge(m, conn, T0, T0 + WEEKS, lg, "auto"), after)
+
+
+def test_a_run_not_judged_says_nothing_of_what_came_after(conn, lg):
+    ntp_reached(conn)
+    row = by_key(counting.status(conn, T0 + WEEKS + DAY, profile=lg, judge=False))["ntp"]
+    assert (row.state, row.judgement, row.after) == ("reached", None, None)
 
 
 # ---- the words: dates, never a time of day -----------------------------------------------------------------------
@@ -669,7 +1003,15 @@ def test_a_mechanism_a_later_version_adds_is_shown_with_the_rest(conn, lg, monke
 
 
 # ---- the file `tvgw status` reads ----------------------------------------------------------------------------------
-def test_the_file_holds_keys_states_and_dates_only_and_status_reads_it(conn, lg, status_file):
+NO_WALL = "Counting only. No wall is built for these, so nothing here can refuse:"
+WALL = "Counting, and refusing nothing until you decide:"
+NOW = T0 + 28 * DAY  # 2026-12-05
+INPATH = "  connections to addresses the TV never looked up: since"
+PROBE = "  a test from the TV's place every 10 minutes: since"
+REVERT = ". To let the gateway undo a change that fails it: APPLY_CONFIRM=revert"
+
+
+def test_the_file_holds_keys_states_dates_and_counts_only_and_status_reads_it(conn, lg, status_file):
     db.set_meta(
         conn,
         counting.META_KEY,
@@ -683,18 +1025,22 @@ def test_the_file_holds_keys_states_and_dates_only_and_status_reads_it(conn, lg,
     rows = counting.status(conn, T0 + 15 * DAY, profile=lg, judge=False)
     text = counting.file_text(rows)
     assert text.splitlines() == [
-        "ntp reached 2026-11-07 2026-11-21",
-        "budget waiting - -",
-        "inpath off - -",
-        "mint off - -",
-        "probe off - -",
-        "live counting 2026-11-17 2026-12-01",
-        "trials off - -",
+        "ntp reached 2026-11-07 2026-11-21 - -",  # not judged by this look: no count
+        "budget waiting - - - -",
+        "inpath off - - - -",
+        "mint off - - - -",
+        "names off - - - -",
+        "attention off - - - -",
+        "probe off - - - -",
+        "live counting 2026-11-17 2026-12-01 - -",
+        "trials off - - - -",
     ]
     assert counting.status_lines(text, T0 + 15 * DAY) == [
-        "Counting, and refusing nothing until you decide:",
-        "  the TV's requests to time servers: since 7 November; its two weeks ended on 21 November",
+        NO_WALL,
         "  which app is in front, as the TV reports it: since 17 November; its two weeks end on 1 December",
+        WALL,
+        "  the TV's requests to time servers: since 7 November; its two weeks ended on 21 November. To close the"
+        " clock port: CLOCK_PORT=none",
     ]
     status_file.write_text(f"ok {int(T0 + 15 * DAY) - 60} 34\n", encoding="utf-8")
     counting.write_file(rows, counting.file_beside(str(status_file)))
@@ -718,10 +1064,118 @@ def test_a_file_the_record_stopped_writing_says_so_and_nothing_else(conn, lg, st
 
 def test_lines_the_file_should_not_hold_are_skipped():
     text = "ntp counting 2026-11-01 2026-11-15\nunknown counting 1 2\nntp sideways 1 2\nntp counting 179 2\nntp counting 1\n"
-    assert [(m.key, s) for m, s, _a, _b in counting.parse_file(text)] == [("ntp", "counting")]
+    text += "".join(
+        f"ntp counting 2026-11-01 2026-11-15 {counts}\n"
+        for counts in ("7", "7 x", "-3 1", "7 1 9", "٣ 1", "+7 1")
+    )
+    assert [(m.key, s) for m, s, *_rest in counting.parse_file(text)] == [("ntp", "counting")]
     assert counting.status_lines(None, T0) == [] and counting.status_lines("probe off - -\n", T0) == []
     stopped = "inpath stopped 2026-11-01 2026-11-15\nlive waiting 2026-11-01 2026-11-15\n"
     assert counting.status_lines(stopped, T0) == []  # only what counts
+
+
+@pytest.mark.parametrize(
+    ("line", "shown"),
+    [
+        ("inpath counting 2026-12-01 2026-12-15 - -", [NO_WALL, f"{INPATH} 1 December; its two weeks end on 15 December"]),
+        ("inpath counting 2026-11-21 2026-12-05 - -", [NO_WALL, f"{INPATH} 21 November; its two weeks ended on 5 December"]),
+        ("inpath reached 2026-11-08 2026-11-22 7 116", [NO_WALL, f"{INPATH} 8 November; 7 in its first two weeks, 116 since"]),
+        ("inpath reached 2026-11-08 2026-11-22 0 0", [NO_WALL, f"{INPATH} 8 November; 0 in its first two weeks, 0 since"]),
+        ("inpath reached 2026-11-08 2026-11-22 7 -", [NO_WALL, f"{INPATH} 8 November; 7 in its first two weeks"]),
+        ("inpath reached 2026-11-08 2026-11-22 - -", [NO_WALL, f"{INPATH} 8 November; its two weeks ended on 22 November"]),
+        ("inpath reached 2026-11-08 2026-11-22 - 116", [NO_WALL, f"{INPATH} 8 November; its two weeks ended on 22 November"]),
+        ("probe counting 2026-12-01 2026-12-15 - -", [WALL, f"{PROBE} 1 December; its two weeks end on 15 December{REVERT}"]),
+        ("probe reached 2026-11-08 2026-11-22 0 6", [WALL, f"{PROBE} 8 November; 0 failed in its first two weeks, 6 failed since{REVERT}"]),
+        ("probe reached 2026-11-08 2026-11-22 0 -", [WALL, f"{PROBE} 8 November; 0 failed in its first two weeks{REVERT}"]),
+        ("probe reached 2026-11-08 2026-11-22 - -", [WALL, f"{PROBE} 8 November; its two weeks ended on 22 November{REVERT}"]),
+    ],
+    ids=[
+        "two weeks not reached",
+        "counting on the day they end",
+        "both counts",
+        "both counts, of none",
+        "the two weeks' count alone",
+        "no count",
+        "the days since without the two weeks",
+        "a wall: not reached",
+        "a wall: both counts, with the event's word",
+        "a wall: the two weeks' count alone",
+        "a wall: no count",
+    ],
+)  # fmt: skip
+def test_each_line_says_what_counts_since_when_and_its_two_weeks_or_their_counts(line, shown):
+    """C4: one heading said "refusing nothing until you decide" over mechanisms no setting can make refuse,
+    and the lines never gave a count."""
+    assert counting.status_lines(f"{line}\n", NOW) == shown
+
+
+def test_a_file_of_old_lines_or_of_both_forms_is_read():
+    """An older version's four-word lines, as the file holds them until the first record of this one."""
+    old = "ntp reached 2026-11-07 2026-11-21\nlive counting 2026-12-01 2026-12-15\n"
+    live = "  which app is in front, as the TV reports it: since 1 December; its two weeks end on 15 December"
+    assert counting.status_lines(old, NOW) == [
+        NO_WALL,
+        live,
+        WALL,
+        "  the TV's requests to time servers: since 7 November; its two weeks ended on 21 November. To close the"
+        " clock port: CLOCK_PORT=none",
+    ]
+    assert [line[4:] for line in counting.parse_file(old)] == [(None, None), (None, None)]
+    mixed = "probe reached 2026-11-08 2026-11-22 0 6\nlive counting 2026-12-01 2026-12-15\n"
+    assert counting.status_lines(mixed, NOW) == [
+        NO_WALL,
+        live,
+        WALL,
+        f"{PROBE} 8 November; 0 failed in its first two weeks, 6 failed since{REVERT}",
+    ]
+
+
+@pytest.mark.parametrize("state", counting.STATES)
+@pytest.mark.parametrize(("events", "after"), [(None, None), (0, 0), (7, 116), (None, 3)])
+def test_the_file_round_trips_every_state_and_count(state, events, after):
+    judgement = counting.Judgement(None, "", "", events)
+    judged = counting.Row(
+        "probe", "", "", "", "", state, since=T0, ends=T0 + WEEKS, judgement=judgement, after=after
+    )
+    probe = by_key(counting.MECHANISMS)["probe"]
+    text = counting.file_text([judged])
+    words = ["-" if n is None else str(n) for n in (events, after)]
+    assert text == f"probe {state} 2026-11-07 2026-11-21 {' '.join(words)}\n"
+    assert counting.parse_file(text) == [(probe, state, "2026-11-07", "2026-11-21", events, after)]
+    bare = counting.Row("probe", "", "", "", "", state)
+    assert counting.file_text([bare]) == f"probe {state} - - - -\n"
+    assert counting.parse_file(counting.file_text([bare])) == [(probe, state, None, None, None, None)]
+
+
+def test_what_tvgw_status_says_on_a_gateway_like_the_reference():
+    """The reference gateway when decision 112 was made: the clock port closed (the count's run ended at the
+    first look), the address check reached with 7 and 116, the probe with 0 and 6, the upload budget with 0
+    and 0, the live reading and the trial record reached with no count of their own, and the name and
+    attention counts just begun."""
+    text = (
+        "ntp stopped 2026-11-07 2026-11-21 0 -\n"
+        "budget reached 2026-11-11 2026-11-25 0 0\n"
+        "inpath reached 2026-11-08 2026-11-22 7 116\n"
+        "mint off - - - -\n"
+        "names counting 2026-12-05 2026-12-19 - -\n"
+        "attention counting 2026-12-05 2026-12-19 - -\n"
+        "probe reached 2026-11-08 2026-11-22 0 6\n"
+        "live reached 2026-11-08 2026-11-22 - -\n"
+        "trials reached 2026-11-14 2026-11-28 - -\n"
+    )
+    assert counting.status_lines(text, NOW) == [
+        NO_WALL,
+        "  uploads over the upload budget: since 11 November; 0 in its first two weeks, 0 since",
+        f"{INPATH} 8 November; 7 in its first two weeks, 116 since",
+        "  connections whose server name the TV had not looked up for that address: since 5 December; its two"
+        " weeks end on 19 December",
+        "  connections outside the TV's essentials with the screen saver on, an input in front or live TV in"
+        " front: since 5 December; its two weeks end on 19 December",
+        "  which app is in front, as the TV reports it: since 8 November; its two weeks ended on 22 November",
+        "  coin flips and app starts, nothing refused: since 14 November; its two weeks ended on 28 November",
+        WALL,
+        f"{PROBE} 8 November; 0 failed in its first two weeks, 6 failed since{REVERT}",
+    ]
 
 
 def test_verify_record_keeps_the_runs_and_writes_the_file(conn, lg, tmp_path, status_file):
@@ -733,7 +1187,7 @@ def test_verify_record_keeps_the_runs_and_writes_the_file(conn, lg, tmp_path, st
     assert counting.load(conn) == {"ntp": {"since": T0, "last": T0}}
     path = counting.file_beside(verify.STATUS)
     with open(path, encoding="utf-8") as fh:
-        assert fh.read().splitlines()[0] == "ntp counting 2026-11-07 2026-11-21"
+        assert fh.read().splitlines()[0] == "ntp counting 2026-11-07 2026-11-21 - -"
     (tmp_path / tvlive.STOOD_DOWN_FILE).write_text("x", encoding="utf-8")
     live = Settings(state_dir=str(tmp_path), live_reading="on")
     verify.keep_counting(conn, live, lg, r)

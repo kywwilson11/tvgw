@@ -2,23 +2,29 @@
 and the earliest day its two weeks end (design decision 72).
 
 A new wall counts for two weeks before it may refuse anything (design decision 17's two clean weeks, the
-rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Seven
+rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Nine
 mechanisms count today (`MECHANISMS`): the clock servers the TV asks (the NTP count), the upload budget,
-the address gate's in-path filler, (mint) the minted-address shadow, the probe from the TV's position, the
-live reading of the app in front, and the trial record's coins and app starts (design decision 98). A later
-one adds one `Mechanism` to the tuple.
+the address gate's in-path filler, (mint) the minted-address shadow, the live name count and the attention
+count (design decision 112), the probe from the TV's position, the live reading of the app in front, and
+the trial record's coins and app starts (design decision 98). A later one adds one `Mechanism` to the tuple.
+Only two have a wall built that a setting switches on (`Mechanism.wall`): the clock port and the probe's
+undo of a failed apply. The others only count, whatever the owner decides.
 
-**The runs.** A mechanism's two weeks are one run without a break. Every 10 minutes `tvgw verify
---record` looks at what its own run shows of each (`observe()`: the counters it stored, the probe's
-verdict, the live reading's switch and its stand-down marker, the budget's ceiling) and keeps, in the
-store's meta under META_KEY, when the current run began and when it was last seen: times of the gateway's
-own runs, never of anything the TV did. Nothing showing a mechanism for RUN_GAP breaks its run (the
-gateway off, the setting turned off), and so does a stand-down of the live reading at once
-(`Mechanism.breaks`); the next sight begins a new one. A mechanism the store has no row for yet takes its
+**The runs.** A mechanism's two weeks are one run without a break. Every 10 minutes `tvgw verify --record`
+looks at what its own run shows of each (`observe()`: the counters it stored, the probe's verdict, the live
+reading's switch and its stand-down marker, the budget's ceiling) and keeps, in the store's meta under
+META_KEY, when the current run began and when it was last seen: times of the gateway's own runs, never of
+anything the TV did. Nothing showing a mechanism for RUN_GAP breaks its run (the gateway off, a restart, a
+missing snapshot), and a look whose settings no longer ask for the mechanism, or that sees the live reading
+stand down, breaks it at once (`Mechanism.breaks`, design decision 112), so a count switched off leaves the
+list at the next look; the next sight begins a new one. A mechanism the store has no row for yet takes its
 start from its own record (`Mechanism.backfill`): the first snapshot of its current run in fw_counters or
 gw_samples, or, for the upload budget, the time its ceiling was set, which is always its start while the
-gateway's own ceiling is the one in use. The live reading has none: its record is the TV's own events,
-whose times say when the TV was watched, so its run starts at the first `verify --record` that sees it on.
+gateway's own ceiling is the one in use. The live reading has none: its record is the TV's own events, whose
+times say when the TV was watched, so its run starts at the first `verify --record` that sees it on; the name
+count and the attention count take none either. The NTP count shows only while the last apply left the clock
+port open (`Observation.clock`): a closed port keeps the count's table loaded, but its wall then stands, and
+the first look that reads it closed ends the count's run.
 
 **The judging.** Once a run's two weeks have passed, `status()` judges them where the record can, and
 holds each judgement to what there was to refuse (design decision 97): the events a wall would have
@@ -29,21 +35,29 @@ on; the upload budget's, on-hours (`on_hours()`); the in-path count's, connectio
 Two weeks are clean only with no event, the exposure on at least `evidencekit.MIN_DAYS` local days, and a
 bound of at least 1 in CLEAN_ONE_IN; short of that the owner judges, and the words say what they hold
 ("14 starts on 1 day of 15"). The probe also needs a passing run on every day (a run that could not judge
-is no evidence either way). The in-path count's misses, (mint) the shadow's refusals and the live
-reading's bar are the owner's to judge: each miss and refusal needs a cause, and decision 67's bar is what
-`tvgw receipt --replay` reports. Those three say they have counted two weeks and where the numbers are,
-never that they are clean.
+is no evidence either way). The in-path count's misses, (mint) the shadow's refusals, the name count's
+mismatches, the attention count's samples and the live reading's bar are the owner's to judge: each miss
+and refusal needs a cause, and decision 67's bar is what `tvgw receipt --replay` reports. Those say they
+have counted two weeks and where the numbers are, never that they are clean.
 
 A run's two weeks are judged once. `tvgw verify --record` keeps the judgement in the run's meta row
 (`keep`) once their last connections have settled (`receipt.SETTLE` after their end) and the hourly ingest
 has read past them, and every report reads it back, so the brief of a run a year old reads two weeks, not
-a year. Before that, a report judges the same two weeks itself and keeps nothing. While the plain brief
-says a clean two weeks (SINCE_LOOK), a report also reads the days since they ended: an event there makes
-them not clean, so the brief never advises a wall the TV has just met.
+a year. Before that, a report judges the same two weeks itself and keeps nothing.
+
+What came after the two weeks is read beside every judgement whose judge counts events, however long ago
+they ended (design decision 112): the same judge over the days since (`_later`). The recorded check takes
+that look at most once every AFTER_EVERY and keeps it in the run's meta row beside the judgement (`after`),
+and every other check and report reads it back; a report takes it itself, and keeps nothing, only where no
+check has kept one. An event since makes clean two weeks not clean, so nothing advises a wall the TV has
+met since, and any other judgement's words gain what came after (`_since`, `Row.after`).
 
 `write_file()` leaves the runs in `counting.txt` beside `tvgw verify`'s status file, mode 644, for `tvgw
-status`, which reads no store: one line a mechanism, its key, its state and two dates, nothing else. A
-report carries the runs by the day too (`Row.as_dict()`): no time of day leaves the store.
+status`, which reads no store: one line a mechanism, its key, its state, two dates and two counts (the two
+weeks' events and those since, each `-` where nothing is counted), nothing else. `status_lines()`
+lists what counts in two groups (design decision 112): what no wall is built for, and what waits for the
+owner's decision, with the setting that switches its wall on. A report carries the runs by the day too
+(`Row.as_dict()`): no time of day leaves the store.
 
 Nothing here refuses or changes anything. A count that reaches two weeks changes nothing on its own.
 """
@@ -66,7 +80,8 @@ RUN_GAP = 12 * 3600.0  # seconds with nothing showing a mechanism that break its
 # Q7's bar: two weeks with nothing in them are clean only when they rule out a rate of 1 unit in this many
 # (about 60 units with no event, at evidencekit.CONF); short of it the owner judges
 CLEAN_ONE_IN = 20
-SINCE_LOOK = 3 * 86400.0  # the days after two weeks a report also reads: the plain brief says them that long
+SINCE_LOOK = 3 * 86400.0  # how long after them the plain brief says a reached run's two weeks
+AFTER_EVERY = 3600.0  # seconds the recorded check keeps its look at what came after the two weeks
 META_KEY = "counting"  # the meta row: {key: {"since": t, "last": t, ...}} for every mechanism seen counting
 FILE = "counting.txt"  # beside verify.STATUS
 COUNTING, REACHED, STOPPED, WAITING, OFF = "counting", "reached", "stopped", "waiting", "off"
@@ -76,13 +91,15 @@ STATES = (COUNTING, REACHED, STOPPED, WAITING, OFF)
 @dataclass
 class Observation:
     """What one `tvgw verify --record` run shows: the settings it ran with, the counter and series names
-    it stored, whether the probe ran, whether the live reading stood down, and the budget's meta row."""
+    it stored, whether the probe ran, whether the live reading stood down, the budget's meta row, and the
+    clock port as the last apply built it."""
 
     s: object  # config.Settings
     counters: set[str] = field(default_factory=set)
     probed: bool = False
     stood_down: bool = False
     budget: dict | None = None
+    clock: str = "any"  # CLOCK_PORT_USED in settings.applied (probe.applied_clock): any, resolved or none
 
 
 @dataclass
@@ -113,12 +130,15 @@ class Mechanism:
     start: Callable[[sqlite3.Connection, str, object, float], tuple[str, float | None, str] | None] | None = (
         None
     )
-    # what in a run's look ends the mechanism's run at once, beside RUN_GAP (the live reading's stand-down)
+    # what in a run's look ends the mechanism's run at once, beside RUN_GAP: the settings no longer asking
+    # for it (design decision 112), or the live reading's stand-down
     breaks: Callable[[Observation], bool] | None = None
     # what there was to refuse in [since, until): (amount, unit, local days it fell on); None when the owner
     # judges by other means and nothing is bounded
     exposure: Callable[[sqlite3.Connection, float, float], tuple[float, str, int]] | None = None
     cut: str = ""  # what a clean bound rules out, after it: "would have been cut off"
+    event: str = ""  # the word after a count in `tvgw status`, where the count needs one: "0 failed"
+    wall: str = ""  # how the owner switches the mechanism's wall on, for `tvgw status`; "" when none is built
 
 
 # ---- each mechanism's own record ---------------------------------------------------------------------------
@@ -155,7 +175,8 @@ def _probe_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float]
 
 def _no_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float] | None:
     """The live reading's own record is the TV's events, whose times say when the TV was watched: its run
-    is never read from them, and starts at the first `verify --record` that sees the reading on."""
+    is never read from them, and starts at the first `verify --record` that sees the reading on. The name
+    count's and the attention count's runs start so too."""
     return None
 
 
@@ -194,9 +215,10 @@ def _budget_start(
 
 
 def _ntp_active(o: Observation) -> bool:
+    """The count's table, with the clock port open: closed, the table stays loaded but its wall stands."""
     from tvgw import queries
 
-    return queries.NTP_SET_ROW in o.counters
+    return queries.NTP_SET_ROW in o.counters and o.clock != "none"
 
 
 def _inpath_active(o: Observation) -> bool:
@@ -211,6 +233,26 @@ def _mint_active(o: Observation) -> bool:
     return getattr(o.s, "mint", "off") == "shadow" and mintshadow.NEVER_RULE in o.counters
 
 
+def _names_active(o: Observation) -> bool:
+    """The setting, and the series `verify.names_check` hands the record only while its status is fresh."""
+    from tvgw import nametap
+
+    stored = {rule for _key, rule in nametap.SERIES}
+    return getattr(o.s, "name_binding", "off") == "count" and stored <= o.counters
+
+
+def _attention_active(o: Observation) -> bool:
+    """The setting with the live reading on, and the attention table's rules among the counters (the record
+    lists that table only where `attention.wanted`)."""
+    from tvgw import attention
+
+    return (
+        getattr(o.s, "attention_wall", "off") == "count"
+        and getattr(o.s, "live_reading", "off") == "on"
+        and set(attention.RULES.values()) <= o.counters
+    )
+
+
 def _live_active(o: Observation) -> bool:
     from tvgw import tvlive
 
@@ -221,8 +263,22 @@ def _live_active(o: Observation) -> bool:
     )
 
 
-def _live_stood_down(o: Observation) -> bool:
-    return o.stood_down
+def _live_ends(o: Observation) -> bool:
+    return o.stood_down or getattr(o.s, "live_reading", "off") != "on"
+
+
+def _unless(setting: str, value: str) -> Callable[[Observation], bool]:
+    """A look that ends a run at once: the settings no longer set `setting` to `value`, so nothing asks for
+    the count. One that is asked for but not seen keeps RUN_GAP, as a restart or a missing snapshot may."""
+
+    def ends(o: Observation) -> bool:
+        return getattr(o.s, setting, None) != value
+
+    return ends
+
+
+def _attention_ends(o: Observation) -> bool:
+    return _unless("attention_wall", "count")(o) or _unless("live_reading", "on")(o)
 
 
 def _budget_active(o: Observation) -> bool:
@@ -423,6 +479,35 @@ def _mint_judge(conn, since, until, profile, ceiling) -> Judgement:
     )
 
 
+def _names_judge(conn, since, until, profile, ceiling) -> Judgement:
+    """What the live name count counted: the connections whose name the TV had not looked up for their
+    address (namebound's two mismatch classes), against those whose name it had. Each series read alone."""
+    from tvgw import namebound, nametap, queries
+
+    rule = dict(nametap.SERIES)
+    mismatch = sum(
+        queries.series_gain(conn, rule[cls], since, until) for cls in (namebound.SHARED, namebound.NEVER)
+    )
+    bound = queries.series_gain(conn, rule[namebound.BOUND], since, until)
+    return Judgement(
+        None,
+        f"{mismatch} connections whose name had not been looked up for the address; {bound} whose name had",
+        f"{mismatch} connections carried a name the TV had not looked up for that address",
+        mismatch,
+    )
+
+
+def _attention_judge(conn, since, until, profile, ceiling) -> Judgement:
+    """What the attention count sampled: the samples the hourly ingest copied into the store's `attention`
+    table, the owner's to judge. It states no events."""
+    (n,) = conn.execute("SELECT COUNT(*) FROM attention WHERE t >= ? AND t < ?", (since, until)).fetchone()
+    words = (
+        f"{n} connections sampled outside the TV's essentials with the screen saver on, an input in front or"
+        " live TV in front"
+    )
+    return Judgement(None, words, words)
+
+
 def _trials_active(o: Observation) -> bool:
     return getattr(o.s, "trial", "off") == "record"
 
@@ -515,6 +600,8 @@ MECHANISMS: tuple[Mechanism, ...] = (
         "Closing the clock port would cut those off; tvgw brief --full names the servers.",
         exposure=lambda conn, a, b: _exposure("start", starts(conn, a, b)),
         cut="would have been cut off",
+        wall="To close the clock port: CLOCK_PORT=none",
+        breaks=lambda o: o.clock == "none",
     ),
     Mechanism(
         "budget",
@@ -543,6 +630,7 @@ MECHANISMS: tuple[Mechanism, ...] = (
         "",
         "Whether the gateway may refuse such connections is your decision; tvgw brief --full lists them.",
         exposure=lambda conn, a, b: _exposure("connection", _connections(conn, a, b)),
+        breaks=_unless("dnsgate_fill", "inpath"),
     ),
     Mechanism(
         "mint",
@@ -555,6 +643,34 @@ MECHANISMS: tuple[Mechanism, ...] = (
         _mint_judge,
         "",
         "Whether the TV may be handed made-up addresses is your decision; sudo tvgw mint replay compares.",
+        breaks=_unless("mint", "shadow"),
+    ),
+    Mechanism(
+        "names",
+        "Name count (the names in the TV's connections, inet tvgw_names)",
+        "The name count",
+        "connections whose server name the TV had not looked up for that address",
+        "NAME_BINDING=count",
+        _names_active,
+        _no_backfill,
+        _names_judge,
+        "",
+        "tvgw brief --full lists them.",
+        breaks=_unless("name_binding", "count"),
+    ),
+    Mechanism(
+        "attention",
+        "Attention count",
+        "The attention count",
+        "connections outside the TV's essentials with the screen saver on, an input in front or live TV in"
+        " front",
+        "ATTENTION_WALL=count",
+        _attention_active,
+        _no_backfill,
+        _attention_judge,
+        "",
+        "tvgw brief --full names the services they reached.",
+        breaks=_attention_ends,
     ),
     Mechanism(
         "probe",
@@ -569,6 +685,9 @@ MECHANISMS: tuple[Mechanism, ...] = (
         "tvgw brief --full counts them; sudo tvgw probe runs one now.",
         exposure=lambda conn, a, b: _exposure("run", _runs(conn, a, b)),
         cut="could have failed",
+        event="failed",
+        wall="To let the gateway undo a change that fails it: APPLY_CONFIRM=revert",
+        breaks=_unless("tv_probe", "on"),
     ),
     Mechanism(
         "live",
@@ -581,7 +700,7 @@ MECHANISMS: tuple[Mechanism, ...] = (
         _live_judge,
         "",
         "Whether an app rule could be tried: sudo tvgw receipt --replay.",
-        breaks=_live_stood_down,
+        breaks=_live_ends,
     ),
     Mechanism(
         "trials",
@@ -594,6 +713,7 @@ MECHANISMS: tuple[Mechanism, ...] = (
         _trials_judge,
         "",
         "What it says so far: sudo tvgw trial aa.",
+        breaks=_unless("trial", "record"),
     ),
 )
 
@@ -622,9 +742,10 @@ def _number(x) -> bool:
 
 
 def load(conn: sqlite3.Connection) -> dict[str, dict]:
-    """The meta row as {key: {"since", "last"[, "broken"][, "judged"]}}, each entry with two numbers, the
-    rest dropped. "judged" is the run's two weeks as judged once: {"since": the run's start, "j": the
-    Judgement's fields}."""
+    """The meta row as {key: {"since", "last"[, "broken"][, "judged"][, "after"]}}, each entry with two
+    numbers, the rest dropped. "judged" is the run's two weeks as judged once: {"since": the run's start,
+    "j": the Judgement's fields}. "after" is the recorded check's last look at what came after them (design
+    decision 112): {"t": when it was taken, "events", "found", "said"}."""
     try:
         raw = json.loads(db.get_meta(conn, META_KEY) or "{}")
     except ValueError:
@@ -642,6 +763,15 @@ def load(conn: sqlite3.Connection) -> dict[str, dict]:
                 and isinstance(judged.get("j"), dict)
             ):
                 out[str(key)]["judged"] = judged
+            after = row.get("after")
+            if (
+                isinstance(after, dict)
+                and _number(after.get("t"))
+                and (after.get("events") is None or _number(after.get("events")))
+                and isinstance(after.get("found"), str)
+                and isinstance(after.get("said"), str)
+            ):
+                out[str(key)]["after"] = after
     return out
 
 
@@ -649,7 +779,8 @@ def observe(conn: sqlite3.Connection, obs: Observation, now: float) -> dict[str,
     """One `tvgw verify --record` run's look at what is counting: each mechanism its run shows renews its
     row, or begins one (from its own record, when the store has none for it yet); a row last seen more
     than RUN_GAP ago, broken (`Mechanism.breaks`), or begun after `now` (a clock set back), begins again.
-    A mechanism whose run the look breaks is marked broken. Rows of mechanisms the run does not show are
+    A mechanism whose run the look breaks (its settings no longer ask for it) is marked broken, and so
+    stops at once. Rows of mechanisms the run does not show are
     left as they are, to age. Writes the meta row; the caller commits."""
     state = load(conn)
     for m in MECHANISMS:
@@ -683,6 +814,7 @@ class Row:
     judgement: Judgement | None = None
     note: str = ""
     days_past_end: int | None = None  # whole days from the end of its two weeks to the report's window end
+    after: int | None = None  # (decision 112) the events since its two weeks, beside a judgement that counts
 
     def as_dict(self) -> dict:
         """The row as a report carries it: dates, never a time of day."""
@@ -704,6 +836,7 @@ class Row:
             "exposure": None if j is None else j.exposure,
             "unit": None if j is None else j.unit,
             "days": None if j is None else j.days,
+            "after": self.after,
             "note": self.note,
         }
 
@@ -721,8 +854,10 @@ def status(
     stopped (not seen for RUN_GAP), counting, or reached (its two weeks ended by `until`, the report's
     window end). A reached run is judged over its two weeks when `judge`: the judgement kept in its meta
     row, else judged now. With `keep` (`tvgw verify --record`), a reached run's judgement is made and kept
-    once their last connections have settled; the caller commits. Before any `verify --record` run of this
-    version kept a row, each mechanism's own record says (read-only), the live reading's never."""
+    once their last connections have settled, and beside it its look at what came after them, taken again
+    once AFTER_EVERY old (`_later`); the caller commits. Every judgement whose judge counts events is held
+    to what came after (`_since`). Before any `verify --record` run of this version kept a row, each
+    mechanism's own record says (read-only), the live reading's never."""
     from tvgw import receipt
 
     until = now if until is None else min(until, now)
@@ -753,30 +888,58 @@ def status(
                 row.days_past_end = int((until - row.ends) // 86400)
                 # kept only once the ingest has read past the last connection the two weeks can hold
                 settled = min(now, ingested) >= row.ends + receipt.SETTLE
-                if judge or (keep and settled):
+                keeping = keep and settled
+                if judge or keeping:
                     row.judgement = _judged(
-                        conn, m, row.since, row.ends, state, profile, upload_ceiling, keep and settled
+                        conn, m, row.since, row.ends, state, profile, upload_ceiling, keeping
                     )
-                if judge and row.judgement.clean and until - row.ends < SINCE_LOOK:
-                    row.judgement = _since(conn, m, row.judgement, row.ends, until, profile, upload_ceiling)
+                if row.judgement is not None and row.judgement.events is not None:
+                    later = _later(
+                        conn, m, row.since, row.ends, until, state, profile, upload_ceiling, keeping
+                    )
+                    row.judgement, row.after = _since(row.judgement, later), later.events
         out.append(row)
     return out
 
 
-def _since(
-    conn: sqlite3.Connection, m: Mechanism, j: Judgement, ends: float, until: float, profile, ceiling: str
+def _later(
+    conn: sqlite3.Connection,
+    m: Mechanism,
+    since: float,
+    ends: float,
+    until: float,
+    state: dict,
+    profile,
+    ceiling: str,
+    keep: bool,
 ) -> Judgement:
-    """Clean two weeks, held to the days since they ended while the plain brief says them: a wall that has
-    met something since is no longer one the owner should be told could refuse."""
+    """What came after the run's two weeks, [ends, until), by their own judge (design decision 112). The
+    recorded check (`keep`) keeps it in the run's meta row as "after" and takes it again once it is more
+    than AFTER_EVERY old: read every 10 minutes over months, it cost a second. Any other look reads the
+    kept one back, whatever its age, and takes its own, keeping nothing, only where none is kept. A kept
+    look belongs to the kept judgement of this run and goes with it."""
+    run = state.get(m.key) or {}
+    after = run.get("after") if (run.get("judged") or {}).get("since") == since else None
+    if after is not None and not (keep and until - after["t"] > AFTER_EVERY):
+        return Judgement(None, after["found"], after["said"], after["events"])
     later = m.judge(conn, ends, until, profile, ceiling)
+    if keep and m.key in state:
+        run["after"] = {"t": until, "events": later.events, "found": later.found, "said": later.said}
+        db.set_meta(conn, META_KEY, json.dumps(state, sort_keys=True))
+    return later
+
+
+def _since(j: Judgement, later: Judgement) -> Judgement:
+    """Two weeks' judgement held to what came after them, however long ago they ended (design decision 112).
+    With an event since, clean two weeks are not clean: a wall that has met something since is no longer
+    one the owner should be told could refuse. Any other judgement keeps its verdict and says what came
+    after. With none, the judgement is the two weeks' own."""
     if not later.events:
         return j
-    return dataclasses.replace(
-        j,
-        clean=False,
-        found=f"{j.found}; since they ended, {later.found}",
-        said=f"{later.said} since they ended",
-    )
+    found = f"{j.found}; since they ended, {later.found}"
+    if j.clean:
+        return dataclasses.replace(j, clean=False, found=found, said=f"{later.said} since they ended")
+    return dataclasses.replace(j, found=found, said=f"{j.said}; since they ended, {later.said}")
 
 
 def _judged(
@@ -801,6 +964,7 @@ def _judged(
     j = judge(m, conn, since, ends, profile, ceiling)
     if keep and run is not None:
         run["judged"] = {"since": since, "j": dataclasses.asdict(j)}
+        run.pop("after", None)  # (decision 112) a look at what came after another judgement goes with it
         db.set_meta(conn, META_KEY, json.dumps(state, sort_keys=True))
     return j
 
@@ -867,9 +1031,18 @@ def file_beside(status_path: str) -> str:
 
 
 def file_text(rows: list[Row]) -> str:
-    """`<key> <state> <since> <ends>` a line, each a date (`-` for none): no time of day, no name, no
-    address, no detail."""
-    return "".join(f"{r.key} {r.state} {_day(r.since) or '-'} {_day(r.ends) or '-'}\n" for r in rows)
+    """`<key> <state> <since> <ends> <in> <after>` a line (design decision 112): two dates, the two weeks'
+    events as judged, and the events since them (`Row.after`), each `-` for none: no time of day, no name,
+    no address, no detail."""
+
+    def word(x) -> str:
+        return "-" if x is None else str(x)
+
+    return "".join(
+        f"{r.key} {r.state} {word(_day(r.since))} {word(_day(r.ends))}"
+        f" {word(None if r.judgement is None else r.judgement.events)} {word(r.after)}\n"
+        for r in rows
+    )
 
 
 def write_file(rows: list[Row], path: str) -> None:
@@ -879,44 +1052,77 @@ def write_file(rows: list[Row], path: str) -> None:
     guard.write_atomic(path, file_text(rows), 0o644)
 
 
-def parse_file(text: str) -> list[tuple[Mechanism, str, str | None, str | None]]:
-    """The file's lines this version knows: (mechanism, state, since, ends), the dates as written. A line
-    it cannot read, or of a mechanism it does not know, is skipped."""
+def _count(word: str) -> int | None:
+    """A count as `file_text` writes it: `-` for none, else ASCII digits."""
+    if word == "-":
+        return None
+    if not (word.isascii() and word.isdigit()):
+        raise ValueError(f"not a count: {word!r}")
+    return int(word)
+
+
+def parse_file(
+    text: str,
+) -> list[tuple[Mechanism, str, str | None, str | None, int | None, int | None]]:
+    """The file's lines this version knows: (mechanism, state, since, ends, in, after), the dates as
+    written. An older version's line of four words has no counts (both None). A line it cannot read, or of
+    a mechanism it does not know, is skipped."""
     known = {m.key: m for m in MECHANISMS}
     out = []
     for line in text.splitlines():
         parts = line.split()
-        if len(parts) != 4 or parts[0] not in known or parts[1] not in STATES:
+        if len(parts) not in (4, 6) or parts[0] not in known or parts[1] not in STATES:
             continue
         try:
-            since, ends = (None if p == "-" else date.fromisoformat(p).isoformat() for p in parts[2:])
+            since, ends = (None if p == "-" else date.fromisoformat(p).isoformat() for p in parts[2:4])
+            counted, after = (_count(p) for p in parts[4:] or ("-", "-"))
         except ValueError:
             continue
-        out.append((known[parts[0]], parts[1], since, ends))
+        out.append((known[parts[0]], parts[1], since, ends, counted, after))
     return out
 
 
 STALE = 30 * 60  # seconds: three missed 10-minute records, as status.STALE judges the checks
 
 
+def _rest(m: Mechanism, reached: bool, ends: str, counted: int | None, after: int | None, now: float) -> str:
+    """What a `tvgw status` line says after its date: when the two weeks end, or what they and the days
+    since counted, or when they ended where nothing was counted."""
+    if not reached:
+        return f"its two weeks end on {date_words(ends, now)}"
+    if counted is None:
+        return f"its two weeks ended on {date_words(ends, now)}"
+    event = f" {m.event}" if m.event else ""
+    first = f"{counted}{event} in its first two weeks"
+    return first if after is None else f"{first}, {after}{event} since"
+
+
 def status_lines(text: str | None, now: float, age: float | None = None) -> list[str]:
-    """`tvgw status`'s lines about what is counting, in plain words: a heading and one a mechanism that
-    counts, nothing when none does or there is no file; one line saying so when the file is older than
-    STALE (`age`, in seconds), since the record that writes it has then stopped."""
+    """`tvgw status`'s lines about what is counting, in plain words, in up to two groups, each under its
+    heading and only when it has a line (design decision 112): first what no wall is built for, which no
+    setting can make refuse, then what has a wall the owner may switch on, with the setting that does.
+    Nothing when none counts or there is no file; one line saying so when the file is older than STALE
+    (`age`, in seconds), since the record that writes it has then stopped."""
     if text is not None and age is not None and age > STALE:
         hours = max(1, round(age / 3600))
         return [
             f"What is counting is not known: it was last recorded {hours} hour{'s' if hours > 1 else ''} ago."
         ]
-    shown = []
+    only: list[str] = []
+    walled: list[str] = []
     today = _day(now)
-    for m, state, since, ends in parse_file(text or ""):
+    for m, state, since, ends, counted, after in parse_file(text or ""):
         if state not in (COUNTING, REACHED) or since is None or ends is None:
             continue
-        verb = "ended" if state == REACHED or ends <= today else "end"
-        shown.append(
-            f"  {m.counts}: since {date_words(since, now)}; its two weeks {verb} on {date_words(ends, now)}"
-        )
-    if not shown:
-        return []
-    return ["Counting, and refusing nothing until you decide:", *shown]
+        reached = state == REACHED or ends <= today
+        line = f"  {m.counts}: since {date_words(since, now)}; {_rest(m, reached, ends, counted, after, now)}"
+        if m.wall:
+            walled.append(f"{line}. {m.wall}")
+        else:
+            only.append(line)
+    out = []
+    if only:
+        out += ["Counting only. No wall is built for these, so nothing here can refuse:", *only]
+    if walled:
+        out += ["Counting, and refusing nothing until you decide:", *walled]
+    return out
