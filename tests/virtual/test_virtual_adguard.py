@@ -359,8 +359,8 @@ def test_adguard_keeps_the_owned_keys_as_the_plan_wrote_them(resolver):
     """AdGuard rewrites its YAML on every settings save, from its own in-memory config. The file it
     writes must not differ from the plan on a key the plan owns, or `tvgw adguard diff` would report
     drift for ever after a UI save: this is where `30s`, `12h` and `90d` meet AdGuard's own duration
-    writer (report 06, F5). At schema 34 nothing migrates at start, so without the save the file would
-    still be the plan's own text and the comparison would prove nothing."""
+    writer (report 06, F5). At the ceiling's schema nothing migrates at start, so without the save the
+    file would still be the plan's own text and the comparison would prove nothing."""
     assert resolver.proc is not None and resolver.proc.poll() is None
     written = resolver.yaml.read_text(encoding="utf-8")
     assert resolver.save_settings() == 200, "see adguard/dns_config.txt"

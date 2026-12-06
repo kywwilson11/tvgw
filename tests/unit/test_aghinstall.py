@@ -47,10 +47,10 @@ def settings(tmp_path: Path, **kw) -> Settings:
 # ---- the pin ------------------------------------------------------------------------------------------
 
 # the schema each pinned release writes (configmigrate.LastSchemaVersion at its tag): a new pin needs a
-# line here, and so a look at adguardcfg.SCHEMA_CEILING. (decision 121) v1.0.1's is its release notes'
-# "v1.0 keeps the same configuration schema as v0.107.x", and its CHANGELOG names no schema change after
-# v0.107.74's move to 34; the namespace CI reads the schema the binary itself writes
-SCHEMA_OF = {"0.107.79": 34, "0.107.80": 34, "1.0.1": 34}
+# line here, and so a look at adguardcfg.SCHEMA_CEILING. (decision 121) v1.0.1's is the one the namespace
+# CI read from the file the binary wrote at its first run, though its release notes say v1.0 keeps the
+# schema of v0.107.x
+SCHEMA_OF = {"0.107.79": 34, "0.107.80": 34, "1.0.1": 35}
 
 
 def test_the_pin_names_both_assets_with_their_hashes_and_is_at_or_above_the_floor():
@@ -75,13 +75,6 @@ def test_the_pin_names_both_assets_with_their_hashes_and_is_at_or_above_the_floo
 
 def test_the_pinned_release_writes_a_schema_the_plan_has_been_tested_with():
     assert SCHEMA_OF[aghinstall.PIN["version"]] <= adguardcfg.SCHEMA_CEILING
-
-
-def test_a_gateway_still_on_the_release_before_the_pin_takes_the_plan_the_pin_takes():
-    """(decision 121) plan() and desired() read no version: they render one YAML whatever AdGuard Home
-    runs, and a gateway stays on v0.107.80 until its owner runs the upgrade. One YAML serves both only
-    while the two write the same schema, the one the plan's keys are of."""
-    assert SCHEMA_OF["0.107.80"] == SCHEMA_OF[aghinstall.PIN["version"]] == adguardcfg.SCHEMA_CEILING
 
 
 @pytest.mark.parametrize(

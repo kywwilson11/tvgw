@@ -40,10 +40,12 @@ from tvgw.profile import Profile, held_twin
 
 FILTER_ID_BASE = 1792975975  # AdGuard's own ids for user-added lists start in this range
 # (lists) the newest AdGuardHome.yaml schema this release has been tested with: v0.107.79 and v0.107.80
-# write 34 (configmigrate.LastSchemaVersion at each tag), and so does v1.0.1, the pin since decision 121
-# (its release notes keep the schema of v0.107.x). A newer one comes with a binary whose keys and
-# validation the plan has never met, so apply and upgrade refuse it until tvgw is updated
-SCHEMA_CEILING = 34
+# write 34 (configmigrate.LastSchemaVersion at each tag). (adguard) v1.0.1, the pin since decision 121,
+# writes 35 and migrates a file at 34 when it starts; in what each saved over the plan in the namespace
+# CI, that changed one key, a client's upstreams_cache_size (0 at 34, "0B" at 35), which the plan does
+# not own. A newer one comes with a binary whose keys and validation the plan has never met, so apply and
+# upgrade refuse it until tvgw is updated
+SCHEMA_CEILING = 35
 # (lists) AdGuard re-downloads each list this many hours after its last attempt. tvgw owns the key
 # because 0 (accepted since v0.107.78) freezes every list silently; 24 is AdGuard's own default
 FILTERS_UPDATE_HOURS = 24
