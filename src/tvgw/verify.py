@@ -3607,6 +3607,8 @@ SETTLING = frozenset(
         "capture",
         "flowlog_events",
         "resolver_must_allow",
+        # (decision 120) the same resolver, still starting: a boot's first verify found it not answering yet
+        "resolver_rewrite",
     }
 )
 

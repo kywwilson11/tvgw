@@ -110,7 +110,7 @@ Each check also has three short plain texts for a reader who is not an engineer:
 - every service is running: `services`, `store_version`, `jobs`, `disk`, `clock_synced`, `store_backup`, `ingest_fresh`, `uplink_ipv4`, `uplink_router`, `wan_gateway`, `gateway_health`, `iptables_legacy`, `uplink_quality`, `updates`
 - the TV has no second way out: `tv_paths`
 
-The settling checks, which may fail for a few minutes after an install or a restart: `doh4_loaded`, `doh4_fresh`, `resolver_must_allow`, `services`, `list_sentinels`, `capture`, `flowlog_events`.
+The settling checks, which may fail for a few minutes after an install or a restart: `doh4_loaded`, `doh4_fresh`, `resolver_rewrite`, `resolver_must_allow`, `services`, `list_sentinels`, `capture`, `flowlog_events`.
 
 | Check | What it means | What you notice | The fix |
 |---|---|---|---|

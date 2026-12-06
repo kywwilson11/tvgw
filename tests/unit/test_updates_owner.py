@@ -329,5 +329,5 @@ def test_the_template_keeps_installs_off_and_the_check_on_for_new_installs_and_t
     assert f"rm -f {updates.APT_CONF}" in postrm and "tvgw-update.timer.d" in postrm
     assert "tvgw updates --configure" in INSTALL
     boot = (ROOT / "deploy" / "systemd" / "tvgw-update-boot.service").read_text(encoding="utf-8")
-    assert f"ConditionPathExists=/var/lib/tvgw/{updates.REBOOT_MARKER}" in boot
+    assert f"ConditionPathExists=|/var/lib/tvgw/{updates.REBOOT_MARKER}" in boot  # (decision 120) or a set
     assert "tvgw-update" not in " ".join(verify.SERVICES)  # a timer that is off is no outage
