@@ -2,11 +2,12 @@
 and the earliest day its two weeks end (design decision 72).
 
 A new wall counts for two weeks before it may refuse anything (design decision 17's two clean weeks, the
-rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Eight
+rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Nine
 mechanisms count today (`MECHANISMS`): the clock servers the TV asks (the NTP count), the upload budget,
-the address gate's in-path filler, the live name count and the attention count (design decision 112), the
-probe from the TV's position, the live reading of the app in front, and the trial record's coins and app
-starts (design decision 98). A later one adds one `Mechanism` to the tuple.
+the address gate's in-path filler, the live name count and the attention count (design decision 112),
+(byname) admission by name (design decision 116), the probe from the TV's position, the live reading of
+the app in front, and the trial record's coins and app starts (design decision 98). A later one adds one
+`Mechanism` to the tuple.
 Only two have a wall built that a setting switches on (`Mechanism.wall`): the clock port and the probe's
 undo of a failed apply. The others only count, whatever the owner decides.
 
@@ -35,10 +36,13 @@ on; the upload budget's, on-hours (`on_hours()`); the in-path count's, connectio
 Two weeks are clean only with no event, the exposure on at least `evidencekit.MIN_DAYS` local days, and a
 bound of at least 1 in CLEAN_ONE_IN; short of that the owner judges, and the words say what they hold
 ("14 starts on 1 day of 15"). The probe also needs a passing run on every day (a run that could not judge
-is no evidence either way). The in-path count's misses, the name count's mismatches, the attention count's
-samples and the live reading's bar are the owner's to judge: each miss needs a cause, and decision 67's bar
-is what `tvgw receipt --replay` reports. Those say they have counted two weeks and where the numbers are,
-never that they are clean.
+is no evidence either way). The in-path count's misses, the name count's mismatches, (byname) what a wall
+admitting by name would refuse, the attention count's samples and the live reading's bar are the owner's
+to judge: each miss and refusal needs a cause, and decision 67's bar is what `tvgw receipt --replay`
+reports. Those say they have counted two weeks and where the numbers are, never that they are clean.
+(byname) Admission by name is judged by the apps that were in front while it counted (`apps_in_front`),
+which bound no rate of refused connections: its judge carries them in its own judgement, with no bound,
+and its words name them for the engineering brief alone.
 
 A run's two weeks are judged once. `tvgw verify --record` keeps the judgement in the run's meta row
 (`keep`) once their last connections have settled (`receipt.SETTLE` after their end) and the hourly ingest
@@ -67,6 +71,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import json
+import math
 import os
 import sqlite3
 from collections.abc import Callable, Iterable
@@ -80,6 +85,8 @@ RUN_GAP = 12 * 3600.0  # seconds with nothing showing a mechanism that break its
 # Q7's bar: two weeks with nothing in them are clean only when they rule out a rate of 1 unit in this many
 # (about 60 units with no event, at evidencekit.CONF); short of it the owner judges
 CLEAN_ONE_IN = 20
+APP_SEEN = 1800.0  # (byname) seconds in front, in sessions, that make an app one admission by name has seen
+APPS_SHOWN = 8  # (byname) the apps the engineering brief names beside its two weeks, longest in front first
 SINCE_LOOK = 3 * 86400.0  # how long after them the plain brief says a reached run's two weeks
 AFTER_EVERY = 3600.0  # seconds the recorded check keeps its look at what came after the two weeks
 META_KEY = "counting"  # the meta row: {key: {"since": t, "last": t, ...}} for every mechanism seen counting
@@ -176,7 +183,7 @@ def _probe_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float]
 def _no_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float] | None:
     """The live reading's own record is the TV's events, whose times say when the TV was watched: its run
     is never read from them, and starts at the first `verify --record` that sees the reading on. The name
-    count's and the attention count's runs start so too."""
+    count's, (byname) admission by name's and the attention count's runs start so too."""
     return None
 
 
@@ -233,6 +240,13 @@ def _names_active(o: Observation) -> bool:
 
     stored = {rule for _key, rule in nametap.SERIES}
     return getattr(o.s, "name_binding", "off") == "count" and stored <= o.counters
+
+
+def _byname_active(o: Observation) -> bool:
+    """(byname) The series of a name count that holds its never-answered connections to their names."""
+    from tvgw import nametap
+
+    return dict(nametap.SERIES)["byname_same"] in o.counters
 
 
 def _attention_active(o: Observation) -> bool:
@@ -367,6 +381,22 @@ def _runs(conn: sqlite3.Connection, since: float, until: float) -> dict[str, int
     )
 
 
+def apps_in_front(conn: sqlite3.Connection, since: float, until: float) -> tuple[dict[str, float], int]:
+    """(byname) The apps in front for APP_SEEN seconds or more in [since, until), each with its seconds, in
+    sessions only (`appfront.timeline`: no gap, and no label a gap was given), and the local days they were
+    in front on."""
+    from tvgw import appfront
+
+    events, rows = appfront.stored_events(conn, since, until), appfront.readings(conn, since, until)
+    sessions = [p for p in appfront.timeline(events, rows, since, until).pieces if p.session is not None]
+    seconds: dict[str, float] = {}
+    for p in sessions:
+        seconds[p.session.app] = seconds.get(p.session.app, 0.0) + p.t1 - p.t0
+    seen = {app: s for app, s in seconds.items() if s >= APP_SEEN}
+    days = {day for p in sessions if p.session.app in seen for day in _days(p.t0, p.t1)}
+    return seen, len(days)
+
+
 # ---- what two weeks hold ---------------------------------------------------------------------------------
 def _ntp_judge(conn, since, until, profile, ceiling) -> Judgement:
     from tvgw import queries
@@ -466,6 +496,35 @@ def _names_judge(conn, since, until, profile, ceiling) -> Judgement:
         f"{mismatch} connections whose name had not been looked up for the address; {bound} whose name had",
         f"{mismatch} connections carried a name the TV had not looked up for that address",
         mismatch,
+    )
+
+
+def _byname_judge(conn, since, until, profile, ceiling) -> Judgement:
+    """(byname) What admission by name counted (design decision 116): the name count's never-answered
+    connections by what the gateway's resolver said of their hello's name, its events those a wall admitting
+    by name would refuse. Each series read alone. Its exposure is the apps in front while it counted: they
+    bound no rate of refused connections, so the judgement carries them with no bound, and its engineering
+    words end with the longest in front."""
+    from tvgw import appfront, nametap, queries
+
+    rule = dict(nametap.SERIES)
+    n = {key: queries.series_gain(conn, rule[key], since, until) for key in nametap.BYNAME}
+    never, refused = sum(n.values()), sum(n[key] for key in nametap.BYNAME_REFUSED)
+    seen, days = apps_in_front(conn, since, until)
+    longest = sorted(seen.items(), key=lambda item: (-item[1], item[0]))[:APPS_SHOWN]
+    # whole hours, a half rounded up: an app seen for APP_SEEN reads 1 h, never 0 h
+    shown = ", ".join(f"{appfront.app_label(app)} ({math.floor(s / 3600 + 0.5)} h)" for app, s in longest)
+    return Judgement(
+        None,
+        f"{never} connections to addresses never looked up: {n['byname_same']} whose name gives that"
+        f" address, {n['byname_named']} whose name the filter answers, {refused} a wall admitting by name"
+        f" would refuse, {n['byname_unasked']} not asked; in front while it counted: {shown or 'none'}",
+        f"of {never} connections to addresses the TV never looked up, a wall admitting by name would have"
+        f" refused {refused}",
+        refused,
+        float(len(seen)),
+        "app",
+        days,
     )
 
 
@@ -615,6 +674,19 @@ MECHANISMS: tuple[Mechanism, ...] = (
         _names_judge,
         "",
         "tvgw brief --full lists them.",
+        breaks=_unless("name_binding", "count"),
+    ),
+    Mechanism(  # (byname) design decision 116
+        "byname",
+        "Admission by name (the name count's never-answered addresses, held to their hello's name)",
+        "The count of admission by name",
+        "connections to addresses the TV never looked up that a wall admitting by name would refuse",
+        "NAME_BINDING=count",
+        _byname_active,
+        _no_backfill,
+        _byname_judge,
+        "",
+        "Whether such a wall is built is your decision; sudo tvgw brief --full lists the refused ones.",
         breaks=_unless("name_binding", "count"),
     ),
     Mechanism(

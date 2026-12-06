@@ -567,6 +567,11 @@ LIVE_UNASSESSED = (  # (namebound) why the live count could not assess a connect
     ("unassessed_loss", "after a copy lost or an answer not read"),
     ("unassessed_crowded", "an address of too many names"),
 )
+BYNAME_REFUSED = {  # (byname) why a wall admitting by name would refuse a connection, by its class
+    "byname_blocked": "its name is refused by the filter",
+    "byname_unknown": "its name gets no answer",
+    "byname_noname": "a hello without a name",
+}
 NAMED_LABELS = (  # (namebound) how the window's bytes up were named
     ("hello", "by their hello"),
     ("dns", "by the answers of one service"),
@@ -683,6 +688,13 @@ def render_names(sec: dict | None, out=None) -> None:
         )
     if live:
         render_names_live(live, out)
+    for e in sec.get("refused_by_name") or []:  # (byname) the status file's last ones, in the window
+        why = BYNAME_REFUSED.get(e.get("cls"), "?")
+        print(
+            f"    a wall admitting by name would refuse: {e.get('name') or '(no name)'}, {e.get('dst')}"
+            f" port {e.get('dport')} ({why})",
+            file=out,
+        )
 
 
 def render_names_live(live: dict, out=None) -> None:
