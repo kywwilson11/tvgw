@@ -727,7 +727,7 @@ MECHANISMS: tuple[Mechanism, ...] = (
         _no_backfill,
         _byname_judge,
         "",
-        "Whether such a wall is built is your decision; sudo tvgw names lists the refused ones.",
+        "Whether such a wall is built is your decision; sudo tvgw brief --full lists the refused ones.",
         breaks=_unless("name_binding", "count"),
     ),
     Mechanism(

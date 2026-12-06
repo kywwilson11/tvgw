@@ -857,7 +857,7 @@ def _by_name(sec: dict) -> str:
     )
     if not refused and answered >= never:  # "all" only where the answers reach every one of them
         return f"{did} all of them."
-    refuses = f"{_n(refused)} asked for a name it refuses or does not know (sudo tvgw names)"
+    refuses = f"{_n(refused)} asked for a name it refuses or does not know (sudo tvgw brief --full)"
     return f"{did} {_n(answered)}; {refuses}."
 
 

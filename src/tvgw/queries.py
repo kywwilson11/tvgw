@@ -2295,7 +2295,8 @@ def _names_key(
         o["names"] = namebound.section(conn, a, b, profile, gw_ip, REPEAT_DAYS, times=times)
         live = nametap.window(conn, a, b)  # (stage 2) only when the window holds its series
         if live is not None:
-            o["names"] = {**(o["names"] or {}), "live": live}
+            # (byname) and the status file's connections a wall admitting by name would refuse, in the window
+            o["names"] = {**(o["names"] or {}), "live": live, "refused_by_name": nametap.refused(a, b)}
     except Exception as e:
         o["names"] = None
         o.setdefault("warnings", []).append(f"server names: {type(e).__name__}: {e}")

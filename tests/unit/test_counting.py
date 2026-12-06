@@ -653,8 +653,10 @@ def test_admission_by_name_is_the_owners_to_judge_by_the_apps_in_front_while_it_
     assert counting.plain_line(row.as_dict(), end) == (
         "The count of admission by name has counted for two weeks, since 7 November: of 119 connections to"
         " addresses the TV never looked up, a wall admitting by name would have refused 6. Whether such a wall"
-        " is built is your decision; sudo tvgw names lists the refused ones."
+        " is built is your decision; sudo tvgw brief --full lists the refused ones."
     )
+    command = counting.plain_line(row.as_dict(), end).split("sudo tvgw ")[1].split(" lists")[0]
+    cli.build_parser().parse_args(command.split())  # the command it names is this version's
     text = counting.file_text(counting.status(conn, end, profile=lg))
     assert "byname reached 2026-11-07 2026-11-21 6 0\n" in text and "example" not in text
     assert counting.status_lines(text, end) == [

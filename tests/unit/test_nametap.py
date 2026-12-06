@@ -604,6 +604,37 @@ def test_the_reference_evening_is_admitted_by_name_whole():
     assert sum(getattr(t.stats, k) for k in nametap.BYNAME_REFUSED) == 0  # its events: none
 
 
+def test_the_full_brief_lists_what_a_wall_admitting_by_name_would_refuse_from_the_status_file(
+    tmp_path, lg, monkeypatch
+):
+    """(byname) Nothing showed the refused connections, and the words pointed to a command this version does
+    not have: `sudo tvgw brief --full` now lists the status file's last ones in its window, one line each."""
+    t, _resolver = asking(REPLIES)
+    for i, sni in enumerate(REPLIES):
+        t.copy(segment(f"198.51.100.{i + 1}", hello(sni), sport=50000 + i))
+    t.copy(segment("198.51.100.80", build.no_sni().record(), sport=50010))
+    answered(t)
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps(t.status(NOW)), encoding="utf-8")
+    monkeypatch.setattr(nametap, "STATUS", str(status))
+    conn = db.connect(str(tmp_path / "n.db"))
+    rows = [(NOW - 600, rule, 0, 0) for _key, rule in nametap.SERIES]
+    conn.executemany("INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?,?,?,?)", rows)
+    conn.commit()
+    buf = io.StringIO()
+    cli.render_brief(queries.window_report(conn, NOW - 3600, NOW + 1, lg, now=NOW + 1), buf)
+    said = "    a wall admitting by name would refuse: "
+    assert [line for line in buf.getvalue().splitlines() if line.startswith(said)] == [
+        f"{said}blocked.example, 198.51.100.3 port 443 (its name is refused by the filter)",
+        f"{said}nxdomain.example, 198.51.100.4 port 443 (its name gets no answer)",
+        f"{said}(no name), 198.51.100.80 port 443 (a hello without a name)",
+    ]
+    assert nametap.refused(NOW + 1, NOW + 2) == []  # none in another window
+    assert nametap.refused(NOW, NOW + 1, str(tmp_path / "root-only.json")) == []  # a reader that may not
+    status.write_text("[]", encoding="utf-8")
+    assert nametap.refused(NOW, NOW + 1) == []
+
+
 class Turns(FakeSock):
     """A socket whose every wait is the worker thread's turn to answer a question."""
 

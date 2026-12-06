@@ -511,13 +511,13 @@ SHARED_SAID = (
             0,
             109,
             {"byname_same": 100, "byname_named": 5, "byname_blocked": 1, "byname_unknown": 3},
-            f"  Names: {NEVER_SAID} 105; 4 asked for a name it refuses or does not know (sudo tvgw names).",
+            f"  Names: {NEVER_SAID} 105; 4 asked for a name it refuses or does not know (sudo tvgw brief --full).",
         ),
         (
             0,
             109,
             {"byname_same": 100, "byname_unasked": 9},
-            f"  Names: {NEVER_SAID} 100; 0 asked for a name it refuses or does not know (sudo tvgw names).",
+            f"  Names: {NEVER_SAID} 100; 0 asked for a name it refuses or does not know (sudo tvgw brief --full).",
         ),
         (1, 109, {"byname_unasked": 109}, SHARED_SAID),
         (0, 109, None, None),
@@ -542,6 +542,8 @@ def test_the_names_line_says_what_the_filter_would_have_answered_by_name(shared,
         "live": live,
     }
     assert plain._names_note({"names": sec}) == ([said] if said else [])
+    for command in re.findall(r"\(sudo tvgw ([a-z -]+)\)", said or ""):
+        cli.build_parser().parse_args(command.split())  # the command it names is this version's
 
 
 def test_a_failing_section_is_a_warning_not_a_lost_brief(tmp_path, lg, monkeypatch):

@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import json
 import os
 import queue
 import select
@@ -900,3 +901,22 @@ def window(conn: sqlite3.Connection, a: float, b: float) -> dict | None:
     out = {key: series_gain(conn, rule, a, b) for key, rule in SERIES}
     out["copied"] = sum(series_gain(conn, rule, a, b) for rule in COPY_RULES)
     return out
+
+
+def refused(a: float, b: float, path: str | None = None) -> list[dict]:
+    """(byname) The brief's lines of what a wall admitting by name would refuse: the status file's samples
+    of BYNAME_REFUSED whose connection falls in [a, b), oldest first, each its name as the file has it, its
+    address, its port and its class, and no time. The file holds the last SAMPLES of each class since the
+    count started, and only root may read it: [] for a reader that may not, or with no count running."""
+    try:
+        with open(path or STATUS, encoding="utf-8") as fh:
+            kept = json.load(fh).get("byname_samples") or {}
+        found = [
+            (e["t"], {"name": e.get("name"), "dst": e.get("dst"), "dport": e.get("dport"), "cls": cls})
+            for cls in BYNAME_REFUSED
+            for e in (kept.get(cls) or [])[-SAMPLES:]
+            if isinstance(e.get("t"), int | float) and a <= e["t"] < b
+        ]
+    except (OSError, ValueError, AttributeError, TypeError):  # unreadable, or not a status file
+        return []
+    return [e for _t, e in sorted(found, key=lambda x: x[0])]
