@@ -150,6 +150,9 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # (admit) what the admission check found in a change it let through, ADMIT=report (design decision 104):
     # class B, since it changed nothing; the subject is what the change declared, the detail its lines
     "admit": ("B", 1, "admission check report"),
+    # (quiet) a recorded `tvgw verify` run whose failed checks passed when it looked again (design decision
+    # 111): class B, since nothing changed; the subject is the first look's failed check names
+    "check_recheck": ("B", 0, "a check failed once and passed when looked at again"),
 }
 GROUPS = {  # the brief's rows, by where the change acts
     "Gateway": (
@@ -157,7 +160,7 @@ GROUPS = {  # the brief's rows, by where the change acts
         "adguard_restart", "reboot", "list_refresh", "list_removed", "dhcp_change", "dispatcher_event",
         "owner_rule_change", "owner_pause", "apply_confirm", "apply_would_revert", "apply_restored",
         "resolver_change", "apply_held", "update_installed",
-        "update_rolled_back", "update_reboot", "update_verified", "admit",
+        "update_rolled_back", "update_reboot", "update_verified", "admit", "check_recheck",
     ),
     "Uplink": ("wan_flap", "wan_link_up", "wan_link_down", "wan_addr_change", "wan_gw_change", "vpn_flap",
                "vpn_gone", "vpn_back", "vpn_up", "vpn_down", "pia_down"),
@@ -179,6 +182,9 @@ UNKNOWN_CAUSE = "cause unknown"
 EXPLAIN_SLACK = 60  # seconds around a sample interval in which a precise line explains its uplink change
 # (uplink) the dispatcher's words on the uplink's address and router (90-tvgw-dispatcher)
 _MOVED = re.compile(r"(addr|gw)=(changed|same|new)")
+# (quiet) the dispatcher's last word on a renewal it did not apply for (design decision 111). An older
+# reader takes the words above alone and leaves it
+SKIPPED = "apply=skipped"
 CONFIRM_MODES = ("report", "revert")  # (probe) APPLY_CONFIRM's values that write a spool line
 CONFIRM_RESTORED = ("timer_restored",)  # (probe) outcomes that changed the gateway, beside reverted_<verdict>
 CONFIRM_WOULD = ("would_revert", "timer_would_restore")  # (probe) report mode's "it would have been undone"
@@ -296,6 +302,8 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
         detail = {"action": action, **moved}
         if kind == "wan_addr_change":  # as the sampler's twin says it (derive)
             detail["router"] = "changed" if moved.get("gw") == "changed" else "same"
+        if any(f.strip() == SKIPPED for f in fields[4:]):  # (quiet)
+            detail["apply"] = "skipped"
         return Change(t, "dispatcher", kind, iface, detail, t_precision=1.0)
     if source == "apply" and len(rest) >= 2:
         caller, routing = rest[0], rest[1]
@@ -327,6 +335,8 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
         return _pause_row(t, rest[1:])
     if source == "admit":  # (admit) one line an admission that found something
         return _admit_row(t, rest)
+    if source == "verify" and len(rest) >= 2 and rest[0] == "recheck":  # (quiet) one line a second look
+        return Change(t, "verify", "check_recheck", ",".join(rest[1:]), t_precision=1.0)
     if source == "deploy" and len(rest) >= 3:
         version, code, metric = rest[0], rest[1], rest[2]
         changed = last_deploy is None or last_deploy.get("code") != code

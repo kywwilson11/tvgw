@@ -26,10 +26,29 @@ if [ "$1" = "${WAN_IF:-wlan0}" ]; then
 		;;
 	esac
 fi
+# (quiet) a renewal of the uplink's lease that moved neither its address nor its router changes nothing the
+# apply manages (design decision 111). When the kernel still has what the last apply made, the firewall's
+# main table exactly as that apply left it and, in direct mode (rule 60 stands), table 100's default route,
+# the apply is skipped and the spool line below ends with apply=skipped. A main table anything changed since
+# (a chain emptied, a rule added by hand) is put right by the apply, as before. Any doubt applies: another
+# event or interface, a word that is not same, a read that fails or a command that is missing
+skip=
+if [ "$1" = "${WAN_IF:-wlan0}" ] && [ "$2" = dhcp4-change ] && [ "$moved" = "$(printf '\taddr=same\tgw=same')" ]; then
+	# the hash tvgw-apply's loaded() keeps of the table's listing right after its load (the record's second
+	# line), and the same hash of the listing now, taken as its digest() takes it. A listing that fails adds
+	# a line of its own, so its hash is never the record's
+	was=$(sed -n 2p /run/tvgw/loaded.inet-tvgw 2>/dev/null)
+	now=$({ { nft -s list table inet tvgw || echo "tvgw: no listing"; } | sha256sum | cut -d ' ' -f 1; } 2>/dev/null)
+	# 100 is tvgw-apply's RT_TABLE (a unit test holds the two together)
+	if [ -n "$was" ] && [ "$was" = "$now" ] && rule=$(ip rule show priority 60 2>/dev/null) &&
+		{ [ -z "$rule" ] || { route=$(ip -4 route show table 100 default 2>/dev/null) && [ -n "$route" ]; }; }; then
+		skip=$(printf '\tapply=skipped')
+	fi
+fi
 # (ledger) every event on the uplink, the TV port and PIA's tunnel (OpenVPN tun0 or WireGuard wgpia0),
 # one line in the change ledger's spool (design decision 48), never readable by others; a failed write
 # never stops the apply below
-case "$1" in "${WAN_IF:-wlan0}" | "${TV_IF:-eth0}" | tun0 | wgpia0 | "${VPN_IF:-tun0}") { (umask 027; printf '%s\tdispatcher\t%s\t%s%s\n' "$(date +%s)" "$1" "$2" "$moved" >>/var/lib/tvgw/changes.spool); } 2>/dev/null ;; esac
+case "$1" in "${WAN_IF:-wlan0}" | "${TV_IF:-eth0}" | tun0 | wgpia0 | "${VPN_IF:-tun0}") { (umask 027; printf '%s\tdispatcher\t%s\t%s%s%s\n' "$(date +%s)" "$1" "$2" "$moved" "$skip" >>/var/lib/tvgw/changes.spool); } 2>/dev/null ;; esac
 # (reliability) with VPN_DNS_SEAL=on, this computer's own plain lookups are held off the uplink from the
 # moment it comes up, before the VPN's tunnel can, until the tunnel is up (below) or the hold ends by
 # itself (design decision 73); never the TV's lookups, and a failure here never stops the apply
@@ -43,7 +62,10 @@ case "$moved" in *addr=changed* | *addr=new*) systemctl --no-block try-restart t
 case "$2" in
 up | dhcp4-change)
 	case "$1" in
-	"${WAN_IF:-wlan0}" | "${TV_IF:-eth0}") exec /usr/local/sbin/tvgw-apply ;;
+	"${WAN_IF:-wlan0}" | "${TV_IF:-eth0}")
+		[ -z "$skip" ] || exit 0 # (quiet) the renewal above moved nothing, and the kernel holds the last apply
+		exec /usr/local/sbin/tvgw-apply
+		;;
 	esac
 	# (events) the VPN's tunnel, from VPN_IF as tvgw-apply reads it: auto watches both of PIA's names
 	# (tun0 for OpenVPN, wgpia0 for WireGuard), none watches no tunnel

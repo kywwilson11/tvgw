@@ -97,6 +97,13 @@ CHAIN = "probe_fwd"  # the chain whose presence says the loaded firewall has a p
 # account could take the lock first, or leave a file there that root may not open (locked)
 LOCK = "/run/tvgw/tvgw-probe.lock"
 LOCK_WAIT = 20.0  # seconds a run waits for another run's namespace before it says unknown
+# (quiet) seconds between the end of one run and the first packet of the next (design decision 111). The
+# kernel allows six ICMP errors to one destination in a burst and one more each second
+# (net.ipv4.icmp_ratelimit), and a run spends up to six on its refusals: seven seconds after a run ends,
+# the allowance is whole again. A run started sooner found it spent, and a try the gateway refused came
+# back silent, which reads as let out
+SPACING = 7.0
+END = "/run/tvgw/probe.end"  # (quiet) its modification time is the end of the last run that sent packets
 PASS, FAIL, UNKNOWN, SKIPPED = "pass", "fail", "unknown", "skipped"
 # `tvgw probe`'s exit status. A failure is never 1 or 2: an uncaught error exits 1 and a usage error 2,
 # and tvgw-apply reads everything but 0 and 3 as unknown
@@ -1086,6 +1093,7 @@ class Env:
     last: str = LAST
     exists: Callable[[str], bool] = os.path.exists
     clock: Callable[[], float] = time.monotonic  # (budget) what `across` measures its waits by
+    end: str = END  # (quiet)
 
 
 def _json(text: str):
@@ -1426,6 +1434,7 @@ class Namespace:
 
     def __exit__(self, *exc) -> None:
         self.clear()
+        ended(self.env)  # (quiet) after the run's last packet, whatever its verdict
 
     def client_argv(self, hold: float = 0.0, connect: bool = True) -> list[str]:
         argv = ["ip", "netns", "exec", self.env.netns, self.env.python, "-m", "tvgw.probe", "--client"]
@@ -1469,6 +1478,35 @@ def locked(env: Env, wait: float | None = None):
         yield None
     finally:
         os.close(fd)
+
+
+def spaced(env: Env, most: float) -> str | None:
+    """(quiet) Wait until SPACING seconds have passed since the last run's end (`env.end`'s modification time)
+    and return None. A wait longer than `most`, the seconds the caller gave this run, is not made: why the
+    run may not go on is returned instead. No such file, or an end in the future, means no wait."""
+    try:
+        ago = time.time() - os.stat(env.end).st_mtime
+    except OSError:
+        return None
+    if not 0 <= ago < SPACING:
+        return None
+    if SPACING - ago > most:
+        return f"another test ran {ago:.0f} s ago, and the gateway's allowance for refusals had not refilled"
+    env.sleep(SPACING - ago)
+    return None
+
+
+def ended(env: Env) -> None:
+    """(quiet) Leave this run's end for the next one's SPACING: `env.end` with its modification time now, by
+    the clock `spaced` reads, in the directory only root can write, opened without following a link. Never
+    raises: an end that cannot be left makes the next run wait for nothing."""
+    with contextlib.suppress(OSError):
+        fd = os.open(env.end, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            now = time.time()
+            os.utime(fd, (now, now))
+        finally:
+            os.close(fd)
 
 
 def _judged(
@@ -1542,7 +1580,8 @@ def run(s: Settings, profile: Profile, env: Env | None = None, connect: bool | N
             why = pair_taken(s)  # first: a gateway port with the pair's name is never cleaned away
             if why is None and env.euid() == 0 and leftovers(env):
                 clear(env)  # what a killed run left, even when this one may not go on
-            why = why or not_ready(s, env)
+            # (quiet) and, before its first packet, the kernel's allowance for refusals whole again
+            why = why or not_ready(s, env) or spaced(env, LOCK_WAIT)
             if why:
                 return unknown(why, t0)
             p = plan(s, profile, applied_clock(env))
@@ -1670,7 +1709,8 @@ def across(s: Settings, profile: Profile, directory: str, env: Env | None = None
             why = pair_taken(s)  # first: a gateway port with the pair's name is never cleaned away
             if why is None and env.euid() == 0 and leftovers(env):
                 clear(env)  # what a killed run left, even when this one may not go on
-            why = why or not_ready(s, env)
+            # (quiet) only the first half waits: the two halves are one run, under one lock
+            why = why or not_ready(s, env) or spaced(env, LOCK_WAIT)
             if why:
                 publish("pre", unknown(why, t0))
                 return EXIT[UNKNOWN]

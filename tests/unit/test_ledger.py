@@ -492,12 +492,15 @@ def build_day(synth):
 
 def test_the_section_counts_class_b_and_times_class_a(synth, lg):
     build_day(synth)
+    # (quiet) a recorded check that passed when looked at again: counted, its check names not shown
+    synth.change(H0 + 5 * HOUR, "check_recheck", "tv_route", source="verify", t_precision=1)
     sec = ledger.section(synth.conn, lg, H0, H0 + 86400, H0 + 86400)
     lines = ledger.render(sec)
     assert lines[0].startswith("Changes in effect (10-26 00:00 .. 10-27 00:00")
     gateway = next(ln for ln in lines if ln.startswith("  Gateway"))
     assert "~03:50 AdGuard restart" in gateway and "14:05 deploy (metric-affecting)" in gateway
     assert "DHCP change (wlan0) x12" in gateway and "apply (nm-dispatcher) x12" in gateway
+    assert gateway.endswith("   a check failed once and passed when looked at again x1")
     assert next(ln for ln in lines if ln.startswith("  Uplink")).endswith(
         "~20:10-20:40 PIA not connected (Reconnecting)"
     )
