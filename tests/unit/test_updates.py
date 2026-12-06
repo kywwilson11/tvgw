@@ -524,7 +524,12 @@ def fake_env(tmp_path, **kw) -> updates.Env:
         router=kw.pop("router", lambda: True),
         rejoin=kw.pop("rejoin", lambda: "not tried"),
         lstat=kw.pop("lstat", lambda path: os.lstat(tmp_path / "no such file")),
-        tar=kw.pop("tar", lambda path, members: files.__setitem__(path, "\n".join(members))),
+        tar=kw.pop(
+            "tar",
+            lambda path, members, append=False: files.__setitem__(
+                path, "\n".join([*([files[path]] if append and path in files else []), *members])
+            ),
+        ),
         rename=lambda src, dst: (
             files.__setitem__(dst, files.pop(src)),
             order.append(f"rename {Path(src).name}"),

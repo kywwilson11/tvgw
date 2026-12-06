@@ -1,8 +1,11 @@
 [Unit]
 Description=LG TV gateway: verify after a restart the gateway made for an update, and record the result
-# only after such a restart: updates.install() writes the marker just before it restarts the computer,
-# and this run removes it
-ConditionPathExists=/var/lib/tvgw/reboot-pending.json
+# after such a restart: updates.install() writes the marker just before it restarts the computer, and
+# this run removes it. (decision 120) And on any boot while the update guard's set is armed, whatever made
+# the boot: firmware asks for no restart, so the boot that first loads it may be a power cut or a later
+# update, and it must be tested too. Either path is enough (the | makes each a triggering condition)
+ConditionPathExists=|/var/lib/tvgw/reboot-pending.json
+ConditionPathExists=|/var/lib/tvgw/update-guard/guard.json
 After=tvgw.service network-online.target
 Wants=network-online.target
 

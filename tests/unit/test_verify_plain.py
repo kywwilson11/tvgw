@@ -75,6 +75,7 @@ def test_the_settling_checks_are_checks():
         "flowlog_events",
         "list_sentinels",
         "resolver_must_allow",
+        "resolver_rewrite",  # (decision 120) the same resolver, still starting after a restart
         "services",
     ]
 

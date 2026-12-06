@@ -175,26 +175,30 @@ def router_lines(since: float, now: float, failed: bool, why: str = "silent") ->
     return [*said, *([] if failed else [OWN_CHECKS_PASS]), uplink.RESTART_ROUTER]
 
 
-# (decision 120) the updates' notes, in the order they are said; a put-back's (or a drill's) needs a look, as
-# a held finding does, without the doctor's line, and the other two leave the exit status as it is
-TAKE_AGAIN = f"Kernel updates are stopped until you run: {updates.TAKE_AGAIN}"
+# (decision 120) the updates' notes, in the order they are said; a put-back's (a drill's, one that did not
+# finish) needs a look, as a held finding does, without the doctor's line; the other two leave the exit
+# status as it is. No sentence says more than a put-back's record can: what went back is for tvgw updates
 UPDATE_NOTES = {
     updates.NOTE_PUT_BACK: (
-        "After an update on {} the gateway could not reach your router. It put back the firmware and kernel"
-        " from before and restarted, and works as it did before the update.",
-        TAKE_AGAIN,
+        "After an update on {} the gateway could not reach your router. It put back what came before and"
+        " restarted.",
+        "sudo tvgw updates says what was put back, and how to take the update again.",
     ),
     updates.NOTE_DRILL: (
-        "After a drill of the update guard on {} the gateway put back the firmware and kernel from before and"
-        " restarted, and works as it did before the drill.",
-        TAKE_AGAIN,
+        "After a drill of the update guard on {} the gateway put back what came before and restarted.",
+        "sudo tvgw updates says what was put back, and how to take it again.",
+    ),
+    updates.NOTE_PUT_BACK_FAILED: (
+        "After an update on {} the gateway could not reach your router, and could not put back what came"
+        " before.",
+        "sudo tvgw updates says why.",
     ),
     updates.NOTE_HELD: (
         "A restart to finish an update has been held back since {}. sudo tvgw updates says why.",
     ),
     updates.NOTE_WAITING: ("Security updates have waited since {}. sudo tvgw updates lists them.",),
 }
-NEEDS_A_LOOK = frozenset({updates.NOTE_PUT_BACK, updates.NOTE_DRILL})
+NEEDS_A_LOOK = frozenset({updates.NOTE_PUT_BACK, updates.NOTE_DRILL, updates.NOTE_PUT_BACK_FAILED})
 
 
 def update_lines(notes: dict[str, float]) -> tuple[list[str], int]:
