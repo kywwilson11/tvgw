@@ -27,8 +27,8 @@ either side of the window, so an interval at its edge has its label), and when n
   restart or a software update drops it once.
 
 (decision 114) Before them, **no answer from the router**: the window holds the start of a silence of the
-home router (an `uplink_dead` row of the change ledger, `ledger.silences`), in use or not, with or without
-samples; such a window's verdict is never good.
+home router (an `uplink_dead` row of the change ledger, `ledger.silences`): it answered nothing, or gave the
+gateway no address. In use or not, with or without samples; such a window's verdict is never good.
 
 A carrier change is a loss or a return of the link, so one drop is two changes; an odd count ends on a
 loss not yet seen to return and is one more drop. The failed sends are reported and not judged.
@@ -67,9 +67,18 @@ RECENT_WEAK = 3  # samples of the last hour under WEAK_DBM that make uplink_qual
 DROPPED, WEAK, NEAR, TV_CABLE = "dropped", "weak", "near its limit", "TV cable dropped"
 DEAD = "no answer from the router"  # (decision 114)
 FINDINGS = (DEAD, DROPPED, WEAK, NEAR, TV_CABLE)  # the order the verdict and the plain lines take
-# (decision 114) the words tvgw status and the plain brief share for a router that does not answer the gateway
-NO_INTERNET_SINCE = "The TV has had no internet since {}: your router is not answering the gateway."
+# (decision 114) the words tvgw status and the plain brief share for a silence of the router not ended, by
+# its cause (ledger.WHY's values), and their advice for both
+SINCE = {
+    "silent": "The TV has had no internet since {}: your router is not answering the gateway.",
+    "no address": "The TV has had no internet since {}: your router has given the gateway no address.",
+}
 RESTART_ROUTER = "Restart your router. If the TV is still offline after that, restart the gateway."
+# (decision 114) what the router did, by the cause: (ended, not ended)
+SILENCE_WORDS = {
+    "silent": ("did not answer the gateway", "has not answered the gateway"),
+    "no address": ("gave the gateway no address", "has given the gateway no address"),
+}
 GOOD, IDLE, NO_SAMPLES = "good", "TV not in use", "no samples"
 WIRELESS, WIRED = "wireless", "wired"
 NO_LEDGER = "no samples (LEDGER=off: the gateway keeps no 10-minute samples)"
@@ -165,7 +174,7 @@ def empty(ledger_on: bool, iface: str | None) -> dict:
         "peak_share": None,
         "peak_minutes": None,
         "wired_mbps": None,
-        "silences": [],  # (decision 114) [start, end or None] of each silence of the router that began in it
+        "silences": [],  # (decision 114) [start, end or None, cause] of each silence begun in it
         "findings": [],
         "verdict": NO_SAMPLES,
     }
@@ -189,7 +198,7 @@ def judge(
     silence of the router that began in the window comes first, whatever the samples say."""
     out = _judge(conn, a, b, ledger_on=ledger_on, uplink_if=uplink_if, read=read, exists=exists, now=now)
     if ledger_on:
-        out["silences"] = [[s, e] for s, e in ledger.silences(conn, a, b) if a <= s < b]
+        out["silences"] = [[s, e, why] for s, e, why in ledger.silences(conn, a, b) if a <= s < b]
     if out["silences"]:
         out["findings"] = [DEAD, *out["findings"]]
         out["verdict"] = ", ".join(out["findings"])
@@ -326,13 +335,14 @@ def length(minutes: int) -> str:
     return " ".join(words + ([f"{mins} minute{'' if mins == 1 else 's'}"] if mins or not hours else []))
 
 
-def silence_text(start: float, end: float | None) -> str:
+def silence_text(start: float, end: float | None, why: str = "silent") -> str:
     """(decision 114) One silence of the router, as `tvgw uplink` and the brief's Uplink line say it."""
+    ended, still = SILENCE_WORDS.get(why, SILENCE_WORDS["silent"])
     at = time.strftime("%H:%M", time.localtime(start))
     if end is None:
-        return f"The home router has not answered the gateway since {at}."
+        return f"The home router {still} since {at}."
     till, minutes = time.strftime("%H:%M", time.localtime(end)), round((end - start) / 60)
-    return f"The home router did not answer the gateway for {length(minutes)} ({at} to {till})."
+    return f"The home router {ended} for {length(minutes)} ({at} to {till})."
 
 
 def mbps(x: float) -> str:

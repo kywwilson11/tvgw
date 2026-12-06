@@ -6,7 +6,9 @@ with `tvgw verify --levels`.
 The reference gateway's outage is replayed: the router silent from 13:53 with the Wi-Fi up, its lease gone
 3 h 40 min later and the router's route with it, and an answer again 8 h 43 min after the first silent run.
 Every check passed until the lease ran out, and no brief said when it began, how long it lasted or why.
-Addresses are RFC 5737; no detail and no line holds the router's.
+A second night is played too: the Wi-Fi up, the lease given up and none given again, so there was no route
+to ask the router by and the check said `not asked`. Addresses are RFC 5737; no detail and no line holds
+the router's.
 """
 
 import dataclasses
@@ -18,7 +20,7 @@ import pytest
 from conftest import NOW
 from ledger_store import H0, Synth
 from test_uplink import wifi_day
-from test_verify import ANSWERED, DEFAULT_VIA_ROUTER, PING_ROUTER, ROUTER, S
+from test_verify import ANSWERED, DEFAULT_VIA_ROUTER, PING_ROUTER, ROUTER, WAN_ADDR, S
 
 from tvgw import cli, db, ingest, ledger, plain, status, uplink, verify
 from tvgw.tshark import Syn
@@ -29,18 +31,21 @@ LEASE_GONE = F + 220 * 60  # 3 h 40 min later the lease ran out
 BACK = F + 523 * 60  # 22:36: the router answers again, 8 h 43 min after the first silent run
 SILENT = "1 packets transmitted, 0 received, 100% packet loss, time 0ms\n"
 NEIGH_ROUTER = ("ip", "-j", "neigh", "show", "dev", "wlan0", ROUTER)
+ADDRESS = ("ip", "-j", "-4", "addr", "show", "dev", "wlan0")
 ENDED = (
     "The TV had no internet from 13:53 to 22:36 (8 hours 43 minutes): your router did not answer the gateway."
 )
 
 
-def router(neigh=None, ping=ANSWERED, routes=DEFAULT_VIA_ROUTER):
+def router(neigh=None, ping=ANSWERED, routes=DEFAULT_VIA_ROUTER, address=WAN_ADDR):
     """`run` for a router on wlan0's default route that answers `ping` with that summary and whose neighbour
-    entry is in the states `neigh` (no entry when None); `routes` "[]" knows no router."""
+    entry is in the states `neigh` (no entry when None); `routes` "[]" knows no router, and `address` "[]"
+    is wlan0 with no address."""
     cmds = {
         ("ip", "-j", "route", "show", "default", "dev", "wlan0"): routes,
         PING_ROUTER: ping,
         NEIGH_ROUTER: json.dumps([{"dst": ROUTER, "state": neigh}]) if neigh else "",
+        ADDRESS: address,
     }
     return lambda cmd: cmds.get(tuple(cmd), "")
 
@@ -62,12 +67,13 @@ def result(found: verify.Router, t: float, *others: verify.Check) -> verify.Resu
     return verify.Result([*others, c], t=t, router=found)
 
 
-def recorded(s, t, run, *others: verify.Check) -> verify.Result:
+def recorded(s, t, run, *others: verify.Check, carrier="1") -> verify.Result:
     """One recorded run's look at the router and what main() does with it: its status line, then keep_after.
-    The carrier is up; router.silent is the real file a recorded run before left."""
+    router.silent and uplink.noaddr are the real files a recorded run before left."""
 
     def read(path):
-        return verify.read_file(path) if path == verify.beside(verify.ROUTER_SILENT) else files()(path)
+        kept = (verify.beside(verify.ROUTER_SILENT), verify.beside(verify.NO_ADDRESS))
+        return verify.read_file(path) if path in kept else files(carrier)(path)
 
     r = result(verify.router_look(s, run, read, t), t, *others)
     verify.write_status(r, verify.STATUS)
@@ -120,18 +126,18 @@ def test_with_no_router_known_nothing_is_sent():
     ("state", "kept", "before", "after", "line"),
     [
         (verify.SILENT, None, "ok", BACK, []),  # the first silent run keeps its own time
-        (verify.SILENT, F, "warn", F, ["uplink", "dead", f"{F}"]),  # the run that first reaches FAIL level
+        (verify.SILENT, F, "warn", F, ["uplink", "dead", f"{F}", "silent"]),  # first reaches FAIL level
         (
             verify.SILENT,
             F,
             None,
             F,
-            ["uplink", "dead", f"{F}"],
-        ),  # the level before not known: the store keeps one
+            ["uplink", "dead", f"{F}", "silent"],
+        ),  # level not known: the store keeps one
         (verify.SILENT, F, "held", F, []),
         (verify.SILENT, F, "ok", F, []),  # after runs that could not ask: noted already
-        (verify.ANSWERS, F, "held", None, ["uplink", "back", "523"]),
-        (verify.THERE, F, "ok", None, ["uplink", "back", "523"]),  # after runs that could not ask
+        (verify.ANSWERS, F, "held", None, ["uplink", "back", "523", "silent"]),
+        (verify.THERE, F, "ok", None, ["uplink", "back", "523", "silent"]),  # after runs that could not ask
         (verify.ANSWERS, F, "warn", None, []),  # one silent run alone was no outage
         (verify.ANSWERS, None, "ok", None, []),
         (verify.NOT_ASKED, F, "held", F, []),  # the lease ran out with the router silent: it goes on
@@ -158,9 +164,9 @@ def test_only_a_recorded_run_keeps_the_silence_and_the_notes(monkeypatch, lg, gw
 # ---- the replayed outage --------------------------------------------------------------------------------
 def outage(s) -> list[verify.Result]:
     """Every recorded run of the reference's outage: every 10 minutes from 13:53, silent with the Wi-Fi up,
-    no router known once the lease has run out, then the run that finds the router answering."""
+    no address and so no router known once the lease has run out, then the run that finds it answering."""
     runs = [
-        recorded(s, t, router(["FAILED"], SILENT, DEFAULT_VIA_ROUTER if t < LEASE_GONE else "[]"))
+        recorded(s, t, router(["FAILED"], SILENT) if t < LEASE_GONE else router(routes="[]", address="[]"))
         for t in range(F, BACK - 300, 600)
     ]
     return [*runs, recorded(s, BACK, router(["REACHABLE"]))]
@@ -170,18 +176,23 @@ def test_the_outage_has_a_start_and_an_end_in_the_ledger(gw):
     outage(gw)
     lines = [ln[2:] for ln in spooled(gw)]
     assert [ln for ln in lines if ln[0] == "uplink"] == [
-        ["uplink", "dead", f"{F}"],
-        ["uplink", "back", "523"],
+        ["uplink", "dead", f"{F}", "silent"],
+        ["uplink", "dead", f"{LEASE_GONE}", "no_address"],  # the lease ran out: a second cause, from its run
+        ["uplink", "back", "523", "silent"],
+        ["uplink", "back", "303", "no_address"],
     ]
     assert [ln for ln in lines if ln[0] == "level"] == [
         ["level", "uplink_router", "warn", "held"],
         ["level", "uplink_router", "held", "ok"],  # the lease ran out: not asked
     ]
     rows = [ledger._spool_row(ln, gw, None) for ln in spooled(gw)]
-    dead, back = (r for r in rows if r.kind.startswith("uplink_"))
-    assert (dead.t, dead.t_precision, dead.detail) == (F, 600, None)  # the first silent run's, not the line's
-    assert (back.t, back.t_precision, back.detail) == (BACK, 600, {"minutes": 523})
+    dead, bare, back, dressed = (r for r in rows if r.kind.startswith("uplink_"))
+    assert (dead.t, dead.t_precision, dead.detail) == (F, 600, {"why": "silent"})  # the first silent run's
+    assert (bare.t, bare.detail) == (LEASE_GONE, {"why": "no address"})
+    assert (back.t, back.t_precision, back.detail) == (BACK, 600, {"minutes": 523, "why": "silent"})
+    assert (dressed.t, dressed.detail) == (BACK, {"minutes": 303, "why": "no address"})
     assert not os.path.exists(verify.beside(verify.ROUTER_SILENT))
+    assert not os.path.exists(verify.beside(verify.NO_ADDRESS))
     assert verify.read_file(verify.beside(verify.NOTES)) == ""
 
 
@@ -207,7 +218,7 @@ def test_status_says_since_when_the_tv_has_had_no_internet_and_what_to_do(gw, st
     out = []
     status.main(str(status_file), now=F + 1260, out=out.append)
     assert out[0] == "tvgw: 1 check failed at 14:13: tv_route." and status.OWN_CHECKS_PASS not in out
-    assert out[2:] == [uplink.NO_INTERNET_SINCE.format("13:53"), uplink.RESTART_ROUTER]
+    assert out[2:] == [uplink.SINCE["silent"].format("13:53"), uplink.RESTART_ROUTER]
 
 
 @pytest.mark.parametrize(
@@ -262,7 +273,7 @@ def store(gw):
     ("until", "now", "said"),
     [
         (H0 + DAY, NOW + DAY, ENDED),
-        (H0 + DAY, F + 5 * 3600, uplink.NO_INTERNET_SINCE.format("13:53")),  # a brief made mid-outage
+        (H0 + DAY, F + 5 * 3600, uplink.SINCE["silent"].format("13:53")),  # a brief made mid-outage
     ],
     ids=["ended", "not-ended"],
 )
@@ -295,9 +306,11 @@ def test_the_uplink_report_names_the_silence_and_its_day_is_never_good(store):
     assert uplink.judge(store.conn, H0 - DAY, H0)["verdict"] == uplink.NO_SAMPLES  # the day before: nothing
     day = uplink.judge(store.conn, H0, H0 + DAY)
     assert day["findings"][0] == uplink.DEAD and day["verdict"] != uplink.GOOD
-    assert day["silences"] == [[F, BACK]]
-    sentence = "The home router did not answer the gateway for 8 hours 43 minutes (13:53 to 22:36)."
-    assert plain._uplink_note({"uplink": day}) == [f"  Uplink: {sentence}"]
+    assert day["silences"] == [[F, BACK, "silent"], [LEASE_GONE, BACK, "no address"]]
+    assert plain._uplink_note({"uplink": day}) == [
+        "  Uplink: The home router did not answer the gateway for 8 hours 43 minutes (13:53 to 22:36)."
+        " The home router gave the gateway no address for 5 hours 3 minutes (17:33 to 22:36)."
+    ]
     ledger.write(
         store.conn, [ledger.Change(F, "verify", "uplink_back")]
     )  # not a silence: the verdict comes back
@@ -319,7 +332,7 @@ def test_tvgw_uplink_says_the_silence_in_words(store, gw, monkeypatch, capsys, t
     monkeypatch.setattr(cli.time, "time", lambda: NOW + 2 * DAY)
     assert cli.main(["--conf", str(conf), "uplink", "--days", "3"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "2026-10-26: The home router did not answer the gateway for 8 hours 43 minutes (13:53 to 22:36)."
+        "2026-10-26: The home router gave the gateway no address for 5 hours 3 minutes (17:33 to 22:36)."
     )
 
 
@@ -438,13 +451,121 @@ def test_a_try_is_one_line_and_its_time_is_kept_before_it_runs(gw, up, outcome):
     assert try_rejoin(gw, t=T + 3600, last=T)[0] is not None
 
 
-def test_only_a_run_with_the_router_at_fail_level_tries(monkeypatch, gw):
+def test_a_try_waits_for_a_second_silent_run_and_not_for_a_lost_address(monkeypatch, gw):
+    """The router's silence asks for a try only at FAIL level, its second run; an address given up asks for
+    it in the first run that finds it, after NetworkManager's own tries have failed."""
     tried = []
     monkeypatch.setattr(verify, "rejoin", lambda s, t: tried.append(t))
     recorded(gw, F, router(["FAILED"], SILENT))  # silent once: a warning
     recorded(gw, F + 600, router(["FAILED"], SILENT))
     recorded(gw, F + 1200, router(["REACHABLE"]))
-    assert tried == [F + 600]
+    recorded(gw, F + 1800, router(routes="[]", address="[]"))
+    recorded(gw, F + 2400, router(["REACHABLE"]))
+    assert tried == [F + 600, F + 1800]
+
+
+# ---- (decision 114, a second night) the Wi-Fi up, and no address ----------------------------------------
+NIGHT = H0 + 2 * 3600  # 02:00 on the fixture day: the router stops honouring the lease
+
+
+@pytest.mark.parametrize(
+    ("carrier", "address", "bare"),
+    [("1", "[]", True), ("1", WAN_ADDR, False), ("0", "[]", False)],
+    ids=["carrier-no-address", "an-address", "no-carrier"],
+)
+def test_the_run_sees_carrier_with_no_address_where_the_check_cannot_ask(carrier, address, bare):
+    found = verify.router_look(S, router(routes="[]", address=address), files(carrier), NIGHT)
+    assert (found.no_address, found.state) == (bare, verify.NOT_ASKED)
+    assert result(found, NIGHT).checks[0].line().startswith("OK   uplink_router: not asked")
+
+
+@pytest.mark.parametrize(
+    ("bare", "kept", "after", "line"),
+    [
+        (True, None, NIGHT + 720, ["uplink", "dead", f"{NIGHT + 720}", "no_address"]),  # its own run's time
+        (True, NIGHT, NIGHT, []),
+        (False, NIGHT, None, ["uplink", "back", "12", "no_address"]),  # an address, or no carrier
+        (False, None, None, []),
+    ],
+)
+def test_what_a_recorded_run_leaves_of_a_lost_address(bare, kept, after, line):
+    found = verify.Router(verify.NOT_ASKED, verify.OK, "", no_address=bare, no_address_kept=kept)
+    assert verify.no_address_after(found, NIGHT + 720) == (after, line)
+
+
+@pytest.mark.parametrize("ends", ["an address", "no carrier"])
+def test_a_lost_address_is_kept_noted_and_ended(gw, status_file, ends):
+    lost = router(routes="[]", address="[]")
+    for t in (NIGHT, NIGHT + 600):
+        recorded(gw, t, lost)
+    assert verify.read_file(verify.beside(verify.NO_ADDRESS)) == f"{NIGHT}\n"
+    assert verify.read_file(verify.beside(verify.NOTES)) == f"uplink_no_address {NIGHT}\n"
+    out: list[str] = []
+    assert status.main(str(status_file), now=NIGHT + 660, out=out.append) == status.DOCTOR_EXIT
+    assert out[2:] == [
+        "The TV has had no internet since 02:00: your router has given the gateway no address.",
+        "The gateway's own checks pass.",
+        "Restart your router. If the TV is still offline after that, restart the gateway.",
+    ]
+    if ends == "an address":
+        recorded(gw, NIGHT + 720, router(["REACHABLE"]))
+    else:
+        recorded(gw, NIGHT + 720, lost, carrier="0")
+    assert [ln[2:] for ln in spooled(gw) if ln[3] in ("dead", "back")] == [
+        ["uplink", "dead", f"{NIGHT}", "no_address"],
+        ["uplink", "back", "12", "no_address"],
+    ]
+    assert not os.path.exists(verify.beside(verify.NO_ADDRESS))
+    assert verify.read_file(verify.beside(verify.NOTES)) == ""
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_with_both_notes_only_the_lost_address_is_said(status_file, failed):
+    now = NIGHT + 7200
+    line = f"fail {now - 120:.0f} tv_route" if failed else f"ok {now - 120:.0f} 52 held uplink_router"
+    status_file.write_text(line + "\n", encoding="utf-8")
+    beside = status_file.parent / verify.NOTES
+    beside.write_text(f"uplink_router {NIGHT - 600}\nuplink_no_address {NIGHT}\n", encoding="utf-8")
+    out: list[str] = []
+    assert status.main(str(status_file), now=now, out=out.append) == status.DOCTOR_EXIT
+    assert out[2:] == [
+        uplink.SINCE["no address"].format("02:00"),
+        *([] if failed else [status.OWN_CHECKS_PASS]),
+        uplink.RESTART_ROUTER,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("back", "item", "report"),
+    [
+        (
+            NIGHT + 720,
+            "The TV had no internet from 02:00 to 02:12 (12 minutes): your router gave the gateway no address.",
+            "The home router gave the gateway no address for 12 minutes (02:00 to 02:12).",
+        ),
+        (
+            None,
+            "The TV has had no internet since 02:00: your router has given the gateway no address.",
+            "The home router has given the gateway no address since 02:00.",
+        ),
+    ],
+    ids=["ended", "not-ended"],
+)
+def test_the_brief_and_the_report_name_the_lost_address(tmp_path, lg, back, item, report):
+    synth = Synth(str(tmp_path / "s.db"))
+    lost = {"why": "no address"}
+    rows = [ledger.Change(NIGHT, "verify", "uplink_dead", detail=lost, t_precision=600)]
+    rows += [ledger.Change(back, "verify", "uplink_back", detail={**lost, "minutes": 12})] if back else []
+    ledger.write(synth.conn, rows)
+    synth.sample(NIGHT + 3600)
+    o = {
+        "since": H0,
+        "until": H0 + DAY,
+        "changes_in_effect": ledger.section(synth.conn, lg, H0, H0 + DAY, NOW),
+    }
+    assert plain.uplink_dead(o) == ("act", item, uplink.RESTART_ROUTER)
+    day = uplink.judge(synth.conn, H0, H0 + DAY)
+    assert day["findings"] == [uplink.DEAD] and uplink.silence_text(*day["silences"][0]) == report
 
 
 def read_only(*args):
@@ -459,15 +580,22 @@ def test_a_try_that_cannot_keep_its_time_is_not_made(gw, monkeypatch, capsys):
 
 
 # ---- the ledger's rows ----------------------------------------------------------------------------------
+LOST, QUIET = {"why": "no address"}, {"why": "silent"}  # the two causes, as a row's detail says them
+
+
 @pytest.mark.parametrize(
     ("fields", "kind", "t", "subject", "detail", "precision"),
     [
-        (["uplink", "dead", f"{F}"], "uplink_dead", F, "", None, 600),
-        (["uplink", "back", "523"], "uplink_back", BACK, "", {"minutes": 523}, 600),
+        (["uplink", "dead", f"{F}", "silent"], "uplink_dead", F, "silent", QUIET, 600),
+        (["uplink", "dead", f"{F}"], "uplink_dead", F, "silent", QUIET, 600),  # a line from before the word
+        (["uplink", "dead", f"{F}", "no_address"], "uplink_dead", F, "no address", LOST, 600),
+        (["uplink", "back", "523", "silent"], "uplink_back", BACK, "silent", {"minutes": 523, **QUIET}, 600),
+        (["uplink", "back", "523"], "uplink_back", BACK, "silent", {"minutes": 523, **QUIET}, 600),
+        (["uplink", "back", "3", "no_address"], "uplink_back", BACK, "no address", {"minutes": 3, **LOST}, 600),
         (["uplink", "rejoin", "failed"], "uplink_rejoin", BACK, "", {"outcome": "failed"}, 1),
         (["level", "disk", "ok", "held"], "check_level", BACK, "disk", {"from": "ok", "to": "held"}, 600),
     ],
-)
+)  # fmt: skip
 def test_each_line_of_a_recorded_run_is_its_row(fields, kind, t, subject, detail, precision):
     row = ledger._spool_row([f"{BACK}", "verify", *fields], S, None)
     assert (row.source, row.kind, row.t, row.subject, row.detail, row.t_precision) == (
@@ -479,6 +607,7 @@ def test_each_line_of_a_recorded_run_is_its_row(fields, kind, t, subject, detail
 @pytest.mark.parametrize(
     "fields",
     [["uplink", "dead"], ["uplink", "dead", "soon"], ["uplink", "gone", "1"], ["uplink", "rejoin", "maybe"],
+     ["uplink", "dead", "1", "lost"], ["uplink", "back", "5", "no_address", "x"],
      ["level", "disk", "ok"], ["level", "disk", "ok", "red"], ["levels", "disk", "ok", "held"]],
 )  # fmt: skip
 def test_a_damaged_line_is_one_this_version_cannot_read(fields):

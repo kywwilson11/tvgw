@@ -213,8 +213,8 @@ ADGUARD_LISTEN=gateway
 ADMIT=off
 # One try an hour to rejoin this computer's Wi-Fi while the home router answers nothing
 # (docs/reference/verify-checks.md#the-checks). on: a 10-minute check that finds the router silent in it and
-# in the check before brings the Wi-Fi connection up again through NetworkManager, at most once an hour,
-# and writes the try to the change ledger. off, also what a file without this line means: nothing runs.
+# in the check before, or the Wi-Fi up with no address from the router, brings the Wi-Fi connection up again
+# through NetworkManager, at most once an hour, and writes the try to the change ledger. off, also what a file without this line means: nothing runs.
 # Never on a cable, and never without NetworkManager. The next check reads it.
 UPLINK_REJOIN=off
 

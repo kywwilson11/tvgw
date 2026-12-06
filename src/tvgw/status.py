@@ -9,7 +9,8 @@ old that check is, the third what to do; then one line for each mechanism that c
 since when and when its two weeks end or what they counted, under up to two headings (what no wall is built
 for, then what has one: design decision 112), and none when nothing counts or the file is not there.
 (decision 114) A note the last recorded run left in `notes.txt` beside the status takes the third line's
-place: a router that has stopped answering the gateway is said in plain words, with what to do.
+place: a router that has stopped answering the gateway, or has given it no address, is said in plain words,
+with what to do.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -160,9 +161,15 @@ def read_notes(path: str, now: float) -> dict[str, float]:
     return notes
 
 
-def router_lines(since: float, now: float, failed: bool) -> list[str]:
-    """(decision 114) What takes the third line's place while the home router does not answer the gateway."""
-    said = [uplink.NO_INTERNET_SINCE.format(_when(since, now))]
+# (decision 114) the notes this version reads, each with its silence's cause, the first that holds alone said:
+# with no address there is no route to ask the router by, so that note is the one that says what is wrong
+NOTES = {"uplink_no_address": "no address", "uplink_router": "silent"}
+
+
+def router_lines(since: float, now: float, failed: bool, why: str = "silent") -> list[str]:
+    """(decision 114) What takes the third line's place while the home router does not answer the gateway or
+    has given it no address."""
+    said = [uplink.SINCE[why].format(_when(since, now))]
     return [*said, *([] if failed else [OWN_CHECKS_PASS]), uplink.RESTART_ROUTER]
 
 
@@ -172,10 +179,12 @@ def main(path: str | None = None, now: float | None = None, out: Callable[[str],
     text = read_status(path)
     shown, code = lines(text, now)
     # (decision 114) a key this version does not know is not read
-    since = read_notes(os.path.join(os.path.dirname(path), verify.NOTES), now).get("uplink_router")
+    notes = read_notes(os.path.join(os.path.dirname(path), verify.NOTES), now)
+    held = next(((notes[key], why) for key, why in NOTES.items() if key in notes), None)
     got = parse(text or "")
-    if since is not None and got is not None:
-        shown, code = [*shown[:2], *router_lines(since, now, got.word == "fail")], max(code, DOCTOR_EXIT)
+    if held is not None and got is not None:
+        said = router_lines(held[0], now, got.word == "fail", held[1])
+        shown, code = [*shown[:2], *said], max(code, DOCTOR_EXIT)
     # (counting) what counts and refuses nothing, from the file verify --record leaves beside the status
     beside = counting.file_beside(path)
     shown += counting.status_lines(read_status(beside), now, _file_age(beside, now))

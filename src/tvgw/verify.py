@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from tvgw import (
     attention,
@@ -1936,13 +1936,20 @@ def uplink_level(run: Runner, wan_if: str, exists: Callable[[str], bool]) -> tup
     IPv6, or only a link-local address, leaves the TV with no way out."""
     if not exists(wan_if):
         return FAIL, f"{wan_if} does not exist"
+    if has_ipv4(run, wan_if):
+        return OK, f"{wan_if} has an IPv4 address"
+    return FAIL, f"{wan_if} has no IPv4 address"
+
+
+def has_ipv4(run: Runner, wan_if: str) -> bool:
+    """An IPv4 address of global scope on WAN_IF, outside 169.254.0.0/16 (`ip -j -4 addr show`)."""
     links = _json(run(["ip", "-j", "-4", "addr", "show", "dev", wan_if])) or []
     for link in links if isinstance(links, list) else []:
         for a in link.get("addr_info", []) if isinstance(link, dict) else []:
             local = str(a.get("local", "")) if isinstance(a, dict) else ""
             if a.get("family") == "inet" and a.get("scope") == "global" and not local.startswith("169.254."):
-                return OK, f"{wan_if} has an IPv4 address"
-    return FAIL, f"{wan_if} has no IPv4 address"
+                return True
+    return False
 
 
 def wan_gateway_level(s: Settings, run: Runner, read: Callable[[str], str]) -> tuple[str, str]:
@@ -1980,6 +1987,12 @@ def wan_gateway_level(s: Settings, run: Runner, read: Callable[[str], str]) -> t
 # the router's address.
 # beside STATUS: the first silent recorded run's time, kept while the router stays silent
 ROUTER_SILENT = "router.silent"
+# beside STATUS: the time of the first recorded run that found WAN_IF with carrier and no IPv4 address of
+# global scope, kept while it has none: the router stopped honouring the lease, and with no address there is
+# no route to ask the router by
+NO_ADDRESS = "uplink.noaddr"
+# the cause of a silence, as the change ledger's spool line ends (SILENT for a line without one)
+WHY_SILENT, WHY_NO_ADDRESS = "silent", "no_address"
 ANSWERS, THERE, SILENT, NOT_ASKED = "answers", "there", "silent", "not asked"
 _RECEIVED = re.compile(r"\b(\d+) (?:packets )?received\b")  # ping's summary: iputils' and busybox's
 
@@ -2018,21 +2031,33 @@ def ask_router(run: Runner, wan_if: str) -> RouterAnswer:
 @dataclass(frozen=True)
 class Router:
     """The home router as one run found it: `state` (ANSWERS, THERE, SILENT or NOT_ASKED), the level and
-    detail of `uplink_router`, and `kept`, the first silent run's time ROUTER_SILENT held when it looked."""
+    detail of `uplink_router`, and `kept`, the first silent run's time ROUTER_SILENT held when it looked;
+    `no_address`, WAN_IF with carrier and no IPv4 address of global scope, and `no_address_kept`, the time
+    NO_ADDRESS held when it looked."""
 
     state: str
     level: str
     detail: str
     kept: float | None = None
+    no_address: bool = False
+    no_address_kept: float | None = None
 
 
 def router_look(s: Settings, run: Runner, read: Callable[[str], str], now: float) -> Router:
-    """`uplink_router`'s finding. Not asked, OK, with no link on WAN_IF or no router known on it. Asked: OK
-    when the ping comes back, or when it does not but the router's neighbour entry is up (a router that
-    ignores pings). Else the router is silent in this run: a WARN the first time; of FAIL level when the
-    recorded run before was silent too, which ROUTER_SILENT says, and the detail says since when."""
-    kept = _number(read(beside(ROUTER_SILENT)).strip())
-    if read(f"/sys/class/net/{s.wan_if}/carrier").strip() != "1":
+    """`uplink_router`'s finding, and whether WAN_IF has carrier and no IPv4 address (has_ipv4), which no
+    check's level shows: it leaves no route to ask the router by, so the check says `not asked`."""
+    up = read(f"/sys/class/net/{s.wan_if}/carrier").strip() == "1"
+    found = _router_finding(s, run, _number(read(beside(ROUTER_SILENT)).strip()), up)
+    bare = up and not has_ipv4(run, s.wan_if)
+    return replace(found, no_address=bare, no_address_kept=_number(read(beside(NO_ADDRESS)).strip()))
+
+
+def _router_finding(s: Settings, run: Runner, kept: float | None, up: bool) -> Router:
+    """Not asked, OK, with no link on WAN_IF or no router known on it. Asked: OK when the ping comes back, or
+    when it does not but the router's neighbour entry is up (a router that ignores pings). Else the router
+    is silent in this run: a WARN the first time; of FAIL level when the recorded run before was silent
+    too, which ROUTER_SILENT (`kept`) says, and the detail says since when."""
+    if not up:
         return Router(NOT_ASKED, OK, f"not asked: {s.wan_if} has no link", kept)
     asked = ask_router(run, s.wan_if)
     if asked.router is None:
@@ -2060,12 +2085,26 @@ def router_after(router: Router, before: str | None, t: float) -> tuple[float | 
     if router.state == SILENT:
         if router.kept is None:
             return t, []
-        return router.kept, (["uplink", "dead", f"{router.kept:.0f}"] if before in (WARN, None) else [])
+        dead = ["uplink", "dead", f"{router.kept:.0f}", WHY_SILENT]
+        return router.kept, (dead if before in (WARN, None) else [])
     if router.kept is None:
         return None, []
     if router.state == NOT_ASKED:
         return (None if before == WARN else router.kept), []
-    return None, ([] if before == WARN else ["uplink", "back", f"{(t - router.kept) / 60:.0f}"])
+    return None, ([] if before == WARN else ["uplink", "back", f"{(t - router.kept) / 60:.0f}", WHY_SILENT])
+
+
+def no_address_after(router: Router, t: float) -> tuple[float | None, list[str]]:
+    """What a recorded run at `t` leaves of WAN_IF with carrier and no address: the time NO_ADDRESS holds
+    after it (None: no file) and the change ledger's line, if any. The first run that finds it keeps its
+    own time and notes the start; the first that finds an address, or no carrier, ends it with its minutes."""
+    if router.no_address:
+        if router.no_address_kept is None:
+            return t, ["uplink", "dead", f"{t:.0f}", WHY_NO_ADDRESS]
+        return router.no_address_kept, []
+    if router.no_address_kept is None:
+        return None, []
+    return None, ["uplink", "back", f"{(t - router.no_address_kept) / 60:.0f}", WHY_NO_ADDRESS]
 
 
 def neighbours_level(run: Runner, tv_if: str, tv_mac: str) -> tuple[str, str]:
@@ -2879,22 +2918,35 @@ def keep_after(s: Settings, r: Result) -> None:
     before = keep_levels(s, levels, r.t)
     notes: dict[str, float] = {}
     if r.router is not None:
-        kept, line = router_after(r.router, (before or {}).get("uplink_router"), r.t)
-        if line:
-            _note(s, line, r.t, "the home router's silence")
-        try:
-            if kept is None:
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(beside(ROUTER_SILENT))
-            elif kept != r.router.kept:
-                guard.write_atomic(beside(ROUTER_SILENT), f"{kept:.0f}\n", 0o644)
-        except OSError as e:
-            print(f"tvgw verify: could not keep the home router's silence: {e}", file=sys.stderr)
-        if levels.get("uplink_router") in (HELD_BACK, FAIL) and r.router.kept is not None:
-            notes["uplink_router"] = r.router.kept
+        router = r.router
+        silent, line = router_after(router, (before or {}).get("uplink_router"), r.t)
+        _keep_time(s, ROUTER_SILENT, silent, router.kept, line, r.t, "the home router's silence")
+        bare, line = no_address_after(router, r.t)
+        _keep_time(s, NO_ADDRESS, bare, router.no_address_kept, line, r.t, "the uplink with no address")
+        if levels.get("uplink_router") in (HELD_BACK, FAIL) and router.kept is not None:
+            notes["uplink_router"] = router.kept
+        if bare is not None and router.no_address:
+            notes["uplink_no_address"] = bare
     write_notes(notes, beside(NOTES))
     if notes:  # after the notes, which a try that takes its minute must not hold back from `tvgw status`
         rejoin(s, r.t)
+
+
+def _keep_time(
+    s: Settings, name: str, now: float | None, was: float | None, line: list[str], t: float, what: str
+) -> None:
+    """The change ledger's `line`, if any, then `name` beside STATUS left holding `now` (None: removed);
+    a time it already holds is not written again."""
+    if line:
+        _note(s, line, t, what)
+    try:
+        if now is None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(beside(name))
+        elif now != was:
+            guard.write_atomic(beside(name), f"{now:.0f}\n", 0o644)
+    except OSError as e:
+        print(f"tvgw verify: could not keep {what}: {e}", file=sys.stderr)
 
 
 def _note(s: Settings, fields: list[str], t: float, what: str) -> None:

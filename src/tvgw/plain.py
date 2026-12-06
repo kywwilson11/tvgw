@@ -562,14 +562,22 @@ def items(o: dict, prof: Profile | None = None) -> list[tuple[str, str, str]]:
 
 
 def uplink_dead(o: dict) -> tuple[str, str, str] | None:
-    """(decision 114) The act-tier item for a window in which the home router stopped answering the gateway,
-    from the silences `changes_in_effect` carries (each [start, end], the end None when it had not answered
-    again by the window's end), or None. The last silence speaks: ended, from when to when and how long;
-    not ended, since when. A start on the day before the window's last day says `yesterday`."""
+    """(decision 114) The act-tier item for a window in which the home router stopped answering the gateway
+    or gave it no address, from the silences `changes_in_effect` carries (each [start, end, cause], the end
+    None when it had not ended by the window's end), or None. Silences that overlap are one outage, which
+    begins with the first and takes its cause: a lease that ran out while the router answered nothing is
+    the same outage. The last outage speaks: ended, from when to when and how long; not ended, since when.
+    A start on the day before the window's last day says `yesterday`."""
+    outages: list[list] = []
     found = (o.get("changes_in_effect") or {}).get("silences") or []
-    if not found:
+    for start, end, why in sorted(found, key=lambda silence: silence[0]):
+        if outages and (outages[-1][1] is None or start <= outages[-1][1]):
+            outages[-1][1] = None if end is None or outages[-1][1] is None else max(end, outages[-1][1])
+        else:
+            outages.append([start, end, why])
+    if not outages:
         return None
-    start, end = found[-1]
+    start, end, why = outages[-1]
     day = datetime.fromtimestamp(o["until"] - 1).date() if "until" in o else None
 
     def when(t: float) -> str:
@@ -580,12 +588,14 @@ def uplink_dead(o: dict) -> tuple[str, str, str] | None:
             return f"yesterday {at:%H:%M}"
         return f"{_day_words(at.date().isoformat())} {at:%H:%M}"
 
+    if why not in uplink.SINCE:  # a cause this version does not know: the router's silence
+        why = "silent"
     if end is None:
-        return "act", uplink.NO_INTERNET_SINCE.format(when(start)), uplink.RESTART_ROUTER
+        return "act", uplink.SINCE[why].format(when(start)), uplink.RESTART_ROUTER
     length = uplink.length(round((end - start) / 60))
     sentence = (
         f"The TV had no internet from {when(start)} to {when(end)} ({length}):"
-        " your router did not answer the gateway."
+        f" your router {uplink.SILENCE_WORDS[why][0]}."
     )
     return "act", sentence, uplink.RESTART_ROUTER
 
@@ -671,7 +681,7 @@ def _uplink_note(o: dict) -> list[str]:
     facts, advice = [], []
     for finding in found:
         if finding == uplink.DEAD:  # (decision 114) the router's silences, with no advice of their own here
-            facts += [uplink.silence_text(start, end) for start, end in sec.get("silences") or []]
+            facts += [uplink.silence_text(*silence) for silence in sec.get("silences") or []]
         elif finding == uplink.DROPPED:
             near = "while the TV was on or just after" if known else when
             facts.append(

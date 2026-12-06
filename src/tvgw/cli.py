@@ -3058,8 +3058,8 @@ def cmd_uplink(a, s, prof) -> int:
     table([uplink.table_row(d["day"], d, today=i == 0) for i, d in enumerate(days)], uplink.TABLE_HEADERS)
     print(uplink.LEGEND)
     for d in days:  # (decision 114) each silence of the router that began on the day, in words
-        for start, end in d["silences"]:
-            print(f"{d['day']}: {uplink.silence_text(start, end)}")
+        for silence in d["silences"]:
+            print(f"{d['day']}: {uplink.silence_text(*silence)}")
     return 0
 
 
