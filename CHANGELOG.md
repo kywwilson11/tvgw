@@ -6,6 +6,13 @@
 
 ### Status
 
+### tvgw verify runs its checks as an ordered list of short steps instead of one long function (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. Every check lived in one function of 361 lines, hard to read and to change safely.
+- **Now.** The same checks in the same order, with the same levels and words, from eleven steps of at most 40 lines; the gateway is asked the same things in the same order.
+- **What you must do.** Nothing.
+- For developers: `verify._check(*seams)` runs `_ruleset`, `_switches`, `_routes`, `_doh`, `_resolver`, `_tv_paths`, `_adguard`, `_gate`, `_guard` and `_depth` on one `_Run`, then `_counters`; `verify.depth_checks` is folded into `_depth`.
+
 ### The attention holder opens the live reading's word only when it is a new one (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. Four times a second `tvgw-attention` opened, read and closed the small file in which the live reading says the TV's state, though that file is replaced once a second while a session holds and not at all while the TV is off.

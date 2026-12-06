@@ -22,7 +22,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from tvgw import (
@@ -537,53 +537,78 @@ def _pairing_record(s: Settings) -> lgkeys.Pairing | None:
         return None
 
 
-def _check(
-    s: Settings,
-    profile: Profile,
-    run: Runner,
-    read: Callable[[str], str],
-    resolve: Resolver | None,
-    mtime: Callable[[str], float | None],
-    sockets: Callable[[int], list[flowlog.NetlinkSocket]],
-    statvfs: Callable[[str], os.statvfs_result] | None,
-    meta: Callable[[], dict[str, str] | None] | None,
-    sleep: Callable[[float], None] | None,
-    pairing: Callable[[], lgkeys.Pairing | None] | None = None,
-    probe: Callable[[], tvprobe.Verdict] | None = None,
-    health_view: Callable[[], health.Summary | None] | None = None,
-    quic_view: Callable[[], dict | None] | None = None,
-    samples: Callable[[], list[ledger.Sample] | None] | None = None,
-) -> Result:
-    resolve = resolve or (lambda name: dnsq.a_records(name, s.gw_ip))
-    statvfs = statvfs or free_space
-    meta = meta or (lambda: store_meta(s.db_path, backup_dir=backup.directory(s.state_dir)))
-    sleep = sleep or pause
-    pairing = pairing or (lambda: _pairing_record(s))
-    r = Result(t=time.time())
-    tv_if = s.tv_if
+@dataclass
+class _Run:
+    """One run of check(): its seams in check()'s order (one left out is filled in as check() says, when the
+    run starts), the Result, and what a step reads that a later step uses."""
 
-    def exists(dev: str) -> bool:  # an interface is there when its IPv4 switches are
-        return read(f"/proc/sys/net/ipv4/conf/{dev}/forwarding") != ""
+    s: Settings
+    profile: Profile
+    run: Runner
+    read: Callable[[str], str]
+    resolve: Resolver
+    mtime: Callable[[str], float | None]
+    sockets: Callable[[int], list[flowlog.NetlinkSocket]]
+    statvfs: Callable[[str], os.statvfs_result]
+    meta: Callable[[], dict[str, str] | None]
+    sleep: Callable[[float], None]
+    pairing: Callable[[], lgkeys.Pairing | None]
+    probe: Callable[[], tvprobe.Verdict] | None
+    health_view: Callable[[], health.Summary | None] | None
+    quic_view: Callable[[], dict | None] | None
+    samples: Callable[[], list[ledger.Sample] | None] | None
+    r: Result = field(init=False)
+    out_if: str = field(init=False)  # (events) the tunnel VPN_IF names or finds
+    ruleset: str = ""  # 1: inet tvgw, as the stateless listing prints it
+    whole: Listing = field(init=False)  # 2: the one listing of the ruleset
+    l2: dict | str = ""  # 2: netdev tvgw_l2, out of it or asked alone, for its counters (8)
+    record: dict[str, str] | None = None  # 7b2: what the store records, read once
+    fill_series: list[tuple[str, int, int]] = field(default_factory=list)  # 7c2: the in-path filler's counts
+    names_series: list[tuple[str, int, int]] = field(default_factory=list)  # 7c3: the live name count's
+    guard_json: dict | str = ""  # 7e: inet tvgw_guard, as l2
+    drops: int | None = None  # 7f: the events the flow log's socket dropped
 
-    out_if = config.uplink_interface(s, exists)  # (events) the tunnel VPN_IF names or finds
-    doh4 = os.path.join(s.state_dir, "doh4.txt")
+    def __post_init__(self) -> None:
+        s = self.s
+        self.resolve = self.resolve or (lambda name: dnsq.a_records(name, s.gw_ip))
+        self.statvfs = self.statvfs or free_space
+        self.meta = self.meta or (lambda: store_meta(s.db_path, backup_dir=backup.directory(s.state_dir)))
+        self.sleep = self.sleep or pause
+        self.pairing = self.pairing or (lambda: _pairing_record(s))
+        self.r = Result(t=time.time())
+        self.out_if = config.uplink_interface(s, self.exists)
 
-    # 1. the ruleset is loaded, holds the key rules, and is still what tvgw-apply last wrote from
-    #    inputs nobody has changed since (stateless listing: counters excluded)
-    ruleset = run(["nft", "-s", "list", "table", "inet", "tvgw"])
+    def exists(self, dev: str) -> bool:  # an interface is there when its IPv4 switches are
+        return self.read(f"/proc/sys/net/ipv4/conf/{dev}/forwarding") != ""
+
+
+def _check(*seams) -> Result:
+    """check()'s run on the seams it passes (_Run): each step yields its checks and asks the machine at its
+    own moment, so the steps' order is the order of the checks and of what the run asks; then the counters."""
+    c = _Run(*seams)
+    for step in (_ruleset, _switches, _routes, _doh, _resolver, _tv_paths, _adguard, _gate, _guard, _depth):
+        c.r.checks += step(c)
+    _counters(c)
+    return c.r
+
+
+def _ruleset(c: _Run) -> Iterator[Check]:
+    """1. The ruleset is loaded, holds the key rules, and is still what tvgw-apply last wrote from inputs
+    nobody has changed since (stateless listing: counters excluded)."""
+    s, read, mtime = c.s, c.read, c.mtime
+    c.ruleset = ruleset = c.run(["nft", "-s", "list", "table", "inet", "tvgw"])
     if not ruleset.strip():
-        r.checks.append(Check("ruleset", False, "table inet tvgw is not loaded"))
+        yield Check("ruleset", False, "table inet tvgw is not loaded")
     else:
         needles = {**KEY_RULES, **(QUIC_RULE if s.block_quic == "yes" else {})}
         missing = [why for needle, why in needles.items() if needle.replace("GW_IP", s.gw_ip) not in ruleset]
-        r.checks.append(Check("ruleset", not missing, "missing: " + ", ".join(missing) if missing else ""))
+        yield Check("ruleset", not missing, "missing: " + ", ".join(missing) if missing else "")
         applied = read(APPLIED).strip()
         if not applied:  # the table is loaded, so an apply ran; its listing should be here
-            detail = f"no baseline: {APPLIED} missing (run tvgw-apply)"
-            r.checks.append(Check("ruleset_unchanged", False, detail))
+            yield Check("ruleset_unchanged", False, f"no baseline: {APPLIED} missing (run tvgw-apply)")
         else:
             same = applied == ruleset.strip()
-            r.checks.append(Check("ruleset_unchanged", same, "" if same else "differs from the last apply"))
+            yield Check("ruleset_unchanged", same, "" if same else "differs from the last apply")
             # an input edited after the last successful apply is invisible to ruleset_unchanged: the
             # live rules still equal the baseline, and neither is what the files now say (a list nft
             # rejected and left the old set loaded, a conf nobody re-applied)
@@ -591,106 +616,100 @@ def _check(
             used = read(SETTINGS_APPLIED)
             stale = [
                 os.path.basename(path)
-                for path in (CONF, s.block4, doh4)
+                for path in (CONF, s.block4, os.path.join(s.state_dir, "doh4.txt"))
                 if applied_at is not None
                 and (changed := mtime(path)) is not None
                 and changed > applied_at
-                and r.t - changed > APPLY_GRACE
+                and c.r.t - changed > APPLY_GRACE
                 # a conf edit counts only when a key tvgw-apply reads now differs from what it used;
                 # without that record (an apply from before it was kept) any edit counts
                 and not (path == CONF and used.strip() and apply_settings(read(CONF)) == apply_settings(used))
             ]
             detail = "changed after the last apply: " + ", ".join(stale) if stale else ""
-            r.checks.append(Check("applied_current", not stale, detail))
+            yield Check("applied_current", not stale, detail)
     # (revert) an apply the gateway undid, or put back after it did not finish: the restore copies the files
     # the two checks above compare back, so they read clean while the rules from before run; this says so
     held_back = apply_held_check(s, read)
     if held_back is not None:
-        r.checks.append(held_back)
+        yield held_back
 
-    # 2. kernel switches
+
+def _switches(c: _Run) -> Iterator[Check]:
+    """2. Kernel switches, and the wire-level IPv6 drop: tvgw-apply only warns when it does not load (it
+    cannot while eth0 is down), and nothing else notices it gone. disable_ipv6 still holds, so the drop is
+    the second wall, and the source of the brief's IPv6 line."""
+    read, tv_if = c.read, c.s.tv_if
     fwd = read("/proc/sys/net/ipv4/ip_forward").strip()
-    offs = [d for d in (tv_if, out_if) if read(f"/proc/sys/net/ipv4/conf/{d}/forwarding").strip() != "1"]
-    detail = (f"ip_forward={fwd or '?'} " if fwd != "1" else "") + (
-        f"{','.join(offs)} not forwarding" if offs else ""
-    )
-    r.checks.append(
-        Check("forwarding", fwd == "1" and not offs, detail.strip() + (" (TV offline)" if detail else ""))
-    )
+    offs = [d for d in (tv_if, c.out_if) if read(f"/proc/sys/net/ipv4/conf/{d}/forwarding").strip() != "1"]
+    detail = f"ip_forward={fwd or '?'} " if fwd != "1" else ""
+    detail += f"{','.join(offs)} not forwarding" if offs else ""
+    yield Check("forwarding", fwd == "1" and not offs, detail.strip() + (" (TV offline)" if detail else ""))
     v6 = read(f"/proc/sys/net/ipv6/conf/{tv_if}/disable_ipv6").strip()
     # a kernel started without IPv6 (ipv6.disable=1) has no such switch on any interface, `all` included:
     # nothing of the newer kind can cross the port, which is all this check asks
     if v6 == "1":
-        r.checks.append(Check("ipv6_off", True))
+        yield Check("ipv6_off", True)
     elif not v6 and not read("/proc/sys/net/ipv6/conf/all/disable_ipv6").strip():
-        r.checks.append(Check("ipv6_off", True, "this kernel has no IPv6"))
+        yield Check("ipv6_off", True, "this kernel has no IPv6")
     else:
-        r.checks.append(Check("ipv6_off", False, f"disable_ipv6={v6 or '?'} on {tv_if}"))
-    # the wire-level IPv6 drop: tvgw-apply only warns when it does not load (it cannot while eth0 is
-    # down), and nothing else notices it gone. disable_ipv6 still holds, so this is the second wall,
-    # and the source of the brief's IPv6 line
+        yield Check("ipv6_off", False, f"disable_ipv6={v6 or '?'} on {tv_if}")
     # (one listing) the whole ruleset as JSON, asked once, here: the wire-level table, the VPN's chain (4),
     # the DoH set (5), the gate's sets (7c), the guard's counters (7e) and the other firewalls' policies
     # (7h) are read out of it. The counters of step 8 are not: they are listed where they always were, at
     # the end of the run, after everything the run itself sends
-    whole = Listing(run(["nft", "-j", "list", "ruleset"]), run)
-    l2 = whole.table("netdev", "tvgw_l2")
+    c.whole = Listing(c.run(["nft", "-j", "list", "ruleset"]), c.run)
+    c.l2 = c.whole.table("netdev", "tvgw_l2")
     guard = any(
         rule.get("comment") == IPV6_GUARD
         and any(isinstance(e, dict) and "drop" in e for e in rule.get("expr", []))
-        for obj in (_json(l2) or {}).get("nftables", [])
+        for obj in (_json(c.l2) or {}).get("nftables", [])
         if isinstance(obj, dict) and isinstance(rule := obj.get("rule"), dict)
     )
-    r.checks.append(
-        Check("ipv6_guard", guard, "" if guard else f"netdev tvgw_l2 is not dropping IPv6 on {tv_if}")
-    )
+    yield Check("ipv6_guard", guard, "" if guard else f"netdev tvgw_l2 is not dropping IPv6 on {tv_if}")
 
-    # 3. the TV's packets leave by the chosen uplink, through our policy table, and the gateway's own
-    #    answers to the TV come back by the TV port
-    route = _json(run(["ip", "-j", "route", "get", "1.1.1.1", "from", s.tv_ip, "iif", tv_if])) or []
+
+def _routes(c: _Run) -> Iterator[Check]:
+    """3. The TV's packets leave by the chosen uplink, through our policy table, and the gateway's own
+    answers to the TV come back by the TV port. 4. PIA's own DNS redirect for forwarded packets must never
+    see a TV packet."""
+    s, run = c.s, c.run
+    route = _json(run(["ip", "-j", "route", "get", "1.1.1.1", "from", s.tv_ip, "iif", s.tv_if])) or []
     dev = route[0].get("dev") if route and isinstance(route[0], dict) else None
-    r.checks.append(Check("tv_route", dev == out_if, f"via {dev or 'nothing'}, expected {out_if}"))
-    r.checks.append(gw_reply_route_check(s, run))
+    yield Check("tv_route", dev == c.out_if, f"via {dev or 'nothing'}, expected {c.out_if}")
+    yield gw_reply_route_check(s, run)
     if s.uplink == "direct":
         rules = _json(run(["ip", "-j", "rule"])) or []
         has60 = any(
             isinstance(x, dict) and x.get("priority") == 60 and str(x.get("table")) == "100" for x in rules
         )
-        r.checks.append(
-            Check("policy_rule", has60, "" if has60 else "ip rule priority 60 -> table 100 missing")
-        )
-
-    # 4. PIA's own DNS redirect for forwarded packets must never see a TV packet
-    everything = whole.doc
+        yield Check("policy_rule", has60, "" if has60 else "ip rule priority 60 -> table 100 missing")
     hits, seen = 0, False
-    for obj in everything.get("nftables", []):
+    for obj in c.whole.doc.get("nftables", []):
         rule = obj.get("rule")
         if rule and "fwdsplitdns" in str(rule.get("chain", "")).lower():
             seen = True
             for expr in rule.get("expr", []):
-                c = expr.get("counter") if isinstance(expr, dict) else None
-                if isinstance(c, dict):
-                    hits += int(c.get("packets", 0))
-    r.checks.append(
-        Check(
-            "vpn_dnat_idle",
-            hits == 0,
-            f"{hits} TV DNS packets reached the VPN's DNAT"
-            if hits
-            else ("" if seen else "no VPN DNAT chain present"),
-        )
+                counter = expr.get("counter") if isinstance(expr, dict) else None
+                if isinstance(counter, dict):
+                    hits += int(counter.get("packets", 0))
+    absent = "" if seen else "no VPN DNAT chain present"
+    yield Check(
+        "vpn_dnat_idle", hits == 0, f"{hits} TV DNS packets reached the VPN's DNAT" if hits else absent
     )
 
-    # 5. the DoH block set is populated
-    doh = _json(whole.set("inet", "tvgw", "doh4")) or {}
+
+def _doh(c: _Run) -> Iterator[Check]:
+    """5. The DoH block set is populated, and its list is fresh: a list the daily updater stopped refreshing
+    passes doh4_loaded for ever."""
+    s, r, read = c.s, c.r, c.read
+    doh = _json(c.whole.set("inet", "tvgw", "doh4")) or {}
     n = 0
     for obj in doh.get("nftables", []):
         if "set" in obj:
             n = sum(_addresses(e) for e in obj["set"].get("elem", []) or [])
     spared = doh_spared(os.path.join(s.state_dir, DOH_SPARED), read)  # (dohguard)
-    r.checks.append(Check("doh4_loaded", n >= MIN_DOH_ADDRESSES, f"{n} addresses{spared}"))
-    # a list the daily updater stopped refreshing passes doh4_loaded for ever
-    written = mtime(doh4)
+    yield Check("doh4_loaded", n >= MIN_DOH_ADDRESSES, f"{n} addresses{spared}")
+    written = c.mtime(os.path.join(s.state_dir, "doh4.txt"))
     doh_held, r.doh_hold = doh_hold_check(os.path.join(s.state_dir, DOH_HELD), read)
     # (listguard) while refreshes are held back the list in force still changes (each held refresh adds its
     # new entries), so its age is that of the last refresh taken, which the hold's record keeps
@@ -700,48 +719,49 @@ def _check(
     detail = f"{age / 86400:.1f} days old" if age is not None else "doh4.txt missing"
     if r.doh_hold:
         detail += f" (the last refresh taken); refreshes held back since {_when(r.doh_hold.get('since'))}"
-    r.checks.append(Check("doh4_fresh", age is not None and age < DOH_MAX_AGE, detail))
-    r.checks.append(doh_held)
+    yield Check("doh4_fresh", age is not None and age < DOH_MAX_AGE, detail)
+    yield doh_held
 
-    # 6. the resolver answers, rewrites the URL-filter names to us, and allows what must be allowed
-    bad = []
-    for host in profile.url_filter.hosts if profile.url_filter else ():
-        got = resolve(host)
-        if got != [s.gw_ip]:
-            bad.append(f"{host}->{got}")
-    r.checks.append(Check("resolver_rewrite", not bad, ", ".join(bad)))
-    r.checks.append(must_allow_check(profile, resolve, sleep))
 
-    # 7. services (the DNS-gate feeder only while the gate is on; the capture unit CAPTURE_MODE picks)
+def _resolver(c: _Run) -> Iterator[Check]:
+    """6. The resolver answers, rewrites the URL-filter names to us, and allows what must be allowed. 7. The
+    services (the DNS-gate feeder only while the gate is on; the capture unit CAPTURE_MODE picks)."""
+    s, profile = c.s, c.profile
+    hosts = profile.url_filter.hosts if profile.url_filter else ()
+    bad = [f"{host}->{got}" for host in hosts if (got := c.resolve(host)) != [s.gw_ip]]
+    yield Check("resolver_rewrite", not bad, ", ".join(bad))
+    yield must_allow_check(profile, c.resolve, c.sleep)
     services = tuple(CAPTURE_UNITS[s.capture_mode] if u == CAPTURE_UNITS["full"] else u for u in SERVICES)
     services = (*services, "tvgw-dnsgate") if s.dnsgate != "off" else services
-    states = run(["systemctl", "is-active", *services]).split()
+    states = c.run(["systemctl", "is-active", *services]).split()
     down = [u for u, st in zip(services, states, strict=False) if st != "active"]
     if len(states) < len(services):
         down += list(services[len(states) :])
-    r.checks.append(Check("services", not down, "down: " + ", ".join(down) if down else ""))
+    yield Check("services", not down, "down: " + ", ".join(down) if down else "")
 
-    # 6b. the TV's own account of its network paths, from the last hourly reading: Wi-Fi, Wi-Fi Direct
-    #     or tethering in any state but off is traffic that leaves around the gateway (decision 40).
-    #     No reading, or one from a TV that does not answer the question, is not a FAIL: verify says
-    #     what it knows, and the brief's red line takes over once a reading exists
-    #     (W12) A TV that refused the gateway's key is read no more: the last reading is stale, so the
-    #     check is WARN, not checked, with the way back (tvgw tv pair), never a FAIL that stands forever
-    stamp, paths = reading_paths(read(s.tvcheck_txt))
+
+def _tv_paths(c: _Run) -> Iterator[Check]:
+    """6b. The TV's own account of its network paths, from the last hourly reading: Wi-Fi, Wi-Fi Direct or
+    tethering in any state but off is traffic that leaves around the gateway (decision 40). No reading, or
+    one from a TV that does not answer the question, is not a FAIL: verify says what it knows, and the
+    brief's red line takes over once a reading exists. (W12) A TV that refused the gateway's key is read no
+    more: the last reading is stale, so the check is WARN, not checked, with the way back (tvgw tv pair),
+    never a FAIL that stands forever."""
+    stamp, paths = reading_paths(c.read(c.s.tvcheck_txt))
     second = [
         f"{label} {paths[key]}"
         for key, label in lgwebos.SECOND_PATHS.items()
         if lgwebos.is_second_path(key, paths.get(key))
     ]
-    rec = pairing()
+    rec = c.pairing()
     if rec is not None and rec.refused:
         when = time.strftime("%Y-%m-%d", time.localtime(rec.refused_at))
         detail = (
             f"not checked: the TV refuses the gateway's key since {when}; pair again with sudo tvgw tv pair"
         )
-        r.checks.append(Check("tv_paths", True, detail, warn=True))
-        second, paths = [], {}
-    elif second:
+        yield Check("tv_paths", True, detail, warn=True)
+        return
+    if second:
         # no time of the reading here: a failure's detail is kept in the verify history, which
         # `tvgw forget` keeps, and the TV is read only while it is on
         detail = "second path: " + ", ".join(second)
@@ -750,49 +770,47 @@ def _check(
             f"wired {paths.get('network.wired.state', '?')}, Wi-Fi {paths.get('network.wifi.state', '?')},"
             f" Wi-Fi Direct {paths.get('network.wifiDirect.state', '?')} (read {stamp})"
         )
-    elif rec is None or not rec.refused:
+    else:
         detail = f"the reading at {stamp} has no network paths" if stamp else "no TV reading yet"
-    if rec is None or not rec.refused:
-        r.checks.append(Check("tv_paths", not second, detail))
+    yield Check("tv_paths", not second, detail)
 
-    # 7b. the resolver's version: AdGuard's security fixes of 2026 start at ADGUARD_MIN, and a
-    #     resolver below it is one with a known hole on the TV segment
-    exe = os.path.join(os.path.dirname(s.adguard_yaml), "AdGuardHome")
-    m = re.search(r"\bv?(\d+)\.(\d+)\.(\d+)\b", run([exe, "--version"]))
-    if not m and mtime(exe) is None:  # (packaging) not there at all: say how to get it
+
+def _adguard(c: _Run) -> Iterator[Check]:
+    """7b. The resolver's version: AdGuard's security fixes of 2026 start at ADGUARD_MIN, and a resolver
+    below it is one with a known hole on the TV segment. 7b2. (lists) The blocklists are in force, each
+    list's sentinel answering 0.0.0.0 (pause: a WARN while a pause holds the list off); 7b3. (lists) the
+    binary changes only through `tvgw adguard upgrade`: the service runs with --no-check-update."""
+    exe = os.path.join(os.path.dirname(c.s.adguard_yaml), "AdGuardHome")
+    m = re.search(r"\bv?(\d+)\.(\d+)\.(\d+)\b", c.run([exe, "--version"]))
+    if not m and c.mtime(exe) is None:  # (packaging) not there at all: say how to get it
         detail = f"AdGuard Home is not installed ({exe} missing); {ADGUARD_INSTALL}"
-        r.checks.append(Check("adguard_version", False, detail))
+        yield Check("adguard_version", False, detail)
     elif not m:
-        r.checks.append(Check("adguard_version", False, f"could not read it from {exe} --version"))
+        yield Check("adguard_version", False, f"could not read it from {exe} --version")
     else:
         ver = tuple(int(x) for x in m.groups())
-        r.versions["adguard"] = "v" + ".".join(m.groups())
+        c.r.versions["adguard"] = found = "v" + ".".join(m.groups())
         floor = "v" + ".".join(map(str, ADGUARD_MIN))
-        detail = (
-            r.versions["adguard"]
-            if ver >= ADGUARD_MIN
-            else f"{r.versions['adguard']} is below {floor}, {ADGUARD_FLOOR_WHY};"
-            f" {ADGUARD_UPDATE.format(exe=exe)}"
-        )
-        r.checks.append(Check("adguard_version", ver >= ADGUARD_MIN, detail))
+        below = f"{found} is below {floor}, {ADGUARD_FLOOR_WHY}; {ADGUARD_UPDATE.format(exe=exe)}"
+        yield Check("adguard_version", ver >= ADGUARD_MIN, found if ver >= ADGUARD_MIN else below)
+    c.record = c.meta()
+    yield sentinel_check(c.profile, c.resolve, pause_of(c.record), c.r.t)
+    yield no_update_check(c.run, c.read)
 
-    # 7b2. (lists) the blocklists are in force: each subscribed HaGeZi list's sentinel answers 0.0.0.0.
-    #      A list AdGuard emptied (an empty 200 replaces it) or never loaded answers it with an address.
-    #      (pause) A list a pause switched off is a WARN until the pause is over, never a FAIL
-    record = meta()
-    r.checks.append(sentinel_check(profile, resolve, pause_of(record), r.t))
-    # 7b3. (lists) the binary changes only through `tvgw adguard upgrade`: the service runs with
-    #      --no-check-update (tvgw adguard service, run by install.sh)
-    r.checks.append(no_update_check(run, read))
 
-    # 7c. the DNS gate (count-only): its table carries the set and the counting rule. An empty set
-    #     with the TV on would mean the feeder sees nothing, which verify cannot tell from a TV that
-    #     is off, so the address count is the detail and the structure is the check
+def _gate(c: _Run) -> Iterator[Check]:
+    """7c. The DNS gate (count-only): its table carries the set and the counting rule. An empty set with the
+    TV on would mean the feeder sees nothing, which verify cannot tell from a TV that is off, so the address
+    count is the detail and the structure is the check. Then, each OK when not in use and a WARN at most:
+    7c2. (inpath) the gate's in-path filler (design decision 64); 7c3. (namebound) the live name count
+    (design decision 70) and (attention) the attention count (design decision 69). 7d. The capture: exactly
+    one of the two units, and in headers mode the rule that feeds it."""
+    s, run, read, now = c.s, c.run, c.read, c.r.t
     if s.dnsgate != "off":
         gate = run(["nft", "list", "table", "inet", "tvgw_gate"])
         needles = (("set resolved4", "set"), ("TV to an address DNS never returned", "counting rule"))
         missing = [what for needle, what in needles if needle not in gate]
-        n, size = set_fill(whole.set("inet", "tvgw_gate", "resolved4"))
+        n, size = set_fill(c.whole.set("inet", "tvgw_gate", "resolved4"))
         detail = "missing: " + ", ".join(missing) if missing else f"{n} addresses in the set"
         # (events) a set near its size loses addresses: deep dive 06 F2 reports a 2026 stable fix for
         # elements removed without a grace period when the set is full, unverified for the Pi's 6.18.y.
@@ -801,76 +819,80 @@ def _check(
         full = not missing and n > size * GATE_FULL
         if full:
             detail = f"{n} of {size} addresses in the set, over {GATE_FULL:.0%}: what is the TV resolving?"
-        r.checks.append(Check("dnsgate", not missing, detail, warn=full))
-    # 7c2. (inpath) the gate's in-path filler (design decision 64): OK when the settings do not ask for
-    #      it; with DNSGATE_FILL=inpath, whether it is bound and what it has held. A WARN at most
-    fill, fill_series = inpath_check(s, run, read, r.t, gate if s.dnsgate != "off" else None, whole)
-    r.checks.append(fill)
-    # 7c3. (namebound) the live name count (design decision 70): OK when NAME_BINDING=off; with count,
-    #      whether its table is loaded, its group held and its status fresh. A WARN at most
-    names, names_series = names_check(s, run, read, r.t)
-    r.checks.append(names)
-    # 7c3. (attention) the attention count (design decision 69): OK when it is not in use here; where the
-    #      live reading runs, whether its table is loaded and its holder runs. A WARN at most
-    r.checks.append(attention_check(s, run, read, r.t))
+        yield Check("dnsgate", not missing, detail, warn=full)
+    fill, c.fill_series = inpath_check(s, run, read, now, gate if s.dnsgate != "off" else None, c.whole)
+    yield fill
+    names, c.names_series = names_check(s, run, read, now)
+    yield names
+    yield attention_check(s, run, read, now)
+    yield capture_check(s, run)
 
-    # 7d. the capture: exactly one of the two units, and in headers mode the rule that feeds it
-    r.checks.append(capture_check(s, run))
 
-    # 7e. (guard) the guard table, its quiet, the co-tenants' filters and dnsmasq's capabilities
-    guard_json = whole.table("inet", "tvgw_guard")
-    r.checks.append(guard_present_check(run, read))
-    r.checks.append(guard_quiet_check(bool(ruleset.strip()), guard_json, read(RELOADS[1])))
-    r.checks.append(cotenants_check(s, run))
-    r.checks.append(dnsmasq_caps_check(run, read))
-    # 7e2. (web) the page on the home network: where it listens, its certificate and its password
-    r.checks.append(web_check(s, run, read, r.t))
-    # 7f. (events) the flow log hears the TV: the switch and the rule that choose its events, and the
-    #     logger's event socket with the count of events the kernel dropped on it (for the store)
-    events_check, drops = flowlog_check(run, read, ruleset, sockets)
-    r.checks.append(events_check)
-    # 7f1. (bounds) lookups from another address on the TV's side, as the hourly ingest counted them
-    r.checks.append(Check("tv_side_others", *held("tv_side_others", *tv_side_level(record, r.t))))
-    # 7g. (events) the VPN boundary, for the brief: the tunnel and PIA's own state; never a check
-    r.vpn = {
-        "vpn_if": s.vpn_if,
-        "device": config.vpn_interface(s, exists),
-        "pia": pia_state(run(PIA_STATE)),
-    }
-    # 7h. (depth) the gateway's blind spots: its disk, its clock, its record, its own uplink, the router's
-    #     address, other firewalls and other devices on the TV's port. Each is a WARN at most until a later
-    #     change promotes it (FAIL_AFTER, PROMOTED; design 7.2)
-    # 7g2. (reliability) a store a newer tvgw wrote: every writer refuses it, so the record has stopped
-    recorded = record  # (pause) read once above
-    r.checks.append(store_version_check(recorded))
-    r.checks.append(jobs_check(run, recorded, doh_held=bool(r.doh_hold)))  # (decision 92)
-    r.router = router_look(s, run, read, r.t)  # (decision 114) one ping to the home router
-    r.checks += depth_checks(
-        s, run, read, everything, statvfs, recorded, r.t, mtime(CONF), samples, router=r.router
-    )
-    # 7h1b. (updates) what waits to be installed and how the gateway installs it (design decision 77): apt's
-    #       own reading, taken again once a day or after its lists or dpkg's status changed. A WARN at most
-    up, r.system = updates_check(s, run, mtime, recorded, r.t, read)
-    r.update_notes = update_notes(s, recorded, r.system, mtime, read, r.t)  # (decision 120)
-    r.checks.append(up)
-    # 7h2. (reliability) the gateway's own hardware over the last 24 hours of its samples (design decision 73)
-    view = health_view or (lambda: store_health(s.db_path, r.t))
-    r.checks.append(Check("gateway_health", *held("gateway_health", *health_level(s, view()))))
-    # 7h3. (reliability) whether every refused QUIC attempt still falls back to TCP (research pass 5, B6)
-    quic = quic_view or (lambda: store_quic(s.db_path, r.t) if s.block_quic == "yes" else None)
-    r.checks.append(Check("quic_fallback", *held("quic_fallback", *quic_level(s, quic()))))
-    # 7h4. (reliability) nothing here leans on legacy iptables, which a kernel built after Linux 6.17's
-    #      CONFIG_NETFILTER_XTABLES_LEGACY may leave out: worth knowing before a kernel upgrade
-    r.checks.append(Check("iptables_legacy", *held("iptables_legacy", *iptables_legacy_level(run, read))))
-    # 7i. (probe) the gateway's path for the TV, by the test client beside the TV's port (design decision 65)
-    if probe is not None:
-        r.probe = probe()
-        r.checks.append(probe_check(r.probe))
+def _guard(c: _Run) -> Iterator[Check]:
+    """7e. (guard) The guard table, its quiet, the co-tenants' filters and dnsmasq's capabilities; 7e2. (web)
+    the page on the home network; 7f. (events) the flow log hears the TV, and its socket's drops (for the
+    store); 7f1. (bounds) lookups from another address on the TV's side, as the hourly ingest counted them;
+    7g. (events) the VPN boundary, for the brief: the tunnel and PIA's own state, never a check."""
+    s, run, read = c.s, c.run, c.read
+    c.guard_json = c.whole.table("inet", "tvgw_guard")
+    yield guard_present_check(run, read)
+    yield guard_quiet_check(bool(c.ruleset.strip()), c.guard_json, read(RELOADS[1]))
+    yield cotenants_check(s, run)
+    yield dnsmasq_caps_check(run, read)
+    yield web_check(s, run, read, c.r.t)
+    events, c.drops = flowlog_check(run, read, c.ruleset, c.sockets)
+    yield events
+    yield Check("tv_side_others", *held("tv_side_others", *tv_side_level(c.record, c.r.t)))
+    device = config.vpn_interface(s, c.exists)
+    c.r.vpn = {"vpn_if": s.vpn_if, "device": device, "pia": pia_state(run(PIA_STATE))}
 
-    # 8. counters, for the record: the inet table, the wire-level IPv6 drop and the DNS gate; and
-    #    tvgw-apply's listings either side of its last reload, so record() can store the reset itself.
-    #    The pair counts only whole: one file, or an after older than its before (caught between the
-    #    two renames), would read as a reset that never happened
+
+def _depth(c: _Run) -> Iterator[Check]:
+    """7g2. (reliability) A store a newer tvgw wrote: every writer refuses it, so the record has stopped;
+    (decision 92) the last run of each job a timer runs. 7h. (depth) The gateway's blind spots (design 7.2),
+    each a WARN at most until a later change promotes it (FAIL_AFTER, PROMOTED): its disk, clock, record and
+    uplink, the home router (decision 114: one ping), wan_gateway only in direct mode as policy_rule, other
+    firewalls and devices on the TV's port; 7h1b. (updates) what waits to be installed (design decision 77),
+    and its notes (decision 120); 7h2 to 7h4. (reliability) the gateway's hardware (design decision 73), the
+    QUIC fallback (research pass 5, B6), legacy iptables. 7i. (probe) The TV's path, by the test client beside
+    the TV's port (design decision 65)."""
+    s, r, run, read, recorded = c.s, c.r, c.run, c.read, c.record
+    yield store_version_check(recorded)
+    yield jobs_check(run, recorded, doh_held=bool(r.doh_hold))
+    r.router = router_look(s, run, read, r.t)
+    since = installed_at(recorded, c.mtime(CONF), r.t, s.db_days)
+    yield Check("disk", *held("disk", *disk_level(s.state_dir, c.statvfs)))
+    yield Check("clock_synced", *held("clock_synced", *clock_level(run)))
+    yield Check("store_backup", *held("store_backup", *backup_level(recorded, r.t, since)))
+    yield Check("ingest_fresh", *held("ingest_fresh", *ingest_level(recorded, r.t, _uptime(read), since)))
+    yield Check("uplink_ipv4", *held("uplink_ipv4", *uplink_level(run, s.wan_if, c.exists)))
+    yield Check("uplink_router", *held("uplink_router", r.router.level, r.router.detail))
+    if s.uplink == "direct":
+        yield Check("wan_gateway", *held("wan_gateway", *wan_gateway_level(s, run, read)))
+    yield Check("forward_policy", *held("forward_policy", *forward_policy_level(c.whole.doc, s.tv_if)))
+    yield Check("input_policy", *held("input_policy", *input_policy_level(c.whole.doc, s.tv_if)))
+    yield Check("tv_port_neighbours", *held("tv_port_neighbours", *neighbours_level(run, s.tv_if, s.tv_mac)))
+    recent = (c.samples or (lambda: recent_samples(s.db_path, r.t)))()
+    yield Check("uplink_quality", *held("uplink_quality", *uplink_quality_level(s, recent, r.t)))
+    up, r.system = updates_check(s, run, c.mtime, recorded, r.t, read)
+    r.update_notes = update_notes(s, recorded, r.system, c.mtime, read, r.t)
+    yield up
+    view = c.health_view or (lambda: store_health(s.db_path, r.t))
+    yield Check("gateway_health", *held("gateway_health", *health_level(s, view())))
+    quic = c.quic_view or (lambda: store_quic(s.db_path, r.t) if s.block_quic == "yes" else None)
+    yield Check("quic_fallback", *held("quic_fallback", *quic_level(s, quic())))
+    yield Check("iptables_legacy", *held("iptables_legacy", *iptables_legacy_level(run, read)))
+    if c.probe is not None:
+        r.probe = c.probe()
+        yield probe_check(r.probe)
+
+
+def _counters(c: _Run) -> None:
+    """8. Counters, for the record: the inet table, the wire-level IPv6 drop and the DNS gate; and
+    tvgw-apply's listings either side of its last reload, so record() can store the reset itself. The pair
+    counts only whole: one file, or an after older than its before (caught between the two renames), would
+    read as a reset that never happened."""
+    s, r, run = c.s, c.r, c.run
     tables = [("inet", "tvgw"), ("netdev", "tvgw_l2"), ("inet", "tvgw_gate")]
     if s.capture_mode == "headers":  # (capture) the table exists only then
         tables.append(("inet", "tvgw_capture"))
@@ -879,25 +901,24 @@ def _check(
     if attention.wanted(s):  # (attention) the table exists only where the live reading runs
         tables.append(("inet", attention.TABLE))
     tables.append(("inet", "tvgw_guard"))  # (guard)
-    known = {("netdev", "tvgw_l2"): l2, ("inet", "tvgw_guard"): guard_json}
+    known = {("netdev", "tvgw_l2"): c.l2, ("inet", "tvgw_guard"): c.guard_json}
     for table in tables:
         listing = known[table] if table in known else run(["nft", "-j", "list", "table", *table])
         r.counters += counters_from_table(listing)
-    if drops is not None:  # (events) a series of its own, read as the counters are (flowlog.DROPS_RULE)
-        r.counters.append((flowlog.DROPS_RULE, drops, 0))
+    if c.drops is not None:  # (events) a series of its own, read as the counters are (flowlog.DROPS_RULE)
+        r.counters.append((flowlog.DROPS_RULE, c.drops, 0))
     # 8b. (ntp) the clock servers' count, from one listing of its table: the rule's total and a series
     #     per address in its set, each from the element's own counter, which a re-apply keeps
     ntp = run(["nft", "-j", "list", "table", *NTP_TABLE])
     r.counters += counters_from_table(ntp) + ntp_counters(ntp)
-    r.counters += fill_series  # (inpath) the filler's own counts, when it is bound and its status fresh
-    r.counters += names_series  # (namebound) the live count's own counts, likewise
-    pair = [(mtime(path), read(path)) for path in RELOADS]
+    r.counters += c.fill_series  # (inpath) the filler's own counts, when it is bound and its status fresh
+    r.counters += c.names_series  # (namebound) the live count's own counts, likewise
+    pair = [(c.mtime(path), c.read(path)) for path in RELOADS]
     (t0, before), (t1, after) = pair
     if t0 is not None and t1 is not None and t1 > t0 and before.strip() and after.strip():
         r.reloads = [
-            (t, [c for line in text.splitlines() for c in counters_from_table(line)]) for t, text in pair
+            (t, [x for line in text.splitlines() for x in counters_from_table(line)]) for t, text in pair
         ]
-    return r
 
 
 def _when(t: object) -> str:
@@ -2404,48 +2425,6 @@ def installed_at(
     if first is None:
         return conf_t
     return first if now - first < keep_days * 86400 - PRUNE_LAG else None
-
-
-def depth_checks(
-    s: Settings,
-    run: Runner,
-    read: Callable[[str], str],
-    ruleset_doc,
-    statvfs: Callable[[str], os.statvfs_result],
-    meta: dict[str, str] | None,
-    now: float,
-    conf_t: float | None = None,
-    samples: Callable[[], list[ledger.Sample] | None] | None = None,
-    router: Router | None = None,
-) -> list[Check]:
-    """The checks of design 7.2, in their run order; wan_gateway only in direct mode, as policy_rule.
-    `conf_t` is the settings file's mtime, for installed_at(). (uplink quality) `samples` gives the
-    store's recent gateway samples; left out, recent_samples() reads them. (decision 114) `router` is what
-    this run found of the home router; left out, router_look() asks it."""
-
-    def exists(dev: str) -> bool:
-        return read(f"/proc/sys/net/ipv4/conf/{dev}/forwarding") != ""
-
-    since = installed_at(meta, conf_t, now, s.db_days)
-    out = [
-        Check("disk", *held("disk", *disk_level(s.state_dir, statvfs))),
-        Check("clock_synced", *held("clock_synced", *clock_level(run))),
-        Check("store_backup", *held("store_backup", *backup_level(meta, now, since))),
-        Check("ingest_fresh", *held("ingest_fresh", *ingest_level(meta, now, _uptime(read), since))),
-        Check("uplink_ipv4", *held("uplink_ipv4", *uplink_level(run, s.wan_if, exists))),
-    ]
-    router = router or router_look(s, run, read, now)
-    out.append(Check("uplink_router", *held("uplink_router", router.level, router.detail)))  # (decision 114)
-    if s.uplink == "direct":
-        out.append(Check("wan_gateway", *held("wan_gateway", *wan_gateway_level(s, run, read))))
-    out += [
-        Check("forward_policy", *held("forward_policy", *forward_policy_level(ruleset_doc, s.tv_if))),
-        Check("input_policy", *held("input_policy", *input_policy_level(ruleset_doc, s.tv_if))),
-        Check("tv_port_neighbours", *held("tv_port_neighbours", *neighbours_level(run, s.tv_if, s.tv_mac))),
-    ]
-    recent = (samples or (lambda: recent_samples(s.db_path, now)))()
-    out.append(Check("uplink_quality", *held("uplink_quality", *uplink_quality_level(s, recent, now))))
-    return out
 
 
 # ---- (reliability) the store's version and the gateway's own health (design decision 73) ----------------
