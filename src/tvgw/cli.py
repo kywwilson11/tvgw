@@ -3253,7 +3253,7 @@ def _add_receipt_parser(sub) -> None:
     rc.add_argument(
         "--since",
         help="every session that started since: 2h, 1d, 7d or an ISO time (default: the newest session;"
-        " 14d with --replay, 28d with --evaluate)",
+        " 14d with --replay or --offscreen, 28d with --evaluate)",
     )
     rc.add_argument("--last", action="store_true", help="the newest evening only (the default)")
     view = rc.add_mutually_exclusive_group()
@@ -3264,6 +3264,12 @@ def _add_receipt_parser(sub) -> None:
         "--replay",
         action="store_true",
         help="what a rule keyed to the app in front would have refused; a report, nothing enforces",
+    )
+    view.add_argument(
+        "--offscreen",
+        action="store_true",
+        help="connections to names seen with only one app, by where that app was when each started; a"
+        " report, nothing enforces",
     )
     view.add_argument(
         "--why", metavar="NAME", help="why a name counts as an app's company, the TV's own or new"
@@ -3351,6 +3357,10 @@ def cmd_receipt(a, s, prof) -> int:
         since = a.since if a.since is not None else now - receipt.REPLAY_DAYS * 86400
         result = receipt.replay(receipt.gather(conn, prof, s.gw_ip, since, now, events, known_until, now))
         return show(result, receipt.render_replay(result))
+    if a.offscreen:  # (off screen) design decision 117
+        since = a.since if a.since is not None else now - receipt.OFFSCREEN_DAYS * 86400
+        result = receipt.offscreen(receipt.gather(conn, prof, s.gw_ip, since, now, events, known_until, now))
+        return show(result, receipt.render_offscreen(result))
     if a.picture or a.why:
         rec = receipt.gather(conn, prof, s.gw_ip, now - 3600, now, events, known_until, now)
         if a.why:

@@ -96,6 +96,53 @@ The service connects to the TV only while the TV is on, at most 6 times an hour,
 
 That finer record says to the second what was in front. The gateway keeps it for 14 days, and its copies kept for recovery hold it up to 7 days longer. [Your household's privacy](privacy.md) says how to delete it sooner.
 
+## Count what the TV reached for an app that was not in front
+
+Some names are only ever seen with one app. This screen counts how often the TV reached such a name while that app was not in front. It shows what a rule that keeps an app quiet off screen would have met. Nothing is refused.
+
+On the gateway:
+
+```sh
+sudo tvgw receipt --offscreen
+```
+
+```text
+com.example.player: 46 connections to names seen only with it, while it was not in front (about 3.3
+    a day)
+  starting: 12 connections, 310.4 KB down, 41.2 KB up, on 9 days (player.example 12)
+  leaving: 9 connections, 120.6 KB down, 18.0 KB up, on 7 days (player.example 7, playerlog.example
+      2)
+  the home screen: 15 connections, 88.1 KB down, 30.5 KB up, on 11 days (playerlog.example 15)
+  screen saver: 4 connections, 20.0 KB down, 6.0 KB up, on 2 days (playerlog.example 4)
+  the TV off: 6 connections, 12.0 KB down, 9.9 KB up, on 6 days (playerlog.example 6)
+  on screen, for scale: 1180 connections, 2.1 GB
+
+com.example.news: 7 connections to names seen only with it, while it was not in front (about 0.5 a
+    day)
+  another app: 7 connections, 48.8 KB down, 8.8 KB up, on 5 days (news.example 7)
+  on screen, for scale: 240 connections, 171.7 MB
+
+Left out: 3 connections to 2 names seen with only one app on fewer than 2 days, too few days to call
+    a name an app's own.
+
+In these 14 days, names seen with only one app were reached 53 times while that app was not in
+    front: about 3.8 a day, 714.3 KB in all. 12 of them came in the half minute before the TV
+    reported the app in front. Those are app starts: a rule that waited for the TV's report would
+    have refused them. 9 came within two minutes after an app left the front, when an app may still
+    be saving where you stopped. The largest single connection off screen carried 60.0 KB. Nothing
+    was refused. This is a count for a decision that is yours.
+```
+
+- **Each block** is one app whose own names were reached while it was not in front, the most first.
+- **starting** is the half minute before the TV reported the app in front. An app opens connections as it starts.
+- **leaving** is the two minutes after the app left the front.
+- **another app**, **an input or live TV**, **the home screen**, **screen saver** and **the TV off** say what was in front instead.
+- **not known** means nothing says what was in front then.
+- **on screen, for scale** counts the same names while the app was in front.
+- **Left out** counts names seen with one app on too few days to call them its own.
+
+The TV's own names, advertising and measurement, and names that two apps share are never one app's own. An app's own names are learned from the weeks before the days counted. `--since 7d` counts another span. The screen needs exact times from the TV: with the hourly check alone, it says so in one line.
+
 ## Ask about one name
 
 On the gateway:
