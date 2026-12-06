@@ -29,9 +29,9 @@ BASE=${TVGW_BASE:-https://github.com/kywwilson11/tvgw/releases/download/v$TVGW_R
 BASE=${BASE%/}
 # AdGuard Home's own release, the one tvgw pins (aghinstall.PIN: its version and each tarball's SHA-256,
 # which tests/unit/test_packaging.py keeps equal here), never its unpinned install script
-AGH_PIN=0.107.80
-AGH_SHA256_ARM64=d5e17d0d724418ddef8b7723ed8ade7eef4e621ec5b0e43a341859cca71a3d8f
-AGH_SHA256_AMD64=28593bc761d71469abdbc6f39ca42cbed763ec92b63082c729177b037ed51d18
+AGH_PIN=1.0.1
+AGH_SHA256_ARM64=65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e
+AGH_SHA256_AMD64=5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4
 POLICY=$ROOT/usr/sbin/policy-rc.d
 POLICY_MARK='# tvgw installer: no service starts while apt runs; removed when the installer ends'
 FRESH=$ROOT/run/tvgw/fresh-deps

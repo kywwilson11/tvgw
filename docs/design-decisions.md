@@ -2176,6 +2176,43 @@ That is a large change to what the TV is told, and the TV keeps what it is told.
 - Three objects of the gate's table now stand through every apply that removes no hook, where the drain made them again at each: the chains `answers` and `clock` and the set `inpath_live`. A later version that changes their hook, priority or type must take them away first, as the NTP count and the attention tables check their sets; otherwise its in-path load fails and warns at every apply, and the TV's answers pass unheld, as with no filler.
 - Not built: emptying and filling again in place a set whose address list changed (`flush set` and `add element` in one transaction), whose outcome rests on how nft merges intervals against the elements it read before the flush, unchecked here on every nftables release a gateway may run; the remake keeps that apply as it was. A check of the gate's own sets' properties before its load, which the NTP count's and the attention's tables have: a set of other properties makes its `add` fail and the gate load warn, as before. Checking, on the gateway, the ruleset an apply leaves against a fresh load of it (`fwcheck` in report mode) is a later package's.
 
+## 121. AdGuard Home's pin moves to v1.0.1, and a gateway on v0.107.80 moves when its owner runs the upgrade
+
+*2026-12-05. Batch E12, package AG. The owner agreed to the major version on 2026-12-05.*
+
+**Context.** tvgw pinned AdGuard Home v0.107.80 ([decision 52](#52-setup-fetches-adguard-homes-own-release-pinned-and-hash-checked-and-seeds-it-without-the-wizard), its note of 2026-11-05). AdGuard published v1.0.0 on 2026-11-19, with Go 1.27.4 for the Go vulnerabilities that release fixed, a new web interface, and a new rule for its versions: a minor release may now break compatibility. v1.0.1 followed on 2026-12-02 with fixes, among them a panic of the query log's page on an invalid `limit` or `offset`. No v0.107.x came after v0.107.80 ([AdGuard Home's releases](https://github.com/AdguardTeam/AdGuardHome/releases), read 2026-12-05). The night's updates install only a newer patch release of the major and minor version that runs ([decision 77](#77-the-gateway-installs-its-own-security-updates-in-the-quiet-window-checks-each-install-and-rolls-back-what-it-can), item 4), so no gateway could reach 1.0 while the pin stayed where it was.
+
+**Decision.**
+
+- **The pin is v1.0.1.** `aghinstall.PIN` names it with the two SHA-256 lines of its own `checksums.txt`, for which GitHub's API reports the same `sha256:` digests (both read 2026-12-05). The hint of the preinst and `install.sh`, the one-line installer, `packaging/install-check.sh` and the install guide name it, and CI's namespace and container tiers fetch it through the pin.
+- **What 1.0 changed, against what tvgw uses.** From the release notes of v1.0.0 and v1.0.1 and the `CHANGELOG.md` the release archive carries:
+
+| What tvgw uses | What changed by v1.0.1 | For tvgw |
+|---|---|---|
+| `AdGuardHome.yaml` and its `schema_version` | Nothing: "v1.0 keeps the same configuration schema as v0.107.x", 34. New installs default to other upstream and bootstrap servers; existing files are not migrated | None: the plan owns `upstream_dns` and `bootstrap_dns`, and `SCHEMA_CEILING` stays 34 |
+| `GET /control/filtering/check_host` (`tvgw check`, the pause's report) | `filter_id` and `rule` removed from its answer | None: `namecheck.first_rule()` reads `rules`, which both versions send |
+| `GET /control/querylog` (`tvgw refused`) | `filterId` and `rule` removed from its entries, and its `response_status` parameter | None: `adguard.parse_api_entry()` reads `rules`, and `aghinstall.querylog()` sends `limit`, `search` and `older_than` |
+| The query log's file (the ingest, `tvgw refused`, `nametap.seed`) | Nothing named | None |
+| The first-run API and `/control/login` | Fixes to the new web interface's wizard only | None |
+| The command line and the service unit | `--host`, `--port`, `--no-mem-optimization` and `--no-etc-hosts` removed | None: tvgw passes `--web-addr`, `--no-check-update`, `-w`, `-c`, `-s install`, `--check-config` and `--version`, and its drop-in adds only `--no-check-update` |
+| The blocked answer (`blocking_mode` `default`, `blocked_response_ttl`) | Nothing named | None |
+| The release archive | The same members: `AdGuardHome/AdGuardHome` beside its license, changelog, readme and signature, all plain files | None: `aghinstall.extract()` takes it |
+| Twelve deprecated endpoints, `safesearch_enabled` in the client API, an empty `upstream_mode` | Removed | None: tvgw uses none of them |
+
+- **One plan for both versions.** `plan()` and `desired()` read no version: they render the same YAML whichever AdGuard Home runs, and v0.107.80 and v1.0.1 write the same schema, so a gateway that stays on v0.107.80 keeps the plan it has. A unit test holds the two schemas equal to the ceiling.
+- **The floor stays v0.107.79** (`verify.ADGUARD_MIN`): nothing in the notes says v0.107.x can no longer run, and a floor at the pin would fail `adguard_version` on every gateway the day the pin moves.
+- **The way to 1.0 is the owner's command.** `sudo tvgw adguard upgrade --fetch` downloads the pin, checks its hash, runs its `--check-config` on a copy of the live YAML, goes through the restart guard, swaps the binary with copies of the old binary and YAML beside it, and puts both back when the resolver does not answer or `tvgw verify` fails a check that passed before. The night's AdGuard step is unchanged: on v0.107.80 it leaves v1.0.1 to the owner, and on v1.0 it installs v1.0.x and leaves v1.1 to the owner.
+
+**Measured.** The unit tier: the pin's version and two hashes are written a second time in `tests/unit/test_aghinstall.py`, and the packaging tests hold every hint and script to them; `tvgw adguard upgrade --fetch` on a gateway that reports v0.107.80 downloads the pin and prints `binary: v0.107.80 -> v1.0.1`; `adguardcfg.upgrade` from v0.107.80 to v1.0.1 swaps the binary, puts it back when the resolver does not answer or a check newly fails, and the copy it leaves takes it back to v0.107.80 through the same command; the night's AdGuard step installs v0.107.81 on v0.107.80 and v1.0.2 on v1.0.1, and holds v0.108.0 and v1.0.1 on v0.107.80 and v1.1.0 on v1.0.1, downloading nothing; `tvgw updates` on v0.107.80 says the running one is older and names the command.
+
+**Consequences.**
+
+- A gateway on v0.107.80 is not touched when this version is installed: the plan is the same, so `tvgw adguard apply` finds nothing to change and does not restart AdGuard Home, and `adguard_version` stays `OK v0.107.80`. `tvgw updates` says `AdGuard Home: v0.107.80 running; this tvgw was tested with v1.0.1, so the running one is older. Run: sudo tvgw adguard upgrade --fetch` until its owner runs it.
+- The upgrade restarts AdGuard Home once and empties its cache, so it is for a time nobody depends on the TV. Its way back is the copy it leaves, `sudo tvgw adguard upgrade /opt/AdGuardHome/AdGuardHome.bak-<stamp>-<pid>`, which works because both versions write schema 34.
+- AdGuard's 1.x line may break compatibility in a minor release. The night's updates never install one, and a later pin is read against its notes as this one was.
+- Not checked: whether 1.0's fix of "reading partially received TCP prefix" moves the in-path filler's `unparsed_tcp` count, which only the TV's traffic shows; and its answer to `_dns.resolver.arpa`, test T8 of [decision 73](#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box), now that 1.0 carries the fix of an invalid SVCB record from DDR: no test asks it. Both are for the reference gateway once it runs v1.0.1.
+- Not built: a second binary in CI's namespace tier, which would run its resolver tests against v0.107.80 as well. The plan is the one main's CI ran against v0.107.80.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

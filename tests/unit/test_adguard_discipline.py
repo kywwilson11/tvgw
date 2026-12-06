@@ -550,7 +550,8 @@ def run_upgrade(site, **kw):
         check=lambda candidate, bin_: (True, ""),
         verify=lambda: set(),
         guard=lambda: None,
-        version=lambda path: (0, 107, 80) if "new" in path else (0, 107, 79),
+        # (decision 121) the move the pin asks of a gateway: from v0.107.80 to v1.0.1, a major version
+        version=lambda path: (1, 0, 1) if "new" in path else (0, 107, 80),
         now=1793020000,
     )
     defaults.update(kw)
@@ -567,17 +568,18 @@ def test_upgrade_checks_then_swaps_with_backups(site):
     assert calls == [("stop", "AdGuardHome"), ("start", "AdGuardHome")]
     ((candidate, bin_),) = checked
     assert bin_ == str(new) and candidate != str(yml) and not os.path.exists(candidate)  # a copy, gone
-    assert done[0] == "binary: v0.107.79 -> v0.107.80"
+    assert done[0] == "binary: v0.107.80 -> v1.0.1"
     (bak,) = exe.parent.glob("AdGuardHome.bak-*")
     assert "old" in bak.read_text(encoding="utf-8") and list(exe.parent.glob("AdGuardHome.yaml.bak-*"))
 
 
 def test_the_copy_an_upgrade_leaves_takes_it_back_through_the_same_upgrade(site):
     """(pass 4) The rollback docs/how-it-works/adguard.md gives for an upgrade: hand the `.bak` binary it
-    left to `tvgw adguard upgrade`. The older binary is at the floor, so the same checks and the same
-    swap put it back, and that run leaves a copy of the newer one."""
+    left to `tvgw adguard upgrade`. The older binary is at or above the floor, so the same checks and the
+    same swap put it back, and that run leaves a copy of the newer one. (decision 121) From v1.0.1 back to
+    v0.107.80 too, which write the same schema."""
     exe, yml, _new = site
-    versions = {"old": (0, 107, 79), "new": (0, 107, 80)}
+    versions = {"old": (0, 107, 80), "new": (1, 0, 1)}
 
     def version(path: str):  # what the binary at `path` reports, by the word fake_bin wrote into it
         return next(
@@ -585,10 +587,10 @@ def test_the_copy_an_upgrade_leaves_takes_it_back_through_the_same_upgrade(site)
         )
 
     done, _ = run_upgrade(site, version=version)
-    assert done[0] == "binary: v0.107.79 -> v0.107.80"
+    assert done[0] == "binary: v0.107.80 -> v1.0.1"
     (bak,) = exe.parent.glob("AdGuardHome.bak-*")
     back, calls = run_upgrade((exe, yml, bak), version=version, now=1793020600)
-    assert back[0] == "binary: v0.107.80 -> v0.107.79"
+    assert back[0] == "binary: v1.0.1 -> v0.107.80"
     assert calls == [("stop", "AdGuardHome"), ("start", "AdGuardHome")]
     assert "# old" in exe.read_text(encoding="utf-8") and os.access(exe, os.X_OK)
     newer = [b for b in exe.parent.glob("AdGuardHome.bak-*") if "# new" in b.read_text(encoding="utf-8")]
