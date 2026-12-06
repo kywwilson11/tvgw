@@ -16,6 +16,7 @@ This folder holds a copy of the gateway built from Linux network namespaces: a n
 | `test_virtual_inplace.py` | The tables changed in place on a kernel. |
 | `test_virtual_names.py` | The live name count on a kernel. |
 | `test_virtual_attention.py` | The attention count on a kernel: the real holder in the gateway namespace and a word written as the live reading writes it. |
+| `test_virtual_path.py` | The path of a connection already open, on a kernel: one UDP connection through the gateway with the attention count loaded, counted once however many packets follow its first, and the time a packet takes each way and the round trip, written to `path/bench.txt` and not judged. |
 | `test_virtual_discover.py` | Design decision 62's acceptance on a kernel: a TV that answers only Roku's LAN-API port is found by discovery's own probes and is never given the LG profile. |
 | `test_virtual_gateway.py` | The virtual gateway at work: tvgw-apply runs in the `gw` namespace and the TV's probes go through it. |
 | `test_virtual_probe.py` | `tvgw probe` and a confirmed apply on a kernel. |
@@ -123,6 +124,7 @@ Use `debian:trixie` in place of `ubuntu:24.04` for the nftables release the refe
 | `scenarios/<name>/` | `apply.log`, the files the apply wrote under `/run/tvgw` (`ruleset.applied`, `settings.applied`, the counter listings) and `ruleset.nft`, the gateway namespace's whole ruleset after the apply. |
 | `services/<namespace>.log` | Each stand-in service's stderr. |
 | `adguard/` | (lists) The YAML the plan wrote (`AdGuardHome.planned.yaml`), the binary's `--check-config` output and the YAML as AdGuard left it (`AdGuardHome.after.yaml`); AdGuard's own log is `services/adguard.log`. |
+| `path/bench.txt` | What `test_virtual_path.py` measured: nanoseconds a packet of an open connection takes going up and coming down (the sender's time for its loop of sends, which between namespaces holds the whole path), how many were delivered, and the round trip, the best of three rounds and each round. Two runs compare only on one machine. |
 | `matrix.observed.txt` | The matrix as the run saw it, with every probe's moved counters, and `# expected ...` on a row that failed. |
 
 ## Cleaning up
@@ -148,5 +150,6 @@ A killed run can also leave the empty mount points it created; `sudo rmdir /etc/
 | `test_virtual_rulesets.py`, `test_virtual_gate.py`, `test_virtual_ntp.py`, `test_virtual_clock.py`, `test_virtual_gateway.py`, `test_virtual_discover.py`, `test_virtual_uplink.py`, `test_virtual_tvport.py`, `test_virtual_inpath.py`, `test_virtual_names.py`, `test_virtual_inplace.py` | The eleven test files above. |
 | `test_virtual_drills.py` | The drills above; the pure parts it uses are unit-tested in `tests/unit/test_drills.py`. |
 | `test_virtual_probe.py`, `tlspeer.py` | The probe's test file above, and its TLS stand-in, run with `python -I` inside the internet namespace. |
+| `test_virtual_path.py`, `pathbench.py` | The path's test file above, and the two ends of its connection, run with `python -I` inside the internet and TV namespaces. |
 | `test_virtual_adguard_seed.py`, `test_virtual_adguard_listen.py` | The first run and the listen test above. |
 | `test_virtual_adguard.py`, `dnsprobe.py` | The resolver test above, and its standard-library DNS client, run with `python -I` inside the TV namespace; its pure parts are unit-tested in `tests/unit/test_virtual_dnsprobe.py`. |

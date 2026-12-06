@@ -6,6 +6,13 @@
 
 ### Status
 
+### The attention count costs a packet of an open connection one rule, not four (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. Where the live reading runs, the attention table looked every packet of a connection already open up in three sets to learn that none of its rules was for it: each rule asks for a connection's first packet.
+- **Now.** The table's first rule lets such a packet out of its chain: 295 ns a packet became 51 on the reference gateway. What is counted, sampled and refused is unchanged.
+- **What you must do.** Nothing.
+- For developers: `tests/unit/test_fwcheck.py` pins how many rules a packet of an open connection crosses, and `tests/virtual/test_virtual_path.py` times the path on a kernel (`path/bench.txt`).
+
 ### Two system calls fewer for every held DNS answer (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. The in-path filler and the attention holder asked the kernel to acknowledge every message of an nf_tables transaction and read on after the answer that settled it, and the watchdog ping opened a socket each time.

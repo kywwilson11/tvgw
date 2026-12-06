@@ -3,6 +3,8 @@ walk on rules small enough to check by eye; then `tvgw-apply`'s own rules, rende
 for a spread of settings, against every promise of `tvgw.fwpolicy`, against each row the namespace tier
 proves on a kernel (tests/virtual/matrix.txt), and against themselves with one rule taken out."""
 
+import copy
+import dataclasses
 import functools
 import re
 import shutil
@@ -714,3 +716,120 @@ def test_a_rule_taken_out_breaks_a_promise(chain):
             if any(unkept(site, rules.without(rule), known)[0] for known in met):
                 noticed.add(rule.text)
     assert sorted(deciding - noticed) == sorted(text for text in UNNOTICED if text in deciding)
+
+
+# ---- what a packet of an open connection crosses, and the attention table's first rule ----------------------
+# The firewall's work for the TV's payload is the rules a packet of a connection already open crosses, in
+# every base chain on its way, and the named sets it is looked up in. The model counts them here, on the
+# rules the apply renders; tests/virtual/test_virtual_path.py times the same path on a kernel.
+ATTN = (("inet", "tvgw_attn"), "forward")
+EARLY_EXIT = "ct state established,related accept"
+COUNTS_ON = {**QUIET, "DNSGATE_FILL": "inpath", "NAME_BINDING": "count", "LIVE_READING": "on"}
+COUNTS_ON |= {"BLOCK_QUIC": "yes", "ADTECH_PORT_WALL": "yes", "TV_PROBE": "on"}
+REFUSING = test_apply.APPLY.replace(
+    "\nATTENTION_REFUSE_SUPPORTED=no\n", "\nATTENTION_REFUSE_SUPPORTED=yes\n", 1
+)
+
+
+def crossed(rules: Ruleset, packet: dict, monkeypatch) -> tuple[dict[str, int], int]:
+    """(the rules one packet crosses, by `table chain`; its lookups in a named set). A rule is crossed
+    when its first clause is read, whether or not the rule then matches."""
+    by_chain: dict[str, int] = {}
+    lookups = [0]
+
+    class Counted(fwcheck.Walk):
+        def member(self, name, asked, address, wanted):
+            lookups[0] += name in self.static  # a set a daemon fills is counted where it is asked, below
+            return super().member(name, asked, address, wanted)
+
+        def open(self, question, wanted=True):
+            lookups[0] += question[0] == "in"
+            return super().open(question, wanted)
+
+    def entered(name: str):
+        return lambda walk: by_chain.update({name: by_chain.get(name, 0) + 1}) is None
+
+    counting = copy.copy(rules)
+    counting.chains = {
+        (table, name): dataclasses.replace(
+            chain,
+            rules=[
+                dataclasses.replace(r, steps=(entered(f"{table[1]} {name}"), *r.steps)) for r in chain.rules
+            ],
+        )
+        for (table, name), chain in rules.chains.items()
+    }
+    counting._bases = {}
+    with monkeypatch.context() as patched:
+        patched.setattr(fwcheck, "Walk", Counted)
+        assert counting.walk(packet).verdict == ACCEPT
+    return by_chain, lookups[0]
+
+
+def open_connection(site) -> tuple[dict, dict]:
+    """A packet of a TCP connection the TV opened to the web and that is open now: one going up, one
+    coming down."""
+    up = {"family": 4, "iif": site.tv_if, "oif": site.uplink_if, "saddr": site.pinned, "daddr": ip(vnet.WEB)}
+    up |= {"ct": "established", "proto": "tcp", "sport": 40000, "dport": 443, "echo": False, "length": 60}
+    down = {**up, "iif": up["oif"], "oif": up["iif"], "saddr": up["daddr"], "daddr": up["saddr"]}
+    return up, {**down, "sport": 443, "dport": 40000}
+
+
+# settings: (rules crossed going up, coming down; named-set lookups going up, coming down). The stubs'
+# machine has no conntrack-event key, so `ct_events` holds no rule here: a gateway crosses one more each way
+PATH_LENGTH = {
+    "the matrix's direct": (SCENARIOS["direct"].settings, (15, 14, 0, 0)),
+    "every count and the probe on": (COUNTS_ON, (23, 22, 0, 0)),
+}
+
+
+@pytest.mark.parametrize("name", PATH_LENGTH)
+def test_a_packet_of_an_open_connection_crosses_this_many_rules_and_no_named_set(name, monkeypatch):
+    """A change that lengthens the payload's path arrives as a reviewed change to these numbers."""
+    settings, expected = PATH_LENGTH[name]
+    rules, site = gateway(*sorted(settings.items()))
+    up, down = (crossed(rules, packet, monkeypatch) for packet in open_connection(site))
+    assert (sum(up[0].values()), sum(down[0].values()), up[1], down[1]) == expected, (up, down)
+
+
+def test_without_its_first_rule_the_attention_table_costs_an_open_connection_three_rules_and_three_lookups(
+    monkeypatch,
+):
+    rules, site = gateway(*sorted(COUNTS_ON.items()))
+    first = rules.chains[ATTN].rules[0]
+    assert first.text == EARLY_EXIT
+    for packet, lookups in zip(open_connection(site), (3, 0), strict=True):  # one per state's rule, going up
+        with_it, without = (crossed(r, packet, monkeypatch) for r in (rules, rules.without(first)))
+        assert (with_it[0].pop("tvgw_attn forward"), without[0].pop("tvgw_attn forward")) == (1, 4)
+        assert without[1] - with_it[1] == lookups and with_it[0] == without[0]
+
+
+@pytest.mark.parametrize("wall", ["count", "refuse"])
+def test_the_attention_tables_first_rule_changes_no_packets_end_count_or_sample(wall, monkeypatch):
+    """The first rule of `inet tvgw_attn forward` accepts a packet of a connection already open. Every
+    class of packets that the rules with it or without it can tell apart, on every port, is walked both
+    ways: the same end by the same rule, the same counters and samples, sure and possible, and the same
+    rules met in every other chain. Which accept ended this chain is not compared: nothing counts there.
+    With the copy of the script that supports ATTENTION_WALL=refuse too, where the rules after it refuse."""
+    monkeypatch.setattr(test_apply, "APPLY", REFUSING)
+    rules, _site = gateway(*sorted({**COUNTS_ON, "CAPTURE_MODE": "headers", "ATTENTION_WALL": wall}.items()))
+    chain = rules.chains[ATTN].rules
+    assert chain[0].text == EARLY_EXIT and [r.text for r in chain].count(EARLY_EXIT) == 1
+    assert sum(r.verdict is not None and r.verdict[0] == REJECT for r in chain) == (
+        2 if wall == "refuse" else 0
+    )
+    bare = rules.without(chain[0])
+    assert len(bare.chains[ATTN].rules) == len(chain) - 1
+    seen = lambda o: (o.verdict, o.by, o.hook, o.ticked, o.logged, o.possible, o.daddr, o.dport)  # noqa: E731
+    elsewhere = lambda o: [r for r in o.met if all(r is not mine for mine in chain)]  # noqa: E731
+    states, refused, counted, differ = set(), 0, 0, []
+    found = fwcheck.merged(bare.constants(), rules.constants())
+    for known, (a, b) in fwcheck.explore([bare.walk, rules.walk], found):
+        states.add(known.get("ct"))
+        refused += any(a.by is mine for mine in chain)
+        counted += any(c.startswith("attention: ") for c in a.ticked | a.possible)
+        if seen(a) != seen(b) or elsewhere(a) != elsewhere(b):
+            differ.append(f"{shown(known)}: {a.verdict} at {a.hook}; with the rule, {b.verdict} at {b.hook}")
+    assert differ[:10] == []
+    # the comparison spoke of what it is about: every state, the classes the table counts, those it refuses
+    assert states >= set(fwcheck.STATES) and counted and bool(refused) == (wall == "refuse")

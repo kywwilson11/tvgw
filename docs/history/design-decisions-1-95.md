@@ -1175,6 +1175,8 @@ The first build measured each destination-hour by the brief's gross payload boun
 | Whether a wall refuses in the screen-saver and input states | `ATTENTION_WALL=refuse`, refused on a live gateway while `ATTENTION_REFUSE_SUPPORTED=no` in the script | counts |
 | Whether certificate checks and shared delivery networks count among the essentials | no setting: a change of code, after the two weeks | not essentials |
 
+*Changed 2026-12-06 (pass 7): the chain's first rule is `ct state established,related accept`. Every rule there that counts or refuses asks for a connection's first packet, so a packet of a connection already open was looked up in three sets to be told that none was for it; it now leaves the chain at its first rule. What is counted, sampled and refused is unchanged: `tests/unit/test_fwcheck.py` walks every class of packets with the rule and without it.*
+
 ## 70. Each TLS connection is checked against the names the filter answered with its address: a report from the store, a live count from copies, and nothing refused
 
 *2026-11-08, from research pass 5 (its external note's B1 and section E, its internal note's 3.2 and 4.1 to 4.6; build package C). Built count-only: the report reads the store and changes nothing; the live count runs only once the owner sets `NAME_BINDING=count`. The store's schema for it is 15.*

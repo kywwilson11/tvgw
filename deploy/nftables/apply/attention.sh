@@ -39,11 +39,13 @@ ATTENTION_REFUSE_SUPPORTED=no
 # address outside platform4, once per connection (conn4 holds each one's tuple for two minutes, as the
 # gate's seen4 does), and keeps the connection in that state's sample set for 3 hours, where the hourly
 # ingest copies it into the store; a full sample set loses samples, never the count. The clock's port 123
-# and LG's firmware fallback are essentials by port. The first rule accepts the firmware fallback, which
-# only ends this chain: no table's accept skips another table's chains. Nothing else here has a verdict but
-# the chain's policy, accept, unless refuse is supported, when a rule after each count refuses the same
-# connections in the screen-saver and input states, never in live TV (LG Channels plays there), with no
-# counter of its own and no tuple test: the count before it counts each connection once, and a
+# and LG's firmware fallback are essentials by port. The first rule accepts a packet of a connection
+# already open: every rule after it that counts or refuses asks for a connection's first packet, so none
+# could match such a packet, and it is spared their set lookups. The second accepts the firmware fallback.
+# An accept only ends this chain: no table's accept skips another table's chains. Nothing else here has a
+# verdict but the chain's policy, accept, unless refuse is supported, when a rule after each count refuses
+# the same connections in the screen-saver and input states, never in live TV (LG Channels plays there),
+# with no counter of its own and no tuple test: the count before it counts each connection once, and a
 # retransmission is refused again. app4 has no rule yet: the rule by app is design decision 67's road.
 # Written with `add` statements, as the gate is, so an apply keeps the essentials, the samples and the
 # entries; only the chain is flushed and its rules written again. The kernel never changes an existing
@@ -75,6 +77,7 @@ add set inet tvgw_attn input_seen4 { type ipv4_addr . inet_proto . inet_service 
 add set inet tvgw_attn livetv_seen4 { type ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 3h; size 4096; }
 add chain inet tvgw_attn forward { type filter hook forward priority filter + 15; policy accept; }
 flush chain inet tvgw_attn forward
+add rule inet tvgw_attn forward ct state established,related accept
 add rule inet tvgw_attn forward iifname "$TV_IF" ip daddr $LG_UPDATE_IP tcp dport 8080 accept
 add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @idle4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @idle_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, screen saver on"
 EOF

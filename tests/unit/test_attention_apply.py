@@ -90,12 +90,15 @@ def test_the_count_keeps_its_sets_across_applies_and_counts_three_states_once_pe
     )
     assert "flush chain inet tvgw_attn forward" in load
     found = rules(load)
+    # first, the way out for a packet of a connection already open, which no rule after it could match
+    # (each asks for `ct state new`); tests/unit/test_fwcheck.py walks every class of packets with it and without
+    assert found[0] == "add rule inet tvgw_attn forward ct state established,related accept"
     assert (
-        found[0]
+        found[1]
         == 'add rule inet tvgw_attn forward iifname "eth0" ip daddr 156.147.69.32 tcp dport 8080 accept'
     )
-    assert len(found) == 4
-    for line, state in zip(found[1:], attention.COUNTED, strict=True):
+    assert len(found) == 5
+    for line, state in zip(found[2:], attention.COUNTED, strict=True):
         assert line.endswith(f'comment "{attention.RULES[state]}"')
         assert (
             f'iifname "eth0" ip saddr @{state}4 ct state new meta l4proto {{ tcp, udp }} th dport != 123'
@@ -117,7 +120,7 @@ def test_refuse_on_a_live_gateway_says_why_and_counts_as_count(tmp_path):
     assert out.returncode == 0, out.stderr
     assert REFUSE_LINE in out.stderr and "refuse nothing" in out.stderr
     load = attention_load(tmp_path)
-    assert load is not None and "reject" not in load and len(rules(load)) == 4
+    assert load is not None and "reject" not in load and len(rules(load)) == 5
     # recorded as the conf says it, so verify does not call the conf unapplied for ever
     used = (tmp_path / "run" / "tvgw" / "settings.applied").read_text(encoding="utf-8")
     assert "ATTENTION_WALL=refuse\n" in used
@@ -131,6 +134,7 @@ def test_the_copy_that_supports_refuse_refuses_in_the_screen_saver_and_input_sta
     assert out.returncode == 0, out.stderr
     assert REFUSE_LINE not in out.stderr
     found = rules(attention_load(tmp_path))
+    assert found[0].endswith(" forward ct state established,related accept") and len(found) == 7
     refusing = [ln for ln in found if "reject" in ln]
     assert [re.search(r"@(\w+)4 ", ln).group(1) for ln in refusing] == ["idle", "input"]  # never live TV
     for line in refusing:
