@@ -88,7 +88,7 @@ jobs:
         # TVGW_VIRTUAL_IFNAMES names the gateway's interfaces (tests/virtual/README.md#other-interface-names).
         # The venv's interpreter, so the suite can import tvgw (verify's key rules)
         run: >-
-          sudo env PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 TVGW_VIRTUAL_REQUIRED=1 TVGW_VIRTUAL_HOST_NET=1
+          sudo env PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 TVGW_VIRTUAL_REQUIRED=1 TVGW_VIRTUAL_HOST_NET=1 TVGW_PROBE_SPACING=0
           TVGW_VIRTUAL_ARTIFACTS="$RUNNER_TEMP/virtual" TVGW_VIRTUAL_ADGUARD="$TVGW_VIRTUAL_ADGUARD"
           TVGW_VIRTUAL_IFNAMES="$TVGW_VIRTUAL_IFNAMES"
           "$(command -v python)" -m pytest -m virtual tests/virtual -p no:cacheprovider -rxX
@@ -173,7 +173,7 @@ jobs:
         # TVGW_VIRTUAL_IFNAMES names the gateway's interfaces (tests/virtual/README.md#other-interface-names).
         # The venv's interpreter, so the suite can import tvgw (verify's key rules)
         run: >-
-          sudo env PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 TVGW_VIRTUAL_REQUIRED=1 TVGW_VIRTUAL_HOST_NET=1
+          sudo env PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 TVGW_VIRTUAL_REQUIRED=1 TVGW_VIRTUAL_HOST_NET=1 TVGW_PROBE_SPACING=0
           TVGW_VIRTUAL_ARTIFACTS="$RUNNER_TEMP/virtual" TVGW_VIRTUAL_ADGUARD="$TVGW_VIRTUAL_ADGUARD"
           TVGW_VIRTUAL_IFNAMES="$TVGW_VIRTUAL_IFNAMES"
           "$(command -v python)" -m pytest -m virtual tests/virtual -p no:cacheprovider -rxX

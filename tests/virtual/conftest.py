@@ -24,6 +24,11 @@ sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "src"))
 
 import vnet  # the directory is not a package; its helpers are imported by path
 
+# (quiet) no spacing between probe runs (design decision 111): each test here has a network namespace, and so
+# the kernel's allowance for ICMP errors, of its own, and SPACING after the run before would buy nothing.
+# Every command the tier spawns inherits it; the one test of the spacing itself takes it away
+os.environ.setdefault("TVGW_PROBE_SPACING", "0")
+
 
 def pytest_configure(config):
     config.addinivalue_line(

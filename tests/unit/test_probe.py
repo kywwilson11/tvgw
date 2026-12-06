@@ -804,6 +804,12 @@ def test_the_lock_lives_in_tvgws_own_directory_which_a_reboot_empties_and_the_ru
 # ---- (quiet) runs keep SPACING apart (design decision 111) -------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def default_spacing(monkeypatch):
+    """The spacing the gateway runs with, whatever the environment the suite was started from says."""
+    monkeypatch.delenv(probe.SPACING_ENV, raising=False)
+
+
 def ended_ago(env: probe.Env, seconds: float | None) -> None:
     """The last run's end, `seconds` ago (in the future when negative), or no end left at all (None)."""
     if seconds is not None:
@@ -868,6 +874,23 @@ def test_a_wait_as_long_as_the_run_was_given_fits(tmp_path):
     env.sleep = slept.append
     assert probe.spaced(env, 4.9) is not None and slept == []
     assert probe.spaced(env, 5.0) is None and slept == [5.0]
+
+
+@pytest.mark.parametrize(
+    ("value", "slept"),
+    [("3", [1.0]), ("0", []), ("0.5", []), ("seven", [5.0]), ("-1", [5.0]), ("nan", [5.0]), ("inf", [5.0]), ("", [5.0])],
+)  # fmt: skip
+def test_the_test_tiers_may_set_another_spacing_and_nothing_else_moves_it(
+    tmp_path, monkeypatch, value, slept
+):
+    """TVGW_PROBE_SPACING is for a tier whose every test has a namespace, and an allowance, of its own: a
+    number of seconds, 0 for none. A value that is no finite number, or is negative, leaves SPACING."""
+    monkeypatch.setenv(probe.SPACING_ENV, value)
+    env = Host().env(tmp_path)
+    ended_ago(env, 2.0)
+    waits: list[float] = []
+    env.sleep = waits.append
+    assert probe.spaced(env, probe.LOCK_WAIT) is None and waits == slept
 
 
 @pytest.mark.parametrize(
