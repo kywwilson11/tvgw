@@ -732,13 +732,54 @@ def coverage_lines(cov: dict, dated: bool = False) -> list[str]:
 
 
 def render_brief(o: dict, out=None) -> None:
+    """The engineering brief of one report. Each of BRIEF_PARTS yields its lines in the order they are read,
+    and a printer of `out` where a part is printed whole: a table, a section another function renders."""
     out = out or sys.stdout
+    for part in BRIEF_PARTS:
+        for item in part(o):
+            if isinstance(item, str):
+                print(item, file=out)
+            else:
+                item(out)
+
+
+def _table(rows: list, headers: list[str]):
+    """A table of the brief, printed where its part yields it."""
+    return lambda out: table(rows, headers, out)
+
+
+def _shield(name: str, part):
+    """A part of the brief, printed by `part(out)`, that a row nothing here wrote must not cost: on a failure
+    what it printed stays, one line says it could not be shown, and the rest of the brief follows."""
+
+    def printer(out) -> None:
+        try:
+            part(out)
+        except Exception as e:
+            print(f"\n{name}: could not be shown ({type(e).__name__}: {e})", file=out)
+
+    return printer
+
+
+def _shown(name: str, lines):
+    """A part of the brief made of lines, `lines()`: a blank line, then each line cleaned; on a failure the
+    one line that says it could not be shown, so the rest of the brief is still printed."""
+    try:
+        got = lines()
+    except Exception as e:
+        got = [f"{name}: could not be shown ({type(e).__name__}: {e})"]
+    if got:
+        yield ""
+        yield from map(clean, got)
+
+
+def _brief_head(o: dict):
+    """The window's totals, what the record covers, and what is to be read before the rest."""
     d, f = o["dns"], o["flows"]
     title = clean(o.get("label") or o["day"])
-    print(
+    yield (
         f"=== {title}: {d['lookups']} lookups ({d['blocked']} blocked, {d['names']} names), "
-        f"{f['conns']} connections, up {hb(f['bytes_up'])} down {hb(f['bytes_down'])}",
-        file=out,
+        f"{f['conns']} connections, up {hb(f['bytes_up'])} down {hb(f['bytes_down'])}"
     )
     cov = o.get("coverage")
     if cov:
@@ -749,29 +790,24 @@ def render_brief(o: dict, out=None) -> None:
             parts.append(f"PIA {clean(cov['vpn']['pia'])}")
         if cov.get("resolver"):  # (resolver) who answers the TV's lookups, by the settings
             parts.append(f"lookups answered by {clean(cov['resolver'])}")
-        print(f"Coverage: {', '.join(parts)}; last ingest {ts(cov['last_run'], '%m-%d %H:%M')}", file=out)
+        yield f"Coverage: {', '.join(parts)}; last ingest {ts(cov['last_run'], '%m-%d %H:%M')}"
         if cov["not_assessed"]:
-            print(f"NOT ASSESSED (source not read recently): {', '.join(cov['not_assessed'])}", file=out)
+            yield f"NOT ASSESSED (source not read recently): {', '.join(cov['not_assessed'])}"
         # (coverage) what each source was not looking at; a window across days names the day of each stretch
-        days = (
-            {datetime.fromtimestamp(t).date() for t in (o["since"], o["until"] - 1e-6)}
-            if "since" in o
-            else ()
-        )
-        for line in coverage_lines(cov, len(days) > 1):
-            print(line, file=out)
-        for w in cov["warnings"]:
-            print(f"ingest warning: {clean(w)}", file=out)
-    for w in o.get("warnings") or []:  # (ledger) a part of the report that could not be computed
-        print(f"report warning: {clean(w)}", file=out)
-    for line in o.get("red_lines", []):
-        print(f"RED LINE: {clean(line)}", file=out)
-    for line in o.get("not_checked") or []:  # (depth) what no reading vouches for, and how to answer it
-        print(f"Not checked: {clean(line)}", file=out)
-    for line in tv_notes(
-        o
-    ):  # (W12) the pairing, the standby switches, the agreements asked again, the country
-        print(clean(line), file=out)
+        span = (o["since"], o["until"] - 1e-6) if "since" in o else ()
+        yield from coverage_lines(cov, len({datetime.fromtimestamp(t).date() for t in span}) > 1)
+        yield from (f"ingest warning: {clean(w)}" for w in cov["warnings"])
+    # (ledger) a part of the report that could not be computed
+    yield from (f"report warning: {clean(w)}" for w in o.get("warnings") or [])
+    yield from (f"RED LINE: {clean(line)}" for line in o.get("red_lines", []))
+    # (depth) what no reading vouches for, and how to answer it
+    yield from (f"Not checked: {clean(line)}" for line in o.get("not_checked") or [])
+    # (W12) the pairing, the standby switches, the agreements asked again, the country
+    yield from map(clean, tv_notes(o))
+
+
+def _brief_state(o: dict):
+    """What the firewall held, then a line for each other thing that held or happened in the window."""
     fw = o.get("firewall")
     if fw is not None:
         hits = {}
@@ -780,41 +816,28 @@ def render_brief(o: dict, out=None) -> None:
                 if item["rule"].startswith(prefix):
                     hits[label] = hits.get(label, 0) + item["packets"]
                     break
-        labels = list(dict.fromkeys(label for _, label in queries.FW_LINES if label in hits))
+        labels = dict.fromkeys(label for _, label in queries.FW_LINES if label in hits)
         shown = ", ".join(f"{label} {hits[label]}" for label in labels)
         checks = f"{fw['runs']} checks, {fw['failed']} failed" if fw["runs"] else "no checks recorded"
         # (coverage) counts that begin after the window does say from when (design decision 100)
-        held = (
-            f"Firewall held from {ts(fw['counted_from'], '%H:%M')}"
-            if fw.get("counted_from")
-            else "Firewall held"
-        )
-        print(f"{held}: {shown or 'no counter snapshots yet'}; {checks}", file=out)
-    line = doh_line(o.get("doh_hold"))  # (listguard) a DoH list refresh held back
-    if line:
-        print(clean(line), file=out)
-    line = admission_line(o.get("admission"))  # (admit) what the admission check would have refused
-    if line:
-        print(clean(line), file=out)
+        since = f" from {ts(fw['counted_from'], '%H:%M')}" if fw.get("counted_from") else ""
+        yield f"Firewall held{since}: {shown or 'no counter snapshots yet'}; {checks}"
+    # (listguard) a DoH list refresh held back; (admit) what the admission check would have refused
+    for make, key in ((doh_line, "doh_hold"), (admission_line, "admission")):
+        if line := make(o.get(key)):
+            yield clean(line)
     clock = o.get("clock")
     if clock and clock.get("hosts"):
-        first = ts(clock["first"], "%H:%M") if clock["first"] else "-"
-        print(
-            f"Clock hosts: {clock['lookups']} lookups ({clock['blocked']} blocked), first at {first}",
-            file=out,
-        )
-    line = ntp_line(o.get("ntp"))  # (ntp) the clock servers the TV sent NTP to; nothing when none
-    if line:
-        print(clean(line), file=out)
-    line = health_line(o.get("gateway_health"))  # (reliability) the gateway's own hardware
-    if line:
-        print(clean(line), file=out)
-    line = quic_line(o.get("quic_fallback"))  # (reliability) whether refused QUIC attempts fall back
-    if line:
-        print(clean(line), file=out)
+        first = ts(clock["first"], "%H:%M")
+        yield f"Clock hosts: {clock['lookups']} lookups ({clock['blocked']} blocked), first at {first}"
+    # (ntp) the clock servers the TV sent NTP to; (reliability) the gateway's own hardware, and whether
+    # refused QUIC attempts fall back; each says nothing when it has nothing to say
+    for make, key in ((ntp_line, "ntp"), (health_line, "gateway_health"), (quic_line, "quic_fallback")):
+        if line := make(o.get(key)):
+            yield clean(line)
     refused = queries.clock_port_refusals(o)  # (ports) a closed clock port is no success: say so
     if refused:
-        print(CLOCK_REFUSED.format(n=_count(refused, "time")), file=out)
+        yield CLOCK_REFUSED.format(n=_count(refused, "time"))
     sb = o.get("standby")
     if sb and sb["off_hours"]:
         # (activity) a session the hourly readings missed, left out once the TV port's counters are calibrated
@@ -823,50 +846,38 @@ def render_brief(o: dict, out=None) -> None:
         names = ", ".join(
             f"{clean(x['name'])} x{x['lookups'] + x['conns']}" for x in o.get("standby_names") or []
         )
-        print(
+        yield (
             f"While off/asleep ({sb['off_hours']:g} h): {sb['lookups']} lookups, {sb['conns']} connections, "
             f"up {hb(sb['bytes_up'])}"
             + (f"; names: {names}" if names else "")
             + _off_evidence(o.get("standby_notice"))
-            + (f"; {missed:g} h of streaming between readings left out" if missed else ""),
-            file=out,
+            + (f"; {missed:g} h of streaming between readings left out" if missed else "")
         )
     ptr = o.get("ptr")
     if ptr and ptr["lookups"]:
-        print(
-            f"Private reverse lookups (LAN inventory): {ptr['lookups']} for {ptr['names']} names",
-            file=out,
-        )
-    render_counting(o.get("counting") or [], out)  # (counting) what counts and refuses nothing
+        yield f"Private reverse lookups (LAN inventory): {ptr['lookups']} for {ptr['names']} names"
+    # (counting) what counts and refuses nothing
+    yield lambda out: render_counting(o.get("counting") or [], out)
     if o.get("changes_in_effect"):  # (ledger) what changed, read before what the machine concluded
-        try:
-            lines = ledger.render(o["changes_in_effect"])
-        except Exception as e:  # the rest of the brief is still worth printing
-            lines = [f"Changes in effect: could not be shown ({type(e).__name__}: {e})"]
-        print("", file=out)
-        for line in lines:
-            print(clean(line), file=out)
-    try:  # (uplink quality) the gateway's link to the router while the TV was in use
-        lines = uplink.render(o.get("uplink"))
-    except Exception as e:  # the rest of the brief is still worth printing
-        lines = [f"Uplink: could not be shown ({type(e).__name__}: {e})"]
-    if lines:
-        print("", file=out)
-        for line in lines:
-            print(clean(line), file=out)
+        yield from _shown("Changes in effect", lambda: ledger.render(o["changes_in_effect"]))
+    # (uplink quality) the gateway's link to the router while the TV was in use
+    yield from _shown("Uplink", lambda: uplink.render(o.get("uplink")))
+
+
+def _brief_names(o: dict):
+    """The window by day and by category, lookups sent around AdGuard, and the names new in it."""
     if o.get("by_day"):
-        print("\nBy day:", file=out)
-        table(
+        yield "\nBy day:"
+        yield _table(
             [
                 (r["day"], r["lookups"], r["blocked"], r["conns"], hb(r["bytes_up"]), hb(r["bytes_down"]))
                 for r in o["by_day"]
             ],
             ["day", "lookups", "blocked", "conns", "up", "down"],
-            out,
         )
     if o.get("categories"):
-        print("\nBy category:", file=out)
-        table(
+        yield "\nBy category:"
+        yield _table(
             [
                 (
                     c["category"],
@@ -881,16 +892,13 @@ def render_brief(o: dict, out=None) -> None:
                 for c in o["categories"]
             ],
             ["category", "lookups", "tries", "blocked", "names", "conns", "up", "down"],
-            out,
         )
     if o.get("dns_bypass"):
-        print(
-            "DNS sent to other resolvers (redirected to AdGuard): "
-            + ", ".join(f"{r['dst']} x{r['flows']}" for r in o["dns_bypass"]),
-            file=out,
+        yield "DNS sent to other resolvers (redirected to AdGuard): " + ", ".join(
+            f"{r['dst']} x{r['flows']}" for r in o["dns_bypass"]
         )
-    print(f"\nNew hosts ({len(o['new_hosts'])}):", file=out)
-    table(
+    yield f"\nNew hosts ({len(o['new_hosts'])}):"
+    yield _table(
         [
             (
                 h["name"],
@@ -904,36 +912,35 @@ def render_brief(o: dict, out=None) -> None:
             for h in o["new_hosts"]
         ],
         ["name", "category", "dns", "tls", "http", "state", ""],
-        out,
     )
-    try:  # (threats) a row nothing here wrote must not cost the rest of the brief
-        render_threats(o.get("threats"), out)
-    except Exception as e:
-        print(f"\nKnown-bad names: could not be shown ({type(e).__name__}: {e})", file=out)
-    print("\nBlocked and still retried:", file=out)
-    table(
-        [(r["name"], r["lookups"], r["rule"]) for r in o["blocked_retries"]], ["name", "lookups", "rule"], out
+    # (threats) a row nothing here wrote must not cost the rest of the brief
+    yield _shield("Known-bad names", lambda out: render_threats(o.get("threats"), out))
+
+
+def _brief_filter(o: dict):
+    """Blocked names the TV retried or reached anyway, allowed names outside the expected categories, what the
+    TV sent most, and the counts of the upload budget and of attention."""
+    yield "\nBlocked and still retried:"
+    yield _table(
+        [(r["name"], r["lookups"], r["rule"]) for r in o["blocked_retries"]], ["name", "lookups", "rule"]
     )
     if o.get("blocked_reached"):
         why = "cached answer, hardcoded address, or a rule that changed"
-        print(f"\nBlocked names still reached over TLS ({why}):", file=out)
-        table(
+        yield f"\nBlocked names still reached over TLS ({why}):"
+        yield _table(
             [(r["name"], r["hellos"], r["blocked"], r["allowed"]) for r in o["blocked_reached"]],
             ["name", "hellos", "blocked lookups", "allowed lookups"],
-            out,
         )
-    print("\nAllowed, outside the expected categories:", file=out)
-    table(
+    yield "\nAllowed, outside the expected categories:"
+    yield _table(
         [(r["name"], r["category"], r["lookups"]) for r in o["allowed_unexpected"]],
         ["name", "category", "lookups"],
-        out,
     )
-    print(
+    yield (
         "\nTop upload (per TLS name; IP when no hello was captured;"
-        " payload<= strips 40 B of headers per packet):",
-        file=out,
+        " payload<= strips 40 B of headers per packet):"
     )
-    table(
+    yield _table(
         [
             (
                 r["name"] or "(no TLS name)",
@@ -947,108 +954,82 @@ def render_brief(o: dict, out=None) -> None:
             for r in o["top_upload"]
         ],
         ["name", "dst", "port", "conns", "up", "payload<=", "down"],
-        out,
     )
-    render_sent_most(o.get("sent_most"), out)  # (units) whatever their name, design decision 115
-    try:  # (budget) a row nothing here wrote must not cost the rest of the brief
-        render_upload_budget(o.get("upload_budget"), out)
-    except Exception as e:
-        print(f"\nUpload budget: could not be shown ({type(e).__name__}: {e})", file=out)
-    try:  # (attention) the same: a count, never the reason a brief is lost
-        render_attention(o.get("attention"), out)
-    except Exception as e:
-        print(f"\nAttention: could not be shown ({type(e).__name__}: {e})", file=out)
+    # (units) whatever their name, design decision 115
+    yield lambda out: render_sent_most(o.get("sent_most"), out)
+    # (budget) a row nothing here wrote must not cost the rest of the brief; (attention) the same
+    yield _shield("Upload budget", lambda out: render_upload_budget(o.get("upload_budget"), out))
+    yield _shield("Attention", lambda out: render_attention(o.get("attention"), out))
+
+
+def _brief_gate(o: dict):
+    """(dnsgate) New connections to addresses no lookup had returned, with samples, and (inpath) the in-path
+    filler beside the passive feeder; each counts and refuses nothing."""
     gate = o.get("gate") or {}
-    if gate.get("new_connections") or gate.get("examples") or gate.get("inpath"):
-        print(
-            f"\nDNS-gated egress (count-only): {gate.get('new_connections', 0)} new connections to addresses"
-            " no lookup had returned; logged samples (`just looked up`: within seconds of an answer naming"
-            " the address, so the TV beat the feeder; otherwise a TLS name means a lookup the gate forgot):",
-            file=out,
+    if not (gate.get("new_connections") or gate.get("examples") or gate.get("inpath")):
+        return
+    yield (
+        f"\nDNS-gated egress (count-only): {gate.get('new_connections', 0)} new connections to addresses"
+        " no lookup had returned; logged samples (`just looked up`: within seconds of an answer naming"
+        " the address, so the TV beat the feeder; otherwise a TLS name means a lookup the gate forgot):"
+    )
+    yield _samples(gate.get("examples", []))
+    if gate.get("unexplained"):
+        yield (
+            "  unexplained: neither just looked up nor in any answer of the week before (a hardcoded"
+            " server or a resolver bypass; what the gate is for):"
         )
-        table(
-            [
-                (
-                    g["dst"],
-                    g["dport"],
-                    g["n"],
-                    g.get("late", 0),
-                    ts(g["first"], "%m-%d %H:%M"),
-                    clean(g["name"] or "(none)"),
-                )
-                for g in gate.get("examples", [])
-            ],
-            ["address", "port", "samples", "just looked up", "first", "TLS name seen"],
-            out,
+        yield _samples(gate["unexplained"], late=False)
+    fill = gate.get("inpath")
+    if fill:
+        # (inpath) the two fillers side by side (design decision 64); nothing is refused by either
+        did = fill.get("filler") or {}
+        yield (
+            f"  in-path filler (count-only, beside the passive feeder): passive feeder"
+            f" {gate.get('new_connections', 0)} misses, in-path {fill.get('new_connections', 0)} misses;"
+            f" answers offered {fill.get('offered', 0)}: held {did.get('held', 0)},"
+            f" released at once {did.get('known', 0)}, late {did.get('late', 0)},"
+            f" unadded {did.get('failed', 0)}, not parsed {did.get('unparsed', 0)},"
+            f" passed by the kernel {max(fill.get('offered', 0) - did.get('received', 0), 0)}"
         )
-        if gate.get("unexplained"):
-            print(
-                "  unexplained: neither just looked up nor in any answer of the week before (a hardcoded"
-                " server or a resolver bypass; what the gate is for):",
-                file=out,
+        if fill.get("examples"):
+            yield (
+                "  in-path misses, logged samples (`just looked up`: an answer the filler did not hold;"
+                " otherwise an address the TV kept from before the list knew it):"
             )
-            table(
-                [
-                    (
-                        g["dst"],
-                        g["dport"],
-                        g["n"],
-                        ts(g["first"], "%m-%d %H:%M"),
-                        clean(g["name"] or "(none)"),
-                    )
-                    for g in gate["unexplained"]
-                ],
-                ["address", "port", "samples", "first", "TLS name seen"],
-                out,
+            yield _samples(fill["examples"])
+
+
+def _samples(rows: list[dict], late: bool = True):
+    """(dnsgate) Logged samples as a table; `late` adds how many of them were just looked up."""
+    return _table(
+        [
+            (
+                g["dst"],
+                g["dport"],
+                g["n"],
+                *((g.get("late", 0),) if late else ()),
+                ts(g["first"], "%m-%d %H:%M"),
+                clean(g["name"] or "(none)"),
             )
-        fill = gate.get("inpath")
-        if fill:
-            # (inpath) the two fillers side by side (design decision 64); nothing is refused by either
-            did = fill.get("filler") or {}
-            print(
-                f"  in-path filler (count-only, beside the passive feeder): passive feeder"
-                f" {gate.get('new_connections', 0)} misses, in-path {fill.get('new_connections', 0)} misses;"
-                f" answers offered {fill.get('offered', 0)}: held {did.get('held', 0)},"
-                f" released at once {did.get('known', 0)}, late {did.get('late', 0)},"
-                f" unadded {did.get('failed', 0)}, not parsed {did.get('unparsed', 0)},"
-                f" passed by the kernel {max(fill.get('offered', 0) - did.get('received', 0), 0)}",
-                file=out,
-            )
-            if fill.get("examples"):
-                print(
-                    "  in-path misses, logged samples (`just looked up`: an answer the filler did not hold;"
-                    " otherwise an address the TV kept from before the list knew it):",
-                    file=out,
-                )
-                table(
-                    [
-                        (
-                            g["dst"],
-                            g["dport"],
-                            g["n"],
-                            g.get("late", 0),
-                            ts(g["first"], "%m-%d %H:%M"),
-                            clean(g["name"] or "(none)"),
-                        )
-                        for g in fill["examples"]
-                    ],
-                    ["address", "port", "samples", "just looked up", "first", "TLS name seen"],
-                    out,
-                )
-    try:  # (namebound) a row nothing here wrote must not cost the rest of the brief
-        render_names(o.get("names"), out)
-    except Exception as e:
-        print(f"\nServer names: could not be shown ({type(e).__name__}: {e})", file=out)
+            for g in rows
+        ],
+        ["address", "port", "samples", *(["just looked up"] if late else []), "first", "TLS name seen"],
+    )
+
+
+def _brief_machine(o: dict):
+    """Server names against the filter's answers, the rules the gateway added on its own, and what the lists'
+    own updates changed."""
+    # (namebound) a row nothing here wrote must not cost the rest of the brief
+    yield _shield("Server names", lambda out: render_names(o.get("names"), out))
     auto = o.get("autonomous") or {}
     # (autonomy) a rule on probation untested is listed every day until the owner decides, and the
     # blocks waiting their turn are named
     if auto.get("blocked") or auto.get("decided") or auto.get("untested") or auto.get("queued"):
         from tvgw import autoblock
 
-        print(
-            "\nRules the gateway added on its own (design decision 20; `tvgw undo` takes the newest out):",
-            file=out,
-        )
+        yield "\nRules the gateway added on its own (design decision 20; `tvgw undo` takes the newest out):"
         seen: set[str] = set()
         rows = []
         for r in auto.get("blocked", []) + auto.get("decided", []) + auto.get("untested", []):
@@ -1061,15 +1042,18 @@ def render_brief(o: dict, out=None) -> None:
             (q["rule"], ts(q["queued_t"], "%m-%d %H:%M"), "queued", "waits for the trial in progress")
             for q in auto.get("queued", [])
         ]
-        table(rows, ["machine rule", "added", "verdict", "why"], out)
-    render_list_changes(o.get("list_changes") or {}, out)  # (lists)
-    render_list_guard(o.get("list_guard"), out)  # (listguard)
+        yield _table(rows, ["machine rule", "added", "verdict", "why"])
+    yield lambda out: render_list_changes(o.get("list_changes") or {}, out)  # (lists)
+    yield lambda out: render_list_guard(o.get("list_guard"), out)  # (listguard)
+
+
+def _brief_traffic(o: dict):
+    """Periodic connections, the URL filter's answers, plain HTTP, odd ports, LAN probes, unresolved flows."""
     if o.get("beacons"):
-        print(
-            "\nPeriodic connections (start-to-start interval; jitter = MAD/median; payload per connection):",
-            file=out,
+        yield (
+            "\nPeriodic connections (start-to-start interval; jitter = MAD/median; payload per connection):"
         )
-        table(
+        yield _table(
             [
                 (
                     clean(x["name"]) + ("" if x["named"] else " (no TLS name)"),
@@ -1083,61 +1067,53 @@ def render_brief(o: dict, out=None) -> None:
                 for x in o["beacons"]
             ],
             ["name", "category", "conns", "every", "jitter", "payload<=", ""],
-            out,
         )
-    print("\nGFTS URL filter (status biz_code: requests):", file=out)
-    print(
+    yield "\nGFTS URL filter (status biz_code: requests):"
+    yield (
         "  " + ", ".join(f"{g['status']} {g['biz_code']}: {g['requests']}" for g in o["gfts"])
         if o["gfts"]
-        else "  (none)",
-        file=out,
+        else "  (none)"
     )
     if o.get("plain_http"):
-        print("\nPlain HTTP (unencrypted; vendor file service excluded):", file=out)
-        table(
+        yield "\nPlain HTTP (unencrypted; vendor file service excluded):"
+        yield _table(
             [(r["host"], r["method"], r["path"], r["requests"], r["agents"]) for r in o["plain_http"]],
             ["host", "method", "path", "requests", "user agents"],
-            out,
         )
     odd = o["oddports"]
-    print(
-        "\nUnexpected ports: "
-        + (", ".join(f"{p['proto']}/{p['dport']} -> {p['dst']} x{p['n']}" for p in odd) if odd else "none"),
-        file=out,
+    yield "\nUnexpected ports: " + (
+        ", ".join(f"{p['proto']}/{p['dport']} -> {p['dst']} x{p['n']}" for p in odd) if odd else "none"
     )
     lan = o.get("lan_probes", [])
     more = f" +{len(lan) - 12} more" if len(lan) > 12 else ""
-    print(
-        "LAN probes (dropped): "
-        + (", ".join(f"{p['dst']}:{p['dport']} x{p['n']}" for p in lan[:12]) + more if lan else "none"),
-        file=out,
+    yield "LAN probes (dropped): " + (
+        ", ".join(f"{p['dst']}:{p['dport']} x{p['n']}" for p in lan[:12]) + more if lan else "none"
     )
     if o.get("unresolved"):
-        print("\nUnresolved flows (no DNS answer or TLS name explains the address):", file=out)
-        table(
+        yield "\nUnresolved flows (no DNS answer or TLS name explains the address):"
+        yield _table(
             [
                 (u["dst"], u["dport"], u["conns"], hb(u["bytes_up"]), hb(u["bytes_down"]))
                 for u in o["unresolved"]
             ],
             ["dst", "port", "conns", "up", "down"],
-            out,
         )
+
+
+def _brief_tv(o: dict):
+    """The TV: its firmware changes, its odd lookups, its power and settings, its apps and their starts."""
     for fc in o.get("firmware_changes", []):
         seen = ts(fc["t"], "%m-%d %H:%M")
-        print(
-            f"\nFirmware {clean(fc['firmware'])} seen {seen}; new names from the hour before to 72 h after:",
-            file=out,
-        )
-        print("  " + (", ".join(clean(n) for n in fc["new_hosts"]) or "(none yet)"), file=out)
+        yield f"\nFirmware {clean(fc['firmware'])} seen {seen}; new names from the hour before to 72 h after:"
+        yield "  " + (", ".join(clean(n) for n in fc["new_hosts"]) or "(none yet)")
     if o.get("dns_anomalies"):
-        print("\nDNS oddities:", file=out)
-        table(
+        yield "\nDNS oddities:"
+        yield _table(
             [
                 (x["kind"], x["name"], x["lookups"], state_word(x["blocked"]), x["detail"])
                 for x in o["dns_anomalies"]
             ],
             ["kind", "name", "lookups", "state", "detail"],
-            out,
         )
     runs: list[list] = []  # [first time, last time, power] of consecutive readings with one power
     for s in o["tvstate"]:
@@ -1148,38 +1124,34 @@ def render_brief(o: dict, out=None) -> None:
             runs.append([s["time"], s["time"], power])
     shown = ", ".join(f"{a}={p}" if a == b else f"{a}-{b}={p}" for a, b, p in runs)
     card = tv_card_text(o.get("tv_card") or {})  # (W12) which TV, as its readings name it
-    print(
-        "\nTV" + (f" ({clean(card)})" if card else "") + ": " + (clean(shown) if runs else "no readings"),
-        file=out,
-    )
+    yield "\nTV" + (f" ({clean(card)})" if card else "") + ": " + (clean(shown) if runs else "no readings")
     if o.get("settings_changes"):
-        print("\nTV settings (first reading or change):", file=out)
-        table(
+        yield "\nTV settings (first reading or change):"
+        yield _table(
             [(ts(r["t"], "%m-%d %H:%M"), r["key"], r["value"]) for r in o["settings_changes"]],
             ["time", "key", "value"],
-            out,
         )
     if "app_sessions" in o:  # (app in front) only where the store holds a live record (decision 67)
         from tvgw import receipt
 
-        for line in receipt.render_brief_section(o["app_sessions"], o.get("day") or "1d"):
-            print(clean(line), file=out)
+        yield from map(clean, receipt.render_brief_section(o["app_sessions"], o.get("day") or "1d"))
     starts = o.get("failed_starts") or {}  # (did it work) only on a window with one (design decision 72)
     if starts.get("starts"):
         from tvgw import didit, receipt
 
-        print(
-            "\nDid it work (app starts that may have failed; a report, nothing changes on its own):", file=out
-        )
+        yield "\nDid it work (app starts that may have failed; a report, nothing changes on its own):"
         if "lines" in starts:  # the interactive brief: the app, the time and the name
             for line in starts["lines"]:
-                for part in receipt.wrap(line + ".", "  "):
-                    print(clean(part), file=out)
+                yield from map(clean, receipt.wrap(line + ".", "  "))
         else:  # a persisted report carries the counts only (design decision 67)
-            print(f"  {clean(didit.summary_line(starts, didit.day_arg(o)))}", file=out)
+            yield f"  {clean(didit.summary_line(starts, didit.day_arg(o)))}"
+
+
+def _brief_rules(o: dict):
+    """The rule changes in the window, and (rule use) on a weekly report what each list and rule refused."""
     if o["rule_changes"]:
-        print("\nRule changes:", file=out)
-        table(
+        yield "\nRule changes:"
+        yield _table(
             [
                 (
                     r["kind"],
@@ -1190,18 +1162,29 @@ def render_brief(o: dict, out=None) -> None:
                 for r in o["rule_changes"]
             ],
             ["kind", "rule", "added", "removed"],
-            out,
         )
     if o.get("rule_use"):  # (rule use) weekly reports only (design decision 82)
         from tvgw import rulestats
 
-        print(
+        yield (
             "\nRule use (what each list and rule refused this week; tvgw lists and tvgw rules --local say"
-            " more; nothing is removed on its own):",
-            file=out,
+            " more; nothing is removed on its own):"
         )
-        for line in rulestats.weekly_lines(o["rule_use"]):
-            print(clean(line), file=out)
+        yield from map(clean, rulestats.weekly_lines(o["rule_use"]))
+
+
+# the brief's parts in the order it is read: each yields its lines, or a printer where it prints a part whole
+BRIEF_PARTS = (
+    _brief_head,
+    _brief_state,
+    _brief_names,
+    _brief_filter,
+    _brief_gate,
+    _brief_machine,
+    _brief_traffic,
+    _brief_tv,
+    _brief_rules,
+)
 
 
 THREAT_KINDS = {"tif": "threat", "nrd": "newly registered"}  # (threats) a list's kind as the tables print it

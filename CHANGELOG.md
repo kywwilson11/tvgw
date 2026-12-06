@@ -6,6 +6,13 @@
 
 ### Status
 
+### The brief is printed by nine parts in reading order instead of one function of 471 lines (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. `cli.render_brief` was one function of 471 lines and 149 branch points; its failure guard was written six times, its one-line parts' print five times and the gate's sample table three times.
+- **Now.** `render_brief` loops over `BRIEF_PARTS`, nine parts in the order the brief is read, each yielding its lines; each repeated block is written once. The brief reads as before, byte for byte.
+- **What you must do.** Nothing.
+- For developers: `cli.render_brief(o, out=None)` is unchanged. New: `cli.BRIEF_PARTS`; the parts `_brief_head`, `_brief_state`, `_brief_names`, `_brief_filter`, `_brief_gate`, `_brief_machine`, `_brief_traffic`, `_brief_tv` and `_brief_rules`; and the helpers `_table`, `_shield`, `_shown` and `_samples`. A new section of the brief is a part placed in `BRIEF_PARTS`.
+
 ### tvgw verify runs its checks as an ordered list of short steps instead of one long function (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. Every check lived in one function of 361 lines, hard to read and to change safely.

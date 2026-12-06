@@ -503,6 +503,14 @@ def test_an_older_days_brief_shows_the_gaps_it_had_then_though_the_source_is_ali
     assert "dns: not known from Mon 13:20 to Mon 19:20" in out.getvalue().splitlines()
 
 
+def test_a_brief_of_one_day_gives_its_gaps_no_weekday(conn, lg):
+    """Only a window across days says on which day a stretch was not known (design decision 100)."""
+    runs(conn, hourly((13.5, 18.4)) + [run_at(h) for h in range(37, 73)])
+    out = io.StringIO()
+    cli.render_brief(queries.window_report(conn, DAY_A, DAY_B, lg, now=evening(3, 1), gw_ip=GW), out)
+    assert "dns: not known from 13:20 to 19:20" in out.getvalue().splitlines()
+
+
 def test_the_brief_names_the_share_of_the_ports_bytes_the_flow_record_holds_and_its_holes(conn):
     runs(conn, hourly((15, 17)))  # and no run from 14:20 to 17:20: the holes are the port's alone
     stream(conn, skip=(21, 22))
