@@ -7,6 +7,7 @@ import contextlib
 import itertools
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -30,9 +31,9 @@ from test_updates import (
     space,
     tvgw_http,
 )
-from test_updates_owner import good_dump, level
+from test_updates_owner import day_with, good_dump, level
 
-from tvgw import backup, db, forget, setup, updates, verify
+from tvgw import backup, db, forget, plain, setup, updates, verify
 from tvgw.config import Settings
 
 S = Settings()
@@ -71,21 +72,25 @@ def test_with_installs_off_the_nightly_run_runs_nothing_new_and_never_restarts(t
 
 def test_with_installs_off_verify_reads_the_updates_as_before_whatever_the_record_holds():
     """The installer's line on the reference gateway, word for word, from apt's simulation alone: a held
-    restart in the record, and the flag still there, change nothing while the installs are off."""
+    restart in the record, and the flag still there, change nothing while the installs are off. (Defect 6:
+    the line now says since when the oldest has waited.)"""
     asked = []
     runs = [
         {"t": NOW - DAY, "result": "nothing", "reboot": state, "reboot_why": "x"}
         for state in ("held", "failed")
     ]
-    times = {updates.LISTS: NOW - 180, updates.REBOOT_FLAG: NOW - DAY}
+    times = {updates.LISTS: NOW - 180, updates.REBOOT_FLAG: NOW - DAY, updates.NEEDRESTART_DIR: NOW}
     check, _ = verify.updates_check(
         S,
         lambda argv: asked.append(argv) or TWO_SECURITY,
         times.get,
         {updates.META_RUNS: json.dumps(runs)},
         NOW,
+        lambda path: pytest.fail(f"read {path}"),  # needrestart's file is not looked at
     )
-    assert check.line() == "OK   updates: 2 security updates waiting; package lists 3 minutes old"
+    assert check.line() == (
+        "OK   updates: 2 security updates waiting, the oldest since Monday 26 October; package lists 3 minutes old"
+    )
     assert asked == [list(updates.APT_SIM)]
 
 
@@ -725,3 +730,159 @@ def test_the_stores_writers_are_the_jobs_the_installer_starts_and_the_restore_pr
     stopped = words("docs/use/maintenance.md", "sudo systemctl stop tvgw-analyze.timer")[3:]
     timers = [f"{unit}.timer" for unit in updates.STORE_WRITERS]
     assert set(timers) <= set(enabled) and sorted(timers) == sorted(stopped)
+
+
+# ---- what waits is said truthfully (the evaluation's defect 6) ---------------------------------------------
+SUMMARY = "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n"  # apt's last line: a reading
+DEBIAN_SECURITY = "Inst libssl3t64 [3.5.1-1] (3.5.1-1+deb13u1 Debian-Security:13/stable-security [arm64])\n"
+MAKERS_KERNEL = f"Inst linux-image-{KERNEL} [1] (1:6.12.62-1+rpt1 Raspberry Pi Foundation:stable [arm64])\n"
+MAKERS_BROWSER = "Inst chromium [140.0-1] (141.0-1~deb13u1 Raspberry Pi Foundation:stable [arm64])\n"
+
+
+@pytest.mark.parametrize(
+    "lines, security",
+    [
+        ((DEBIAN_SECURITY, MAKERS_KERNEL, MAKERS_BROWSER), ["libssl3t64", f"linux-image-{KERNEL}"]),
+        ((MAKERS_BROWSER,), []),
+    ],
+)
+def test_of_the_makers_archive_only_a_kernel_or_its_firmware_counts_as_security(lines, security):
+    """Defect 6: every package of Raspberry Pi's archive counted as security, so a browser, a media player
+    and the desktop waiting beside a kernel and the Wi-Fi firmware were all called security updates."""
+    every, sec = updates.parse_apt_sim("".join(lines) + SUMMARY)
+    assert (len(every), sec) == (len(lines), security)
+
+
+@pytest.mark.parametrize("name", ["linux-image-rpi-2712", "firmware-brcm80211", "raspi-firmware",
+                                  "rpi-eeprom", "bluez-firmware"])  # fmt: skip
+def test_each_kernel_or_firmware_of_the_maker_is_security_and_from_another_archive_is_not(name):
+    sim = "".join(
+        f"Inst {name} [1] (2 {r} [arm64])\n" for r in ("Raspberry Pi Foundation:stable", "Debian:13.2/stable")
+    )
+    assert updates.parse_apt_sim(sim + SUMMARY) == ([name, name], [name])
+
+
+def reading(prev: dict | None, t: float, *lines: str) -> dict:
+    return updates.read_system(lambda argv: "".join(lines) + SUMMARY, t, prev, {}.get, lambda pattern: [])
+
+
+def test_since_is_the_day_the_oldest_security_update_still_waiting_was_first_seen():
+    """Defect 6: `since` was the day the first security update was seen, kept while any waited, so updates
+    that came two weeks later read as waiting since that first day."""
+    libc6 = DEBIAN_SECURITY.replace("libssl3t64", "libc6")
+    first = reading(None, NOW, DEBIAN_SECURITY)
+    tenth = reading(first, NOW + 9 * DAY, DEBIAN_SECURITY, libc6, MAKERS_BROWSER)  # the browser is undated
+    eleventh = reading(tenth, NOW + 10 * DAY, libc6)  # libssl3t64 was installed
+    none = reading(eleventh, NOW + 11 * DAY)
+    assert [r["since"] for r in (first, tenth, eleventh, none)] == [NOW, NOW, NOW + 9 * DAY, None]
+    assert tenth["seen"] == {"libssl3t64": NOW, "libc6": NOW + 9 * DAY} and none["seen"] == {}
+
+
+@pytest.mark.parametrize("since", [NOW - 9 * DAY, None])
+def test_a_reading_from_before_the_map_dates_what_waits_by_its_own_since(since):
+    old = {"t": NOW - DAY, "waiting": 1, "security": int(since is not None), "lists_t": None, "since": since}
+    now = reading(old, NOW, DEBIAN_SECURITY, MAKERS_KERNEL)
+    later = reading(now, NOW + DAY, MAKERS_KERNEL, DEBIAN_SECURITY.replace("libssl3t64", "libc6"))
+    then = since or NOW  # what the old reading cannot date keeps its day; with none, this reading's
+    assert (now["since"], later["seen"]) == (then, {f"linux-image-{KERNEL}": then, "libc6": NOW + DAY})
+
+
+@pytest.mark.parametrize(
+    "since, said, words",
+    [
+        (
+            NOW - 15 * DAY,
+            lambda r: plain.plain_brief(
+                day_with({"security": 2, "security_since": r["since"]}, "2026-10-25")
+            )[4],
+            "the gateway's system has security updates waiting, the oldest since Sunday 11 October.",
+        ),
+        (
+            NOW - 15 * DAY,
+            lambda r: updates.report(S, NOW, None, r, [], None, "0.5.0", None, None).lines[2],
+            "System: 3 updates waiting, 2 of them for security, waiting, the oldest since Sunday 11 October;",
+        ),
+        (
+            NOW - 15 * DAY,
+            lambda r: level(reading=r)[1],
+            "2 security updates waiting, the oldest for 15.0 days",
+        ),
+        (
+            NOW - 9 * DAY,
+            lambda r: level(reading=r)[1],
+            "2 security updates waiting, the oldest since Saturday 17 October;",
+        ),
+        (
+            None,
+            lambda r: level(reading=r)[1],
+            "2 security updates waiting; package lists",
+        ),  # a reading undated
+    ],
+)
+def test_the_brief_tvgw_updates_and_verify_say_since_when_the_oldest_has_waited(since, said, words):
+    """Defect 6: each said the security updates were waiting since a day that only the oldest had."""
+    assert words in said({"t": NOW, "waiting": 3, "security": 2, "lists_t": NOW - 180, "since": since})
+
+
+# ---- needrestart leaves the night's run alone -----------------------------------------------------------
+NEEDRESTART_LINES = [
+    "$nrconf{override_rc}{qr(^tvgw-update\\.service$)} = 0;",
+    "$nrconf{override_rc}{qr(^tvgw-update-boot\\.service$)} = 0;",
+]
+
+
+@pytest.mark.parametrize(
+    "mode, there, written",
+    [("security", True, True), ("all", True, True), ("security", False, False), ("off", True, False)],
+)
+def test_the_installer_tells_needrestart_to_leave_tvgws_update_units_alone_where_it_is_installed(
+    mode, there, written
+):
+    """needrestart runs as dpkg's hook inside the night's run and, with NEEDRESTART_MODE=a, restarts every
+    unit that holds a replaced library: after an update of the C library, OpenSSL or Python, that was
+    tvgw-update.service itself, killed between two dpkg runs with its record and its restart unwritten."""
+    files = {updates.NEEDRESTART_CONF: "an earlier install's"} if mode == "off" else {}
+    lines = updates.configure(
+        replace(S, update_install=mode),
+        files.__setitem__,
+        lambda path: files.pop(path, None),
+        lambda path: there and path == updates.NEEDRESTART_DIR,
+    )
+    assert files.get(updates.NEEDRESTART_CONF) == (updates.NEEDRESTART_TEXT if written else None)
+    assert any(updates.NEEDRESTART_CONF in line for line in lines) == written
+
+
+def test_needrestarts_file_only_keeps_it_from_restarting_tvgws_two_update_units():
+    lines = [ln for ln in updates.NEEDRESTART_TEXT.splitlines() if not ln.startswith("#")]
+    assert lines == NEEDRESTART_LINES and updates.NONINTERACTIVE["NEEDRESTART_MODE"] == "a"
+    assert updates.NEEDRESTART_CONF == "/etc/needrestart/conf.d/50-tvgw.conf"  # where needrestart reads it
+    units = ("tvgw-update.service", "tvgw-update-boot.service", "tvgw-analyze.service", "AdGuardHome.service")
+    patterns = [line.split("qr(")[1].split(")}")[0] for line in lines]  # Perl's regex, read as Python's
+    assert [[u for u in units if re.search(p, u)] for p in patterns] == [[u] for u in units[:2]]
+
+
+@pytest.mark.parametrize(
+    "mode, there, text, said",
+    [
+        ("security", True, "\n".join(NEEDRESTART_LINES), None),
+        ("security", False, "", None),  # no needrestart: nothing to keep away
+        ("all", True, "", "is missing"),
+        ("security", True, NEEDRESTART_LINES[0], "is not tvgw's"),
+        ("off", True, "", None),
+    ],
+)
+def test_with_installs_on_verify_warns_when_needrestart_could_restart_the_nights_run(mode, there, text, said):
+    times = {updates.LISTS: NOW, updates.UNATTENDED: NOW, **({updates.NEEDRESTART_DIR: NOW} if there else {})}
+    dump = good_dump(mode) if mode != "off" else ""
+    check, _ = verify.updates_check(
+        replace(S, update_install=mode),
+        lambda argv: dump if argv == ["apt-config", "dump"] else SUMMARY,
+        times.get,
+        {},
+        NOW,
+        {updates.NEEDRESTART_CONF: text}.get,
+    )
+    words = (
+        f"needrestart could restart the night's update run as it installs: {updates.NEEDRESTART_CONF} {said}"
+    )
+    assert (check.warn, check.detail) == (True, words) if said else not check.warn

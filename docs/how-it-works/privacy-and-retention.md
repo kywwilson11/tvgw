@@ -129,6 +129,7 @@ Every path the gateway writes or installs, in path order. "`adm`" means members 
 |---|---|---|---|---|
 | `/etc/NetworkManager/conf.d/90-tvgw.conf`, `/etc/NetworkManager/dispatcher.d/90-tvgw`, `/etc/logrotate.d/tvgw`, `/etc/systemd/system/tvgw*` | Installed configs and units | `root:root 644`; the dispatcher `755` | `install.sh` | Everyone |
 | `/etc/dnsmasq.d/tvgw.conf` | The DHCP config, with the TV's MAC, address and name in its pin line | `root:root`, mode from the umask `install.sh` runs with (`644` under `022`) | `install.sh` | Everyone, under a `022` umask |
+| `/etc/needrestart/conf.d/50-tvgw.conf` | (updates) With `UPDATE_INSTALL` on and needrestart installed, the two lines that keep needrestart from restarting tvgw's update units; no viewing data | `root:root 644` | `tvgw updates --configure` from `install.sh`, which removes it for `off` | Everyone |
 | `/etc/nginx/conf.d/tvgw-gfts.conf`, `/etc/nginx/tvgw/stream.conf` | The URL filter and the TLS passthrough | `root:root`, mode from the umask | `install.sh` | Everyone, under a `022` umask |
 | `/etc/systemd/journald.conf.d/60-tvgw.conf` | The journal's span (`JOURNAL_DAYS`) | `root:root 644` | `install.sh` | Everyone |
 | `/etc/tvgw/` | The site's settings and lists | `root:root 755` | `install.sh` | Everyone can list it |

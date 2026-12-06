@@ -27,7 +27,7 @@ beyond the requests listed in docs/how-it-works/privacy-and-retention.md.
 `UPDATE_CHECK=weekly` is the notice alone: one request a week for tvgw's latest release, stored in `meta`
 as `update_check` (the version, its publication date and the time of the check) for the brief's New line.
 The system's own state is read locally from apt (`apt-get -s`), never by a request of its own, and kept
-as `system_updates` with the day its security updates were first seen waiting.
+as `system_updates` with the time each security update waiting was first seen, and the oldest of them.
 
 Everything that touches the system is a parameter (`Env`), so every decision is tested without one.
 """
@@ -353,23 +353,29 @@ LISTS_WARN = 30 * 86400
 SECURITY_WARN = 14 * 86400  # verify warns on security updates waiting longer
 SECURITY_NEW = 7 * 86400  # the brief's New line names them after this
 _INST = re.compile(r"^Inst (\S+)(?: \[[^\]]*\])? \(([^)]*)\)")
+# (updates) Raspberry Pi's own archive has no security suite: a Pi's kernel and firmware fixes come in it,
+# beside a browser, a media player and the desktop. Of that archive only a package whose name begins with
+# one of these counts as security: a kernel, the boot firmware, the bootloader or the radios' firmware
+# (design decision 109). Only the count's word changed: UPDATE_INSTALL=security still installs the whole
+# archive, since unattended-upgrades chooses by origin (SECURITY_ORIGINS)
+MAKER_SECURITY = ("linux-image-", "firmware-", "raspi-firmware", "rpi-eeprom", "bluez-firmware")
 
 
-def _is_security(release: str) -> bool:
-    """One `Label:Version/Archive` of apt's simulation: from a security archive, or Raspberry Pi's own
-    archive, which carries a Pi's kernel and firmware fixes and has no security suite."""
+def _is_security(release: str, name: str) -> bool:
+    """One `Label:Version/Archive` of apt's simulation for the package `name`: from a security archive, or
+    a kernel or firmware (MAKER_SECURITY) from Raspberry Pi's own archive."""
     label, _, rest = release.strip().partition(":")
     archive = rest.rpartition("/")[2]
     return (
         archive.endswith("-security")
         or label.endswith("-Security")
         or label.startswith("UbuntuESM")
-        or label == "Raspberry Pi Foundation"
+        or (label == "Raspberry Pi Foundation" and name.startswith(MAKER_SECURITY))
     )
 
 
 def parse_apt_sim(text: str) -> tuple[list[str], list[str]]:
-    """(every package the simulation would install or upgrade, those of them from a security source)."""
+    """(every package the simulation would install or upgrade, those of them for security)."""
     every, security = [], []
     for line in text.splitlines():
         m = _INST.match(line.strip())
@@ -379,7 +385,7 @@ def parse_apt_sim(text: str) -> tuple[list[str], list[str]]:
         body = re.sub(r" \[[^\]]*\]$", "", inside)  # the architecture
         releases = body.split(" ", 1)[1] if " " in body else ""
         every.append(name)
-        if any(_is_security(r) for r in releases.split(", ") if r):
+        if any(_is_security(r, name) for r in releases.split(", ") if r):
             security.append(name)
     return every, security
 
@@ -401,14 +407,17 @@ def lists_time(
     return max(times) if times else None
 
 
-def fold(prev: dict | None, cur: dict) -> dict:
-    """The reading with `since`, the time security updates were first seen waiting: kept while any wait,
-    set by the first reading that shows some, and gone once none does."""
-    if not cur.get("security"):
-        return {**cur, "since": None}
+def fold(prev: dict | None, cur: dict, security: list[str]) -> dict:
+    """The reading with `seen`, the time each security update waiting now (`security`, by package name) was
+    first seen waiting, and `since`, the oldest of them, None when none waits: a package installed leaves
+    `seen`, and `since` moves on to the oldest still waiting (design decision 109). A stored reading from
+    before `seen` dates each package by its own `since`, the day the first of them was seen."""
     prev = prev or {}
-    since = prev.get("since") if prev.get("security") and prev.get("since") else cur["t"]
-    return {**cur, "since": since}
+    seen = prev.get("seen")
+    if not isinstance(seen, dict):  # a reading from before 109: its since stands for what it cannot date
+        seen = dict.fromkeys(security, prev.get("since"))
+    dated = {name: t if isinstance(t := seen.get(name), (int, float)) else cur["t"] for name in security}
+    return {**cur, "seen": dated, "since": min(dated.values(), default=None)}
 
 
 def load_system(conn: sqlite3.Connection | None) -> dict | None:
@@ -431,7 +440,7 @@ def read_system(
         return None
     every, security = parse_apt_sim(out)
     cur = {"t": now, "waiting": len(every), "security": len(security), "lists_t": lists_time(mtime, globber)}
-    return fold(prev, cur)
+    return fold(prev, cur, security)
 
 
 def system_state(
@@ -482,6 +491,26 @@ APT_VALUES = {
     "Unattended-Upgrade::OnlyOnACPower": "false",  # a Pi has no battery to ask about
 }
 CONFOLD = "--force-confold"  # a changed configuration file is kept, never asked about
+# (updates) design decision 109: needrestart runs as dpkg's hook inside the night's run and, with
+# NEEDRESTART_MODE=a, restarts every unit that holds a replaced library, tvgw-update.service among them
+# after an update of the C library, OpenSSL or Python. Debian's own needrestart.conf keeps it from its own
+# upgrade units the same way ("do not restart oneshot services")
+NEEDRESTART_DIR = "/etc/needrestart/conf.d"
+NEEDRESTART_CONF = f"{NEEDRESTART_DIR}/50-tvgw.conf"
+NEEDRESTART_LINES = (  # 0: never restarted by needrestart, whatever library it holds
+    r"$nrconf{override_rc}{qr(^tvgw-update\.service$)} = 0;",
+    r"$nrconf{override_rc}{qr(^tvgw-update-boot\.service$)} = 0;",
+)
+NEEDRESTART_TEXT = "\n".join(
+    (
+        "# tvgw: written by install.sh while UPDATE_INSTALL is on (design decision 109). Change the",
+        "# setting in /etc/tvgw/tvgw.conf, not this file. needrestart runs inside tvgw's nightly update",
+        "# run, as dpkg's hook, and would restart the unit that runs it after a library update. These",
+        "# lines keep it from restarting tvgw's two update units; it restarts every other service as before.",
+        *NEEDRESTART_LINES,
+        "",
+    )
+)
 
 
 def apt_conf(mode: str) -> str | None:
@@ -503,6 +532,16 @@ def apt_conf(mode: str) -> str | None:
         f'Dpkg::Options {{ "--force-confdef"; "{CONFOLD}"; }};',
     ]
     return "\n".join(lines) + "\n"
+
+
+def needrestart_problems(text: str | None) -> list[str]:
+    """(updates) With installs on, what keeps needrestart from leaving the night's run alone: `text` is
+    NEEDRESTART_CONF's ('' when it is missing), None where needrestart is not installed (no NEEDRESTART_DIR).
+    Each of NEEDRESTART_LINES must be one of its lines."""
+    if text is None or set(NEEDRESTART_LINES) <= set(text.splitlines()):
+        return []
+    state = "is not tvgw's" if text.strip() else "is missing"
+    return [f"needrestart could restart the night's update run as it installs: {NEEDRESTART_CONF} {state}"]
 
 
 def parse_apt_dump(text: str) -> tuple[dict[str, str], dict[str, list[str]]]:
@@ -569,16 +608,22 @@ def configure(
     s: Settings,
     write: Callable[[str, str], None],
     remove: Callable[[str], None],
+    isdir: Callable[[str], bool] = os.path.isdir,
 ) -> list[str]:
-    """install.sh's step: APT_CONF for UPDATE_INSTALL (removed for off) and the timer's window drop-in.
-    Returns a line per file."""
+    """install.sh's step: APT_CONF for UPDATE_INSTALL (removed for off) and the timer's window drop-in;
+    (updates) with installs on and needrestart installed, NEEDRESTART_CONF too (removed for off, with
+    APT_CONF's line). Returns a line per file written, and one for off."""
     text = apt_conf(s.update_install)
     if text is None:
         remove(APT_CONF)
+        remove(NEEDRESTART_CONF)
         lines = [f"removed {APT_CONF} (UPDATE_INSTALL=off): the system's own configuration applies"]
     else:
         write(APT_CONF, text)
         lines = [f"wrote {APT_CONF} (UPDATE_INSTALL={s.update_install})"]
+        if isdir(NEEDRESTART_DIR):  # without needrestart there is nothing to keep away
+            write(NEEDRESTART_CONF, NEEDRESTART_TEXT)
+            lines.append(f"wrote {NEEDRESTART_CONF}: needrestart leaves tvgw's update run alone")
     write(TIMER_DROPIN, timer_dropin(s.deploy_window))
     lines.append(f"wrote {TIMER_DROPIN} (DEPLOY_WINDOW={s.deploy_window})")
     return lines
@@ -1459,8 +1504,8 @@ def _system_line(system: dict | None, now: float, auto: str) -> str:
         line = f"System: {waiting} update{'s' if waiting != 1 else ''} waiting"
         if sec:
             line += f", {sec} of them for security"
-            if system.get("since"):
-                line += f", waiting since {day(system['since'])}"
+            if system.get("since"):  # (updates) the oldest still waiting: design decision 109
+                line += f", waiting, the oldest since {day(system['since'])}"
     else:
         line = "System: no updates waiting"
     lists_t = system.get("lists_t")

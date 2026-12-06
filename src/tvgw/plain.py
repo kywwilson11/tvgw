@@ -430,7 +430,7 @@ def _new(o: dict, update: str | None) -> str:
     if update:
         news.append(f"tvgw {update} is available")
     if waiting := security_waiting(o):  # (updates)
-        news.append(f"the gateway's system has security updates waiting since {waiting}")
+        news.append(f"the gateway's system has security updates waiting, the oldest since {waiting}")
     news += _paused(o)  # (pause)
     return "New: " + ("; ".join(news) + "." if news else "nothing new.")
 
@@ -478,8 +478,9 @@ def update_notice(o: dict) -> str | None:
 
 
 def security_waiting(o: dict) -> str | None:
-    """(updates) The day the system's security updates were first seen waiting, for the New line once they
-    have waited more than 7 days, and then once a week (design decision 77)."""
+    """(updates) The day the oldest of the system's security updates still waiting was first seen (design
+    decision 109), for the New line once it has waited more than 7 days, and then once a week (design
+    decision 77)."""
     from tvgw import updates
 
     sec = o.get("updates") or {}

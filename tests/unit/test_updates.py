@@ -297,7 +297,7 @@ Inst newdep (1.0 Ubuntu:24.04/noble-security [arm64])
     "text, every, security",
     [
         (DEBIAN_13, 3, 2),
-        (RPI_OS, 4, 3),  # the Pi's kernel and raspi-config come from Raspberry Pi's archive: security
+        (RPI_OS, 4, 2),  # (updates) of Raspberry Pi's archive the kernel is security, raspi-config is not
         (UBUNTU, 3, 2),
         ("Reading package lists...\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n", 0, 0),
     ],
@@ -316,7 +316,9 @@ def test_the_reading_is_taken_once_a_day_or_when_the_lists_or_dpkg_changed():
 
     times = {updates.LISTS: NOW - 3 * DAY}
     first, new = updates.system_state(None, run, NOW, times.get, lambda p: [])
-    assert new and first == {"t": NOW, "waiting": 3, "security": 2, "lists_t": NOW - 3 * DAY, "since": NOW}
+    seen = {"libssl3t64": NOW, "openssl": NOW}  # (updates) when each security update was first seen
+    want = {"t": NOW, "waiting": 3, "security": 2, "lists_t": NOW - 3 * DAY, "seen": seen, "since": NOW}
+    assert new and first == want
     assert runs == [list(updates.APT_SIM)]
     again, new = updates.system_state(first, run, NOW + 3600, times.get, lambda p: [])
     assert not new and again is first and len(runs) == 1  # the 10-minute verify asks apt nothing
@@ -459,9 +461,12 @@ def test_the_timer_starts_in_the_window_and_leaves_time_for_the_run(window, at, 
 
 def test_configure_writes_both_files_and_off_removes_apts(tmp_path):
     files = {}
-    lines = updates.configure(replace(S, update_install="security"), files.__setitem__, files.pop)
+    no_needrestart = {}.get  # (updates) its file is test_updates_safe.py's
+    lines = updates.configure(
+        replace(S, update_install="security"), files.__setitem__, files.pop, no_needrestart
+    )
     assert set(files) == {updates.APT_CONF, updates.TIMER_DROPIN} and len(lines) == 2
-    updates.configure(S, files.__setitem__, lambda p: files.pop(p, None))
+    updates.configure(S, files.__setitem__, lambda p: files.pop(p, None), no_needrestart)
     assert set(files) == {updates.TIMER_DROPIN}
 
 
@@ -880,7 +885,7 @@ def test_the_report_names_each_command_the_owner_needs():
     assert "0.3.2 installed; the latest release is 0.4.0" in tvgw and "TVGW_NO_SETUP=1 sh" in tvgw
     assert "older. Run: sudo tvgw adguard upgrade --fetch" in agh
     assert (
-        "1 of them for security, waiting since" in system
+        "1 of them for security, waiting, the oldest since" in system
         and "has not looked for system updates since" in system
     )
     assert "sudo apt update && sudo apt upgrade" in system
