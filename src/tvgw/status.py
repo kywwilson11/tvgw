@@ -6,7 +6,8 @@ every `tvgw verify` run replaces with its verdict by check name (verify.write_st
 mechanisms (design decision 72). So it needs no root and no `adm` group, and it works when the settings
 file cannot be read. The first line says whether the protection held at the last check, the second how
 old that check is, the third what to do; then one line for each mechanism that counts and refuses nothing,
-since when and when its two weeks end, and none when nothing counts or the file is not there.
+since when and when its two weeks end or what they counted, under up to two headings (what no wall is built
+for, then what has one: design decision 112), and none when nothing counts or the file is not there.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).

@@ -228,9 +228,10 @@ def _with(parser, name, fn):
 
 
 def test_what_is_counting_follows_the_three_lines_and_changes_no_exit_tier(status_file):
-    """(counting) The file `tvgw verify --record` leaves beside the status: a heading and one plain line for
-    each count that runs, after the three; keys, states and dates only, so nothing in it can name the
-    household or say when the TV was watched. A file the record stopped writing says so instead."""
+    """(counting) The file `tvgw verify --record` leaves beside the status: one plain line for each count
+    that runs, under its group's heading, after the three; keys, states, dates and counts only, so nothing
+    in it can name the household or say when the TV was watched. A file the record stopped writing says so
+    instead."""
     import os
 
     from tvgw import counting
@@ -245,7 +246,8 @@ def test_what_is_counting_follows_the_three_lines_and_changes_no_exit_tier(statu
     assert status.main(str(status_file), now=NOW, out=out.append) == 1
     assert out[3:] == [
         "Counting, and refusing nothing until you decide:",
-        "  the TV's requests to time servers: since 23 October; its two weeks end on 6 November",
+        "  the TV's requests to time servers: since 23 October; its two weeks end on 6 November. To close the"
+        " clock port: CLOCK_PORT=none",
     ]
     os.utime(counting_file, (NOW - 7200, NOW - 7200))
     out = []

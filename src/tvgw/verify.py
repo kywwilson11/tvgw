@@ -2701,6 +2701,7 @@ def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Re
             r.probe is not None,
             os.path.exists(os.path.join(s.state_dir, tvlive.STOOD_DOWN_FILE)),
             budget.load(conn),
+            tvprobe.applied_clock(tvprobe.Env(applied=SETTINGS_APPLIED)),  # (decision 112)
         )
         counting.observe(conn, obs, r.t)
         conn.commit()

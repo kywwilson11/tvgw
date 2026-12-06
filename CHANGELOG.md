@@ -84,6 +84,13 @@
 - **What you must do.** Nothing. The first apply after this install makes the tables again once, and every later one changes them in place. The rules are the same as before; only the way they are loaded changed.
 - For developers: `tvgw-apply`'s `load_table`, `load_text`, `loaded`, `quiet_queue` and `drop_table`, the records `/run/tvgw/loaded.<family>-<table>`, and the spool line's fifth field; `tests/unit/test_apply_inplace.py` (a model of nf_tables' objects, and every pair of test_fwcheck's variants) and `tests/virtual/test_virtual_inplace.py`.
 
+### `tvgw status` says which counts can never refuse, what each counted, and every count that runs (2026-12-05)
+
+- **What went wrong.** `tvgw status` listed everything that counts under one heading, "Counting, and refusing nothing until you decide", though most of them have no wall that any setting can switch on: they only ever count. It listed the clock-server count weeks after you had closed the clock port. It left out two counts that were running: the name count (`NAME_BINDING=count`) and the attention count (`ATTENTION_WALL=count`). And once a count's two weeks had ended, it said only the date they ended, never what they counted.
+- **Now.** The list has two parts, each shown only when it has a line: `Counting only. No wall is built for these, so nothing here can refuse:`, then `Counting, and refusing nothing until you decide:` for the clock port and the test from the TV's place, each with the setting that switches its wall on. A count whose two weeks have ended and been judged says what they counted: `7 in its first two weeks`, `0 failed in its first two weeks`. The clock-server count leaves the list 12 hours after the clock port is closed (where it already is, 12 hours after the update), and the name and attention counts join it, their two weeks starting at the first check after the update ([design decision 112](docs/design-decisions.md#112-what-is-counting-says-which-counts-no-setting-can-make-refuse-and-what-each-counted-and-lists-every-count-that-runs)). What came after a count's two weeks is still not counted: reading it every 10 minutes would cost the gateway's check about a second on half a year of record.
+- **What you must do.** Nothing. Nothing is refused or changed: every line is a report, and no setting is new.
+- For developers: `counting.Mechanism` gains `event` and `wall`, `counting.Observation` gains `clock`; the `names` and `attention` mechanisms; `counting.txt` lines carry `<in> <after>`, and `counting.parse_file()` returns them (`None` for an older version's line).
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

@@ -857,10 +857,11 @@ def test_verify_leaves_its_verdict_by_check_name_in_the_status_file():
 
 def test_the_counting_file_names_each_count_by_key_state_and_time_only():
     """(counting) Every `tvgw verify --record` run replaces counting.txt beside the status file, 644 and
-    root's: one line a count-only mechanism, its key, its state and two dates, and no detail. The NTP count
-    is loaded with the firewall whether the TV is on or off, so on this gateway it is counting or has
-    reached its two weeks; the store's meta row agrees. Only keys and states are printed."""
-    from tvgw import counting
+    root's: one line a count-only mechanism, its key, its state, two dates and two counts, and no detail.
+    The NTP count is loaded with the firewall whether the TV is on or off, so on this gateway it is counting
+    or has reached its two weeks, unless the last apply closed the clock port, when its run stops within
+    12 hours (design decision 112); the store's meta row agrees. Only keys and states are printed."""
+    from tvgw import counting, probe
 
     path = counting.file_beside(verify.STATUS)
     if not os.path.exists(path):
@@ -869,12 +870,14 @@ def test_the_counting_file_names_each_count_by_key_state_and_time_only():
     assert stat.S_IMODE(st.st_mode) == 0o644 and st.st_uid == 0, oct(st.st_mode)
     text = Path(path).read_text(encoding="utf-8")
     # only counts and state words reach output that may be shared: a failed assert never shows the file's dates
-    parsed = {m.key: state for m, state, _since, _ends in counting.parse_file(text)}
+    parsed = {m.key: state for m, state, *_dates_and_counts in counting.parse_file(text)}
     lines, known, expected = len(text.splitlines()), len(parsed), len(counting.MECHANISMS)
     del text
     assert lines == known == expected, f"{known} of {lines} lines read, {expected} expected"
     ntp = parsed.get("ntp")
-    assert ntp in (counting.COUNTING, counting.REACHED), ntp
+    running = (counting.COUNTING, counting.REACHED)
+    closed = probe.applied_clock(probe.Env(applied=verify.SETTINGS_APPLIED)) == "none"
+    assert ntp in ((*running, counting.STOPPED) if closed else running), ntp
     conn = db.connect(S.db_path, readonly=True)
     try:
         kept = "ntp" in counting.load(conn)  # its times stay out of the log too
