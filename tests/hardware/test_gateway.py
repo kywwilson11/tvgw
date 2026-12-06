@@ -859,8 +859,8 @@ def test_the_counting_file_names_each_count_by_key_state_and_time_only():
     """(counting) Every `tvgw verify --record` run replaces counting.txt beside the status file, 644 and
     root's: one line a count-only mechanism, its key, its state, two dates and two counts, and no detail.
     The NTP count is loaded with the firewall whether the TV is on or off, so on this gateway it is counting
-    or has reached its two weeks, unless the last apply closed the clock port, when its run stops within
-    12 hours (design decision 112); the store's meta row agrees. Only keys and states are printed."""
+    or has reached its two weeks, unless the last apply closed the clock port, when its run stopped at the
+    first look (design decision 112); the store's meta row agrees. Only keys and states are printed."""
     from tvgw import counting, probe
 
     path = counting.file_beside(verify.STATUS)
