@@ -91,6 +91,13 @@
 - **What you must do.** Nothing. The first apply after this install makes the tables again once, and every later one changes them in place. The rules are the same as before; only the way they are loaded changed.
 - For developers: `tvgw-apply`'s `load_table`, `load_text`, `loaded`, `quiet_queue` and `drop_table`, the records `/run/tvgw/loaded.<family>-<table>`, and the spool line's fifth field; `tests/unit/test_apply_inplace.py` (a model of nf_tables' objects, and every pair of test_fwcheck's variants) and `tests/virtual/test_virtual_inplace.py`.
 
+### The jobs that ran as root with no limits now hold only what their work needs (2026-12-05)
+
+- **What went wrong.** Six of the gateway's jobs ran as root with nothing holding them in: the firewall's own job, the guard that keeps the gateway closed to the TV, the connection log, the 10-minute check, the job that deletes old captures, and the daily refresh of the DoH list, which downloads a file from the internet and then reloads the firewall. A fault in any of them, or in what it read, had the whole computer to work with.
+- **Now.** Each holds only what its work is shown to need. The capture cleanup may delete only in the capture's folder, keeps two of root's powers, and opens no connection; the connection log may write only its own folder and talks to the kernel alone; the guard keeps only the power to load the firewall. The firewall's job, the check and the DoH refresh, which build and test the firewall, can no longer gain powers, set the clock or the host name, or read anyone's home folder, and the refresh may open only the kinds of connection it uses. Where a limit could not be shown to be harmless it was left out, and the design decision says which and why ([design decision 122](docs/design-decisions.md#122-the-units-that-ran-as-root-with-no-sandbox-hold-every-line-their-work-is-shown-to-allow-and-the-rest-is-left-out-and-named)). The two update jobs stay as they were: installing updates and restarting the computer needs the whole system.
+- **What you must do.** Nothing. The install restarts the connection log once, a gap of under a second. The other jobs take their limits at their next run, and the firewall's job and the guard at the next restart of the computer at the latest.
+- For developers: `SANDBOXES` in `tests/unit/test_deploy_lint.py` (where each unit's sandbox starts, every line it departs on and why), and the container tier's six stages that start each unit under its sandbox.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

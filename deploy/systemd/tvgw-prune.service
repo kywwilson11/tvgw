@@ -10,3 +10,35 @@ Type=oneshot
 TimeoutStartSec=10min
 # exits 1, so shows in `systemctl --failed`, whenever it kept a file it should have deleted or could not tell
 ExecStart=/usr/local/bin/tvgw prune-pcaps
+# (sandbox) It reads the settings and the store, read-only, asks /proc which file the capture holds open,
+# and deletes finished captures: the capture's directory is the one path it may write (design decision
+# 122). The capture runs as tvgw-pcap, so listing and deleting in its directory (2750 tvgw-pcap:nogroup)
+# and listing the capture's /proc/<pid>/fd take CAP_DAC_OVERRIDE; reading where each descriptor points
+# takes CAP_SYS_PTRACE, since the capture is another account's and the DNS feeder's tcpdump holds
+# capabilities this unit does not. No other capability. No ProtectProc=: a process holding CAP_SYS_PTRACE
+# sees every other process past it, so it would hide nothing here. It opens no socket, so it may open none
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_SYS_PTRACE
+ReadWritePaths=-/var/lib/tvgw/pcap
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=none
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# the command-line tool that five other units run under the same cap, here holding the names of a
+# fortnight of captures
+MemoryMax=128M
+UMask=0027

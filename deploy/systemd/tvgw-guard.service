@@ -23,6 +23,27 @@ ExecStart=/usr/sbin/nft -f /etc/tvgw/guard.nft
 ExecStartPost=-/bin/sh -c 'install -d -m 755 /run/tvgw && /usr/sbin/nft -s list table inet tvgw_guard >/run/tvgw/guard.applied'
 ExecReload=/usr/sbin/nft -f /etc/tvgw/guard.nft
 ExecReload=-/bin/sh -c 'install -d -m 755 /run/tvgw && /usr/sbin/nft -s list table inet tvgw_guard >/run/tvgw/guard.applied'
+# (sandbox) nft loads one file over netlink with CAP_NET_ADMIN alone, and the shell writes its listing
+# under /run (design decision 122). This unit runs before local-fs.target, so it holds only what bounds
+# the process itself (its capabilities, its system calls, its sockets) and nothing that sets up a mount
+# or a namespace of its own: no PrivateTmp=, which orders a unit after systemd-tmpfiles-setup.service and
+# so after local-fs.target; no ProtectSystem=, whose strict form leaves /run read-only, where at boot the
+# listing makes /run/tvgw, a directory no ReadWritePaths= can name before it exists; and no ProtectHome,
+# PrivateDevices, ProtectProc, ProtectHostname or kernel and control-group protection, none of which
+# anything shows to hold this early. No memory cap either, which would leave the computer open to the TV
+# if it ever stopped the load, and no umask, so the listing keeps the mode it had
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectClock=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# nft's netlink socket, and the unix socket glibc opens for a user or an interface lookup
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=sysinit.target

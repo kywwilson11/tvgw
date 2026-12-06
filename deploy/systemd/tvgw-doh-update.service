@@ -11,3 +11,19 @@ ExecStart=/usr/local/sbin/tvgw-doh-update
 # (revert) 3 is the apply it ends in, undone by the gateway with APPLY_CONFIRM=revert: the list was taken,
 # the rules from before hold, and tvgw verify's apply_held says so; the unit has done its part
 SuccessExitStatus=3
+# (sandbox) The script downloads the list and then runs tvgw-apply, which runs the probe: the unit holds
+# tvgw.service's lines, which restrict nothing an apply does, and the socket families the two use
+# (design decision 122): inet and inet6 for the download and the probe's client, netlink for nft, ip and
+# conntrack and for the lookup's view of the addresses this computer holds, and unix for systemctl,
+# systemd-run and the name service. No ProtectSystem=: the apply's probe mounts its network namespace
+# under /run/netns and arms its timer through systemd, and no tier runs an apply with the probe from this
+# unit, so a read-only system cannot be shown to load every table as before
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
