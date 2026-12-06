@@ -1,0 +1,97 @@
+# The clock port, CLOCK_PORT (design decision 71).
+# Edit here, then run `make apply` (tools/assemble_apply.py) and commit both.
+
+#@section settings
+# ---- (ports) begin: CLOCK_PORT, checked before anything is loaded (design decision 71) ----
+# Which clock servers the TV may send NTP (UDP 123) to. profile, the default and what a conf without the
+# key means: what the profile's [firewall] ntp says, which is any for every bundled profile; any: every
+# server, as before the key existed; resolved: only an address one of the TV's own lookups returned;
+# none: no server. The narrowings are held back below, on a live gateway, where they could cut the TV's
+# clock off.
+: "${CLOCK_PORT:=profile}"
+case "$CLOCK_PORT" in
+	profile | any | resolved | none) ;;
+	*) echo "tvgw: CLOCK_PORT must be profile, any, resolved or none" >&2; exit 1 ;;
+esac
+# CLOCK_RESOLVED_SUPPORTED=no: on a live gateway ntp=resolved says so and the clock port stays open to any
+# server. What it lacks is in design decision 71 (the in-path filler's own two weeks, an alive switch with
+# an expiry, and the gate's sets kept across a reboot); the namespace tier runs copies with the line set to
+# yes, so what is built stays tested.
+CLOCK_RESOLVED_SUPPORTED=no
+# ---- (ports) end ----
+
+#@section decide
+# ---- (ports) begin: the clock port, decided before anything is armed or changed (design decision 71) ----
+# CLOCK_WANT is what the settings and the profile ask; CLOCK_USED is what this apply builds, and
+# settings.applied records both (the probe and `tvgw ports` read them). Decided here, before the
+# confirmation below arms its restore timer, so the Python it may start costs the timer none of its margin.
+# The profile is read through `tvgw profile --firewall`, the one reader of its TOML, given 10 seconds (it
+# needs well under one on a Pi); a profile that cannot be read in that time leaves NTP open, as before the
+# key existed, and says so. Nothing here can stop an apply.
+# (probe), (ports) the tvgw command: the probe's, and the reader of the profile and of the record
+TVGW=/usr/local/bin/tvgw
+tvgw_says() { # $1: the KEY of the `KEY=value` line wanted; the rest: tvgw's arguments. Prints its value,
+	# and nothing when tvgw is missing, fails or does not finish: a tvgw that failed said nothing
+	local key=$1 said
+	shift
+	[ -x "$TVGW" ] || return 0
+	said=$({ if command -v timeout >/dev/null 2>&1; then timeout -k 2 10 "$TVGW" "$@"; else "$TVGW" "$@"; fi; } \
+		</dev/null 2>/dev/null 9>&-) || return 0
+	awk -v k="$key" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' <<<"$said" || true
+}
+CLOCK_PROFILE=""
+if [ "$CLOCK_PORT" = profile ]; then
+	CLOCK_PROFILE=unread
+	clock_said=$(tvgw_says ntp profile --firewall)
+	case $clock_said in any | resolved | none) CLOCK_PROFILE=$clock_said ;; esac
+	[ "$CLOCK_PROFILE" != unread ] ||
+		echo "tvgw: the profile's clock port rule could not be read ($TVGW profile --firewall); NTP stays open to any server" >&2
+fi
+CLOCK_WANT=$CLOCK_PORT
+[ "$CLOCK_PORT" != profile ] || CLOCK_WANT=${CLOCK_PROFILE/unread/any}
+CLOCK_USED=$CLOCK_WANT
+# none is held back while the evidence says the TV uses NTP, or when nothing can say: closing the port
+# would cut its clock off. Two readings, since neither is whole alone: the NTP count's set in the kernel
+# (inet tvgw_ntp: a server the TV asked in its last 10 days, up to this minute, but empty after every
+# reboot), and the gateway's record of that count in the store (`tvgw ports --ntp-seen`: the TV's NTP
+# requests over the last 14 days, which a reboot keeps). A record that cannot be read (no store yet, say)
+# holds it back too, and says so. Once the port is closed the count sees nothing (it sits after every
+# chain that can refuse), and the closing rule's own counter and samples are the evidence from then on.
+if [ "$CHECK_ONLY" = no ] && [ "$CLOCK_WANT" = none ]; then
+	clock_live=$({ nft list set inet tvgw_ntp ntp4 2>/dev/null || true; } | { grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}' || true; } | sort -u | grep -c . || true)
+	clock_stored=$(tvgw_says ntp_requests ports --ntp-seen)
+	if [ "${clock_live:-0}" -gt 0 ]; then
+		CLOCK_USED=any
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the TV sent NTP to $clock_live server(s) in the last 10 days (sudo nft list set inet tvgw_ntp ntp4), and closing the port would cut its clock off" >&2
+	elif ! [[ $clock_stored =~ ^[0-9]+$ ]]; then
+		CLOCK_USED=any
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the gateway's record of the TV's NTP could not be read (tvgw ports --ntp-seen), so nothing says the TV can do without it" >&2
+	elif [ "$clock_stored" -gt 0 ]; then
+		CLOCK_USED=any
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the gateway's record holds $clock_stored NTP request(s) of the TV's in the last 14 days (tvgw ports), and closing the port would cut its clock off" >&2
+	fi
+fi
+if [ "$CLOCK_WANT" = resolved ] && [ "$CLOCK_RESOLVED_SUPPORTED" != yes ]; then
+	CLOCK_USED=any
+	echo "tvgw: ntp=resolved is not supported on a live gateway yet (design decision 71 says what it lacks); NTP stays open to any server" >&2
+fi
+# ---- (inpath) begin: ntp=resolved reads the in-path filler's set (design decisions 64 and 71) ----
+if [ "$CLOCK_USED" = resolved ] && { [ "$DNSGATE" != count ] || [ "$DNSGATE_FILL" != inpath ]; }; then
+	CLOCK_USED=any
+	echo "tvgw: ntp=resolved needs DNSGATE=count and DNSGATE_FILL=inpath (the in-path filler's set); NTP stays open to any server" >&2
+fi
+# ---- (inpath) end ----
+# ---- (ports) end ----
+
+#@section rules
+# ---- (ports) begin: the clock port's rules, as decided before the confirmation (design decision 71) ----
+# none: in tv_out, ahead of the odd-port rules, so the probe's twin carries it; a sample in the log (prefix
+# tvgw-ntp, `tvgw refused` reads it), every packet in the counter. Rendered on the line of the odd-port log
+# rule, so that a ruleset without it is byte for byte what it was before the key existed. resolved: in the
+# gate's table, beside the sets it reads (the in-path block below)
+CLOCK_RULES=""
+if [ "$CLOCK_USED" = none ]; then
+	CLOCK_RULES="udp dport 123 limit rate 6/minute log prefix \"tvgw-ntp: \""$'\n\t\t'
+	CLOCK_RULES+="udp dport 123 counter reject comment \"clock port: closed, NTP to no server\""$'\n\t\t'
+fi
+# ---- (ports) end ----

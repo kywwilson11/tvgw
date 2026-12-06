@@ -6,12 +6,34 @@ This folder holds `tvgw-apply`, the one script that decides what the TV can reac
 
 | File | What it is | Installed as |
 |---|---|---|
-| `tvgw-apply` | The ruleset, the sysctls and the policy routing, as one bash script. | `/usr/local/sbin/tvgw-apply` |
+| `tvgw-apply` | The ruleset, the sysctls and the policy routing, as one bash script, assembled from `apply/` ([where its text lives](#where-the-scripts-text-lives)). | `/usr/local/sbin/tvgw-apply` |
+| `apply/` | The script's text: `skeleton.sh` and one file per feature. | Not installed; `tools/assemble_apply.py` writes `tvgw-apply` from it |
 | `block4.txt` | A template for manual IPv4 blocks: one address or CIDR per line, `#` comments. | `/etc/tvgw/block4.txt`, installed only when missing; edit that copy |
 | `doh-exclude.txt` | AWS CloudFront and Cloudflare CIDRs that are never put in the DoH block set, because they also serve ordinary sites. | `/etc/tvgw/doh-exclude.txt`, replaced on every install; read by [`tvgw-doh-update`](../bin/README.md), with (dohguard) the owner's own `/etc/tvgw/doh-exclude.local.txt` in the same format, which no install writes |
 | `guard.nft.template` | The guard table `inet tvgw_guard`, with `__TV_IF__`, `__TV_NET__` and `__GW_IP__` for the TV side ([the guard](#the-guard)). | `/etc/tvgw/guard.nft`, rendered by `install.sh` on every run; loaded by `tvgw-guard.service` |
 
 `tvgw-apply` reads three inputs: the settings `UPLINK`, `WAN_IF`, `WAN_GW`, `BLOCK_QUIC`, `STRICT_PORTS`, `ADTECH_PORT_WALL`, (ports) `CLOCK_PORT`, `PROFILE`, `DNSGATE`, `DNSGATE_FILL`, `NAME_BINDING`, `TV_IF`, `TV_NET`, `GW_IP`, `CAPTURE_MODE`, `VPN_IF`, `TV_IP` and `TV_MAC` from `/etc/tvgw/tvgw.conf` ([the settings file](../../docs/reference/settings.md)); `/etc/tvgw/block4.txt`; and `/var/lib/tvgw/doh4.txt`, the DoH resolver list `tvgw-doh-update` writes. The TV side comes from the settings, defaulted to `TV_IF=eth0`, `TV_NET=10.10.10.0/24` and `GW_IP=10.10.10.1` (the script's `TV_ADDR`), with `TV_BCAST` derived from `TV_NET` ([the TV side](../../docs/reference/settings.md#the-tv-side)). Fixed in the script are `RT_TABLE=100` and `LG_UPDATE_IP=156.147.69.32`. The rules on this page are shown with the default TV side.
+
+## Where the script's text lives
+
+`tvgw-apply` is assembled, not written by hand: its text is kept in `apply/`, and `tools/assemble_apply.py` writes the script from it, with two comment lines after the shebang that say so ([design decision 124](../../docs/design-decisions.md#124-the-firewall-scripts-text-is-kept-in-one-file-per-feature-and-the-installed-script-does-not-change)). Everything that installs, packages or lints the script reads it at this path, as before.
+
+- `apply/skeleton.sh` is the flow every apply takes. Where a feature's block goes it holds one line, `#@include <feature> <slot>`.
+- `apply/<feature>.sh` holds that feature's blocks, each one a section opened by `#@section <slot>`: the lines from its `# ---- (<feature>) begin` line to its `# ---- (<feature>) end ----` line (the outermost pair where blocks nest), in the order they stand in the script. Lines before the first section are a header and are not copied.
+- **To change the script, edit the feature file, run `make apply`, and commit both.** `make gate` (and CI) runs `python3 tools/assemble_apply.py --check`, which fails when the committed script is not what the files give. The assembler stops, writing nothing, on an include with no section, a section included twice or never, a `#@` line it does not know and a begin without its end.
+
+| Feature file | What it is | Slots |
+|---|---|---|
+| `attention.sh` | The attention count, `inet tvgw_attn` (`LIVE_READING`, `ATTENTION_WALL`). | `settings`, `load` |
+| `capture.sh` | Position-based capture of the TV's headers (`CAPTURE_MODE=headers`). | `settings`, `load` |
+| `fail-closed.sh` | An apply that ends with no filter loaded leaves the TV dark. | `dark` |
+| `inpath.sh` | The gate's set filled in the path of the answer (`DNSGATE_FILL=inpath`). | `settings`, `quiet`, `load`, `resolved-clock` |
+| `inplace.sh` | A table that stands is changed in place, and no hook goes. | `quiet`, `load` |
+| `namebound.sh` | The live name count's copies (`NAME_BINDING=count`). | `settings`, `load` |
+| `ntp.sh` | The clock servers the TV sends NTP to, counted by address. | `load` |
+| `ports.sh` | The clock port (`CLOCK_PORT`). | `settings`, `decide`, `rules` |
+| `probe.sh` | The apply confirmation: last-good kept and put back, the probe's port and the verdicts (`TV_PROBE`, `APPLY_CONFIRM`). | `last-good`, `settings`, `address`, `supersede`, `verdict-before`, `twin`, `verdict-after` |
+| `revert.sh` | What an apply is made of, and the hold. | `hold` |
 
 ## Order of operations
 

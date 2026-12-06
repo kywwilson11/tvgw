@@ -167,6 +167,13 @@
 - **What you must do.** Nothing. Read the count after the next live event: whether such a wall is built is your decision.
 - For developers: `nametap.Asker`, `Held`, `verdict()`, `Memory.gave()`, `Tap.settle()`; `RESOLVER`, `ASK_TIMEOUT`, `VERDICT_TTL`, `ASK_PENDING`, `ASK_PER_MINUTE`, `ASK_WAIT`, `MAX_WAITING`, `BYNAME`, `BYNAME_REFUSED`; eight more `Stats` fields and series; the status file's `byname_samples`; the `byname` mechanism, `counting.apps_in_front()`, `APP_SEEN`, `APPS_SHOWN`; `plain._by_name()`; `nametap.refused()`, the names section's `refused_by_name` and `cli.BYNAME_REFUSED`; `tvgw-names.service` gains `AF_INET`, `IPAddressDeny=any` and `IPAddressAllow=localhost`.
 
+### The firewall script's text is kept in one file per feature; the installed script is the same (2026-12-05)
+
+- **What went wrong.** `tvgw-apply` is about 2,000 lines of bash with ten features woven through it in forty-odd marked blocks. It is the one script that must not fail, and every new mechanism edited it in several places at once, with only a comment to say which lines belonged to which feature.
+- **Now.** The text lives in `deploy/nftables/apply/`: `skeleton.sh`, the flow every apply takes, and one file per feature holding that feature's blocks. `make apply` writes `deploy/nftables/tvgw-apply` from them, and `make gate` fails when the committed script is not what they give. The script is still at its old path and is installed as before; it differs from the one before this change by two comment lines after the shebang, and not by one line of code.
+- **What you must do.** Nothing. The next install copies the script, and the next apply loads in place.
+- For developers: `tools/assemble_apply.py` (`assemble()`, `build()`, `--check`), `make apply`; edit a feature file, run `make apply`, commit both ([the firewall's README](deploy/nftables/README.md#where-the-scripts-text-lives)).
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights
