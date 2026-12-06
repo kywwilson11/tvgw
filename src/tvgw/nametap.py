@@ -77,7 +77,7 @@ from dataclasses import asdict, dataclass
 
 from tvgw import adguard, clienthello, dnsmsg, nfnl, probe
 from tvgw.config import Settings
-from tvgw.inpath import notify, write_status
+from tvgw.inpath import notify, read_dns, write_status
 from tvgw.namebound import BOUND, ECH, NEVER, NONAME, SHARED, UNASSESSED, WINDOW, addresses, chain
 from tvgw.names import is_public_address, is_public_name, normalize
 
@@ -235,36 +235,8 @@ def read_message(msg: bytes) -> tuple[list[str], list[str]] | None:
 
 def read_answer(packet: bytes) -> list[tuple[list[str], list[str]]] | None:
     """The DNS messages of a copied answer (UDP, or a TCP segment that is exactly one or more whole
-    length-prefixed messages); None when it cannot be read."""
-    ip = _ip(packet)
-    if ip is None:
-        return None
-    proto, ihl, _src, _dst, pkt = ip
-    if proto == 17:
-        if len(pkt) < ihl + 8:
-            return None
-        one = read_message(pkt[ihl + 8 :])
-        return None if one is None else [one]
-    if proto != 6 or len(pkt) < ihl + 20:
-        return None
-    doff = (pkt[ihl + 12] >> 4) * 4
-    data = pkt[ihl + doff :] if doff >= 20 and len(pkt) >= ihl + doff else None
-    if data is None:
-        return None
-    out = []
-    off = 0
-    while off < len(data):
-        if len(out) >= TCP_MESSAGES or off + 2 > len(data):
-            return None
-        (length,) = struct.unpack_from(">H", data, off)
-        if length == 0 or off + 2 + length > len(data):
-            return None
-        one = read_message(data[off + 2 : off + 2 + length])
-        if one is None:
-            return None
-        out.append(one)
-        off += 2 + length
-    return out
+    length-prefixed messages); None when it cannot be read. The in-path filler's reader (`read_dns`)."""
+    return read_dns(packet, read_message)
 
 
 @dataclass(frozen=True)

@@ -255,6 +255,20 @@ def test_a_tcp_header_that_does_not_fit_is_unparsed():
     assert inpath.read_packet(bytes(bad_offset[:60])).kind == inpath.UNPARSED_TCP
 
 
+def test_each_check_holds_where_the_bytes_past_it_would_read_as_an_answer():
+    """The reader's edges (`read_dns`, the filler's and the name count's), each where what lies past it is
+    a whole answer: a header of four words, a TCP data offset of four words, a length one past the end."""
+    short = bytearray(udp(ANSWER))
+    short[0] = 0x44  # an IPv4 header of 16 bytes
+    assert inpath.read_packet(bytes(short)) == inpath.Parsed(inpath.OTHER)
+    seg = struct.pack(">HHIIBBH", 53, 40000, 1, 1, 4 << 4, 0x18, 1000) + framed(ANSWER)  # data at 16 bytes
+    head = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(seg), 1, 0x4000, 64, 6, 0, ip4(GW), ip4(TV))
+    assert inpath.read_packet(head + seg) == inpath.Parsed(inpath.UNPARSED_TCP)
+    past = struct.pack(">H", len(ANSWER) + 1) + ANSWER  # one byte promised that never comes
+    assert inpath.read_packet(tcp(past)) == inpath.Parsed(inpath.UNPARSED_TCP)
+    assert inpath.read_packet(tcp(past + b"\x00")).kind == inpath.ANSWER  # it comes: a byte past the records
+
+
 # ---- the reader is linear, and agrees with the store's decoder on every well-formed answer ------------
 
 

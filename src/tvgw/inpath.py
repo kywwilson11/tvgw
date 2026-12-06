@@ -240,51 +240,49 @@ def read_packet(
     """Classify an IPv4 packet as the queue handed it over (from the IP header on). Never raises on any
     bytes: a length that does not fit is UNPARSED or OTHER, never an exception. (attention) `essential`
     as for `read_message`."""
-    if not packet or len(packet) < 20 or packet[0] >> 4 != 4:
-        return Parsed(OTHER)
+    if not packet or len(packet) < 20 or not 0x45 <= packet[0] <= 0x4F or packet[9] not in (6, 17):
+        return Parsed(OTHER)  # not IPv4 with a header of 20 bytes or more (0x45 to 0x4F), nor UDP or TCP
+    found = read_dns(packet, read_message, essential) if whole else None
+    if found is None:  # cut at the copy range, a fragment, lengths that disagree, or a message unread
+        return Parsed(UNPARSED_UDP if packet[9] == 17 else UNPARSED_TCP)
+    if packet[9] == 17:
+        return found[0]
+    if ANSWER not in {one.kind for one in found}:
+        return Parsed(OTHER)  # no data; over TCP a truncation bit or a query is nothing this filler acts on
+    addrs = tuple(dict.fromkeys([a for one in found for a in one.addrs]))
+    return Parsed(ANSWER, addrs, tuple(dict.fromkeys([a for one in found for a in one.essential])))
+
+
+def read_dns(packet: bytes, read: Callable[..., object], *args) -> list | None:
+    """`read(message, *args)` of each DNS message a whole IPv4 packet that is no fragment carries: a UDP
+    datagram's one, or each of a TCP segment that is exactly one or more whole messages, each after its
+    two-byte length, at most TCP_MESSAGES (a part of a longer answer is not read). None for any other
+    packet, and at the first message `read` returns None for. The filler's reader, and the name count's."""
+    if len(packet) < 20 or packet[0] >> 4 != 4:
+        return None
     ihl = (packet[0] & 0x0F) * 4
-    proto = packet[9]
-    if proto not in (6, 17) or ihl < 20:
-        return Parsed(OTHER)
-    unparsed = Parsed(UNPARSED_UDP if proto == 17 else UNPARSED_TCP)
-    total, frag = struct.unpack_from(">H", packet, 2)[0], struct.unpack_from(">H", packet, 6)[0]
-    if not whole or frag & 0x3FFF or total < ihl or total > len(packet):
-        return unparsed  # cut at the copy range, a fragment (MF set or an offset), or lengths that disagree
-    if proto == 17:
-        if total < ihl + 8:
-            return unparsed
-        return read_message(packet[ihl + 8 : total], essential) or unparsed
-    if total < ihl + 20:
-        return unparsed
-    doff = (packet[ihl + 12] >> 4) * 4
-    if doff < 20 or total < ihl + doff:
-        return unparsed
-    data = packet[ihl + doff : total]
-    if not data:
-        return Parsed(OTHER)
-    # DNS over TCP: each message after a two-byte length. Only a segment that is exactly one or more
-    # whole messages is read; a part of a longer answer passes unread
-    addrs: list[bytes] = []
-    essentials: list[bytes] = []
-    kinds: set[str] = set()
-    off = n = 0
-    while off < len(data):
-        n += 1
-        if n > TCP_MESSAGES or off + 2 > len(data):
-            return unparsed
-        (length,) = struct.unpack_from(">H", data, off)
-        if length == 0 or off + 2 + length > len(data):
-            return unparsed
-        one = read_message(data[off + 2 : off + 2 + length], essential)
+    total, frag = struct.unpack_from(">H2xH", packet, 2)
+    if ihl < 20 or total < ihl or total > len(packet) or frag & 0x3FFF:
+        return None  # lengths that disagree, or a fragment (MF set or an offset)
+    if packet[9] == 17:
+        one = read(packet[ihl + 8 : total], *args) if total >= ihl + 8 else None
+        return None if one is None else [one]
+    if packet[9] != 6 or total < ihl + 20:
+        return None
+    off = ihl + (packet[ihl + 12] >> 4) * 4  # where the segment's data starts
+    if off < ihl + 20 or off > total:
+        return None
+    out = []
+    while off < total:
+        if len(out) >= TCP_MESSAGES or off + 2 > total:
+            return None
+        end = off + 2 + struct.unpack_from(">H", packet, off)[0]
+        one = read(packet[off + 2 : end], *args) if off + 2 < end <= total else None  # empty, or past the end
         if one is None:
-            return unparsed
-        kinds.add(one.kind)
-        addrs += one.addrs
-        essentials += one.essential
-        off += 2 + length
-    if ANSWER not in kinds:
-        return Parsed(OTHER)  # over TCP a truncation bit or a query is nothing this filler acts on
-    return Parsed(ANSWER, tuple(dict.fromkeys(addrs)), tuple(dict.fromkeys(essentials)))
+            return None
+        out.append(one)
+        off = end
+    return out
 
 
 # --- what the filler remembers and counts ------------------------------------------------------------

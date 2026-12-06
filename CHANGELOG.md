@@ -6,6 +6,13 @@
 
 ### Status
 
+### The in-path filler and the name count read an answer's packet with one reader (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. The filler and the name count each had their own copy of the code that finds the DNS messages in an answer's packet (IPv4, UDP, TCP and DNS over TCP, with the same limits): about forty lines written twice.
+- **Now.** One reader, `inpath.read_dns`, finds them for both. Every packet reads exactly as before, checked over three million packets, and neither reads more slowly.
+- **What you must do.** Nothing.
+- For developers: new `inpath.read_dns(packet, read, *args)`, called by `inpath.read_packet` and `nametap.read_answer`; `nametap.TCP_MESSAGES` is no longer read (the limit is `inpath.TCP_MESSAGES`, also 16).
+
 ### Helpers that were copied between modules keep one copy, and seven writers fsync their directory through one function (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. verify's command runner, file reader and file time copied guard's, scrub's and updates', walls held another reader, listguard copied profile's address test, the TV client's two records each defined one flag word, and seven writers fsynced their directory in five lines each.
