@@ -134,6 +134,128 @@ def test_the_oneshot_list_is_what_the_tree_holds():
     ]
 
 
+# ---- (sandbox) the units that ran as root with no sandbox line (design decision 122) ------------------
+
+# a line of a unit's sandbox: who its processes are, what they may hold, call, see, reach and write, and
+# the memory and file modes they get (StateDirectory= and RuntimeDirectory= are a unit's own directories)
+SANDBOX_LINE = re.compile(
+    r"^(User|Group|DynamicUser|AmbientCapabilities|CapabilityBoundingSet|NoNewPrivileges|Private\w+|"
+    r"Protect\w+|Restrict\w+|LockPersonality|MemoryDenyWriteExecute|SystemCall\w+|IPAddress\w+|"
+    r"SocketBind\w+|Device\w+|ReadWritePaths|ReadOnlyPaths|InaccessiblePaths|MemoryMax|UMask)=(.*)$"
+)
+
+
+def sandbox(unit: str) -> dict[str, str]:
+    """The unit's sandbox lines, by key; none of these units gives a key twice."""
+    lines = (UNITS / unit).read_text(encoding="utf-8").splitlines()
+    found = [m.groups() for line in lines if (m := SANDBOX_LINE.match(line))]
+    assert len(dict(found)) == len(found), f"{unit} gives a sandbox key twice"
+    return dict(found)
+
+
+MODEL = sandbox("tvgw-threat-update.service")  # the sandboxed neighbour prune, flowlog and guard start from
+# the lines that restrict nothing the firewall apply, its probe or the 10-minute check does
+BOUNDED = {
+    "NoNewPrivileges": "yes",
+    "ProtectClock": "yes",
+    "ProtectHostname": "yes",
+    "RestrictRealtime": "yes",
+    "RestrictSUIDSGID": "yes",
+    "LockPersonality": "yes",
+    "SystemCallArchitectures": "native",
+    "ProtectHome": "yes",
+}
+EARLY = "a mount or namespace of its own, which nothing shows to hold before local-fs.target"
+# Where each unit's sandbox starts, and each line where it departs from that start: the value it holds
+# instead (None: no such line) and the step of its work that decides it. A later tightening or loosening
+# of any unit is a change to this table. tvgw-update and tvgw-update-boot stay bare: they run apt, replace
+# AdGuard Home's binary and restart the computer.
+SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] = {
+    "tvgw-prune.service": (
+        MODEL,
+        {
+            "CapabilityBoundingSet": (
+                "CAP_DAC_OVERRIDE CAP_SYS_PTRACE",
+                "lists and deletes in tvgw-pcap's 2750 directory, lists the capture's /proc/<pid>/fd and"
+                " reads where each descriptor points",
+            ),
+            "ReadWritePaths": (f"-{config.Settings().pcap_dir}", "the finished captures it deletes"),
+            "ProtectProc": (None, "CAP_SYS_PTRACE sees every process past it, so it would hide nothing"),
+            "RestrictAddressFamilies": ("none", "it opens no socket"),
+        },
+    ),
+    "tvgw-flowlog.service": (
+        MODEL,
+        {
+            "CapabilityBoundingSet": ("CAP_NET_ADMIN", "conntrack joins netfilter's event groups"),
+            "ReadWritePaths": (str(Path(config.Settings().flows_log).parent), "the flow log it appends to"),
+            "RestrictAddressFamilies": ("AF_NETLINK", "conntrack's event socket, and nothing else"),
+        },
+    ),
+    "tvgw-guard.service": (
+        MODEL,
+        {
+            "CapabilityBoundingSet": ("CAP_NET_ADMIN", "nft loads the table"),
+            "RestrictAddressFamilies": (
+                "AF_NETLINK AF_UNIX",
+                "nft's netlink, and glibc's user and interface lookups",
+            ),
+            "PrivateTmp": (
+                None,
+                "orders a unit after systemd-tmpfiles-setup.service, so after local-fs.target",
+            ),
+            "ProtectSystem": (
+                None,
+                f"{EARLY}; and strict leaves /run read-only, where the listing makes /run/tvgw at boot, which no"
+                " ReadWritePaths= can name before it exists",
+            ),
+            "ProtectHome": (None, EARLY),
+            "PrivateDevices": (None, EARLY),
+            "ProtectProc": (None, EARLY),
+            "ProtectHostname": (None, EARLY),
+            "ProtectKernelTunables": (None, EARLY),
+            "ProtectKernelModules": (None, EARLY),
+            "ProtectKernelLogs": (None, EARLY),
+            "ProtectControlGroups": (None, EARLY),
+            "MemoryMax": (None, "a cap that stopped the load would leave the computer open to the TV"),
+            "UMask": (None, "guard.applied keeps the mode it had"),
+        },
+    ),
+    "tvgw.service": (BOUNDED, {}),
+    "tvgw-verify.service": (
+        BOUNDED,
+        {
+            "SystemCallArchitectures": (
+                None,
+                "it runs AdGuard Home's binary and piactl, each of whatever architecture it was installed for",
+            )
+        },
+    ),
+    "tvgw-doh-update.service": (
+        BOUNDED,
+        {
+            "RestrictAddressFamilies": (
+                "AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+                "the download, and the apply's nft, ip, probe and systemd-run",
+            )
+        },
+    ),
+    "tvgw-update.service": ({}, {}),
+    "tvgw-update-boot.service": ({}, {}),
+}
+
+
+@pytest.mark.parametrize("unit", sorted(SANDBOXES))
+def test_each_unit_holds_where_its_sandbox_starts_less_only_what_its_work_needs(unit):
+    """Until design decision 122 the first six of these ran as root with no sandbox line at all (the flow
+    log had its umask). Each now holds its start with its departures and nothing else, and a departure
+    that departs from nothing, or gives no reason, is a stale row of the table."""
+    start, departs = SANDBOXES[unit]
+    want = {**start, **{key: value for key, (value, _why) in departs.items()}}
+    assert sandbox(unit) == {key: value for key, value in want.items() if value is not None}
+    assert all(start.get(key) != value and why for key, (value, why) in departs.items())
+
+
 def test_a_newer_push_replaces_only_the_older_run_of_the_same_job_and_pages_alone_run_none():
     """Each cell of the unit matrix is a group of its own: without the time zone in the group the two
     3.13 cells would cancel each other. The package build is one group per ref. A push of pages alone

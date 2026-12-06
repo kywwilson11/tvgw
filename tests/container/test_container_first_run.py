@@ -4,13 +4,15 @@ The computer has the package's dependencies and tvgw's source, no AdGuard Home, 
 forwarding; its settings file is the template with the TV named by a documentation MAC, an LG TV
 (`PROFILE=lg-webos`, so the URL filter and nginx are in the install too) and no VPN client. AdGuard Home
 is installed and seeded first, then install.sh's bringup pass, the TV's lease, the apply pass, verify, a
-deploy over the installed gateway the way `make deploy` deploys, and last a boot with the TV port
-unplugged. Each test is one stage and needs the ones before it (conftest.py skips the rest after a
+deploy over the installed gateway the way `make deploy` deploys, a boot with the TV port unplugged, and
+last (sandbox) each unit design decision 122 sandboxed, started under its unit and its own work seen
+done. Each test is one stage and needs the ones before it (conftest.py skips the rest after a
 failure)."""
 
 from __future__ import annotations
 
 import json
+import re
 import shlex
 
 import ctr
@@ -24,6 +26,12 @@ ADMIN = "/etc/tvgw/adguard-admin"
 MARKER = "/var/lib/tvgw/.adguard-installed-by-tvgw"
 DISPATCHER = "/etc/NetworkManager/dispatcher.d/90-tvgw"
 GFTS = "/etc/nginx/conf.d/tvgw-gfts.conf"
+# (sandbox) what the sandboxed units read and write
+DB = "/var/lib/tvgw/tvgw.db"
+FLOWS = "/var/log/tvgw/flows.log"
+PCAP_DIR = "/var/lib/tvgw/pcap"
+GUARD_APPLIED = "/run/tvgw/guard.applied"
+SANDBOXED = ("tvgw-guard", "tvgw-flowlog", "tvgw-verify", "tvgw-prune", "tvgw-doh-update", "tvgw")
 STATE = (
     "import sys; from tvgw import aghinstall, config, profile; s = config.load();"
     " print(aghinstall.state(s.adguard_yaml, sys.argv[1], profile.load(s.profile), s))"
@@ -261,3 +269,141 @@ def test_after_the_boot_the_tv_has_its_address_again_and_tvgw_verify_exits_0(gw)
     verdict = ctr.settle(gw.verify, gw.settling(), timeout=600)
     gw.keep("verify-after-boot.json", json.dumps(verdict.checks, indent=1))
     assert verdict.rc == 0, verdict.summary()
+
+
+# ---- (sandbox) each unit design decision 122 sandboxed, started under its unit, its own work seen done ----
+
+
+def show(gw: ctr.Gateway, unit: str, *props: str) -> dict[str, str]:
+    """systemd's `props` of `unit`, by name."""
+    out = gw.sh(f"systemctl show {shlex.quote(unit)} " + " ".join(f"-p {p}" for p in props))
+    return dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+
+
+def start(gw: ctr.Gateway, unit: str, timeout: float = 600) -> tuple[int, str]:
+    """`systemctl start` of a oneshot, which returns once its run is over: the exit, and what the unit
+    wrote to the journal from that second on."""
+    since = gw.sh("date +%s").stdout.strip()
+    rc = gw.sh(f"systemctl start {shlex.quote(unit)}", check=False, timeout=timeout).returncode
+    said = gw.sh(f"journalctl --sync; journalctl -u {shlex.quote(unit)} -o cat --no-pager --since @{since}")
+    return rc, said.stdout
+
+
+def tables(gw: ctr.Gateway) -> list[str]:
+    return sorted(gw.sh("nft list tables").stdout.splitlines())
+
+
+def forwarding(gw: ctr.Gateway) -> str:
+    return sysctl(gw, f"net.ipv4.conf.{TV_IF}.forwarding")
+
+
+def test_the_guard_loaded_at_the_boot_under_its_sandbox_and_reloads_under_it(gw):
+    """tvgw-guard ran before local-fs.target at the boot above: the table is loaded, and the boot's listing
+    in /run (a tmpfs that boot emptied) is the one tvgw verify compares the live table with. A reload runs
+    its two lines again under the same sandbox. systemd-analyze's exposure of each sandboxed unit, and of
+    tvgw-update, left bare, goes to the artifacts."""
+    units = " ".join(f"{u}.service" for u in (*SANDBOXED, "tvgw-update"))
+    exposure = f'for u in {units}; do systemd-analyze security --no-pager "$u" | tail -n 1; done'
+    gw.keep("sandbox-exposure.txt", gw.sh(exposure, check=False).stdout)
+    assert show(gw, "tvgw-guard", "ActiveState", "Result") == {"ActiveState": "active", "Result": "success"}
+    listing = gw.sh("nft -s list table inet tvgw_guard").stdout
+    assert gw.sh(f"cat {GUARD_APPLIED}", check=False).stdout == listing
+    reload = gw.sh(f"rm -f {GUARD_APPLIED} && systemctl reload tvgw-guard.service", check=False)
+    assert reload.returncode == 0, reload.stderr
+    assert gw.sh(f"cat {GUARD_APPLIED}", check=False).stdout == listing
+
+
+def test_the_flow_log_records_a_tv_connection_that_ends_under_its_sandbox(gw, outside):
+    """tvgw-flowlog started under its sandbox at the boot above. A connection of the TV's, once the kernel's
+    table lets it go, ends in conntrack's DESTROY event, which the unit appends to the flow log."""
+    assert show(gw, "tvgw-flowlog", "ActiveState", "SubState") == {
+        "ActiveState": "active",
+        "SubState": "running",
+    }
+    before = int(gw.sh(f"stat -c %s {FLOWS} 2>/dev/null || echo 0").stdout)
+    opened, said = gw.tv_connects(outside)
+    assert opened, said
+    gw.sh(f"conntrack -D -s {TV_IP} -p tcp --dport 443", check=False)
+
+    def logged() -> bool:
+        lines = gw.sh(f"tail -c +{before + 1} {FLOWS}", check=False).stdout.splitlines()
+        return any(f"src={TV_IP} dst={outside} " in line and " dport=443 " in line for line in lines)
+
+    assert ctr.poll(logged, timeout=15) is not None, gw.sh(
+        "journalctl -u tvgw-flowlog -n 20 --no-pager"
+    ).stdout
+
+
+def test_verify_checks_and_records_under_its_sandbox_and_no_unit_gained_a_device_list(gw):
+    """tvgw-verify's run under its unit passes and is stored. ProtectClock= brings a device list only to a
+    unit that has one already: the four that hold it without PrivateDevices= keep every device, among them
+    the firmware's, which the health sample's vcgencmd opens on a Raspberry Pi."""
+    count = (
+        "import os, sqlite3, sys; p = sys.argv[1]; print(sqlite3.connect(f'file:{p}?mode=ro', uri=True)"
+        ".execute('SELECT COUNT(*) FROM verify WHERE ok = 1').fetchone()[0] if os.path.exists(p) else 0)"
+    )
+    before = int(gw.py(count, DB).stdout)
+    rc, said = start(gw, "tvgw-verify.service", timeout=360)
+    assert rc == 0, said
+    assert int(gw.py(count, DB).stdout) > before
+    for unit in ("tvgw-guard", "tvgw", "tvgw-verify", "tvgw-doh-update"):
+        devices = show(gw, unit, "DevicePolicy", "DeviceAllow")  # an empty list may not be shown at all
+        assert devices.get("DevicePolicy") == "auto" and not devices.get("DeviceAllow"), (unit, devices)
+
+
+def test_prune_deletes_a_capture_the_store_read_and_keeps_the_one_written_under_its_sandbox(gw):
+    """tvgw-prune under its unit, beside the capture, which runs as tvgw-pcap: a finished capture the store
+    has read, older than PCAP_DAYS, is deleted, the file the capture holds open is kept, and the run's line
+    totals the finished files, which it does only once it could read the capture's descriptors."""
+    pid = gw.sh("systemctl show -p MainPID --value tvgw-pcap.service").stdout.strip()
+    assert pid not in ("", "0"), "the capture is not running"
+    assert gw.sh(f"ps -o uid= -p {pid}").stdout.strip() == gw.sh("id -u tvgw-pcap").stdout.strip()
+    live = set(gw.sh(f"readlink /proc/{pid}/fd/* | grep '[.]pcap$'", check=False).stdout.split())
+    assert live, "the capture holds no file open"
+    name = "tv-20200101T000000Z.pcap"  # tcpdump's naming, outside the ring's numbers
+    planted = f"{PCAP_DIR}/{name}"
+    gw.sh(f"install -m 640 -o tvgw-pcap -g nogroup /dev/null {planted} && touch -d '30 days ago' {planted}")
+    mark = (
+        "import sys, time; from tvgw import db; c = db.connect(sys.argv[1]); c.execute('INSERT OR REPLACE"
+        " INTO pcaps_done(name, done_at) VALUES (?, ?)', (sys.argv[2], time.time())); c.commit(); c.close()"
+    )
+    gw.py(mark, DB, name)
+    rc, said = start(gw, "tvgw-prune.service")
+    assert rc == 0, said
+    assert "tvgw prune-pcaps: deleted 1, kept " in said, said
+    assert absent(gw, planted)
+    assert not [path for path in live if absent(gw, path)]
+
+
+def test_the_doh_refresh_takes_the_list_and_its_apply_loads_every_table_under_its_sandbox(gw):
+    """tvgw-doh-update under its unit: the download, the list written whole, and the apply it ends in, which
+    loads every table there was and leaves the TV forwarded."""
+    before = tables(gw)
+    since = int(gw.sh("date +%s").stdout)
+    rc, said = start(gw, "tvgw-doh-update.service", timeout=420)
+    assert rc == 0, said
+    assert re.search(r"^tvgw: \d+ DoH IPs loaded$", said, re.M), said
+    assert re.search(r"^tvgw: applied \(", said, re.M), said
+    assert int(gw.sh("stat -c %Y /var/lib/tvgw/doh4.txt").stdout) >= since
+    assert tables(gw) == before and forwarding(gw) == "1"
+
+
+def test_an_apply_through_its_unit_loads_every_table_and_its_stop_leaves_the_tv_dark(gw, outside):
+    """tvgw.service under its sandbox: a restart (its four ExecStop lines, then the apply) loads every table
+    there was and forwards the TV again; a stop turns forwarding off and takes the filter away, so the TV is
+    dark, never unfiltered; a start puts it back."""
+    before = tables(gw)
+    restart = gw.sh("systemctl restart tvgw.service", check=False, timeout=300)
+    assert restart.returncode == 0, restart.stderr
+    assert show(gw, "tvgw", "ActiveState", "Result") == {"ActiveState": "active", "Result": "success"}
+    assert tables(gw) == before and forwarding(gw) == "1"
+    opened, said = gw.tv_connects(outside)
+    assert opened, said
+    stop = gw.sh("systemctl stop tvgw.service", check=False, timeout=120)
+    assert stop.returncode == 0, stop.stderr
+    assert forwarding(gw) == "0" and not firewall_loaded(gw)
+    opened, said = gw.tv_connects(outside)
+    assert not opened, said
+    again = gw.sh("systemctl start tvgw.service", check=False, timeout=300)
+    assert again.returncode == 0, again.stderr
+    assert tables(gw) == before and forwarding(gw) == "1"

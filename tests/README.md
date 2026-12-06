@@ -58,7 +58,7 @@ The deploy tree is tested as text: `unit/test_deploy_lint.py`, `unit/test_deploy
 | `install.sh`, a shell job or the dispatcher | `make gate`, the container tier, then `make deploy` and `make hardware` | `unit/test_deploy_lint.py` (shell syntax), `unit/test_deploy_files.py`, `unit/test_install_passes.py`; the container tier (`container/`); the hardware suite's installed-file and generated-config tests |
 | A parser, the store, ingest, a query or the CLI | `make gate` | the parser tests from captured lines, `unit/test_ingest.py`, `unit/test_queries_cli.py`, and the goldens in `unit/test_cli_golden.py` |
 | A setting in src/tvgw/config.py | `make gate` | `unit/test_config.py`, and `unit/test_deploy_lint.py` for the defaults `tvgw-apply` shares |
-| A systemd unit or timer | `make gate`, then `make deploy` and `make hardware` | `unit/test_deploy_units.py`, `unit/test_deploy_lint.py` (start timeouts); the hardware suite's enabled-unit and installed-file tests |
+| A systemd unit or timer | `make gate`, then `make deploy` and `make hardware` | `unit/test_deploy_units.py`, `unit/test_deploy_lint.py` (start timeouts, (sandbox) the sandboxes); the container tier (`container/`); the hardware suite's enabled-unit and installed-file tests |
 | An nginx file | `make gate`, then `make deploy` and `make hardware` | `test_nginx_conf_matches_the_profile` in `unit/test_profile.py`; the hardware suite's URL-filter tests |
 | Anything, before a release | `make mutmut` | the surviving mutants it lists |
 | The analyst or autonomy | `make gate`, then `make hardware` after a deploy | `unit/test_analyst.py`, `unit/test_autoblock.py`; the hardware suite's analyst and autoblock tests |

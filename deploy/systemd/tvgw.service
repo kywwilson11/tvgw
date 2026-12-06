@@ -21,6 +21,21 @@ ExecStop=/bin/sh -c 'tv=$$(sed -n "s/^TV_IF=//p" /run/tvgw/settings.applied 2>/d
 ExecStop=-/usr/sbin/ip rule del priority 60
 ExecStop=-/usr/sbin/nft delete table netdev tvgw_l2
 ExecStop=/usr/sbin/nft delete table inet tvgw
+# (sandbox) The apply and the probe it runs use nearly everything: a network namespace and a veth pair,
+# raw sockets, sysctl -w, modprobe, ip rule, nft and a timer through systemd-run. So the unit holds only
+# the lines that restrict nothing they or the ExecStop lines do (design decision 122): no privilege
+# gained at exec, no clock or host name set, no realtime scheduling, no set-id file, no other execution
+# domain, the native system calls only (every program they run is the distribution's, or tvgw's Python),
+# and no /home, /root or /run/user. The probe's namespace is mounted under /run/netns in the unit's own
+# mount namespace and removed there, as before
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+ProtectHome=yes
 
 [Install]
 WantedBy=multi-user.target
