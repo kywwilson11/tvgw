@@ -885,7 +885,7 @@ def test_the_report_names_each_command_the_owner_needs():
     assert "0.3.2 installed; the latest release is 0.4.0" in tvgw and "TVGW_NO_SETUP=1 sh" in tvgw
     assert "older. Run: sudo tvgw adguard upgrade --fetch" in agh
     assert (
-        "1 of them for security, waiting, the oldest since" in system
+        "1 of them for security, the oldest since" in system
         and "has not looked for system updates since" in system
     )
     assert "sudo apt update && sudo apt upgrade" in system

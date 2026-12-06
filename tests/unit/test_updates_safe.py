@@ -803,7 +803,7 @@ def test_a_reading_from_before_the_map_dates_what_waits_by_its_own_since(since):
         (
             NOW - 15 * DAY,
             lambda r: updates.report(S, NOW, None, r, [], None, "0.5.0", None, None).lines[2],
-            "System: 3 updates waiting, 2 of them for security, waiting, the oldest since Sunday 11 October;",
+            "System: 3 updates waiting, 2 of them for security, the oldest since Sunday 11 October;",
         ),
         (
             NOW - 15 * DAY,

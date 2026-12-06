@@ -1505,7 +1505,7 @@ def _system_line(system: dict | None, now: float, auto: str) -> str:
         if sec:
             line += f", {sec} of them for security"
             if system.get("since"):  # (updates) the oldest still waiting: design decision 109
-                line += f", waiting, the oldest since {day(system['since'])}"
+                line += f", the oldest since {day(system['since'])}"
     else:
         line = "System: no updates waiting"
     lists_t = system.get("lists_t")
