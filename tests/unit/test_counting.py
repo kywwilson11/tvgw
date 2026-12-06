@@ -184,6 +184,7 @@ SWITCHED_OFF = [  # (key, a look that sees it counting, a look whose settings no
     ("inpath", obs(Settings(dnsgate_fill="inpath"), {inpath.MISS_RULE}), obs(Settings(), {inpath.MISS_RULE})),
     ("mint", obs(Settings(mint="shadow"), {mintshadow.NEVER_RULE}), obs(Settings(), {mintshadow.NEVER_RULE})),
     ("names", obs(Settings(name_binding="count"), NAMES), obs(Settings(), NAMES)),
+    ("byname", obs(Settings(name_binding="count"), NAMES), obs(Settings())),  # off, verify stores no series
     ("attention", obs(LIVE, ATTENTION), obs(Settings(live_reading="on", attention_wall="off"), ATTENTION)),
     ("attention", obs(LIVE, ATTENTION), obs(Settings(), ATTENTION)),
     ("probe", obs(Settings(tv_probe="on"), probed=True), obs(Settings())),  # verify probes only with it on
@@ -195,6 +196,7 @@ SWITCHES = [
     "DNSGATE_FILL=passive",
     "MINT=off",
     "NAME_BINDING=off",
+    "NAME_BINDING=off, for admission by name",
     "ATTENTION_WALL=off",
     "LIVE_READING=off, for the attention count",
     "TV_PROBE=off",
@@ -610,6 +612,63 @@ def test_the_name_count_and_the_attention_count_are_the_owners_to_judge(conn, lg
     )
     assert (row.judgement.clean, row.judgement.events, row.after) == (None, None, None)
     assert (row.judgement.found, row.judgement.said) == (words, words)
+
+
+def in_front(conn, app: str, times: list[float]) -> None:
+    """Readings, hourly or by hand, that found `app` in front at each of `times`."""
+    conn.executemany("INSERT INTO tvstate(t, power, app) VALUES (?, 'Active', ?)", [(t, app) for t in times])
+    conn.commit()
+
+
+def test_admission_by_name_is_the_owners_to_judge_by_the_apps_in_front_while_it_counted(
+    conn, lg, monkeypatch
+):
+    """(byname) Its events are what a wall admitting by name would refuse. The apps in front bound no rate
+    of refused connections, so its words name them, longest first, for the engineering brief alone."""
+    series, end = dict(nametap.SERIES), T0 + WEEKS + DAY
+    gained = {"same": 100, "named": 9, "blocked": 2, "unknown": 1, "noname": 3, "unasked": 4}
+    for key, n in gained.items():
+        counter(conn, series[f"byname_{key}"], [(T0, 0), (T0 + DAY, n)], end)
+    in_front(conn, "com.example.live", [T0 + 3600 * h for h in range(1, 5)])  # 3 h on 7 November
+    in_front(conn, "com.example.live", [T0 + 3 * DAY + 3600, T0 + 3 * DAY + 7200])  # 1 h on 10 November
+    in_front(conn, "com.example.news", [T0 + 2 * DAY + 3600, T0 + 2 * DAY + 3600 + counting.APP_SEEN])
+    in_front(conn, "com.example.brief", [T0 + 4 * DAY + 3600, T0 + 4 * DAY + 3600 + counting.APP_SEEN - 1])
+    reached(conn, "byname")
+    row = judged(conn, lg, "byname")
+    j = row.judgement
+    assert (j.clean, j.events, j.exposure, j.unit, j.days, j.bound, row.after) == (
+        None,
+        6,
+        2.0,
+        "app",
+        3,
+        "",
+        0,
+    )
+    assert j.found == (
+        "119 connections to addresses never looked up: 100 whose name gives that address, 9 whose name the"
+        " filter answers, 6 a wall admitting by name would refuse, 4 not asked; in front while it counted:"
+        " com.example.live (4 h), com.example.news (1 h)"
+    )
+    assert counting.plain_line(row.as_dict(), end) == (
+        "The count of admission by name has counted for two weeks, since 7 November: of 119 connections to"
+        " addresses the TV never looked up, a wall admitting by name would have refused 6. Whether such a wall"
+        " is built is your decision; sudo tvgw names lists the refused ones."
+    )
+    text = counting.file_text(counting.status(conn, end, profile=lg))
+    assert "byname reached 2026-11-07 2026-11-21 6 0\n" in text and "example" not in text
+    assert counting.status_lines(text, end) == [
+        NO_WALL,
+        "  connections to addresses the TV never looked up that a wall admitting by name would refuse: since 7"
+        " November; 6 in its first two weeks, 0 since",
+    ]
+    m = by_key(counting.MECHANISMS)["byname"]
+    assert m.active(obs(counters={series["byname_same"]})) and not m.active(
+        obs(counters=NAMES - {series["byname_same"]})
+    )
+    monkeypatch.setattr(counting, "APPS_SHOWN", 1)
+    assert m.judge(conn, T0, T0 + WEEKS, lg, "auto").found.endswith("it counted: com.example.live (4 h)")
+    assert m.judge(conn, T0 + WEEKS, end, lg, "auto").found.endswith("; in front while it counted: none")
 
 
 def test_two_weeks_of_the_budget_are_clean_with_no_hour_over_its_ceiling(conn, lg, monkeypatch):
@@ -1030,6 +1089,7 @@ def test_the_file_holds_keys_states_dates_and_counts_only_and_status_reads_it(co
         "inpath off - - - -",
         "mint off - - - -",
         "names off - - - -",
+        "byname off - - - -",
         "attention off - - - -",
         "probe off - - - -",
         "live counting 2026-11-17 2026-12-01 - -",

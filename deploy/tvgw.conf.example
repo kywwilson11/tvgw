@@ -97,8 +97,10 @@ MINT=off
 #   off    no live check (the default).
 #   count  the firewall copies the TV's DNS answers and the first packets of its TLS connections to
 #          tvgw-names, which counts each connection: name-bound, an address answered only for other
-#          names, an address never answered, no name, or ECH. Copies only: nothing waits for it, and if
-#          it stops the TV's traffic is as before.
+#          names, an address never answered, no name, or ECH. For an address never answered it asks
+#          the gateway's own resolver for the name the connection asked for, and counts what a wall
+#          admitting by name would do. Copies only: nothing waits for it, and if it stops the TV's
+#          traffic is as before.
 NAME_BINDING=off
 
 # full:    tvgw-pcap captures the TV port with dumpcap, by byte patterns (connection flags, port 80,

@@ -819,12 +819,14 @@ def _names_note(o: dict) -> list[str]:
     """(namebound) The TV's connections to a server under a name the filter never answered with that
     server's address, when there were any (the brief's `shared` class, design decision 70): how many and
     to which services. Left out after REPEAT_DAYS days running with no new service; count-only, never an
-    action."""
+    action. (byname) After it, or alone, the day's connections to addresses the TV never looked up, by
+    what the gateway's resolver said of their names (`_by_name`)."""
     sec = o.get("names") or {}
     n = (sec.get("counts") or {}).get("shared", 0)
     run = sec.get("days_running") or 1
+    said = _by_name(sec)
     if not n or (run > REPEAT_DAYS and not sec.get("new_names")):
-        return []
+        return [f"  Names: {said}"] if said else []
     seen = list(dict.fromkeys(registrable_domain(e["name"]) for e in sec.get("shared") or []))
     shown = f" ({_names([named(d) for d in seen])})" if seen else ""
     if n == 1:
@@ -834,8 +836,29 @@ def _names_note(o: dict) -> list[str]:
     did += " in the day before"
     return [
         f"  Names: {did}{shown}. A server shared by many sites can explain it, or an app that finds its"
-        f" servers on its own. Nothing was stopped.{_repeats(run)}"
+        f" servers on its own. Nothing was stopped.{_repeats(run)}" + (f" {said}" if said else "")
     ]
+
+
+def _by_name(sec: dict) -> str:
+    """(byname) On a day with connections to addresses the TV never looked up (`counts.never`), what the
+    live count's admission by name said of them (design decision 116): all answered by the names they
+    asked for, or how many were and how many asked for a name the filter refuses or does not know. "" on
+    any other day, and where the live count asked about none of them."""
+    never = (sec.get("counts") or {}).get("never", 0)
+    live = sec.get("live") or {}
+    answered = live.get("byname_same", 0) + live.get("byname_named", 0)
+    refused = live.get("byname_blocked", 0) + live.get("byname_unknown", 0)
+    if not never or not answered + refused:
+        return ""
+    did = (
+        f"The TV reached servers {_plural(never, 'time')} at addresses it had not looked up (an app that"
+        " carries its servers' addresses with it). By the name each asked for, the filter would have answered"
+    )
+    if not refused and answered >= never:  # "all" only where the answers reach every one of them
+        return f"{did} all of them."
+    refuses = f"{_n(refused)} asked for a name it refuses or does not know (sudo tvgw names)"
+    return f"{did} {_n(answered)}; {refuses}."
 
 
 def _threat_note(o: dict) -> list[str]:

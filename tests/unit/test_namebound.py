@@ -491,6 +491,59 @@ def test_the_plain_line_steps_back_after_three_days_running_unless_a_service_is_
     assert "2 times" in note and "new-tracker.example" in note
 
 
+NEVER_SAID = (
+    "The TV reached servers 109 times at addresses it had not looked up (an app that carries its servers'"
+    " addresses with it). By the name each asked for, the filter would have answered"
+)
+SHARED_SAID = (
+    "  Names: The TV reached a server once under a name the gateway had not given out for that server in the"
+    " day before (tracker.example). A server shared by many sites can explain it, or an app that finds its"
+    " servers on its own. Nothing was stopped."
+)
+
+
+@pytest.mark.parametrize(
+    ("shared", "never", "live", "said"),
+    [
+        (0, 109, {"byname_same": 100, "byname_named": 9}, f"  Names: {NEVER_SAID} all of them."),
+        (1, 109, {"byname_same": 109}, f"{SHARED_SAID} {NEVER_SAID} all of them."),
+        (
+            0,
+            109,
+            {"byname_same": 100, "byname_named": 5, "byname_blocked": 1, "byname_unknown": 3},
+            f"  Names: {NEVER_SAID} 105; 4 asked for a name it refuses or does not know (sudo tvgw names).",
+        ),
+        (
+            0,
+            109,
+            {"byname_same": 100, "byname_unasked": 9},
+            f"  Names: {NEVER_SAID} 100; 0 asked for a name it refuses or does not know (sudo tvgw names).",
+        ),
+        (1, 109, {"byname_unasked": 109}, SHARED_SAID),
+        (0, 109, None, None),
+        (0, 0, {"byname_same": 7}, None),
+    ],
+    ids=[
+        "all answered by name",
+        "after the shared sentence",
+        "some refused",
+        "some not asked: never all",
+        "none asked: the shared sentence alone",
+        "no live count",
+        "no never-answered connection that day",
+    ],
+)
+def test_the_names_line_says_what_the_filter_would_have_answered_by_name(shared, never, live, said):
+    """(byname) Design decision 116: the day's connections to addresses the TV never looked up, by the
+    names their hellos asked for, after the shared sentence or alone."""
+    sec = {
+        "counts": {"shared": shared, "never": never},
+        "shared": [{"name": "tracker.example"}],
+        "live": live,
+    }
+    assert plain._names_note({"names": sec}) == ([said] if said else [])
+
+
 def test_a_failing_section_is_a_warning_not_a_lost_brief(tmp_path, lg, monkeypatch):
     conn = store(tmp_path)
 

@@ -119,6 +119,13 @@
 - **What you must do.** Nothing. Nothing is refused or changed for the TV: every change is in what a report says. Rows stored before this version stay as they were.
 - For developers: `coverage.read_until()`, `_holes(..., until)`; `ingest.held_readings()`, `ANSWERED_AFTER`, the `held` step and `Stats.notes`; `plain.REFUSED_PLAIN`, `_refused_label()`, `_address_changes()`, `_moved_quietly()`; the profile's `App telemetry`; `tests/unit/mutated.py`.
 
+### A new count, nothing refused: would a wall that admits a connection by its name have let the TV's unlooked-up connections through (2026-12-05)
+
+- **What went wrong.** Three counts on the reference gateway counted one evening's live event in one streaming app as connections to addresses the TV never looked up: 109 connections, nearly all of the evening's bytes. That app gets its video servers' addresses from its own service, not from DNS, so a wall keyed to the address alone would have stopped the evening. Every one of those connections named its server, and the filter would have answered each name, but nothing counted that.
+- **Now.** With `NAME_BINDING=count`, the name count asks the gateway's own resolver for the name each such connection asked for, and counts what a wall admitting by name would have done: the name gives that address, the name is answered with others, the filter refuses the name, the name gets no answer, or the connection had no name. `tvgw status` lists the count under "Counting only", with its two weeks, and on a day with such connections the brief's Names line says whether the filter would have answered all of them by name ([design decision 116](docs/design-decisions.md#116-a-connection-to-an-address-the-tv-never-looked-up-is-held-to-the-name-its-hello-asked-for-counted-and-never-refused)). Nothing is refused. The gateway now asks its upstream resolver for names the TV did not look up itself, at most 60 a minute, so the resolver's operator sees those names too.
+- **What you must do.** Nothing. Read the count after the next live event: whether such a wall is built is your decision.
+- For developers: `nametap.Asker`, `Held`, `verdict()`, `Memory.gave()`, `Tap.settle()`; `RESOLVER`, `ASK_TIMEOUT`, `VERDICT_TTL`, `ASK_PENDING`, `ASK_PER_MINUTE`, `ASK_WAIT`, `MAX_WAITING`, `BYNAME`, `BYNAME_REFUSED`; eight more `Stats` fields and series; the status file's `byname_samples`; the `byname` mechanism, `counting.apps_in_front()`, `APP_SEEN`, `APPS_SHOWN`; `plain._by_name()`; `tvgw-names.service` gains `AF_INET`, `IPAddressDeny=any` and `IPAddressAllow=localhost`.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

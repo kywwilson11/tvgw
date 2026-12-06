@@ -409,6 +409,229 @@ def test_the_command_does_nothing_unless_the_settings_ask(tmp_path, capsys):
     assert config.Settings().name_binding == "off" and config.CHOICES["NAME_BINDING"] == ("off", "count")
 
 
+# ---- (byname) admission by name, counted (design decision 116) ------------------------------------------
+class Resolver:
+    """The gateway's resolver as `probe.ask` reads it: each name's A records ([] for none, None for no
+    reply; a name it was not given has none), or an exception it raises; and every name asked, in order."""
+
+    def __init__(self, replies: dict):
+        self.replies, self.asked = replies, []
+
+    def __call__(self, name: str):
+        self.asked.append(name)
+        reply = self.replies.get(name, [])
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def asking(replies: dict, clock: Clock | None = None, **kw) -> tuple[nametap.Tap, Resolver]:
+    """A tap whose asker has a stub resolver, the tap's clock and no thread."""
+    clock = clock or Clock()
+    resolver = Resolver(replies)
+    return tap(clock=clock, asker=nametap.Asker(resolver, clock), **kw), resolver
+
+
+def answered(t: nametap.Tap) -> None:
+    """The worker answers every question waiting, then the read loop's next turn settles them."""
+    while t.asker.work(block=False):
+        pass
+    t.settle()
+
+
+def byname(t: nametap.Tap) -> dict[str, int]:
+    return {k: getattr(t.stats, k) for k in nametap.BYNAME if getattr(t.stats, k)}
+
+
+REPLIES = {
+    "two.example": ["198.51.100.1", "198.51.100.2"],
+    "elsewhere.example": ["203.0.113.200"],
+    "blocked.example": ["0.0.0.0"],
+    "nxdomain.example": [],
+    "silent.example": None,
+    "broken.example": RuntimeError("the resolver's own fault"),
+}
+
+
+def test_the_asker_puts_each_name_once_and_keeps_only_a_verdict_for_its_time():
+    clock = Clock()
+    resolver = Resolver(REPLIES)
+    asker = nametap.Asker(resolver, clock)
+    assert all(asker.ask(name) for name in [*REPLIES, "two.example"])  # the second "two" waits already
+    while asker.work(block=False):
+        pass
+    assert {name: (said, addrs) for name, said, addrs in asker.results()} == {
+        "two.example": ("answered", ("198.51.100.1", "198.51.100.2")),
+        "elsewhere.example": ("answered", ("203.0.113.200",)),
+        "blocked.example": ("blocked", ()),
+        "nxdomain.example": ("unknown", ()),
+        "silent.example": ("no_reply", ()),
+        "broken.example": ("failed", ()),
+    }
+    assert resolver.asked == list(REPLIES) and asker.ask("two.example") and not asker.work(block=False)
+    assert asker.known("silent.example") is None and asker.known("broken.example") is None
+    assert asker.ask("silent.example") and asker.work(block=False)  # no verdict: asked again
+    clock.t += nametap.VERDICT_TTL - 0.001
+    assert asker.known("blocked.example") == ("blocked", ())
+    clock.t += 0.001
+    assert asker.known("blocked.example") is None
+    asker.results()
+    assert not asker.verdicts and not asker.pending  # every verdict's time is over: let go
+
+
+def test_the_asker_puts_at_most_ask_per_minute_questions_in_any_minute():
+    clock = Clock()
+    asker = nametap.Asker(Resolver({}), clock)
+    for i in range(nametap.ASK_PER_MINUTE):
+        assert asker.ask(f"n{i}.example")
+        asker.work(block=False)
+        asker.results()  # answered at once: no name waits
+        clock.t += 0.5
+    clock.t = NOW + 60 - 0.001
+    assert not asker.ask("late.example") and not asker.work(block=False)
+    clock.t = NOW + 60  # the first question is a minute old
+    assert asker.ask("late.example") and asker.work(block=False)
+
+
+@pytest.mark.parametrize("limit", ["ASK_PENDING", "ASK_PER_MINUTE", "MAX_WAITING"])
+def test_past_each_limit_a_connection_counts_as_not_asked_and_nothing_is_asked(monkeypatch, limit):
+    monkeypatch.setattr(nametap, limit, 2)
+    t, resolver = asking({})
+    for i in range(3):
+        t.copy(segment(f"198.51.100.{50 + i}", hello(f"n{i}.example"), sport=50000 + i))
+    assert (len(t.waiting), byname(t)) == (2, {"byname_unasked": 1})
+    answered(t)
+    assert resolver.asked == ["n0.example", "n1.example"]
+    assert byname(t) == {"byname_unknown": 2, "byname_unasked": 1}
+
+
+@pytest.mark.parametrize(
+    "sni",
+    [
+        "printer.local",
+        "nas.lan",
+        "9.113.0.203.in-addr.arpa",
+        "localhost",
+        "203.0.113.9",
+        ".".join(["a" * 63] * 4),
+    ],
+    ids=["local", "lan", "arpa", "localhost", "an address", "254 bytes and more"],
+)
+def test_a_name_that_is_no_public_host_name_is_never_asked(sni):
+    t, resolver = asking({})
+    t.copy(segment("198.51.100.90", hello(sni)))
+    answered(t)
+    assert (counts(t), byname(t), resolver.asked) == ({"never": 1}, {"byname_unasked": 1}, [])
+
+
+def test_a_never_connection_is_asked_about_once_and_settled_by_its_names_verdict():
+    clock = Clock()
+    t, resolver = asking({"app.example": ["198.51.100.70"], "late.example": ["198.51.100.72"]}, clock)
+    t.copy(segment("198.51.100.70", hello("app.example")))
+    t.copy(segment("198.51.100.70", hello("app.example")))  # its hello again: the same connection
+    t.copy(segment("198.51.100.71", hello("app.example"), sport=50001))  # another, while the name waits
+    t.settle()
+    assert (counts(t), byname(t), len(t.waiting)) == ({"never": 2}, {}, 2)  # no verdict yet: both wait
+    answered(t)
+    assert byname(t) == {"byname_same": 1, "byname_named": 1} and not t.waiting
+    assert resolver.asked == ["app.example"] and t.stats.asked == 1
+    t.copy(segment("198.51.100.72", hello("late.example"), sport=50002))
+    clock.t += nametap.ASK_WAIT
+    t.settle()
+    assert len(t.waiting) == 1  # it waits ASK_WAIT, to the second
+    clock.t += 0.001
+    t.settle()  # no verdict by then: not asked
+    answered(t)  # the verdict that comes after is kept for the next connection to the name
+    assert byname(t) == {"byname_same": 1, "byname_named": 1, "byname_unasked": 1} and not t.waiting
+    assert t.asker.known("late.example") == ("answered", ("198.51.100.72",))
+
+
+def test_each_verdict_counts_its_class_and_what_a_wall_would_refuse_is_sampled_under_its_own_key():
+    gone = [f"gone{i}.example" for i in range(6)]  # six more names with no address
+    t, _resolver = asking(REPLIES, tag=lambda name, at: f"t-{name}")
+    for i, sni in enumerate([*REPLIES, *gone]):
+        t.copy(segment(f"198.51.100.{i + 1}", hello(sni), sport=50000 + i))
+    answered(t)
+    want = {
+        "byname_same": 1,
+        "byname_named": 1,
+        "byname_blocked": 1,
+        "byname_unknown": 7,
+        "byname_unasked": 2,
+    }
+    assert byname(t) == want and (t.stats.asked, t.stats.ask_errors, t.stats.errors) == (12, 1, 0)
+    doc = t.status(NOW)
+    assert {cls: [s["name"] for s in kept] for cls, kept in doc["byname_samples"].items()} == {
+        "byname_blocked": ["t-blocked.example"],
+        "byname_unknown": [f"t-{name}" for name in gone[1:]],  # the last SAMPLES
+        "byname_noname": [],
+    }
+    assert doc["byname_samples"]["byname_blocked"] == [
+        {"t": NOW, "name": "t-blocked.example", "dst": "198.51.100.3", "dport": 443, "cls": "byname_blocked"}
+    ]
+    assert [s["cls"] for s in doc["samples"]] == ["never"] * nametap.SAMPLES and json.dumps(doc)
+
+
+def test_bound_and_shared_are_never_asked_about_and_a_nameless_hello_counts_where_no_answer_gave_its_address():
+    t, resolver = asking({})
+    t.copy(answer_udp(dns([a("203.0.113.10")], qname="app.example")))
+    t.copy(segment("203.0.113.10", hello("app.example")))  # bound
+    t.copy(segment("203.0.113.10", hello("tracker.example"), sport=50001))  # shared
+    t.copy(segment("203.0.113.10", build.no_sni().record(), sport=50002))  # nameless, to an answered address
+    t.copy(segment("198.51.100.80", build.no_sni().record(), sport=50003))  # nameless, never answered
+    answered(t)
+    assert counts(t) == {"bound": 1, "shared": 1, "noname": 2} and byname(t) == {"byname_noname": 1}
+    assert resolver.asked == [] and t.status(NOW)["byname_samples"]["byname_noname"] == [
+        {"t": NOW, "name": None, "dst": "198.51.100.80", "dport": 443, "cls": "byname_noname"}
+    ]
+    young, _resolver = asking({}, assessed_from=NOW - 60)  # a memory that cannot vouch for the address
+    young.copy(segment("198.51.100.81", build.no_sni().record()))
+    assert (counts(young), byname(young)) == ({"noname": 1}, {})
+
+
+def test_the_reference_evening_is_admitted_by_name_whole():
+    """The evening of design decision 116, with made-up names: an app's live stream reached 26 servers whose
+    addresses it never looked up, 109 connections over three hours, each hello naming its server."""
+    clock = Clock()
+    servers = {f"edge{i}.live.example": f"198.51.100.{100 + i}" for i in range(26)}
+    t, _resolver = asking({name: [addr] for name, addr in servers.items()}, clock)
+    for k in range(109):
+        host = list(servers)[k % 26]
+        t.copy(segment(servers[host], hello(host), sport=40000 + k))
+        clock.t += 97
+        answered(t)
+    assert (counts(t), byname(t)) == ({"never": 109}, {"byname_same": 109})
+    assert sum(getattr(t.stats, k) for k in nametap.BYNAME_REFUSED) == 0  # its events: none
+
+
+class Turns(FakeSock):
+    """A socket whose every wait is the worker thread's turn to answer a question."""
+
+    def __init__(self, items, asker):
+        super().__init__(items)
+        self.asker = asker
+
+    def recv(self, wait, also=()):
+        self.asker.work(block=False)
+        return super().recv(wait, also)
+
+
+def test_a_resolver_that_raises_costs_one_question_and_the_loop_reads_on():
+    t, _resolver = asking(
+        {"broken.example": RuntimeError("the resolver's own fault"), "app.example": ["198.51.100.61"]}
+    )
+    hellos = [
+        segment("198.51.100.60", hello("broken.example")),
+        segment("198.51.100.61", hello("app.example"), sport=50001),
+    ]
+    sock = Turns([log_message(h) for h in hellos], t.asker)
+    published = []
+    nametap.run(sock, t, lambda: not sock.items and not t.waiting, published.append, NOW, clock=lambda: 0.0)
+    assert byname(t) == {"byname_unasked": 1, "byname_same": 1}
+    assert (t.stats.asked, t.stats.ask_errors, t.stats.errors) == (2, 1, 0)
+    assert published[-1]["stats"]["ask_errors"] == 1
+
+
 # ---- the store and the brief ------------------------------------------------------------------------------
 def test_the_names_the_store_the_script_and_the_tap_share():
     from conftest import ROOT
@@ -480,6 +703,14 @@ def test_verify_reads_the_table_the_group_and_the_status_and_stores_the_counts()
         assert check.ok and check.warn and says in check.detail and series == [], kw
     assert verify.FAIL_AFTER["names_tap"] == verify.WARN and "names_tap" in verify.PLAIN
     assert verify.log_groups("garbage\n 12 1 0 2 1 1 1\n") == {12}
+
+
+def test_an_older_status_file_stores_the_by_name_counts_as_zeros():
+    """(byname) A status the count wrote before admission by name, as on the first record after an
+    upgrade: its series are stored all the same, each 0."""
+    check, series = names_check(config.Settings(name_binding="count"))  # `status()` has none of them
+    stored, rule = {r: n for r, n, _bytes in series}, dict(nametap.SERIES)
+    assert check.ok and [stored[rule[k]] for k in (*nametap.BYNAME, "asked", "ask_errors")] == [0] * 8
 
 
 # ---- the deploy tree: tvgw-apply, the unit, the installer ------------------------------------------------
@@ -606,12 +837,20 @@ def test_the_unit_holds_nothing_back_and_is_sandboxed_like_the_filler():
                 "MemoryMax",
                 "CapabilityBoundingSet",
                 "AmbientCapabilities",
-                "RestrictAddressFamilies",
                 "RuntimeDirectoryMode",
             )
         ):
             assert line in mine, line
     assert not [line for line in mine if line.startswith(("Requires=", "BindsTo=", "Requisite="))]
+
+
+def test_the_unit_may_speak_to_the_gateways_own_resolver_and_to_nothing_else():
+    """(byname) The filler's sandbox, loosened by exactly one UDP socket's family and loopback."""
+    filler = (UNITS / "tvgw-dnsgate-inpath.service").read_text(encoding="utf-8")
+    assert re.findall(r"^RestrictAddressFamilies=(.*)$", filler, re.M) == ["AF_NETLINK AF_UNIX"]
+    assert unit_value("RestrictAddressFamilies") == "AF_INET AF_NETLINK AF_UNIX"
+    assert (unit_value("IPAddressDeny"), unit_value("IPAddressAllow")) == ("any", "localhost")
+    assert "PrivateNetwork" not in UNIT and nametap.RESOLVER == "127.0.0.1"
 
 
 @pytest.mark.parametrize(

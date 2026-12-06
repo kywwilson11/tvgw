@@ -36,6 +36,19 @@ a connection its table does not reach back for.
 With NAME_HMAC=on the names in the status file's samples are tagged as the store tags them
 (`minimize.NameHasher`); a name whose key this sandboxed process cannot read is left out.
 
+(byname) **Admission by name, counted** (design decision 116). Each connection counted `never` is also held
+to the rule a wall admitting by name would apply: the gateway's own resolver (RESOLVER) is asked for the
+name its hello asked for, with `probe.ask`, and the connection counts `byname_same` when the answer holds
+its address, `byname_named` when it holds others, `byname_blocked` for the filter's blocked answer,
+`byname_unknown` for no address (no such name, a failure), and `byname_unasked` when the question was not
+put (the limits, or a name that is no public host name) or got no reply within ASK_WAIT. A hello without a
+name to an address no answer gave in its day counts `noname` as before and `byname_noname` too, where the
+memory can vouch for that address (`_cannot_vouch`). The questions go out on one worker thread (`Asker`),
+so the read loop never waits for them: once a turn it takes the verdicts that are ready and settles the
+connections waiting for one (`Tap.settle`). These are names the TV wrote into a hello without looking them
+up, so the resolver's upstream sees names it would not otherwise have been asked, at most ASK_PER_MINUTE a
+minute. Nothing is refused.
+
 Everything that reads bytes reads the TV's packets and the answers of upstream servers, so it is bounded
 and never raises: an answer over MAX_DNS bytes is not read, a hello is assembled from at most
 HELLO_SEGMENTS segments and HELLO_BYTES bytes, and the memory holds at most MAX_ADDRESSES addresses of at
@@ -48,22 +61,24 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import queue
 import select
 import signal
 import socket
 import sqlite3
 import struct
 import sys
+import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
-from tvgw import adguard, clienthello, dnsmsg, nfnl
+from tvgw import adguard, clienthello, dnsmsg, nfnl, probe
 from tvgw.config import Settings
 from tvgw.inpath import notify, write_status
 from tvgw.namebound import BOUND, ECH, NEVER, NONAME, SHARED, UNASSESSED, WINDOW, addresses, chain
-from tvgw.names import is_public_address, normalize
+from tvgw.names import is_public_address, is_public_name, normalize
 
 GROUP = 8  # the NFLOG group; tvgw-apply's NAMES_GROUP (test_deploy_lint keeps them equal)
 COPY_RANGE = 4096  # bytes of each copy this socket asks for; the rules' snaplen is the same
@@ -91,6 +106,30 @@ STATUS = "/run/tvgw-names/status.json"  # the unit's RuntimeDirectory; verify re
 STATUS_EVERY = 10.0
 STATUS_STALE = 60.0
 SAMPLES = 5  # the last connections of the two classes that matter, in the status file only
+# (byname) the gateway's own resolver, asked for the name a `never` connection's hello asked for: the unit's
+# sandbox lets this process reach loopback and nothing else
+RESOLVER = "127.0.0.1"
+ASK_TIMEOUT = 2.0  # seconds one question waits for the resolver's reply
+VERDICT_TTL = 300.0  # seconds a name's verdict is reused before the name is asked again
+ASK_PENDING = 64  # names waiting for a verdict at once; past it a connection is not asked about
+ASK_PER_MINUTE = 60  # questions in any minute: the resolver's log and its upstream see no more than this
+ASK_WAIT = 5.0  # seconds a connection waits for its name's verdict before it counts as not asked
+MAX_WAITING = 256  # connections waiting for a verdict at once; past it a connection is not asked about
+# what a question says of a name: the first three are verdicts on the name and are kept for VERDICT_TTL; no
+# reply within ASK_TIMEOUT, or a resolver that raised, says nothing of it, and the name is asked again
+ANSWERED, BLOCKED, UNKNOWN, NO_REPLY, FAILED = "answered", "blocked", "unknown", "no_reply", "failed"
+VERDICTS = (ANSWERED, BLOCKED, UNKNOWN)
+# the Stats fields of admission by name: what each `never` connection's name says, and the nameless hellos;
+# then those a wall admitting by name would refuse
+BYNAME = (
+    "byname_same",
+    "byname_named",
+    "byname_blocked",
+    "byname_unknown",
+    "byname_noname",
+    "byname_unasked",
+)
+BYNAME_REFUSED = ("byname_blocked", "byname_unknown", "byname_noname")
 # Every counted rule of tvgw-apply's names table has a comment that starts with RULE_PREFIX, and so does
 # every series `tvgw verify --record` stores from the status file: they measure the live count, not what
 # the firewall held, so the brief keeps them out of "Firewall held" and shows them in its names section
@@ -116,6 +155,15 @@ SERIES = (
     ("answers_unread", "names: DNS answers not read"),
     ("lost", "names: copies the kernel dropped before they were read"),
     ("unparsed", "names: copies not read"),
+    # (byname) admission by name, counted (design decision 116)
+    ("byname_same", "names: never-answered address, its name gives that address"),
+    ("byname_named", "names: never-answered address, its name is answered"),
+    ("byname_blocked", "names: never-answered address, its name is refused by the filter"),
+    ("byname_unknown", "names: never-answered address, its name gets no answer"),
+    ("byname_noname", "names: never-answered address, a hello without a name"),
+    ("byname_unasked", "names: never-answered address, not asked"),
+    ("asked", "names: names asked of the gateway's resolver"),
+    ("ask_errors", "names: asks that failed"),
 )
 # the reasons a connection is not assessed, as the Stats fields that count them
 UNASSESSED_REASONS = ("unassessed_start", "unassessed_loss", "unassessed_crowded")
@@ -139,6 +187,15 @@ class Stats:
     unparsed: int = 0  # copies not read at all: not IPv4, a fragment, cut, an answer counted below
     lost: int = 0  # reads that failed with ENOBUFS: the kernel dropped at least one copy each time
     errors: int = 0
+    # (byname) the `never` connections by what the gateway's resolver says of their hello's name (BYNAME)
+    byname_same: int = 0  # its answer holds the connection's address
+    byname_named: int = 0  # its answer holds other addresses
+    byname_blocked: int = 0  # the filter's blocked answer
+    byname_unknown: int = 0  # no address: no such name, or a failure
+    byname_noname: int = 0  # a nameless hello to an address no answer gave in its day (also `noname`)
+    byname_unasked: int = 0  # the question not put, or no reply within ASK_WAIT
+    asked: int = 0  # questions put to the resolver, counted as each comes back
+    ask_errors: int = 0  # questions whose resolver raised
 
 
 # ---- reading a copy ------------------------------------------------------------------------------------
@@ -273,6 +330,10 @@ class Memory:
     def answered(self, name: str, t: float) -> bool:
         return self.names.get(name, 0) >= t
 
+    def gave(self, addr: str, t: float) -> bool:
+        """(byname) Whether an answer whose day had not ended by `t` gave `addr`, for any name."""
+        return any(until >= t for until in (self.by_addr.get(addr) or {}).values())
+
     def judge(self, name: str, addr: str, t: float) -> str:
         """BOUND, SHARED or NEVER for a hello naming `name` to `addr` at `t`."""
         known = self.by_addr.get(addr) or {}
@@ -281,6 +342,120 @@ class Memory:
         if any(until >= t for until in known.values()):
             return SHARED
         return NEVER
+
+
+# ---- (byname) the questions ----------------------------------------------------------------------------
+def verdict(found: list[str] | None) -> tuple[str, tuple[str, ...]]:
+    """What the resolver's reply (`probe.ask`'s A records) says of a name, with its addresses: no reply,
+    the filter's blocked answer (`probe._blocked`), no address, or the addresses it answered."""
+    if found is None:
+        return NO_REPLY, ()
+    if probe._blocked(found):
+        return BLOCKED, ()
+    return (ANSWERED, tuple(found)) if found else (UNKNOWN, ())
+
+
+def _resolve(name: str) -> list[str] | None:
+    return probe.ask(name, RESOLVER, ASK_TIMEOUT)
+
+
+class Asker:
+    """The gateway's own resolver, asked on a worker thread so the read loop never waits for it.
+
+    `ask()` puts a name on a bounded queue unless its verdict is known, it waits already, or a limit holds;
+    the worker (`work()`, the only method that runs on it) answers each with `resolve` and posts
+    (name, verdict, addresses) on a second bounded queue; `results()` takes what is ready without waiting
+    and keeps each verdict for VERDICT_TTL. Both queues hold only names in `pending`, at most ASK_PENDING,
+    so neither ever fills. Every field but the queues is the read loop's alone."""
+
+    def __init__(
+        self,
+        resolve: Callable[[str], list[str] | None] = _resolve,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.resolve = resolve
+        self.clock = clock
+        self.todo: queue.Queue[str] = queue.Queue(ASK_PENDING)
+        self.done: queue.Queue[tuple[str, str, tuple[str, ...]]] = queue.Queue(ASK_PENDING)
+        self.pending: set[str] = set()  # names asked whose verdict `results()` has not taken yet
+        # name -> (until, verdict, addresses), the soonest to expire first: every verdict lives VERDICT_TTL
+        self.verdicts: OrderedDict[str, tuple[float, str, tuple[str, ...]]] = OrderedDict()
+        self.recent: deque[float] = deque()  # when each question of the last minute was put
+
+    def known(self, name: str) -> tuple[str, tuple[str, ...]] | None:
+        """`name`'s verdict and addresses while they are fresh, else None."""
+        kept = self.verdicts.get(name)
+        return (kept[1], kept[2]) if kept is not None and kept[0] > self.clock() else None
+
+    def ask(self, name: str) -> bool:
+        """Whether a verdict on `name` is known or coming: True when it is known or waited for already, or
+        now put on the queue; False, and nothing asked, while ASK_PENDING names wait or ASK_PER_MINUTE
+        questions were put in the last minute."""
+        if name in self.pending or self.known(name) is not None:
+            return True
+        now = self.clock()
+        while self.recent and now - self.recent[0] >= 60.0:
+            self.recent.popleft()
+        if len(self.pending) >= ASK_PENDING or len(self.recent) >= ASK_PER_MINUTE:
+            return False
+        self.todo.put_nowait(name)
+        self.pending.add(name)
+        self.recent.append(now)
+        return True
+
+    def results(self) -> list[tuple[str, str, tuple[str, ...]]]:
+        """The worker's posts since the last call, without waiting. Each name in them waits no more, and a
+        verdict is kept for VERDICT_TTL; the verdicts whose time is over are let go."""
+        out = []
+        while True:
+            try:
+                name, said, addrs = self.done.get_nowait()
+            except queue.Empty:
+                break
+            self.pending.discard(name)
+            if said in VERDICTS:
+                self.verdicts[name] = (self.clock() + VERDICT_TTL, said, addrs)
+                self.verdicts.move_to_end(name)
+            out.append((name, said, addrs))
+        now = self.clock()
+        while self.verdicts and next(iter(self.verdicts.values()))[0] <= now:
+            self.verdicts.popitem(last=False)
+        return out
+
+    def work(self, block: bool = True) -> bool:
+        """The worker's step: answer the next name on the queue and post what its question said; False when
+        no name waited (only without `block`). Never raises: a resolver that raises costs that one question,
+        posted as FAILED."""
+        try:
+            name = self.todo.get(block)
+        except queue.Empty:
+            return False
+        try:
+            said = (name, *verdict(self.resolve(name)))
+        except Exception:  # the thread's top: nothing a question meets may end the worker
+            said = (name, FAILED, ())
+        self.done.put(said)
+        return True
+
+    def start(self) -> None:
+        """The worker thread, a daemon: it holds nothing the process must save, and dies with it."""
+        threading.Thread(target=self._serve, name="tvgw-names-asker", daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            self.work()
+
+
+@dataclass(frozen=True)
+class Held:
+    """(byname) A connection held to its hello's name: the name ("" for none), where it went, when, and
+    until when it waits for the name's verdict."""
+
+    name: str
+    dst: str
+    dport: int
+    t: float
+    until: float
 
 
 # ---- the count -----------------------------------------------------------------------------------------
@@ -294,6 +469,7 @@ class Tap:
         assessed_from: float,
         started: float | None = None,
         tag: Callable[[str, float], str | None] | None = None,
+        asker: Asker | None = None,
     ):
         self.gw_ip = gw_ip
         self.now = now
@@ -308,6 +484,11 @@ class Tap:
         self.seen: OrderedDict[tuple[str, int], float] = OrderedDict()
         self.last_loss: float | None = None
         self.samples: list[dict] = []
+        # (byname) the questions (main starts the asker's thread; without one nothing is answered, and a
+        # connection waiting for a verdict counts as not asked once it has waited ASK_WAIT)
+        self.asker = asker or Asker()
+        self.waiting: list[Held] = []  # `never` connections waiting for their name's verdict, oldest first
+        self.byname_samples: dict[str, list[dict]] = {cls: [] for cls in BYNAME_REFUSED}
 
     def lost(self) -> None:
         """The socket said the kernel dropped a copy (ENOBUFS)."""
@@ -418,6 +599,65 @@ class Tap:
                     "cls": cls,
                 },
             ]
+        held = Held(name, seg.dst, seg.dport, t, t + ASK_WAIT)
+        if cls == NEVER:
+            self._by_name(held)
+        elif cls == NONAME and not self.memory.gave(seg.dst, t) and not self._cannot_vouch(seg.dst, t, NEVER):
+            self._byname("byname_noname", held)
+
+    # ---- (byname) admission by name, counted ----------------------------------------------------------
+    def _by_name(self, held: Held) -> None:
+        """A `never` connection held to its hello's name: settled at once by a verdict the asker knows, else
+        waiting for one. Not asked about: a name that is no public host name (`names.is_public_name`: a
+        dot, at most 253 bytes, no address literal, nothing under a local suffix), or a limit."""
+        if not is_public_name(held.name):
+            self._byname("byname_unasked", held)
+            return
+        known = self.asker.known(held.name)
+        if known is not None:
+            self._settle(held, *known)
+        elif len(self.waiting) < MAX_WAITING and self.asker.ask(held.name):
+            self.waiting.append(held)
+        else:
+            self._byname("byname_unasked", held)
+
+    def settle(self) -> None:
+        """Once a turn of the read loop, never waiting: the asker's posts counted, then each waiting
+        connection settled by its name's verdict, counted as not asked when its question got no verdict,
+        or once it has waited ASK_WAIT."""
+        done = self.asker.results()
+        self.stats.asked += len(done)
+        self.stats.ask_errors += sum(1 for _name, said, _addrs in done if said == FAILED)
+        silent = {name for name, said, _addrs in done if said not in VERDICTS}
+        now = self.now()
+        still = []
+        for held in self.waiting:
+            known = self.asker.known(held.name)
+            if known is not None:
+                self._settle(held, *known)
+            elif held.name in silent or now > held.until:
+                self._byname("byname_unasked", held)
+            else:
+                still.append(held)
+        self.waiting = still
+
+    def _settle(self, held: Held, said: str, addrs: tuple[str, ...]) -> None:
+        if said == ANSWERED:
+            self._byname("byname_same" if held.dst in addrs else "byname_named", held)
+        else:
+            self._byname("byname_blocked" if said == BLOCKED else "byname_unknown", held)
+
+    def _byname(self, field: str, held: Held) -> None:
+        """Count `held` in `field`; one a wall admitting by name would refuse is among its class's last
+        SAMPLES, in the samples' form."""
+        setattr(self.stats, field, getattr(self.stats, field) + 1)
+        if field in BYNAME_REFUSED:
+            kept = self.byname_samples[field]
+            name = self._tagged(held.name, held.t) if held.name else None
+            kept.append(
+                {"t": round(held.t, 3), "name": name, "dst": held.dst, "dport": held.dport, "cls": field}
+            )
+            del kept[:-SAMPLES]
 
     def _in_grace(self, t: float) -> bool:
         if self.started is None or t - self.started >= STARTUP_GRACE:
@@ -465,6 +705,8 @@ class Tap:
             "addresses": len(self.memory.by_addr),
             "crowded": sum(1 for until in self.memory.crowded.values() if until >= self.now()),
             "samples": self.samples,
+            # (byname) under a key of its own: `verify` and the brief read "samples" and nothing else
+            "byname_samples": self.byname_samples,
         }
 
 
@@ -561,9 +803,12 @@ def run(
     also: tuple[int, ...] = (),
     clock: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Read copies until `stop()`, publishing the status every STATUS_EVERY seconds and once at the end."""
+    """Read copies until `stop()`, publishing the status every STATUS_EVERY seconds and once at the end.
+    (byname) Each turn first settles the connections whose name's verdict has come (`Tap.settle`), and
+    never waits for one."""
     next_status = clock()
     while not stop():
+        tap.settle()
         if clock() >= next_status:
             publish(tap.status(started))
             next_status = clock() + STATUS_EVERY
@@ -617,8 +862,10 @@ def main(s: Settings, profile=None, group: int = GROUP, status_path: str = STATU
 
         names = minimize.hasher(s, profile)
         tag = names.name if names.active else None
-    tap = Tap(s.gw_ip, time.time, started, started=started, tag=tag)
+    asker = Asker()
+    tap = Tap(s.gw_ip, time.time, started, started=started, tag=tag, asker=asker)
     n, tap.assessed_from = seed(tap, s.adguard_querylog, s.tv_ip, started)
+    asker.start()  # (byname) the one thread that puts questions to the gateway's own resolver
     print(f"tvgw names-tap: counting; {n} answers of the last day remembered from the query log", flush=True)
     r, w = os.pipe()
     os.set_blocking(w, False)

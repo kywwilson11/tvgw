@@ -16,8 +16,8 @@ NotifyAccess=main
 TimeoutStartSec=30
 TimeoutStopSec=10
 # root for one capability: netlink to the log group and a receive buffer above the default. No packet
-# socket, no network socket, nothing writable but its own status file in /run/tvgw-names; it reads
-# AdGuard Home's query log once at start
+# socket, nothing writable but its own status file in /run/tvgw-names; it reads AdGuard Home's query log
+# once at start
 CapabilityBoundingSet=CAP_NET_ADMIN
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=yes
@@ -27,7 +27,11 @@ PrivateTmp=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_NETLINK AF_UNIX
+# (byname) one UDP socket at a time, to the gateway's own resolver on 127.0.0.1:53, for the name in a
+# hello to an address the TV never looked up (design decision 116): every address but loopback denied
+RestrictAddressFamilies=AF_INET AF_NETLINK AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
 SystemCallArchitectures=native
 RestrictRealtime=yes
 MemoryMax=128M
