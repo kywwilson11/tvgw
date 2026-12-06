@@ -67,13 +67,12 @@ case "$*" in
 *) printf '%s\n' "$*" | tr ';' '\n' | sed 's/^ *//' | remember ;;
 esac
 """
-# the five tables the script loads with load_table
+# the four tables the script loads with load_table
 LOADED = (
     ("inet", "tvgw"),
     ("netdev", "tvgw_l2"),
     ("inet", "tvgw_capture"),
     ("inet", "tvgw_names"),
-    ("inet", "tvgw_mint"),
 )
 DRAIN = "flush chain inet tvgw_gate answers; delete set inet tvgw_gate inpath_live"
 ALL_ON = {**WALLS, **COUNTING}  # every table there is: the probe's chains, every counting switch's table
@@ -552,6 +551,34 @@ def test_the_probe_switched_off_takes_its_chains_and_its_rules_with_it(tmp_path,
     step = check(fresh, gw, probe, {**probe, "TV_PROBE": "off"})
     assert step.word == "remade: inet tvgw (this load defines other chains, sets or addresses)"
     assert not [c for c in gw.kernel.tables["inet", "tvgw"].chains if c.startswith("probe_")]
+
+
+@pytest.mark.parametrize(
+    ("line", "stands"),
+    [("MINT=shadow", True), ("MINT=shadow", False), ("MINT=off", True), ("", True)],
+    ids=["shadow, the table there", "shadow, the table gone", "off", "no line"],
+)
+def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_quieted(
+    tmp_path, line, stands
+):
+    """(decision 123) The made-up-address shadow is gone. A gateway whose last apply, of an older version,
+    was asked for it loses its table at the next apply, the in-path queue quieted first, as every table
+    an apply takes away; any other gateway's apply runs exactly the commands it ran before."""
+    gw = Gateway(tmp_path)
+    gw.apply(COUNTING)
+    unchanged = gw.apply(COUNTING).calls
+    if stands:
+        gw.nft("add", "table", "inet", "tvgw_mint")
+    record = tmp_path / "run" / "tvgw" / "settings.applied"
+    record.write_text(record.read_text(encoding="utf-8") + line + "\n", encoding="utf-8")
+    step = gw.apply(COUNTING)
+    calls = step.calls[1 if stands else 0 :]  # the apply's own, after the one typed by hand
+    asked, goes = line == "MINT=shadow", line == "MINT=shadow" and stands
+    assert (calls == unchanged) is not asked  # asked: it looks for the table first
+    assert [c for c in calls if "tvgw_mint" in c] == ["delete table inet tvgw_mint"] * goes
+    if goes:
+        assert step.at(DRAIN) < step.at("delete table inet tvgw_mint")
+    assert (("inet", "tvgw_mint") in gw.kernel.tables) is (stands and not goes)
 
 
 # ---- every variant, and every pair of them --------------------------------------------------------------

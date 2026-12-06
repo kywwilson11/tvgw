@@ -119,6 +119,13 @@
 - **What you must do.** Nothing. Nothing is refused or changed for the TV: every change is in what a report says. Rows stored before this version stay as they were.
 - For developers: `coverage.read_until()`, `_holes(..., until)`; `ingest.held_readings()`, `ANSWERED_AFTER`, the `held` step and `Stats.notes`; `plain.REFUSED_PLAIN`, `_refused_label()`, `_address_changes()`, `_moved_quietly()`; the profile's `App telemetry`; `tests/unit/mutated.py`.
 
+### Two finished experiments are removed: the made-up-address count and the evidence file (2026-12-05)
+
+- **What went wrong.** Two parts were switched off for good and had answered their question. The made-up-address count (`MINT=shadow`) ran three weeks on the reference gateway: every connection it would have refused was one app's video, at addresses that app's own service gives it, and for an hour after each firewall apply it could not judge at all. The name count measures the same connections without that gap. The evidence file (`tvgw evidence`) was run by nothing and never written on the reference gateway, and its check said "the chain does not hold" where there was simply no file.
+- **Now.** Both are gone: `tvgw mint` and `tvgw evidence` are no longer commands, `MINT` is no longer a setting, and `tvgw verify` has no `mint_shadow` check. On a gateway that ran the count, the first apply after the update takes its firewall table away. A settings file that still has `MINT` loads as before, and `sudo tvgw doctor` says once that the key is no longer read. `tvgw forget` still deletes an evidence file an older version wrote. The trial record (`TRIAL=record`) stays ([design decision 123](docs/design-decisions.md#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file)).
+- **What you must do.** Nothing. You may delete the `MINT` line from `/etc/tvgw/tvgw.conf`.
+- For developers: `tvgw.mint`, `tvgw.mintreplay`, `tvgw.mintshadow` and `tvgw.evidence` are gone, with `inpath.read_packet(..., named=)`, `Parsed.named` and the filler's `shadow`, `verify.mint_check`, the `mint` mechanism and `fwpolicy`'s relation for `MINT`; `doctor.RETIRED` and `doctor.retired_notes()`; one retired line in `tvgw-apply` drops `inet tvgw_mint` where `settings.applied` says `MINT=shadow`.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

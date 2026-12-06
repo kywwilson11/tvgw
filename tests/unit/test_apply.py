@@ -200,7 +200,6 @@ def test_the_settings_an_apply_used_are_what_verify_reads_from_the_same_conf(tmp
             "DNSGATE": "count",
             "DNSGATE_FILL": "passive",  # (inpath) absent from the conf: the default
             "NAME_BINDING": "off",  # (namebound) absent from the conf: the default
-            "MINT": "off",  # (mint) absent from the conf: the default
             # (packaging) the TV side, defaulted as Settings defaults it
             "TV_IF": "eth0",
             "TV_NET": "10.10.10.0/24",
@@ -219,6 +218,18 @@ def test_the_settings_an_apply_used_are_what_verify_reads_from_the_same_conf(tmp
             "ATTENTION_WALL": "count",
         }
     )
+
+
+@pytest.mark.parametrize("line", ["MINT=shadow\n", "MINT=off\n", ""], ids=["shadow", "off", "no key"])
+def test_an_apply_records_no_mint_line_and_a_settings_file_that_keeps_one_reads_as_applied(tmp_path, line):
+    """Design decision 123 removed the made-up-address shadow: the apply reads MINT no more and records no
+    line for it, and neither a settings file that still has the key nor the record of an older apply
+    that wrote one is a difference applied_current reports."""
+    assert run_apply(tmp_path, conf=CONF + line).returncode == 0
+    used = (tmp_path / "run" / "tvgw" / "settings.applied").read_text(encoding="utf-8")
+    assert "MINT" not in config.parse_conf(used)
+    older = used + "MINT=shadow\n"
+    assert verify.apply_settings(CONF + line) == verify.apply_settings(used) == verify.apply_settings(older)
 
 
 def test_a_vpn_mode_boot_apply_succeeds_before_the_tunnel_exists(tmp_path):

@@ -1297,6 +1297,8 @@ The first build measured each destination-hour by the brief's gross payload boun
 
 ## 75. The inventions not built are measured first: five report-only experiments, an evidence file chained by hash and kept local, request drafts tvgw never sends, and fail-closed drills in CI
 
+*Removed by [decision 123](#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file) (December 2026): its evidence file and `tvgw evidence`, since nothing ran the command, the reference gateway never wrote the file, and its check called a missing file a broken chain; the experiments, the request drafts and the drills stay.*
+
 *2026-11-08, from research pass 5 (its package of pass 4's remaining inventions; internal note sections 3.4, 3.5, 3.7 and 4.8) and research pass 4's invention table, whose "cheapest experiment" column each item below builds. Built, report-only: nothing refuses, holds or sends anything, and no setting is added. No table is added.*
 
 **Context.** Research pass 4's invention table listed candidates that no product or paper was found to do in the same form, each with its closest prior art, its main risk and the cheapest experiment that would show whether it is worth building. Pass 5 builds the walls that have evidence; eight candidates had none yet. A rule that holds every new name, opens a platform host only in some states, or classifies a name by its neighbours can break an evening, and [the two-week counting rule](#20-the-gateway-blocks-on-its-own-under-three-watches) decides when a wall may refuse. Each of these starts one step earlier: does the store show the rule would have anything to do, and at what cost? Three of the candidates need no rule at all (an evidence file, request drafts, drills), but each carries its own risk: a file that describes the household, a letter that identifies it to a company, and a drill that does not recover on a live gateway.
@@ -1817,6 +1819,8 @@ That is a large change to what the TV is told, and the TV keeps what it is told.
 
 ## 96. One address per name, as a shadow: the in-path filler keeps the minting table from the answers it holds, and counts what a strict stage would refuse as connections happen
 
+*Removed by [decision 123](#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file) (December 2026): in three weeks every connection the shadow would have refused was one app's video, at addresses that app's own service gave it, and the name count measures those connections without the hour after each apply that the shadow could not judge.*
+
 *2026-11-14. Pass 6, invention N1, stage 0b. Batch 2: built to one pull request, not deployed.*
 
 **Context.** `tvgw mint replay` ([decision 85](#85-one-address-per-name-the-minting-table-first-as-a-replay-over-the-record-that-changes-nothing)) asks the store what a strict stage would have refused, and on the reference it found 2 of 10,205 connections in 14 days. The store is a second-hand witness. It holds a connection once it has ended, an hour later at best; it holds the answers AdGuard Home wrote to its query log, not the bytes that reached the TV; and nothing in it exercises the table where a later stage would run it, on each answer as the answer passes. The next stage was named in decision 85: a live shadow beside the record, changing nothing. Before this change no setting, process or check kept the table live, and no counting line or check said what a strict stage would refuse as it happened (reproduced on 0.5.0 by a script in the pass's scratch folder: every one of those parts was missing).
@@ -2303,6 +2307,32 @@ That is a large change to what the TV is told, and the TV keeps what it is told.
 - On the design's measured day the TV line counts the 46 lookups a blocklist refused under `Other` too: 4,029 times, where it said 3,983. A day with nothing refused outside the tracking categories reads as before.
 - The receipt files the two names under `App telemetry`, which is neither the vendor's nor a tracking category of its own table (`appfront.TRACKING_CATEGORIES`), so it shows them among the other names, where it showed them as the app's content.
 - Not built: rewriting the rows of earlier runs (no migration); a window of 15 minutes for the session's end, which the 60-second test already decides, since any end later than that passes; a `[category_labels]` table for the profile.
+
+## 123. What is off and has answered its question is removed: the made-up-address count and the evidence file
+
+*2026-12-05. Batch E12, package RM, after the evaluation of the reference gateway's unattended weeks. The owner agreed to the removal on 2026-12-05.*
+
+**Context.** The evaluation found 19 switches off or only counting on the reference gateway, and whole features behind them. Two of them are switched off for good and have answered their question:
+
+- The made-up-address count ([design decision 96](#96-one-address-per-name-as-a-shadow-the-in-path-filler-keeps-the-minting-table-from-the-answers-it-holds-and-counts-what-a-strict-stage-would-refuse-as-connections-happen), `MINT=shadow`) ran three weeks. Its question was whether a stage that hands the TV made-up addresses would refuse anything the TV needs. Every connection it would have refused was one app's video, reached at addresses that app is given by its own service. After each firewall apply it could not judge for an hour, half of every day. The name count ([design decision 70](#70-each-tls-connection-is-checked-against-the-names-the-filter-answered-with-its-address-a-report-from-the-store-a-live-count-from-copies-and-nothing-refused)) measures the same connections without that blindness. `MINT` is `off` on the reference gateway since 2026-12-05.
+- The evidence file ([design decision 75](#75-the-inventions-not-built-are-measured-first-five-report-only-experiments-an-evidence-file-chained-by-hash-and-kept-local-request-drafts-tvgw-never-sends-and-fail-closed-drills-in-ci), `tvgw evidence`), one hash-chained line a day, is run by nothing. It was never written on the reference gateway, and `tvgw evidence --verify` there said `the chain does not hold` where there was simply no file.
+
+**Decision.**
+
+- **The made-up-address count goes.** `src/tvgw/mint.py` (the minting table of [design decision 85](#85-one-address-per-name-the-minting-table-first-as-a-replay-over-the-record-that-changes-nothing)), `mintreplay.py` and `mintshadow.py` are removed, with `tvgw mint`, the `mint_shadow` check of `tvgw verify` and its key in `verify.APPLY_KEYS`, the `mint` mechanism of `counting`, the relation `fwpolicy` held for `MINT`, and `tvgw forget`'s request that the shadow empty its memory. The in-path filler hands nothing to a shadow: `src/tvgw/inpath.py` is what it was before decision 96, and the filler's tests are unchanged. `tvgw-apply` reads no `MINT`, loads no `inet tvgw_mint` and writes no `MINT` line to `settings.applied`.
+- **A gateway that still has the table.** One retired line stands in `tvgw-apply` where the table's block stood. Where the last apply's `settings.applied` says `MINT=shadow`, it takes `inet tvgw_mint` away with `drop_table`, the in-path queue quieted first, as [design decision 110](#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed) takes away every table an apply does not load. Any other apply runs no command for it. The line may go a release after 0.6.0.
+- **A settings file that still has the key.** `MINT` leaves `CONF_KEYS` and `CHOICES`. `config.load` reads only the keys `CONF_KEYS` names and goes on past any other, so a file that still sets `MINT`, to any value, loads: no table of retired keys is needed to read it. Neither that line nor an older apply's `MINT` line in `settings.applied` is a difference to `applied_current`, which compares `APPLY_KEYS` alone. With `MINT` set to anything but `off`, `tvgw doctor` says once, before the way back: `MINT is no longer read: the made-up-address count was removed (design decision 123).` (`doctor.RETIRED`, `doctor.retired_notes()`).
+- **What the store kept.** The series the shadow left in `fw_counters` are not touched and age out with the rest. The run an older version kept for `mint` in `meta.counting` stays until it ages; no report or look reads it, and its line in `counting.txt` is skipped, never an error.
+- **The evidence file goes.** `src/tvgw/evidence.py` and `tvgw evidence` are removed; no check, unit or installer step used them, and `src/tvgw/evidencekit.py`, which the judging of what is counting uses, stays. `tvgw forget` still deletes an `evidence` directory an older version left, since its lines are a record of the TV's use.
+- **What stays.** The trial record (`TRIAL=record`, [design decision 98](#98-the-trial-record-a-keyed-coin-for-each-viewing-day-drawn-before-it-begins-and-what-each-app-start-showed-with-nothing-refused)) stays: a wall the owner decides on after the counts of late December would be tried with it.
+
+**Measured.** For each of the 20 settings `tests/unit/test_fwcheck.py` renders, an apply of this version and one of the version before it with `MINT=off`, each run twice over the stubs of `tests/unit/test_apply.py`, recorded the same commands byte for byte: every script and call handed to `nft`, `ip`, `sysctl` and `tvgw`. Their records differ only by the `MINT=off` line of `settings.applied`, the script's own hash in `inputs.applied` and the time of the change ledger's line.
+
+**Consequences.**
+
+- On the reference gateway, whose `settings.applied` says `MINT=off`, the install's apply runs no command for the table, and the settings file's `MINT=off` line is read past. On a gateway whose last apply was asked for the count, the first apply of this version removes the table.
+- What is counting has eight mechanisms, in `tvgw status` and in the brief.
+- Not built: a table of retired keys in `config`, which reads past them already; a removal mark on decision 85, whose table and replay go with decision 96's shadow.
 
 ## Owner decisions pending (2026-11-01)
 

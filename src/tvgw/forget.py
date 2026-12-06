@@ -273,6 +273,8 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     (".adguard-install.lock", KEEP, "(adguard) tvgw adguard install's lock"),
     (".installed-by-tvgw", KEEP, "(uninstall) what the install changed that removing the package gives back"),
     (".installed-by-tvgw.new", KEEP, "(uninstall) that record being written"),
+    # (evidence) nothing writes this file since design decision 123 removed `tvgw evidence`; a gateway may
+    # still hold the one an older version wrote, and its lines are a record of the TV's use, so it still goes
     (
         "evidence",
         FORGET,
@@ -293,13 +295,6 @@ LOG_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("gfts-tls.log.*", FORGET, "a rotated copy"),
 )
 REPORTS_KEEP = (".from-the-store",)  # install.sh's mark that the legacy reports were moved once
-# (mint) the minted-address shadow's memory, in the in-path filler's process (design decision 96): asked
-# to empty itself through mintshadow.FORGET, which it reads at its next status
-SHADOW_WHAT = "the minted-address shadow's memory"
-SHADOW_WHY = (
-    "(mint) the in-path filler's minting table: the names and addresses of the last day's answers, and the"
-    " addresses of the last week's"
-)
 # (site rules) LOCAL_RULES, kept wherever the settings put it (design decision 59)
 LOCAL_RULES_WHY = "(site rules) the owner's own allow and block rules: policy, not a viewing record"
 
@@ -535,7 +530,6 @@ def run(
                 else:
                     unflushed = "there is no store to keep the count the clock port's guard reads"
                 _forget_files(s, out)
-            _forget_shadow(s, out, dry_run)
         finally:
             if conn is not None:
                 conn.close()
@@ -721,23 +715,6 @@ def _forget_files(s, out: Result) -> None:
                 _unlink(step.what)
         except OSError as e:
             out.warnings.append(f"{step.what}: {e.strerror or e}")
-
-
-def _forget_shadow(s, out: Result, dry_run: bool) -> None:
-    """(mint) The minted-address shadow's memory: where the settings ask for the shadow and the in-path
-    filler runs (its runtime directory is there), the stamp that has it empty its table at its next status,
-    within ten seconds. Nothing otherwise, since then nothing holds that memory."""
-    from tvgw import mintshadow
-
-    if not mintshadow.wanted(s) or not os.path.isdir(os.path.dirname(mintshadow.FORGET)):
-        return
-    if not dry_run:
-        try:
-            mintshadow.forget(mintshadow.FORGET)
-        except OSError as e:
-            out.warnings.append(f"{mintshadow.FORGET}: {e.strerror or e}")
-            return
-    out.steps.append(Step("empty", SHADOW_WHAT, why=SHADOW_WHY))
 
 
 def _empty(path: str) -> None:

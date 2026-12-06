@@ -151,6 +151,13 @@ def test_a_subcommand_is_required():
     assert e.value.code == 2
 
 
+@pytest.mark.parametrize("command", ["evidence", "mint"])
+def test_a_command_design_decision_123_removed_is_an_unknown_command(capsys, rich, command):
+    with pytest.raises(SystemExit) as e:
+        cli.main([*rich, command])
+    assert e.value.code == 2 and f"invalid choice: '{command}'" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "argv",
     [

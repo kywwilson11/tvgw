@@ -16,7 +16,7 @@ import pytest
 from conftest import ROOT
 from test_verify import S as VERIFY_S
 
-from tvgw import cli, doctor, verify
+from tvgw import cli, config, doctor, verify
 from tvgw.verify import Check, Result
 
 # a gateway that knows its TV (a documentation MAC); a computer that does not is tested on its own below
@@ -135,6 +135,22 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
     assert doctor.BYPASS == (
         "If the TV still has no internet: move its cable from the gateway to your router; tvgw keeps its settings."
     )
+
+
+@pytest.mark.parametrize(("line", "said"), [("MINT=shadow\n", 1), ("MINT=off\n", 0), ("MINT=\n", 0), ("", 0)])
+def test_a_settings_file_that_still_sets_mint_loads_and_the_doctor_says_once_that_it_is_not_read(
+    tmp_path, lg, line, said
+):
+    """Design decision 123 removed the made-up-address count: a settings file that still asks for it loads
+    as before, and the doctor says so once, before the way back."""
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text(line, encoding="utf-8")
+    assert config.load(conf) == config.Settings()
+    fake = Fake([OK_RUN])
+    env = dataclasses.replace(fake.env(), notes=doctor.live_env(S, lg, str(conf)).notes)
+    assert doctor.main(S, lg, env) == 0
+    sentence = "MINT is no longer read: the made-up-address count was removed (design decision 123)."
+    assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
 
 
 def test_each_finding_is_explained_in_plain_words_then_asked(lg):

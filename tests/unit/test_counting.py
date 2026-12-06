@@ -17,7 +17,6 @@ from tvgw import (
     counting,
     db,
     inpath,
-    mintshadow,
     namebound,
     nametap,
     plain,
@@ -96,6 +95,22 @@ def test_a_run_is_renewed_broken_after_run_gap_and_begun_again_after_a_clock_set
     assert counting.load(conn)["ntp"] == {"since": later, "last": later}
     counting.observe(conn, ntp, later - 3600)  # the clock set back before the run began
     assert counting.load(conn)["ntp"] == {"since": later - 3600, "last": later - 3600}
+
+
+def test_the_mint_run_an_older_version_kept_is_read_past_in_the_store_and_in_the_file(conn, lg):
+    """Design decision 123 removed the made-up-address count. The run an older version kept for it, judged
+    and looked past, stays in the meta row to age and is never an error: no report or look lists it, the
+    other runs go on as before, and its line in `tvgw status`'s file is skipped."""
+    judged = {"since": T0, "j": {"clean": None, "found": "2 connections", "said": "2 connections"}}
+    after = {"t": T0 + 20 * DAY, "events": None, "found": "", "said": ""}
+    mint = {"since": T0, "last": T0 + 20 * DAY, "judged": judged, "after": after}
+    db.set_meta(conn, counting.META_KEY, json.dumps({"mint": mint}))
+    counting.observe(conn, obs(counters={queries.NTP_SET_ROW}), T0 + 21 * DAY)
+    assert counting.load(conn) == {"mint": mint, "ntp": {"since": T0 + 21 * DAY, "last": T0 + 21 * DAY}}
+    rows = counting.status(conn, T0 + 21 * DAY, profile=lg, keep=True)
+    assert [r.key for r in rows] == [m.key for m in counting.MECHANISMS] and "mint" not in by_key(rows)
+    line = "mint reached 2026-11-14 2026-11-28 2 9\n"
+    assert counting.parse_file(line) == [] and counting.status_lines(line, NOW) == []
 
 
 def test_each_mechanism_counts_only_when_its_own_run_shows_it():
@@ -182,7 +197,6 @@ LIVE = Settings(live_reading="on")
 SWITCHED_OFF = [  # (key, a look that sees it counting, a look whose settings no longer ask for it)
     ("ntp", obs(counters={queries.NTP_SET_ROW}), obs(counters={queries.NTP_SET_ROW}, clock="none")),
     ("inpath", obs(Settings(dnsgate_fill="inpath"), {inpath.MISS_RULE}), obs(Settings(), {inpath.MISS_RULE})),
-    ("mint", obs(Settings(mint="shadow"), {mintshadow.NEVER_RULE}), obs(Settings(), {mintshadow.NEVER_RULE})),
     ("names", obs(Settings(name_binding="count"), NAMES), obs(Settings(), NAMES)),
     ("attention", obs(LIVE, ATTENTION), obs(Settings(live_reading="on", attention_wall="off"), ATTENTION)),
     ("attention", obs(LIVE, ATTENTION), obs(Settings(), ATTENTION)),
@@ -193,7 +207,6 @@ SWITCHED_OFF = [  # (key, a look that sees it counting, a look whose settings no
 SWITCHES = [
     "CLOCK_PORT_USED=none",
     "DNSGATE_FILL=passive",
-    "MINT=off",
     "NAME_BINDING=off",
     "ATTENTION_WALL=off",
     "LIVE_READING=off, for the attention count",
@@ -226,7 +239,6 @@ def test_a_count_the_settings_no_longer_ask_for_leaves_the_list_at_the_next_look
     [
         ("ntp", obs(counters={queries.NTP_SET_ROW}), obs()),
         ("inpath", obs(Settings(dnsgate_fill="inpath"), {inpath.MISS_RULE}), obs(Settings(dnsgate_fill="inpath"))),
-        ("mint", obs(Settings(mint="shadow"), {mintshadow.NEVER_RULE}), obs(Settings(mint="shadow"))),
         ("names", obs(Settings(name_binding="count"), NAMES), obs(Settings(name_binding="count"))),
         ("attention", obs(LIVE, ATTENTION), obs(LIVE)),
         ("probe", obs(Settings(tv_probe="on"), probed=True), obs(Settings(tv_probe="on"))),
@@ -1028,7 +1040,6 @@ def test_the_file_holds_keys_states_dates_and_counts_only_and_status_reads_it(co
         "ntp reached 2026-11-07 2026-11-21 - -",  # not judged by this look: no count
         "budget waiting - - - -",
         "inpath off - - - -",
-        "mint off - - - -",
         "names off - - - -",
         "attention off - - - -",
         "probe off - - - -",

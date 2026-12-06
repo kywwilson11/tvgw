@@ -1,10 +1,10 @@
 # The experiments
 
-This page owns tvgw's report-only experiments: what `tvgw experiment`, `tvgw experiment-tap`, `tvgw evidence` and `tvgw requests` read, how each decides, what it cannot show and how to read its output. It is for the owner deciding whether a rule that is not built would be worth trying, and for developers extending one. Why they exist is [design decision 75](../design-decisions.md#75-the-inventions-not-built-are-measured-first-five-report-only-experiments-an-evidence-file-chained-by-hash-and-kept-local-request-drafts-tvgw-never-sends-and-fail-closed-drills-in-ci); the fail-closed drills and the table of what the TV keeps when a part fails are in [when a part fails](architecture.md#when-a-part-fails).
+This page owns tvgw's report-only experiments: what `tvgw experiment`, `tvgw experiment-tap` and `tvgw requests` read, how each decides, what it cannot show and how to read its output. It is for the owner deciding whether a rule that is not built would be worth trying, and for developers extending one. Why they exist is [design decision 75](../design-decisions.md#75-the-inventions-not-built-are-measured-first-five-report-only-experiments-an-evidence-file-chained-by-hash-and-kept-local-request-drafts-tvgw-never-sends-and-fail-closed-drills-in-ci); the fail-closed drills and the table of what the TV keeps when a part fails are in [when a part fails](architecture.md#when-a-part-fails).
 
 ## What they have in common
 
-Each experiment is the cheapest measurement a later rule would rest on, run over the gateway's own record. None refuses, holds or sends anything, and none adds a setting, a unit or a line to the brief. `tvgw experiment` opens the store `mode=ro`, as every read command does; its only other work is the ACR meter's positive control, built in a store held in memory and thrown away. `tvgw experiment-tap` alone reads something besides the record: a capture it makes in memory for the minutes it is asked to, and deletes ([the message tap](#the-message-tap)). `tvgw evidence` and `tvgw requests --draft` read the store the same way and write one file or one directory under the state directory, which `tvgw forget` deletes ([where it lives](privacy-and-retention.md#where-it-lives-and-who-can-read-it)). Their arguments and exit codes are in [the commands](../reference/commands.md).
+Each experiment is the cheapest measurement a later rule would rest on, run over the gateway's own record. None refuses, holds or sends anything, and none adds a setting, a unit or a line to the brief. `tvgw experiment` opens the store `mode=ro`, as every read command does; its only other work is the ACR meter's positive control, built in a store held in memory and thrown away. `tvgw experiment-tap` alone reads something besides the record: a capture it makes in memory for the minutes it is asked to, and deletes ([the message tap](#the-message-tap)). `tvgw requests --draft` reads the store the same way and writes one directory under the state directory, which `tvgw forget` deletes ([where it lives](privacy-and-retention.md#where-it-lives-and-who-can-read-it)). Their arguments and exit codes are in [the commands](../reference/commands.md).
 
 The TV's state at a moment, which the platform report and the ACR meter use, comes from `appfront.timeline()` over the live record and the hourly readings ([the app in front](app-in-front.md)): an app in front, the home screen, an input (HDMI, live TV), a cast receiver, the screen saver, off (two readings no more than 90 minutes apart that both found the TV off or out of reach) and unknown (a gap). With hourly readings alone most of a day is unknown; with the live reading, the states are timed to the second.
 
@@ -146,31 +146,6 @@ What it cannot show:
 
 Nothing is stored and nothing is refused on the strength of it. The run adds no rule, opens no connection and writes nothing to the store, so `tvgw forget` has nothing of it to delete.
 
-## The evidence file
-
-`sudo tvgw evidence [--days N]` appends to `/var/lib/tvgw/evidence/evidence.jsonl` one JSON line per settled local day of the last N (30 by default) that the file does not have yet. A day is settled 3 hours after it ends (`SETTLE` in src/tvgw/budget.py), and no day before the store's record starts is written. A line is never rewritten, so a day is written only when the record covers it (`uncovered()` in src/tvgw/evidence.py):
-
-- the hourly ingest ran during the day, so a day the gateway was off, or that a clock stepped forward skipped, is left out rather than written empty;
-- it ran again after the day settled, so the day's last connections are in the store;
-- no run from the day's start to that one warned that connections or lookups were lost (a log rotated past, malformed lines, conntrack's lost events, the resolver's log missing). (bounds) An answer stored to its first 64 records loses no lookup, and its warning keeps no day out.
-
-A day that fails is named in the run's output with the reason and is not written. A day whose settled run has not come yet is written by a later run; a day that failed for good stays a gap in the file, which the header says is a gap in the record and not a quiet day. The first line is that header: it tells a reader who has never seen the gateway what the lines are, what was observed and what was estimated, and what the file cannot show.
-
-Each day line holds:
-
-- the TV's model and firmware as its readings name them;
-- its Live Plus reading and consent flags at the day's end, and any flag accepted that day;
-- per tracking domain: the lookups refused and answered, the connections a hello named, and what those sent beyond what came back;
-- the uploads the ACR test flagged, and the day's own destination-hours over the upload budget, with no hour, at the ceiling in force that day (the floor for a day before the ceiling was set);
-- how much record the day has (lookups, connections, the share of TLS connections that carried a name, TV readings, ingest runs);
-- one plain sentence that says the rest.
-
-Names are registrable domains, never full host names. There is no address of the home, no time of day and no record of which app was in front. A destination over the budget or flagged by the ACR test can still be an app's own server, and the day's counts show how much the TV was used that day.
-
-Each line holds, in `prev`, the SHA-256 of the exact text of the line above (the header's `prev` is 64 zeros), and every line has one canonical form. `tvgw evidence --verify` names the first line changed, put in or reordered without the chain being computed again, a cut-off last line, a byte that is not ASCII, or a version it does not know. The chain has no key: whoever can write the file can compute it again, and a file with its last lines cut off still checks. Against both it holds only up to a head hash written down off the gateway. Every run prints the last line's SHA-256, and `tvgw evidence --verify --head HASH` checks that one of the file's lines still has it, which shows every line up to that one is as it was when the hash was written down. A run refuses a file whose chain is broken and adds nothing; keep that file, since it is the old record, and move it aside to start a new one.
-
-The chain is not anchored anywhere. A public timestamp would show the file existed at a time, and would also tell that service, and anyone watching, that this home runs the gateway. To show later that the file was not changed, write the printed hash down somewhere off the gateway.
-
 ## Request drafts
 
 `tvgw requests [--days N]` lists, over the last N days (30 by default), the companies the TV reached, those it only attempted, and those it looked up with no named connection:
@@ -194,9 +169,7 @@ tvgw experiment fanout --days 14
 tvgw experiment acr --days 14
 tvgw experiment firmware
 tvgw experiment adbreaks --days 14
-sudo tvgw evidence --days 30           # appends the settled days, prints the last line's hash
-sudo tvgw evidence --verify --head <hash>   # with the hash a run printed, written down off the gateway
 tvgw requests --days 30                # the lists only; --draft writes the drafts
 ```
 
-`--json` prints any of them as data. A report shows no address of the home; the evidence file and the drafts stay on the gateway until the owner copies them.
+`--json` prints any of them as data. A report shows no address of the home; the drafts stay on the gateway until the owner copies them.

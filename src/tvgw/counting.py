@@ -2,11 +2,11 @@
 and the earliest day its two weeks end (design decision 72).
 
 A new wall counts for two weeks before it may refuse anything (design decision 17's two clean weeks, the
-rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Nine
+rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Eight
 mechanisms count today (`MECHANISMS`): the clock servers the TV asks (the NTP count), the upload budget,
-the address gate's in-path filler, (mint) the minted-address shadow, the live name count and the attention
-count (design decision 112), the probe from the TV's position, the live reading of the app in front, and
-the trial record's coins and app starts (design decision 98). A later one adds one `Mechanism` to the tuple.
+the address gate's in-path filler, the live name count and the attention count (design decision 112), the
+probe from the TV's position, the live reading of the app in front, and the trial record's coins and app
+starts (design decision 98). A later one adds one `Mechanism` to the tuple.
 Only two have a wall built that a setting switches on (`Mechanism.wall`): the clock port and the probe's
 undo of a failed apply. The others only count, whatever the owner decides.
 
@@ -35,10 +35,10 @@ on; the upload budget's, on-hours (`on_hours()`); the in-path count's, connectio
 Two weeks are clean only with no event, the exposure on at least `evidencekit.MIN_DAYS` local days, and a
 bound of at least 1 in CLEAN_ONE_IN; short of that the owner judges, and the words say what they hold
 ("14 starts on 1 day of 15"). The probe also needs a passing run on every day (a run that could not judge
-is no evidence either way). The in-path count's misses, (mint) the shadow's refusals, the name count's
-mismatches, the attention count's samples and the live reading's bar are the owner's to judge: each miss
-and refusal needs a cause, and decision 67's bar is what `tvgw receipt --replay` reports. Those say they
-have counted two weeks and where the numbers are, never that they are clean.
+is no evidence either way). The in-path count's misses, the name count's mismatches, the attention count's
+samples and the live reading's bar are the owner's to judge: each miss needs a cause, and decision 67's bar
+is what `tvgw receipt --replay` reports. Those say they have counted two weeks and where the numbers are,
+never that they are clean.
 
 A run's two weeks are judged once. `tvgw verify --record` keeps the judgement in the run's meta row
 (`keep`) once their last connections have settled (`receipt.SETTLE` after their end) and the hourly ingest
@@ -225,12 +225,6 @@ def _inpath_active(o: Observation) -> bool:
     from tvgw import inpath
 
     return getattr(o.s, "dnsgate_fill", "") == "inpath" and inpath.MISS_RULE in o.counters
-
-
-def _mint_active(o: Observation) -> bool:
-    from tvgw import mintshadow
-
-    return getattr(o.s, "mint", "off") == "shadow" and mintshadow.NEVER_RULE in o.counters
 
 
 def _names_active(o: Observation) -> bool:
@@ -457,28 +451,6 @@ def _inpath_judge(conn, since, until, profile, ceiling) -> Judgement:
     )
 
 
-def _mint_judge(conn, since, until, profile, ceiling) -> Judgement:
-    """(mint) What the shadow counted in the two weeks: the connections a strict stage would refuse, by
-    class, and those it could not assess. Each series read alone, as the in-path count's is."""
-    from tvgw import mintreplay, mintshadow, queries
-
-    gained = {
-        key: queries.series_gain(conn, rule, since, until)
-        for part, key, rule in mintshadow.SERIES
-        if part == "conns"
-    }
-    refused = sum(gained[cls] for cls in mintreplay.REFUSED)
-    doubtful = queries.series_gain(conn, mintshadow.DOUBTFUL_RULE, since, until)
-    conns = "1 connection" if refused == 1 else f"{refused} connections"
-    return Judgement(
-        None,
-        f"{refused} connections a strict stage would refuse ({gained[mintreplay.NEVER]} never answered,"
-        f" {gained[mintreplay.LAPSED]} lapsed, {gained[mintreplay.CROWDED]} crowded out; {doubtful} within"
-        f" a day of a missed answer); {gained[mintreplay.UNASSESSED]} not assessed",
-        f"{conns} went where a stage that hands the TV made-up addresses would refuse them",
-    )
-
-
 def _names_judge(conn, since, until, profile, ceiling) -> Judgement:
     """What the live name count counted: the connections whose name the TV had not looked up for their
     address (namebound's two mismatch classes), against those whose name it had. Each series read alone."""
@@ -633,19 +605,6 @@ MECHANISMS: tuple[Mechanism, ...] = (
         breaks=_unless("dnsgate_fill", "inpath"),
     ),
     Mechanism(
-        "mint",
-        "Minted addresses, the shadow",
-        "The made-up address count",
-        "connections a stage that hands the TV made-up addresses would refuse",
-        "MINT=shadow",
-        _mint_active,
-        lambda conn, now: _series(_mint_rule())(conn, now),
-        _mint_judge,
-        "",
-        "Whether the TV may be handed made-up addresses is your decision; sudo tvgw mint replay compares.",
-        breaks=_unless("mint", "shadow"),
-    ),
-    Mechanism(
         "names",
         "Name count (the names in the TV's connections, inet tvgw_names)",
         "The name count",
@@ -728,12 +687,6 @@ def _miss_rule() -> str:
     from tvgw import inpath
 
     return inpath.MISS_RULE
-
-
-def _mint_rule() -> str:
-    from tvgw import mintshadow
-
-    return mintshadow.NEVER_RULE
 
 
 # ---- the runs ----------------------------------------------------------------------------------------------

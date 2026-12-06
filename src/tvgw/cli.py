@@ -2585,9 +2585,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_tvlive_parser(sub)
     _add_experiment_parser(sub)  # (experiments) design decision 75
     _add_tap_parser(sub)  # (msgtap) design decision 101
-    _add_evidence_parser(sub)
     _add_requests_parser(sub)
-    _add_mint_parser(sub)  # (mint) design decision 85
     _add_screen_parser(sub)  # (screentest) design decision 88
     _add_web_parser(sub)  # (web) design decision 76
     _add_updates_parser(sub)  # (updates) design decision 77
@@ -3373,7 +3371,7 @@ def cmd_receipt(a, s, prof) -> int:
     return show(data, receipt.render(rec, found, gaps, since_arg, starts))
 
 
-# ---- (experiments) design decision 75: report-only experiments, the evidence file, request drafts ----
+# ---- (experiments) design decision 75: report-only experiments and request drafts ----
 # experiments.NAMES, without its import
 EXPERIMENTS = ("probation", "platform", "fanout", "acr", "firmware", "adbreaks")
 
@@ -3482,100 +3480,6 @@ def cmd_experiment_tap(a, s, prof) -> int:
     return 0
 
 
-def _add_evidence_parser(sub) -> None:
-    ev = sub.add_parser(
-        "evidence", help="add the settled days' facts to a local hash-chained file; --verify checks the chain"
-    )
-    ev.add_argument("--days", type=int, default=30, help="how many days back to fill in (default 30)")
-    ev.add_argument("--verify", action="store_true", help="check the file's chain; writes nothing")
-    ev.add_argument(
-        "--head",
-        metavar="HASH",
-        help="with --verify: a last line's SHA-256 you wrote down; a line must have it",
-    )
-    ev.add_argument("--file", metavar="PATH", help="the file (default <STATE_DIR>/evidence/evidence.jsonl)")
-    ev.add_argument("--json", action="store_true")
-    ev.set_defaults(fn=cmd_evidence)
-
-
-def cmd_evidence(a, s, prof) -> int:
-    from tvgw import evidence, experiments
-
-    path = a.file or evidence.path_for(s.state_dir)
-    if a.head is not None and not a.verify:
-        return _usage("--head goes with --verify", "evidence")
-    if a.head is not None and not evidence.HEAD.fullmatch(a.head):
-        return _usage("--head takes a SHA-256 as the command printed it: 64 hexadecimal digits", "evidence")
-    if a.verify:
-        v = evidence.verify(path, a.head)
-        if a.json:
-            print(json.dumps(v.as_json(), indent=1))
-        elif v.ok:
-            span = f", {v.days[0]} to {v.days[-1]}" if v.days else ""
-            print(f"tvgw evidence: the chain holds: {len(v.days)} days{span}, in {clean(path)}.")
-            if v.head_line is not None:
-                print(
-                    f"Line {v.head_line} has the head hash you gave; every line up to it is as it was then."
-                )
-            else:
-                print(
-                    "The chain has no key, so this shows no line was changed by hand; against the chain being"
-                    " computed again or the last lines cut off, check it with --head and a hash written down"
-                    " earlier."
-                )
-            print(f"The last line's SHA-256 is {v.head}.")
-        else:
-            where = f" at line {v.line}" if v.line else ""
-            print(f"tvgw evidence: {clean(path)}: the chain does not hold{where}: {v.problem}.")
-        return 0 if v.ok else 1
-    if not 1 <= a.days <= min(400, s.db_days):
-        return _usage(f"--days must be 1 to {min(400, s.db_days)} (DB_DAYS)", "evidence")
-    conn = _ro(s)
-    try:
-        done = evidence.append(
-            path,
-            conn,
-            prof,
-            time.time(),
-            a.days,
-            __version__,
-            s.upload_ceiling,
-            experiments.record_start(conn),
-        )
-    except evidence.BrokenChain as e:
-        v = e.verdict
-        print(
-            f"tvgw evidence: {clean(path)}: the chain does not hold at line {v.line}: {v.problem}. Nothing"
-            " was added. Keep that file, since it is the old record, and move it aside to start a new one.",
-            file=sys.stderr,
-        )
-        return 1
-    except PermissionError:
-        print(
-            f"tvgw evidence: it writes {clean(path)}; run it with sudo: sudo tvgw evidence", file=sys.stderr
-        )
-        return 1
-    if a.json:
-        out = {"path": path, "added": done.days, "days": done.total, "head": done.head,
-               "left_out": [{"day": d, "why": w} for d, w in done.left_out]}  # fmt: skip
-        print(json.dumps(out, indent=1))
-        return 0
-    if done.days:
-        span = done.days[0] if len(done.days) == 1 else f"{done.days[0]} to {done.days[-1]}"
-        print(f"tvgw evidence: added {len(done.days)} days ({span}) to {clean(path)}.")
-    else:
-        print(f"tvgw evidence: nothing was added to {clean(path)}.")
-    for day, why in done.left_out:
-        print(f"Left out {day}: {clean(why)}.")
-    print(f"The file holds {done.total} days. The last line's SHA-256 is {done.head}.")
-    print(
-        "Nothing was sent anywhere. Write that hash down somewhere off the gateway: the chain has no key,"
-        " so only a hash kept elsewhere shows later that no line was changed or cut off. To check the file:"
-        " sudo tvgw evidence --verify --head <that hash>"
-    )
-    return 0
-
-
 def _add_requests_parser(sub) -> None:
     rq = sub.add_parser(
         "requests",
@@ -3654,17 +3558,6 @@ def cmd_localrules(a, s, prof) -> int:
         kind = localrules.ALLOW if a.verb == "unallow" else localrules.BLOCK
         done = localrules.remove(s, prof, a.name, kind)
     return _print_outcome(done)
-
-
-MINT_DAYS = 14  # (mint) the days of connections `tvgw mint replay` judges unless told
-# (mint) what the columns of `tvgw mint replay` mean, printed under its table
-MINT_LEGEND = """\
-one name, several names: the table held a ticket for the connection's address, for one name or for more.
-listed: no ticket, and the profile lists the address and port as one the TV reaches without a lookup.
-crowded out, lapsed, never: what a strict stage would refuse. An answer named the address in time and
-  the table had no room for it; the newest answer was older than a ticket lives; no answer named it.
-not assessed: the record does not reach back far enough, or the connection's beginning was not seen.
-most tickets, most for one name: the table's own counts, over every answer it was given."""
 
 
 def _add_screen_parser(sub) -> None:
@@ -3750,113 +3643,6 @@ def cmd_screen_test(a, s, prof) -> int:
                 " of its lines could not be read; what was sent then is counted late or not at all."
             )
     return 1 if followed else 0
-
-
-def _add_mint_parser(sub) -> None:
-    """(mint) `tvgw mint`: one address per name (design decision 85). So far a replay over the record."""
-    mi = sub.add_parser("mint", help="one address per name: what it would have refused, from the record")
-    actions = mi.add_subparsers(dest="mint_action", required=True)
-    rp = actions.add_parser("replay", help="run the stored answers and connections through the table")
-    rp.add_argument(
-        "--days", type=int, help=f"days of connections to judge (default {MINT_DAYS}, or DB_DAYS if shorter)"
-    )
-    rp.add_argument("--json", action="store_true")
-    mi.set_defaults(fn=cmd_mint)
-
-
-def _lifetime(seconds: float) -> str:
-    """(mint) A ticket's lifetime in its largest whole unit: `1 minute`, `6 hours`."""
-    unit, size = next((u for u in (("hour", 3600), ("minute", 60)) if seconds % u[1] == 0), ("second", 1))
-    n = f"{seconds / size:g}"
-    return f"{n} {unit}" + ("" if n == "1" else "s")
-
-
-def cmd_mint(a, s, prof) -> int:
-    """(mint) `tvgw mint replay`: what the minting table would have held for each connection the TV began
-    in the last --days days (mintreplay's classes). It reads the store and changes nothing."""
-    from tvgw import mintreplay
-
-    days = min(MINT_DAYS, s.db_days) if a.days is None else a.days
-    if not 1 <= days <= s.db_days:
-        return _usage(f"--days must be 1 to {s.db_days} (DB_DAYS)", "mint replay")
-    now = time.time()
-    result = mintreplay.replay(_ro(s), now - days * 86400, now, prof)
-    if result is None:
-        print("The record of answered addresses has not started: the hourly ingest starts it.")
-        return 1
-    if a.json:
-        print(json.dumps(result, indent=1))
-        return 0
-    judged, rows = result["judged"], result["lifetimes"]
-    print(
-        "One address per name, replayed over the record. Nothing is changed.\n"
-        f"Judged: {_count(judged, 'connection')} the TV began in the last {_count(days, 'day')}."
-        f" Left out: {result['local']} (to the gateway, the home network or port 53).\n"
-        f"The tables were given every address the record's answers gave the TV: {result['answers']} in"
-        " all, an address answered again counted again. The record is complete since"
-        f" {ts(result['since'], '%Y-%m-%d %H:%M')}."
-    )
-    if not judged:
-        print("There is no connection to judge in that window.")
-        return 0
-    print()
-    table(
-        [
-            [
-                _lifetime(row["lifetime"]),
-                *(row["connections"][c] for c in mintreplay.JUDGED),
-                row["tickets"]["peak"],
-                row["tickets"]["widest"],
-            ]
-            for row in rows
-        ],
-        [
-            "a ticket lives",
-            "one name",
-            "several names",
-            "listed",
-            "crowded out",
-            "lapsed",
-            "never",
-            "not assessed",
-            "most tickets",
-            "most for one name",
-        ],
-    )
-    print("\n" + MINT_LEGEND)
-    own = rows[-1]  # the table's own lifetime
-    refused = sum(own["connections"][c] for c in mintreplay.REFUSED)
-    print(
-        f"\nWith a ticket that lives {_lifetime(own['lifetime'])}, a strict stage would have refused"
-        f" {refused} of the {judged} judged" + (":" if refused else ".")
-    )
-    for case in own["refused"]:
-        port = f"{case['proto'] or '?'}" + ("" if case["dport"] is None else f"/{case['dport']}")
-        ages = (
-            ""
-            if case["oldest"] is None
-            else f"  last answered {case['newest'] / 3600:.0f} to {case['oldest'] / 3600:.0f} hours before"
-        )
-        print(f"  {case['class']}  {clean(port)}  {case['n']}{ages}")
-    if result["ttl"]["known"]:
-        print(
-            f"Of the {result['ttl']['known']} whose answer's own lifetime the record holds,"
-            f" {result['ttl']['past']} began more than a minute after that lifetime had passed."
-        )
-    full = [
-        f"{row['tickets']['refused']} with {_lifetime(row['lifetime'])}"
-        for row in rows
-        if row["tickets"]["refused"]
-    ]
-    print(
-        f"The pool holds {result['pool']:,} addresses; "
-        + (
-            f"answers that got no ticket because it was full: {', '.join(full)}."
-            if full
-            else "every answer got a ticket."
-        )
-    )
-    return 0
 
 
 def _add_resolver_parser(sub) -> None:

@@ -19,7 +19,8 @@ restart could lose. Some findings are explained only: another firewall, an uplin
 `/run/tvgw/status.txt`, as a `tvgw verify` run's does, and every run ends with the one step that always
 gets the TV back online. (threats) Before that step it
 says what the threat lists need said (`threats.doctor_notes()`): a list that may be wrong, which the plain
-brief's doctor-tier line about it points here for, and a copy a week old.
+brief's doctor-tier line about it points here for, and a copy a week old. (retired) Before those it names,
+once, each setting the settings file still sets that this version no longer reads (`retired_notes()`).
 """
 
 from __future__ import annotations
@@ -96,6 +97,9 @@ NEIGH_UP = frozenset({"REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT"})
 NET_DOWN = "Your internet connection is down"
 AGH_DOWN = "AdGuard Home is not answering"
 LISTS_DOWN = "The blocklist service could not be reached"
+# (retired) settings an older tvgw read and this one reads past, each with what went with it (design
+# decision 123): config.load reads only the keys it knows, so a settings file that still sets one loads
+RETIRED = {"MINT": "the made-up-address count was removed (design decision 123)"}
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # a candidate IPv6 address (with a zone, such as fe80::1%eth0); ipaddress decides, so a time such as
@@ -161,7 +165,7 @@ class Env:
     # and the home's domain go before redact() takes the addresses, so the output can go into a public log
     scrub: Callable[[str], str] | None = None
     # (threats) what the threat lists need said, in plain words: a list that may be wrong, a copy a week old
-    # (threats.doctor_notes()); nothing by default
+    # (threats.doctor_notes()), after (retired) the settings it no longer reads; nothing by default
     notes: Callable[[], list[str]] = lambda: []
 
 
@@ -672,6 +676,17 @@ def _say_notes(env: Env) -> None:
         env.say(line)
 
 
+def retired_notes(conf_text: str) -> list[str]:
+    """(retired) One sentence for each retired key the settings file sets to anything but off: nothing
+    reads it, so the owner learns here why changing it changes nothing."""
+    conf = config.parse_conf(conf_text)
+    return [
+        f"{key} is no longer read: {why}."
+        for key, why in RETIRED.items()
+        if (conf.get(key) or "off") != "off"
+    ]
+
+
 def _unique(fixes: list[Fix]) -> list[Fix]:
     out: list[Fix] = []
     for f in fixes:
@@ -749,5 +764,5 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
         trim_backups=lambda: backup.trim(backup.directory(s.state_dir), TRIM_KEEP),
         status=lambda r: verify.write_status(r, verify.STATUS),
         scrub=scrub.scrub_for(s),
-        notes=lambda: threats.doctor_notes(s),
+        notes=lambda: [*retired_notes(verify.read_file(conf)), *threats.doctor_notes(s)],
     )
