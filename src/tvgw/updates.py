@@ -1386,6 +1386,7 @@ PUT_BACK = "put back"  # the restart marker's `guard` after a put-back: the boot
 NOT_TRIED = "not tried"
 _PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+")  # a Debian package's name
 _VERSIONED = re.compile(r"linux-(?:image|headers)-\d\S*")  # a kernel's own package or its headers'
+REMOVED_MAX = 40  # a kernel takes its headers and the packages that pull it in with it, never dozens
 GUARD_OFF = (
     "tvgw updates: the update guard works only while the gateway installs updates itself, and"
     " UPDATE_INSTALL is off, so nothing was done."
@@ -1447,13 +1448,24 @@ def _merged(earlier: object, later: list[str]) -> list[str]:
     return list(dict.fromkeys([*_names(earlier), *later]))
 
 
-def installed_packages(env: Env) -> set[str]:
-    _, listed = env.run(DPKG_INSTALLED, timeout=60)
-    return {
+def _package_listing(env: Env) -> tuple[int, set[str]]:
+    rc, listed = env.run(DPKG_INSTALLED, timeout=60)
+    return rc, {
         name
         for state, _, name in (line.partition("\t") for line in listed.splitlines())
         if state == "installed"
     }
+
+
+def installed_packages(env: Env) -> set[str]:
+    return _package_listing(env)[1]
+
+
+def packages_read(env: Env) -> set[str] | None:
+    """The packages dpkg has installed, or None when dpkg-query did not exit 0 or listed none, as
+    kernels_read for the kernels: a listing that failed is no reading of what is gone."""
+    rc, names = _package_listing(env)
+    return names if rc == 0 and names else None
 
 
 def kernels_to_remove(kept: dict, reading: list[str] | None) -> list[str]:
@@ -1643,8 +1655,9 @@ def remove_kernels(env: Env, kernels_new: list[str], before: str) -> tuple[str |
     """`apt-get remove` of the new kernel image packages and the headers of their releases that are
     installed, offline, once the kernel that ran before is still installed with its image in /boot and is
     not among them. Only a kernel's own package reaches apt, whatever the caller hands in. What apt removed,
-    the packages that depend on them included, is read from dpkg before and after. (why it failed or None,
-    what was removed)"""
+    the packages that depend on them included, is read from dpkg before and after; when the listing after
+    failed or came back empty, or the difference holds more than REMOVED_MAX names, it is the names handed
+    to apt, so `--take-again` never hands apt the whole system. (why it failed or None, what was removed)"""
     kernels_new = [name for name in kernels_new if _KERNEL.fullmatch(name)]
     if f"linux-image-{before}" in kernels_new:
         return f"the kernel from before, {before}, is among the ones to remove", []
@@ -1655,7 +1668,10 @@ def remove_kernels(env: Env, kernels_new: list[str], before: str) -> tuple[str |
     headers = [name for r in releases if (name := f"linux-headers-{r}") in listed]
     argv = ["apt-get", "-y", "-q", "-o", REMOVE_LOCK_WAIT, "remove", *kernels_new, *headers]
     rc, _ = env.run(argv, timeout=GUARD_REMOVE_TIMEOUT, env=NONINTERACTIVE)
-    removed = sorted(listed - installed_packages(env))
+    after = packages_read(env)
+    removed = sorted(listed - after) if after is not None else []
+    if after is None or len(removed) > REMOVED_MAX:
+        removed = sorted([*kernels_new, *headers])
     return (None if rc == 0 else f"apt-get remove stopped with status {rc}"), removed
 
 

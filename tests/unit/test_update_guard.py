@@ -1205,3 +1205,30 @@ def test_the_resolver_rewrite_check_is_waited_on_after_a_restart_as_the_resolver
     """The first drill's boot verified 12 seconds after start: AdGuard Home was not answering yet, and the run
     recorded `failed: resolver_rewrite`."""
     assert {"resolver_rewrite", "resolver_must_allow"} <= verify.SETTLING
+
+
+@pytest.mark.parametrize(
+    "extra, after, removed",
+    [
+        (37, None, sorted([f"linux-headers-{NEW}", f"linux-image-{NEW}", "linux-image-rpi-2712", *(f"lib{n:02d}" for n in range(37))])),
+        (38, None, [f"linux-headers-{NEW}", f"linux-image-{NEW}"]),  # 41 names gone: more than REMOVED_MAX
+        (0, (124, ""), [f"linux-headers-{NEW}", f"linux-image-{NEW}"]),  # the listing after timed out
+        (0, (0, ""), [f"linux-headers-{NEW}", f"linux-image-{NEW}"]),  # and came back empty
+    ],
+    ids=["forty", "forty-one", "timed-out", "empty"],
+)  # fmt: skip
+def test_what_was_removed_is_the_names_handed_to_apt_when_the_listing_after_cannot_be_believed(
+    tmp_path, extra, after, removed
+):
+    """A listing after the removal that failed or came back empty recorded every package as removed, and
+    `--take-again` would then hand apt two thousand names."""
+    libs = {f"lib{n:02d}" for n in range(extra)}
+    box = Box({*UPGRADED, *libs}, depends=["linux-image-rpi-2712", *libs])
+    env = box.env(tmp_path, files={f"/boot/vmlinuz-{OLD}": ""})
+    inner = env.run
+    env.run = lambda argv, timeout=60, env=None: (
+        after
+        if after and argv == updates.DPKG_INSTALLED and any("remove" in c for c in box.calls)
+        else inner(argv, timeout, env)
+    )
+    assert updates.remove_kernels(env, [f"linux-image-{NEW}"], OLD) == (None, removed)
