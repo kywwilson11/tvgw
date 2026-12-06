@@ -103,6 +103,10 @@ LOCK_WAIT = 20.0  # seconds a run waits for another run's namespace before it sa
 # the allowance is whole again. A run started sooner found it spent, and a try the gateway refused came
 # back silent, which reads as let out
 SPACING = 7.0
+# (quiet) the environment variable that sets another spacing, in seconds. It exists for the test tiers, whose
+# runs each have a network namespace, and so an allowance, of their own (the namespace tier sets it to 0);
+# no unit or script of tvgw sets it
+SPACING_ENV = "TVGW_PROBE_SPACING"
 END = "/run/tvgw/probe.end"  # (quiet) its modification time is the end of the last run that sent packets
 PASS, FAIL, UNKNOWN, SKIPPED = "pass", "fail", "unknown", "skipped"
 # `tvgw probe`'s exit status. A failure is never 1 or 2: an uncaught error exits 1 and a usage error 2,
@@ -1480,19 +1484,30 @@ def locked(env: Env, wait: float | None = None):
         os.close(fd)
 
 
+def spacing() -> float:
+    """(quiet) The spacing in force: SPACING, unless SPACING_ENV gives a number of seconds. A value that is
+    not a finite number, or is negative, is ignored."""
+    try:
+        seconds = float(os.environ.get(SPACING_ENV, ""))
+    except ValueError:
+        return SPACING
+    return seconds if math.isfinite(seconds) and seconds >= 0 else SPACING
+
+
 def spaced(env: Env, most: float) -> str | None:
-    """(quiet) Wait until SPACING seconds have passed since the last run's end (`env.end`'s modification time)
-    and return None. A wait longer than `most`, the seconds the caller gave this run, is not made: why the
-    run may not go on is returned instead. No such file, or an end in the future, means no wait."""
+    """(quiet) Wait until `spacing()` seconds have passed since the last run's end (`env.end`'s modification
+    time) and return None. A wait longer than `most`, the seconds the caller gave this run, is not made: why
+    the run may not go on is returned instead. No such file, or an end in the future, means no wait."""
     try:
         ago = time.time() - os.stat(env.end).st_mtime
     except OSError:
         return None
-    if not 0 <= ago < SPACING:
+    gap = spacing()
+    if not 0 <= ago < gap:
         return None
-    if SPACING - ago > most:
+    if gap - ago > most:
         return f"another test ran {ago:.0f} s ago, and the gateway's allowance for refusals had not refilled"
-    env.sleep(SPACING - ago)
+    env.sleep(gap - ago)
     return None
 
 

@@ -84,15 +84,6 @@ class Gateway:
             f'exec "{sys.executable}" -m tvgw --conf /etc/tvgw/tvgw.conf "$@" --netns {self.netns}',
         )
 
-    def spaced(self) -> None:
-        """(quiet) Wait until the last probe run ended `probe.SPACING` seconds ago, as the 10-minute check's
-        runs on a gateway are minutes apart (design decision 111). An apply asked for its verdict before just
-        after a probe first waits that long for the kernel's allowance for refusals, and its verdict before
-        can then come after the eight seconds the apply waits for it: a test of the apply, not of that."""
-        with contextlib.suppress(FileNotFoundError):
-            ago = time.time() - (self.run_dir / "probe.end").stat().st_mtime
-            time.sleep(max(0.0, probe.SPACING - ago))
-
     def write_shim(self, name: str, body: str) -> Path:
         path = self.net.sandbox / name
         path.write_text(f"#!/bin/bash\n{body}\n", encoding="utf-8")
@@ -142,7 +133,6 @@ class Gateway:
         and the apply is tried again, up to `tries`. The returned attempt was confirmed; `self.took` is
         how long it ran. An attempt that was confirmed is never retried: what it found stands."""
         for attempt in range(1, tries + 1):
-            self.spaced()
             started = time.monotonic()
             out = self.apply(settings, script)
             self.took = time.monotonic() - started
@@ -192,7 +182,6 @@ class Gateway:
         there) after it kept last-good and armed its restore. An attempt the loaded runner left unconfirmed
         armed nothing: it is repaired and tried again, as `confirmed` does."""
         for _ in range(tries):
-            self.spaced()
             self.files["kill-me"] = ""
             try:
                 out = self.apply(settings, script)
@@ -317,7 +306,6 @@ def clean(gw):
     in CI found three tests that did not)."""
     rc, verdict = gw.probe()
     assert (rc, verdict["verdict"]) == (0, "pass"), verdict
-    gw.spaced()  # (quiet) as the 10-minute check's runs are, minutes before the test's own
     yield gw
     gw.net.ns(gw.net.gw, "ip", "link", "set", vnet.WAN_IF, "up", check=False)
     gw.net.ns(gw.net.gw, "sysctl", "-qw", f"net.ipv4.conf.{vnet.TV_IF}.forwarding=1", check=False)
@@ -1004,6 +992,19 @@ def test_a_tv_connection_with_data_in_flight_survives_twenty_probes_and_a_restor
         stop.set()
         held.kill()
         held.communicate(timeout=5)
+
+
+def test_two_runs_in_a_row_keep_the_spacing_the_gateway_runs_with(clean, net, monkeypatch):
+    """(quiet) The tier runs with TVGW_PROBE_SPACING=0, since each test has a namespace and an allowance of its
+    own; here the spacing is the gateway's again, and the second of two runs back to back ends at least
+    SPACING after the first: it waited for the allowance before its first packet (design decision 111)."""
+    gw = clean
+    monkeypatch.delenv(probe.SPACING_ENV)
+    end = gw.run_dir / "probe.end"
+    assert gw.probe()[1]["verdict"] == "pass"
+    first = end.stat().st_mtime
+    assert gw.probe()[1]["verdict"] == "pass"
+    assert end.stat().st_mtime - first >= probe.SPACING
 
 
 def test_two_probes_at_once_take_turns(clean, net):
