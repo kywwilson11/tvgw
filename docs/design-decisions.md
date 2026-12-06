@@ -2334,6 +2334,27 @@ That is a large change to what the TV is told, and the TV keeps what it is told.
 - What is counting has eight mechanisms, in `tvgw status` and in the brief.
 - Not built: a table of retired keys in `config`, which reads past them already; a removal mark on decision 85, whose table and replay go with decision 96's shadow.
 
+## 124. The firewall script's text is kept in one file per feature, and the installed script does not change
+
+*2026-12-05. Batch E12, package SP. The owner agreed on 2026-12-05 to a split of the script by feature "with the rendered rules byte-identical before and after".*
+
+**Context.** `deploy/nftables/tvgw-apply` is about 2,000 lines of bash with ten features woven through it in forty-odd blocks, each marked `# ---- (<feature>) begin` and `# ---- (<feature>) end ----`. It is the one script that must not fail ([design decision 5](#5-fail-closed)), and every mechanism since has edited it in several places, among other features' lines.
+
+**Decision.**
+
+- **The text lives in `deploy/nftables/apply/`.** `skeleton.sh` is the flow every apply takes; each feature has `<feature>.sh` holding its blocks in the order they stand in the script. A block is what the script already marked, from its begin line to its end line, the outermost where blocks nest. In a feature file each block is a section opened by `#@section <slot>`; in the skeleton its place holds `#@include <feature> <slot>`.
+- **The installed script is the assembly, kept at its path.** `tools/assemble_apply.py` writes `deploy/nftables/tvgw-apply`: the skeleton with each include replaced by its section, and two comment lines after the shebang saying where the text lives. It fails, writing nothing, on an include with no section, a section included twice or never, a `#@` line it does not know and a begin without its end. `--check` prints a short diff and exits 1 when the committed script is not the assembly; `make gate` runs it, and so does CI, which runs the gate. `make apply` assembles.
+- **Everything that reads the script reads the same path.** The installer, the package, the linters and the tests are not changed.
+
+**Measured.** The assembled file differs from the script before the change by exactly the two comment lines, and `bash -n` and the existing tests that run or read the script pass unchanged.
+
+**Consequences.**
+
+- A change to one feature is a change to its file, and a reviewer reads it with that feature's lines together. The assembled script is committed with it, so a diff of the script is still the diff of what is installed.
+- The script's hash in `inputs.applied` changes once, with the two comment lines.
+- `tools/check_deploy_window.py` already treats everything under `deploy/nftables/` as the firewall, so the feature files need the trailer as the script does.
+- Not built: a change to any line inside a block or the skeleton, a renamed function or variable, a reordering, a change to how the script is installed or packaged.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

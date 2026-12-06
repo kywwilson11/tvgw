@@ -1,4 +1,6 @@
 #!/bin/bash
+# Assembled from deploy/nftables/apply/ by tools/assemble_apply.py: edit the files there, then run it.
+#
 # Load the tvgw nftables ruleset and policy routing from /etc/tvgw/tvgw.conf.
 # Idempotent: safe to run at boot, from the NM dispatcher, or by hand. Fail-closed: one apply at a
 # time (lock), the ruleset is loaded atomically first and forwarding is switched on last, and an apply

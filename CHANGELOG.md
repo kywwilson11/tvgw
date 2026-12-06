@@ -126,6 +126,13 @@
 - **What you must do.** Nothing. You may delete the `MINT` line from `/etc/tvgw/tvgw.conf`.
 - For developers: `tvgw.mint`, `tvgw.mintreplay`, `tvgw.mintshadow` and `tvgw.evidence` are gone, with `inpath.read_packet(..., named=)`, `Parsed.named` and the filler's `shadow`, `verify.mint_check`, the `mint` mechanism and `fwpolicy`'s relation for `MINT`; `doctor.RETIRED` and `doctor.retired_notes()`; one retired line in `tvgw-apply` drops `inet tvgw_mint` where `settings.applied` says `MINT=shadow`.
 
+### The firewall script's text is kept in one file per feature; the installed script is the same (2026-12-05)
+
+- **What went wrong.** `tvgw-apply` is about 2,000 lines of bash with ten features woven through it in forty-odd marked blocks. It is the one script that must not fail, and every new mechanism edited it in several places at once, with only a comment to say which lines belonged to which feature.
+- **Now.** The text lives in `deploy/nftables/apply/`: `skeleton.sh`, the flow every apply takes, and one file per feature holding that feature's blocks. `make apply` writes `deploy/nftables/tvgw-apply` from them, and `make gate` fails when the committed script is not what they give. The script is still at its old path and is installed as before; it differs from the one before this change by two comment lines after the shebang, and not by one line of code.
+- **What you must do.** Nothing. The next install copies the script, and the next apply loads in place.
+- For developers: `tools/assemble_apply.py` (`assemble()`, `build()`, `--check`), `make apply`; edit a feature file, run `make apply`, commit both ([the firewall's README](deploy/nftables/README.md#where-the-scripts-text-lives)).
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

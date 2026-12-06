@@ -28,7 +28,7 @@ PYTEST_PAR ?= $(shell $(PY) -c 'import xdist' >/dev/null 2>&1 && echo '-n auto')
 # docs/site/requirements.lock, hash-checked, made again whenever the lock changes
 SITE_VENV := build/site-venv
 
-.PHONY: dev lint test links docgen gate site mutmut hardware deploy deployed window backup backup-plain clean lock wheel deb
+.PHONY: dev lint test links docgen apply gate site mutmut hardware deploy deployed window backup backup-plain clean lock wheel deb
 
 dev:            ## install the package editable with dev extras
 	$(PY) -m pip install -e ".[dev]"
@@ -47,13 +47,17 @@ links:          ## every Markdown link and anchor, and every docs path other fil
 docgen:         ## write the docs' tables that copy the code (support, verify's checks, red lines) from it
 	$(PY) tools/docgen.py
 
-gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the generated tables, unit tests, profile lint
+apply:          ## write deploy/nftables/tvgw-apply from the per-feature files in deploy/nftables/apply/
+	$(PY) tools/assemble_apply.py
+
+gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the generated tables, the assembled firewall script, unit tests, profile lint
 	ruff check $(LINT_PATHS)
 	ruff format --check $(LINT_PATHS)
 	@$(SHELLCHECK)
 	$(PY) tools/check_deploy_window.py --base $(WINDOW_BASE)
 	$(PY) tools/check_docs_links.py
 	$(PY) tools/docgen.py --check
+	$(PY) tools/assemble_apply.py --check
 	$(PY) -m pytest -q $(PYTEST_PAR)
 
 # the last step is reported, not enforced: CI publishes main only while it passes against the latest release
