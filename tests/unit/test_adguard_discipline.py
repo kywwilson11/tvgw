@@ -230,20 +230,44 @@ def test_a_second_operator_by_address_is_accepted(tmp_path):
 
 
 def test_a_schema_above_the_ceiling_is_refused_with_the_way_forward():
-    adguardcfg.check_schema({"schema_version": 34}, "x.yaml")
+    adguardcfg.check_schema({"schema_version": 35}, "x.yaml")  # (decision 121) v1.0.1's
+    adguardcfg.check_schema({"schema_version": 34}, "x.yaml")  # v0.107.80's, which a gateway keeps
     adguardcfg.check_schema({"schema_version": "30"}, "x.yaml")  # older: AdGuard migrates it at start
     with pytest.raises(
-        RuntimeError, match=r"schema_version 35, above 34.*nothing changed.*docs/how-it-works/adguard.md"
+        RuntimeError, match=r"schema_version 36, above 35.*nothing changed.*docs/how-it-works/adguard.md"
     ):
-        adguardcfg.check_schema({"schema_version": 35}, "x.yaml")
+        adguardcfg.check_schema({"schema_version": 36}, "x.yaml")
     assert adguardcfg.schema_version({"schema_version": True}) is None
+
+
+# (decision 121) the one key v1.0's migration from 34 to 35 changed, in the YAML v0.107.80 and v1.0.1
+# each saved over the plan in the namespace CI: a persistent client's upstreams_cache_size
+CACHE_SIZE_AT = {34: 0, 35: "0B"}
+
+
+def test_the_release_before_the_pin_and_the_pin_take_the_same_plan(lg):
+    """plan() and desired() read no version, and a gateway stays on v0.107.80 (schema 34) until its owner
+    runs the upgrade to v1.0.1 (schema 35). Over either file the plan sets the same keys to the same
+    values and leaves the schema and the one key the migration changed as the running version wrote
+    them, so `tvgw adguard diff` finds nothing after an apply on either."""
+    d, planned = desired(lg), {}
+    for schema, size in CACHE_SIZE_AT.items():
+        client = {"name": S.tv_name, "ids": [S.tv_ip], "upstreams_cache_size": size}
+        planned[schema] = adguardcfg.plan(
+            {**BASE, "schema_version": schema, "clients": {"persistent": [client]}}, d
+        )
+        assert planned[schema]["schema_version"] == schema
+        assert adguardcfg.changes(planned[schema], adguardcfg.plan(planned[schema], d)) == []
+    assert adguardcfg.changes(planned[34], planned[35]) == [
+        "clients.persistent.0.upstreams_cache_size: 0 -> '0B'"
+    ]
 
 
 def test_apply_refuses_a_newer_schema_before_the_service_is_touched(tmp_path, lg):
     path = tmp_path / "AdGuardHome.yaml"
-    path.write_text(yaml.safe_dump({**BASE, "schema_version": 35}), encoding="utf-8")
+    path.write_text(yaml.safe_dump({**BASE, "schema_version": 36}), encoding="utf-8")
     calls: list = []
-    with pytest.raises(RuntimeError, match="above 34"):
+    with pytest.raises(RuntimeError, match="above 35"):
         adguardcfg.apply(
             str(path), desired(lg), control=lambda *a: calls.append(a), check=lambda p: (True, "")
         )
@@ -550,7 +574,8 @@ def run_upgrade(site, **kw):
         check=lambda candidate, bin_: (True, ""),
         verify=lambda: set(),
         guard=lambda: None,
-        version=lambda path: (0, 107, 80) if "new" in path else (0, 107, 79),
+        # (decision 121) the move the pin asks of a gateway: from v0.107.80 to v1.0.1, a major version
+        version=lambda path: (1, 0, 1) if "new" in path else (0, 107, 80),
         now=1793020000,
     )
     defaults.update(kw)
@@ -567,7 +592,7 @@ def test_upgrade_checks_then_swaps_with_backups(site):
     assert calls == [("stop", "AdGuardHome"), ("start", "AdGuardHome")]
     ((candidate, bin_),) = checked
     assert bin_ == str(new) and candidate != str(yml) and not os.path.exists(candidate)  # a copy, gone
-    assert done[0] == "binary: v0.107.79 -> v0.107.80"
+    assert done[0] == "binary: v0.107.80 -> v1.0.1"
     (bak,) = exe.parent.glob("AdGuardHome.bak-*")
     assert "old" in bak.read_text(encoding="utf-8") and list(exe.parent.glob("AdGuardHome.yaml.bak-*"))
 
@@ -617,18 +642,33 @@ def test_an_upgrade_refused_before_the_swap_changes_nothing(site, kw, message):
     assert not list(exe.parent.glob("*.bak-*"))
 
 
-def test_a_check_that_migrates_past_the_ceiling_is_refused(site):
-    def migrates(candidate, bin_):
-        Path(candidate).write_text(yaml.safe_dump({**BASE, "schema_version": 35}), encoding="utf-8")
+def migrating_to(schema: int):
+    """A `--check-config` that passes and migrates the copy it checks to `schema`, as a newer binary does."""
+
+    def check(candidate, bin_):
+        Path(candidate).write_text(yaml.safe_dump({**BASE, "schema_version": schema}), encoding="utf-8")
         return True, ""
 
+    return check
+
+
+def test_a_check_that_migrates_past_the_ceiling_is_refused(site):
     exe, yml, _ = site
-    with pytest.raises(RuntimeError, match="above 34"):
-        run_upgrade(site, check=migrates)
+    with pytest.raises(RuntimeError, match="above 35"):
+        run_upgrade(site, check=migrating_to(36))
     assert (
         "old" in exe.read_text(encoding="utf-8")
         and yaml.safe_load(yml.read_text(encoding="utf-8"))["schema_version"] == 34
     )
+
+
+def test_a_check_that_migrates_to_the_ceiling_goes_on_to_the_swap(site):
+    """(decision 121) v1.0.1's `--check-config` migrates the copy of v0.107.80's file from 34 to 35: within
+    the ceiling, so the upgrade goes on; the live file stays as it was until the new binary starts."""
+    exe, yml, _ = site
+    done, _ = run_upgrade(site, check=migrating_to(35))
+    assert done[0] == "binary: v0.107.80 -> v1.0.1" and "new" in exe.read_text(encoding="utf-8")
+    assert yaml.safe_load(yml.read_text(encoding="utf-8"))["schema_version"] == 34
 
 
 @pytest.mark.parametrize(
@@ -649,8 +689,8 @@ def test_a_new_binary_that_does_not_hold_is_rolled_back(site, kw, message):
 
     def started_and_migrated(*a):
         calls.append(a)
-        if a[0] == "start" and len(calls) == 2:  # the new binary rewrites its YAML at start
-            yml.write_text(yaml.safe_dump({**BASE, "schema_version": 34, "migrated": True}), encoding="utf-8")
+        if a[0] == "start" and len(calls) == 2:  # the new binary migrates its YAML at start, 34 to 35
+            yml.write_text(yaml.safe_dump({**BASE, "schema_version": 35, "migrated": True}), encoding="utf-8")
 
     calls: list = []
     with pytest.raises(RuntimeError, match=rf"{message}.*were put back"):
@@ -933,7 +973,8 @@ def test_the_running_process_must_carry_the_flag_too():
 
 
 def test_the_floor_is_the_one_the_report_set():
-    assert verify.ADGUARD_MIN == (0, 107, 79) and adguardcfg.SCHEMA_CEILING == 34
+    # (decision 121) the ceiling is v1.0.1's schema, the floor stays where the report put it
+    assert verify.ADGUARD_MIN == (0, 107, 79) and adguardcfg.SCHEMA_CEILING == 35
 
 
 # ---- the command line and the installer ---------------------------------------------------------
@@ -959,8 +1000,8 @@ def test_a_deferred_apply_exits_3_and_says_so(conf_with, monkeypatch, capsys):
 
 def test_apply_refuses_a_newer_schema_from_the_command_line(conf_with, gateway, capsys):
     text = Path(gateway.adguard_yaml).read_text(encoding="utf-8")
-    Path(gateway.adguard_yaml).write_text(text + "schema_version: 35\n", encoding="utf-8")
-    with pytest.raises(SystemExit, match="schema_version 35, above 34"):
+    Path(gateway.adguard_yaml).write_text(text + "schema_version: 36\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="schema_version 36, above 35"):
         cli.main([*conf_with, "adguard", "apply"])
     assert cli.main([*conf_with, "adguard", "diff"]) == 1  # diff still reports, with a warning
     assert "warning: " in capsys.readouterr().err

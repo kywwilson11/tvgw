@@ -140,6 +140,12 @@
 - **What you must do.** Nothing. It is a report: nothing is stored, refused or changed.
 - For developers: `adbreaks.one_time()`, `adbreaks.families()`, `adbreaks.stretches()`, `adbreaks.Mark`, `ONCE_MIN`, `ONCE_SPAN`, `ONCE_AFTER`, `FAMILY_MIN`, `FAMILY_DAYS`, `LABEL_MIN`, `TOKEN`; the report's `own_stretches`, `own_minutes` and `families`.
 
+### AdGuard Home 1.0: tvgw is tested with v1.0.1, and a gateway moves to it when its owner runs one command (2026-12-05)
+
+- **What changed.** AdGuard Home, the filter tvgw sets up, published version 1.0 on 2026-11-19 and 1.0.1 on 2026-12-02. tvgw installed v0.107.80, which lacks 1.0's Go security update. It now installs v1.0.1, checked against its SHA-256 as before ([design decision 121](docs/design-decisions.md#121-adguard-homes-pin-moves-to-v101-and-a-gateway-on-v010780-moves-when-its-owner-runs-the-upgrade)). 1.0 rewrites its settings file in a newer form when it starts, which tvgw now accepts. Nothing tvgw sets changes in it, and nothing 1.0 removed was used by tvgw, so tvgw sets up both versions the same way.
+- **What you must do.** On a gateway that runs v0.107.80, nothing changes until you run one command, at a time nobody watches the TV: `sudo tvgw adguard upgrade --fetch`. It downloads v1.0.1, checks it, tests your settings with it, and swaps it in; if the filter then does not answer or a check fails, it puts v0.107.80 back. The night's updates do not do it for you: they install only the small fixes of the version that runs. Until you run it, `tvgw updates` says the running one is older and names the command. A new install gets v1.0.1.
+- For developers: `aghinstall.PIN`; `adguardcfg.SCHEMA_CEILING` is 35; `AGH_PIN` in `deploy/install.sh`, `packaging/scripts/preinst` and `packaging/get.sh.in`; `AGH_VERSION` in `packaging/install-check.sh`; `SCHEMA_OF` in `tests/unit/test_aghinstall.py`.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights

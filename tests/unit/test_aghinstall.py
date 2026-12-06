@@ -47,8 +47,10 @@ def settings(tmp_path: Path, **kw) -> Settings:
 # ---- the pin ------------------------------------------------------------------------------------------
 
 # the schema each pinned release writes (configmigrate.LastSchemaVersion at its tag): a new pin needs a
-# line here, and so a look at adguardcfg.SCHEMA_CEILING
-SCHEMA_OF = {"0.107.79": 34, "0.107.80": 34}
+# line here, and so a look at adguardcfg.SCHEMA_CEILING. (decision 121) v1.0.1's is the one the namespace
+# CI read from the file the binary wrote at its first run, though its release notes say v1.0 keeps the
+# schema of v0.107.x
+SCHEMA_OF = {"0.107.79": 34, "0.107.80": 34, "1.0.1": 35}
 
 
 def test_the_pin_names_both_assets_with_their_hashes_and_is_at_or_above_the_floor():
@@ -60,14 +62,14 @@ def test_the_pin_names_both_assets_with_their_hashes_and_is_at_or_above_the_floo
         assert aghinstall.asset_url(arch_name) == (
             f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{aghinstall.PIN['version']}/{name}"
         )
-    # the two hashes written a second time, as v0.107.80's checksums.txt published them (read
-    # 2026-11-05, and GitHub's API gave the same digests): a pin edited on one side only fails here
-    assert aghinstall.PIN["version"] == "0.107.80"
+    # the two hashes written a second time, as v1.0.1's checksums.txt published them (read
+    # 2026-12-05, and GitHub's API gave the same digests): a pin edited on one side only fails here
+    assert aghinstall.PIN["version"] == "1.0.1"
     assert aghinstall.PIN["assets"]["arm64"][1] == (
-        "d5e17d0d724418ddef8b7723ed8ade7eef4e621ec5b0e43a341859cca71a3d8f"
+        "65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e"
     )
     assert aghinstall.PIN["assets"]["amd64"][1] == (
-        "28593bc761d71469abdbc6f39ca42cbed763ec92b63082c729177b037ed51d18"
+        "5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4"
     )
 
 
@@ -1259,8 +1261,9 @@ def test_upgrade_fetch_downloads_nothing_when_the_pin_is_already_there(cli_conf,
 
 
 # (pass 4) below the floor, and at the floor one release behind the pin: a gateway that ran v0.107.79 when
-# the pin moved to v0.107.80 is upgraded by the same command, with the same lines
-@pytest.mark.parametrize("have", [(0, 107, 73), FLOOR])
+# the pin moved to v0.107.80 is upgraded by the same command, with the same lines; (decision 121) and so
+# is one on v0.107.80, the pin before v1.0.1, a major version behind it
+@pytest.mark.parametrize("have", [(0, 107, 73), FLOOR, (0, 107, 80)])
 def test_upgrade_fetch_hands_the_checked_release_to_the_upgrade(cli_conf, monkeypatch, capsys, have):
     from tvgw import cli
 

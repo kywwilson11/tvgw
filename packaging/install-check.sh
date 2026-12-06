@@ -38,10 +38,10 @@ echo 'wireshark-common wireshark-common/install-setuid boolean false' | debconf-
 # decision 25). The release tvgw pins, which the preinst's own hint tells a user to install, checked
 # against the hash its checksums.txt published (aghinstall.PIN's two); tests/unit/test_release_publish.py
 # keeps the version equal to the pin and at or above install.sh's AGH_MIN ----
-AGH_VERSION=0.107.80
+AGH_VERSION=1.0.1
 case $ARCH in
-arm64) AGH_SHA256=d5e17d0d724418ddef8b7723ed8ade7eef4e621ec5b0e43a341859cca71a3d8f ;;
-amd64) AGH_SHA256=28593bc761d71469abdbc6f39ca42cbed763ec92b63082c729177b037ed51d18 ;;
+arm64) AGH_SHA256=65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e ;;
+amd64) AGH_SHA256=5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4 ;;
 *) die "no AdGuard Home hash for $ARCH" ;;
 esac
 apt_get install -y --no-install-recommends ca-certificates curl

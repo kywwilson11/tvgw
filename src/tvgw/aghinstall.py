@@ -50,20 +50,21 @@ from tvgw.config import Settings
 from tvgw.profile import Profile
 
 # The release this tvgw installs. Each hash is the release's own checksums.txt line for the asset, and
-# GitHub's API reports the same `sha256:` digest for it (both read 2026-11-05, for v0.107.80 of 2026-11-03).
+# GitHub's API reports the same `sha256:` digest for it (both read 2026-12-05, for v1.0.1 of 2026-12-02).
 # tests/unit/test_aghinstall.py keeps the version at or above verify.ADGUARD_MIN, and
-# .github/workflows/virtual.yml reads it from here. (reliability) The 1.0 betas (b.1 of 2026-09-30, b.2 of
-# 2026-11-05) are tracked, not pinned: docs/how-it-works/adguard.md says what to check before a stable 1.0
+# .github/workflows/virtual.yml reads it from here. A gateway on v0.107.80 stays there until its owner runs
+# tvgw adguard upgrade --fetch: the update run installs only patch releases of the minor version that runs
+# (design decision 121)
 PIN = {
-    "version": "0.107.80",
+    "version": "1.0.1",
     "assets": {
         "arm64": (
             "AdGuardHome_linux_arm64.tar.gz",
-            "d5e17d0d724418ddef8b7723ed8ade7eef4e621ec5b0e43a341859cca71a3d8f",
+            "65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e",
         ),
         "amd64": (
             "AdGuardHome_linux_amd64.tar.gz",
-            "28593bc761d71469abdbc6f39ca42cbed763ec92b63082c729177b037ed51d18",
+            "5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4",
         ),
     },
 }

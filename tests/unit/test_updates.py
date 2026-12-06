@@ -607,12 +607,17 @@ def adguard_http(tag="v0.107.81", tar=TAR_BYTES, sums=None, digests=None):
     )
 
 
-def test_a_newer_adguard_patch_is_checked_two_ways_and_installed_through_the_upgrade_path(tmp_path):
+# (decision 121) a patch release of the minor version that runs, before the pin moved to 1.0 and after it
+@pytest.mark.parametrize(("running", "tag"), [((0, 107, 80), "v0.107.81"), ((1, 0, 1), "v1.0.2")])
+def test_a_newer_adguard_patch_is_checked_two_ways_and_installed_through_the_upgrade_path(
+    tmp_path, running, tag
+):
     got = {}
-    http = adguard_http()
+    http = adguard_http(tag=tag)
     env = fake_env(
         tmp_path,
         http=http,
+        adguard_version=lambda: running,
         adguard_extract=lambda tar, stage, floor: (
             got.update(tar=tar.read_bytes(), floor=floor),
             stage / "bin",
@@ -620,16 +625,31 @@ def test_a_newer_adguard_patch_is_checked_two_ways_and_installed_through_the_upg
         adguard_upgrade=lambda newbin: (got.update(newbin=newbin), [])[1],
     )
     run = updates.install(replace(S, update_install="security"), env, "night")
-    assert run["adguard"] == {"outcome": "installed", "before": "0.107.80", "after": "0.107.81"}
-    assert got["tar"] == TAR_BYTES and got["floor"] == (0, 107, 81) and got["newbin"].endswith("bin")
-    assert ["update", "installed", "adguard", "0.107.81"] in env.spooled
+    new = tag.removeprefix("v")
+    assert run["adguard"] == {"outcome": "installed", "before": updates.dotted(running), "after": new}
+    assert got["tar"] == TAR_BYTES and got["floor"] == updates.parse_version(tag)[0]
+    assert got["newbin"].endswith("bin") and ["update", "installed", "adguard", new] in env.spooled
 
 
-def test_a_newer_adguard_minor_version_is_held_for_the_owner_and_nothing_is_downloaded(tmp_path):
-    http = adguard_http(tag="v0.108.0")
-    env = fake_env(tmp_path, http=http, adguard_upgrade=lambda newbin: pytest.fail("upgraded"))
+# (decision 121) a gateway still on 0.107 gets nothing of 1.0 until its owner runs the upgrade, and one on
+# 1.0 nothing of 1.1
+@pytest.mark.parametrize(
+    ("running", "tag"), [((0, 107, 80), "v0.108.0"), ((0, 107, 80), "v1.0.1"), ((1, 0, 1), "v1.1.0")]
+)
+def test_a_newer_adguard_minor_version_is_held_for_the_owner_and_nothing_is_downloaded(
+    tmp_path, running, tag
+):
+    http = adguard_http(tag=tag)
+    env = fake_env(
+        tmp_path,
+        http=http,
+        adguard_version=lambda: running,
+        adguard_upgrade=lambda newbin: pytest.fail("upgraded"),
+    )
     run = updates.install(replace(S, update_install="security"), env, "night")
-    assert run["adguard"]["outcome"] == "held" and "larger change" in run["adguard"]["why"]
+    new = tag.removeprefix("v")
+    why = f"{new} is a larger change than a patch, which the gateway leaves to you"
+    assert run["adguard"] == {"outcome": "held", "why": why, "before": updates.dotted(running), "after": new}
     assert http.asked == [api(AGH)]
 
 
@@ -880,10 +900,14 @@ def test_the_report_names_each_command_the_owner_needs():
         "published": "2026-11-01T15:04:05Z",
         "seen_t": NOW - DAY,
     }
-    rep = updates.report(S, NOW, check, sys_, [], "package", "0.3.2", (0, 107, 79), None)
+    rep = updates.report(S, NOW, check, sys_, [], "package", "0.3.2", (0, 107, 80), None)
     tvgw, agh, system = rep.lines
     assert "0.3.2 installed; the latest release is 0.4.0" in tvgw and "TVGW_NO_SETUP=1 sh" in tvgw
-    assert "older. Run: sudo tvgw adguard upgrade --fetch" in agh
+    # (decision 121) a gateway still on the pin before 1.0, as the reference gateway is when the pin moves
+    assert agh == (
+        "AdGuard Home: v0.107.80 running; this tvgw was tested with v1.0.1, so the running one is older."
+        " Run: sudo tvgw adguard upgrade --fetch"
+    )
     assert (
         "1 of them for security, the oldest since" in system
         and "has not looked for system updates since" in system
@@ -895,7 +919,7 @@ def test_the_report_names_each_command_the_owner_needs():
     assert auto.lines[-1].startswith("Restart:")
     src = updates.report(S, NOW, check, sys_, [], "source", "0.3.2", (0, 107, 80), None)
     assert "git pull" in src.lines[0]
-    assert rep.data["tvgw"]["installed"] == "0.3.2" and rep.data["adguard"]["tested"] == "0.107.80"
+    assert rep.data["tvgw"]["installed"] == "0.3.2" and rep.data["adguard"]["tested"] == "1.0.1"
 
 
 def test_the_weekly_rule_counts_days_from_the_first_sighting():
