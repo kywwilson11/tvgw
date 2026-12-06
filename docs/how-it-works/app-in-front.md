@@ -60,7 +60,7 @@ A picture is what was seen under an app on earlier viewing days. It is learned f
 - An app with no picture yet says nothing either: its traffic in a gap beside an app that has a picture can leave the gap labelled with the other app.
 - A connection with no hello is not named from the lookup answers here.
 
-## The four views
+## The views
 
 `tvgw receipt` ([the commands](../reference/commands.md)) reads the store and writes nothing.
 
@@ -68,9 +68,10 @@ A picture is what was seen under an app on earlier viewing days. It is learned f
 - **The receipt** (`--since`) lists, for each session that started since then, the connections that started under it in groups: new for the app, advertising and measurement (by full host name), seen with the app before (by site), the TV's own services, no name captured; then what the filter refused meanwhile, and at the end what started in gaps, the gaps [labelled by their names](#a-gap-labelled-by-its-names) as "Probably X (from the names it used; the TV did not say)" with the connections and bytes on names seen with X alone, and how many connections carry a TLS fingerprint that is one app's. The JSON marks each label `inferred: true`. A session that ended less than `SETTLE` (11640 s, 3 h 14 min, in src/tvgw/receipt.py) ago is marked as settling, because conntrack logs a connection only when it lets it go. Lines wrap at `WIDTH = 100` columns.
 - **The picture** (`--picture`) lists each app's units with their days and the apps that share them.
 - **The replay** (`--replay`) holds an imagined rule against the store: while an app with enough earlier days is in front, allow its picture and the platform's essentials, refuse what is new. It prints what would have been refused, small shares with their bytes and names, the names the TV must reach that only the profile's must-allow list protects, and one verdict that names every condition not met (`receipt.failing`). The numbers are [design decision 67](../design-decisions.md#67-the-tvs-own-account-of-itself-is-the-ground-sessions-a-receipt-and-a-replay-keyed-to-the-app-in-front-a-live-reading-that-never-knocks-blind-no-rule-yet) asks for. Nothing enforces it.
+- **Off screen** (`--offscreen`, [design decision 117](../design-decisions.md#117-connections-to-one-apps-own-sites-are-counted-by-where-that-app-was-when-each-started-and-nothing-is-refused)) counts, over the last `OFFSCREEN_DAYS` (14) days or since SINCE, each connection to a site one app's picture alone holds (`appfront.owners`) on `PICTURE_FIRM_DAYS` days or more, by where that app was when it started: `starting` in the timeline's lead seconds before that app's session, `screen saver` while a session was behind the screen saver, `on screen` in a session of that app, `leaving` within `LEAVING` (120 s, in src/tvgw/receipt.py) after the TV reported that app leaving the front, then by the piece: `another app` (an app or a cast receiver), `an input or live TV`, `the home screen`, `the TV off` (none) and `not known` (a gap). In another app's lead seconds, an app is where the TV said it was. The pictures are those of the viewing days before the window, because a connection to one app's site while another app is in front puts the site in that other app's picture too. The platform's names, advertising and measurement and shared plumbing are never an app's own (`receipt.NEVER_OWN`); a site one app holds on fewer days is left out and counted. A window with no live session prints one line, because readings an hour apart cannot place a connection to the minute. Nothing enforces it.
 - **Why** (`--why NAME`) says what class a name has and what each app's days say of it.
 
-`receipt.FORBIDDEN` lists the words no line may use ("sent", "tracked", "talked to" and their like), and tests/unit/test_receipt.py holds every line the four views write to it.
+`receipt.FORBIDDEN` lists the words no line may use ("sent", "tracked", "talked to" and their like), and tests/unit/test_receipt.py holds every line the views write to it.
 
 ## Did it work
 

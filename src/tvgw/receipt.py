@@ -1,6 +1,6 @@
 """`tvgw receipt`: what the TV talked to, by the app that was in front (design decision 67).
 
-Four views of the same record, each in plain words:
+Five views of the same record, each in plain words:
 
 - the **receipt**: for each viewing session, the app, when and how long, and every connection that started
   while it was in front, sorted by what the name is: seen with the app before, advertising and
@@ -9,6 +9,9 @@ Four views of the same record, each in plain words:
 - the **picture** (`--picture`): what each app has been seen with, on how many of its days;
 - the **replay** (`--replay`): what an imagined rule "while an app is in front, allow its picture and the
   TV's essentials" would have refused over the store. A report: nothing enforces;
+- **off screen** (`--offscreen`): where an app was when each connection to a name seen with it alone
+  started, for a rule on apps that are not in front that nobody has decided on (design decision 117). A
+  report: nothing enforces;
 - **why** (`--why NAME`): why a name counts as an app's company, the TV's own or new.
 
 What it may say is bounded by what the record is. A connection is listed under the app that was in front
@@ -23,12 +26,14 @@ Everything here reads the store and writes nothing.
 
 from __future__ import annotations
 
+import bisect
 import re
 import sqlite3
 import textwrap
 import time
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 
 from tvgw import appfront, names, plain
@@ -112,7 +117,7 @@ def who(domain: str) -> str:
 # ---- the record, gathered once ---------------------------------------------------------------------------
 @dataclass
 class Record:
-    """Everything the four views read: the timeline from `a - LOOKBACK`, the connections and lookups of
+    """Everything the views read: the timeline from `a - LOOKBACK`, the connections and lookups of
     the window, and what the lookback taught (pictures, TLS stacks)."""
 
     a: float
@@ -1256,6 +1261,202 @@ def render_replay(r: dict) -> list[str]:
         f" {bar['viewing_days']}, nine in ten with exact times)"
     )
     return [*out, *wrap(r["verdict"], "")]
+
+
+# ---- off screen: where an app was when its own sites were reached (design decision 117) -------------------
+OFFSCREEN_DAYS = 14  # the window `--offscreen` reads without --since
+LEAVING = 120  # seconds after an app left the front in which it may still be saving where you stopped
+# where an app was when a connection to a site of its own started, in the order the view prints them; on
+# screen first, for it is printed apart, for scale
+PLACES = (
+    "on screen",
+    "starting",
+    "leaving",
+    "another app",
+    "an input or live TV",
+    "the home screen",
+    "screen saver",
+    "the TV off",
+    "not known",
+)
+# a name the profile files under the platform, advertising and measurement or plumbing several apps use is
+# never an app's own, whatever picture holds its site; the TV maker's other names are in no picture at all
+NEVER_OWN = (appfront.PLATFORM, appfront.TRACKING, appfront.SHARED)
+
+
+def offscreen(rec: Record) -> dict:
+    """Each connection of the window to a site one app's picture alone holds (`appfront.owners`), on
+    PICTURE_FIRM_DAYS days or more, put in one of PLACES by where that app was when it started; a site one
+    app holds on fewer days is left out and counted. The pictures are those of the viewing days before the
+    window: a connection to one app's site while another is in front puts the site in the other's picture
+    too, so the window's own days would leave no site to anybody alone. A window without a live session
+    places nothing: readings an hour apart cannot place a connection to the minute."""
+    days = (rec.b - rec.a) / 86400
+    # a session of the timeline starts before the window ends; one that ended before it began is not in it
+    if not any(s.timed == appfront.LIVE and s.end > rec.a for s in rec.tl.sessions):
+        return {"days": round(days, 1), "live": False}
+    earlier = _earlier(rec.ev, appfront.viewing_day(rec.a))
+    own = appfront.owners(earlier)
+    bare = replace(rec.tl, lead=0.0)  # the piece a moment falls in, its lead seconds not taken from it
+    left: dict[str, list[float]] = {}  # each app's ends the TV reported, in order: sessions do not overlap
+    for s in rec.tl.sessions:
+        if s.end_exact:
+            left.setdefault(s.app, []).append(s.end)
+    tallies: dict[str, dict[str, dict]] = {}
+    thin: dict = {"conns": 0, "names": set()}
+    largest = 0
+    for c in rec.conns:
+        kind = appfront.classify(rec.profile, c.name)  # a connection no hello named: a site in no picture
+        if kind.cls in NEVER_OWN or kind.unit not in own:
+            continue
+        app = own[kind.unit]
+        if earlier.days_seen(app, kind.unit) < appfront.PICTURE_FIRM_DAYS:
+            thin["conns"] += 1
+            thin["names"].add(kind.domain)
+            continue
+        place = _where(rec.tl, bare, app, left.get(app, []), c.t)
+        tally = tallies.setdefault(app, {p: _tally() for p in PLACES})[place]
+        tally["conns"] += 1
+        tally["down"] += c.down
+        tally["up"] += c.up
+        tally["days"].add(appfront.viewing_day(c.t))
+        tally["names"][kind.domain] += 1
+        if place != "on screen":
+            largest = max(largest, c.bytes)
+    apps = []
+    for app, by_place in tallies.items():
+        classes = {p: _counted(t) for p, t in by_place.items()}
+        away = sum(t["conns"] for p, t in classes.items() if p != "on screen")
+        if away:
+            apps.append(
+                {
+                    "app": app,
+                    "label": appfront.app_label(app),
+                    "off_screen": away,
+                    "per_day": round(away / days, 1),
+                    "classes": classes,
+                }
+            )
+    apps.sort(key=lambda a: (-a["off_screen"], a["app"]))
+    off_tallies = [t for a in apps for p, t in a["classes"].items() if p != "on screen"]
+    total = sum(t["conns"] for t in off_tallies)
+    return {
+        "days": round(days, 1),
+        "live": True,
+        "apps": apps,
+        "off_screen": total,
+        "per_day": round(total / days, 1),
+        "bytes": sum(t["down"] + t["up"] for t in off_tallies),
+        "starting": sum(a["classes"]["starting"]["conns"] for a in apps),
+        "leaving": sum(a["classes"]["leaving"]["conns"] for a in apps),
+        "largest": largest,
+        "thin": {"conns": thin["conns"], "names": sorted(thin["names"])},
+    }
+
+
+def _earlier(ev: appfront.Evidence, day: int) -> appfront.Evidence:
+    """What each app was seen with on the viewing days before `day`: all `owners` and `days_seen` read."""
+    return appfront.Evidence(
+        seen={
+            app: {unit: {d for d in days if d < day} for unit, days in units.items()}
+            for app, units in ev.seen.items()
+        }
+    )
+
+
+def _where(tl: Timeline, bare: Timeline, app: str, left: list[float], t: float) -> str:
+    """Where `app` was at `t`, one of PLACES. The timeline gives the lead seconds before its session to it:
+    here they are `starting`, for the TV had not said yet. In another app's lead seconds it is where the
+    TV said it was. `left` is when the TV reported it leaving the front."""
+    _, coming, lead = tl.at(t)
+    if lead and coming.app == app:
+        return "starting"
+    cls, s, _ = bare.at(t)
+    if s is not None and s.is_idle(t):
+        return "screen saver"
+    if s is not None and s.app == app:
+        return "on screen"
+    i = bisect.bisect_right(left, t) - 1
+    if i >= 0 and t - left[i] <= LEAVING:
+        return "leaving"
+    if s is not None:
+        return {INPUT: "an input or live TV", HOME: "the home screen"}.get(s.kind, "another app")
+    return "the TV off" if cls == appfront.NONE else "not known"
+
+
+def _tally() -> dict:
+    return {"conns": 0, "down": 0, "up": 0, "days": set(), "names": Counter()}
+
+
+def _counted(t: dict) -> dict:
+    """A place's tally as the JSON holds it: its viewing days counted, its sites most used first."""
+    ranked = sorted(t["names"].items(), key=lambda kv: (-kv[1], kv[0]))
+    return {**t, "days": len(t["days"]), "names": [{"name": n, "conns": k} for n, k in ranked]}
+
+
+def _days(d: float) -> str:
+    return f"{d:g} day" if d == 1 else f"{d:g} days"
+
+
+def render_offscreen(r: dict) -> list[str]:
+    """The off-screen view in words: one block per app, the sites left out, and the closing paragraph."""
+    if not r["live"]:
+        return [
+            f"No exact times in these {_days(r['days'])}: readings an hour apart cannot place a connection to"
+            " the minute."
+        ]
+    out = []
+    for a in r["apps"]:
+        out += wrap(
+            f"{short(a['label'])}: {count(a['off_screen'], 'connection')} to names seen only with it, while"
+            f" it was not in front (about {a['per_day']:g} a day)",
+            "",
+        )
+        for place in PLACES[1:]:
+            t = a["classes"][place]
+            if t["conns"]:
+                top = ", ".join(f"{who(n['name'])} {n['conns']}" for n in t["names"][:3])
+                out += wrap(
+                    f"{place}: {count(t['conns'], 'connection')}, {size(t['down'])} down, {size(t['up'])} up,"
+                    f" on {count(t['days'], 'day')} ({top})",
+                    "  ",
+                )
+        scale = a["classes"]["on screen"]
+        out += [
+            f"  on screen, for scale: {count(scale['conns'], 'connection')},"
+            f" {size(scale['down'] + scale['up'])}",
+            "",
+        ]
+    if r["thin"]["conns"]:
+        out += wrap(
+            f"Left out: {count(r['thin']['conns'], 'connection')} to {count(len(r['thin']['names']), 'name')}"
+            f" seen with only one app on fewer than {appfront.PICTURE_FIRM_DAYS} days, too few days to call a"
+            " name an app's own.",
+            "",
+        )
+        out.append("")
+    said = []
+    if r["off_screen"]:
+        said.append(
+            f"In these {_days(r['days'])}, names seen with only one app were reached"
+            f" {count(r['off_screen'], 'time')} while that app was not in front:"
+            f" about {r['per_day']:g} a day, {size(r['bytes'])} in all."
+        )
+    if r["starting"]:
+        said.append(
+            f"{r['starting']} of them came in the half minute before the TV reported the app in front. Those"
+            " are app starts: a rule that waited for the TV's report would have refused them."
+        )
+    if r["leaving"]:
+        said.append(
+            f"{r['leaving']} came within two minutes after an app left the front, when an app may still be"
+            " saving where you stopped."
+        )
+    if r["off_screen"]:
+        said.append(f"The largest single connection off screen carried {size(r['largest'])}.")
+    # gated: no claim on the record; the view itself refuses nothing, wherever it prints
+    said.append("Nothing was refused. This is a count for a decision that is yours.")
+    return out + wrap(" ".join(said), "")
 
 
 # ---- why -------------------------------------------------------------------------------------------------

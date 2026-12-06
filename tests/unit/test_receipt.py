@@ -3,6 +3,7 @@ six evenings of test_appeval's store (design decision 67). What each view says, 
 ever say."""
 
 import ast
+import dataclasses
 import io
 import json
 import pathlib
@@ -828,3 +829,252 @@ def test_the_pages_that_name_the_receipt_keep_its_words(tmp_path):
     for block in re.findall(r"```text\n(.*?)```", page, re.DOTALL):
         for line in block.splitlines():
             assert not receipt.FORBIDDEN.search(line), line
+
+
+# ---- off screen: where an app was when its own names were reached (design decision 117) ---------------------
+PLAYER, NEWS = "com.example.player", "com.example.news"  # by count PLAYER comes first, by name NEWS
+OWN = "cdn.player.example"
+EVENING = evening(5)  # 20:00 on the sixth day, the one evening the TV reported to the second
+WINDOW = (evening(5, 5.0), evening(7, 5.0))  # two viewing days: the evening and the day after
+EVENTS = [up(EVENING), power(EVENING, "Active"), app(EVENING, HOME), app(EVENING + 600, PLAYER)]
+EVENTS += [app(EVENING + 1800, NEWS), app(EVENING + 2400, HDMI), app(EVENING + 3000, PLAYER)]
+EVENTS += [power(EVENING + 3600, "Screen Saver"), power(EVENING + 4200, "Active")]
+EVENTS += [power(EVENING + 4800, "Active", "Request Power Off"), down(EVENING + 5400)]
+# a connection to PLAYER's own site in each place it can be, by its second of the evening
+WHERE = {
+    "the home screen": 300,
+    "starting": 599,  # a second before PLAYER reached the front: the timeline's lead
+    "on screen": 900,
+    "leaving": 1920,  # PLAYER left the front at 1800: two minutes before, to the second
+    "another app": 2100,
+    "an input or live TV": 2700,
+    "screen saver": 3900,  # PLAYER in front behind the screen saver
+    "the TV off": 5100,
+    "not known": 6000,  # the live reading lost the TV at 5400
+}
+
+
+@pytest.fixture
+def screens(tmp_path):
+    """Two apps the hourly readings saw on five earlier days, each with a site of its own (NEWS's on two
+    of them, as few as is firm), a site both use, and beside PLAYER an advertiser, plumbing and a site of
+    one day; then the evening, in the store's live table as well."""
+    s = Store(tmp_path / "s.db")
+    for d in range(5):
+        for hour, front in ((20.0, PLAYER), (20.8, PLAYER), (21.0, NEWS), (21.8, NEWS)):
+            s.reading(evening(d, hour), "Active", front)
+        for name in (OWN, "cdn.both.example", "pubads.g.doubleclick.net", "ocsp.player.example"):
+            s.talk(evening(d, 20.4), name)
+        for name in ("cdn.both.example", "cdn.news.example")[: 1 + (d >= 3)]:
+            s.talk(evening(d, 21.4), name)
+    s.talk(evening(2, 20.4), "rare.example")  # with PLAYER on one day only: thin
+    s.conn.executemany(
+        "INSERT INTO tv_events(t, kind, value, detail) VALUES (?,?,?,?)",
+        [(e.t, e.kind, e.value, e.detail) for e in EVENTS],
+    )
+    s.conn.commit()
+    for place, second in WHERE.items():
+        s.talk(EVENING + second, OWN, down_={"on screen": 5_000_000, "leaving": 2_000_000}.get(place, 9_000))
+    s.talk(EVENING + 1000, "cdn.news.example")  # NEWS's own site while PLAYER was in front
+    s.talk(EVENING + 2150, "cdn.news.example")  # and while NEWS was
+    for name in ("rare.example", "cdn.both.example", "pubads.g.doubleclick.net", "ocsp.player.example"):
+        s.talk(EVENING + 2700, name)
+    s.talk(EVENING + 2700, "us.lgtvsdp.com")  # the TV's clock
+    s.talk(EVENING + 2700, None)  # no hello named it
+    yield s
+    s.conn.close()
+
+
+def off(s: Store, profile, a=WINDOW[0], b=WINDOW[1]) -> dict:
+    return receipt.offscreen(receipt.gather(s.conn, profile, GW, a, b, EVENTS, now=b))
+
+
+def places(r: dict, app_id: str) -> dict:
+    """An app's connections by place, the places that have any."""
+    found = next(a for a in r["apps"] if a["app"] == app_id)
+    return {p: c["conns"] for p, c in found["classes"].items() if c["conns"]}
+
+
+def lines(out: list[str]) -> list[str]:
+    """The lines as written before they wrapped: a continuation is indented four spaces or more."""
+    return re.sub(r"\n {4,}", " ", text(out)).split("\n")
+
+
+def test_each_connection_to_an_apps_own_site_is_counted_where_the_app_was(screens, lg):
+    r = off(screens, lg)
+    assert [a["app"] for a in r["apps"]] == [PLAYER, NEWS]  # by connections off screen, largest first
+    assert places(r, PLAYER) == dict.fromkeys(WHERE, 1)
+    assert places(r, NEWS) == {"on screen": 1, "another app": 1}
+    player, news = r["apps"]
+    assert (player["off_screen"], player["per_day"], news["off_screen"], news["per_day"]) == (8, 4.0, 1, 0.5)
+    assert player["classes"]["leaving"] == {
+        "conns": 1,
+        "down": 2_000_000,
+        "up": 1_000,
+        "days": 1,
+        "names": [{"name": "player.example", "conns": 1}],
+    }
+    assert {k: v for k, v in r.items() if k != "apps"} == {
+        "days": 2.0,
+        "live": True,
+        "off_screen": 9,
+        "per_day": 4.5,
+        "bytes": 7 * 10_000 + 2_001_000 + 10_000,  # on screen is for scale only
+        "starting": 1,
+        "leaving": 1,
+        "largest": 2_001_000,  # the bigger one was on screen
+        "thin": {"conns": 1, "names": ["rare.example"]},
+    }
+
+
+def test_a_site_two_apps_share_or_the_tv_tracking_or_plumbing_holds_is_never_an_apps_own(screens, lg):
+    """A site both apps use, the TV's clock, an advertiser, plumbing, a name the TV must reach and a
+    connection no hello named start in the input's minutes, beside PLAYER's own site: only PLAYER's own is
+    counted there."""
+    must = dataclasses.replace(lg, must_allow={**lg.must_allow, "login.player.example": "sign-in"})
+    screens.talk(EVENING + 2700, "login.player.example")  # PLAYER's site, but a name the TV must reach
+    r = off(screens, must)
+    assert places(r, PLAYER)["an input or live TV"] == 1
+    named = {n["name"] for a in r["apps"] for c in a["classes"].values() for n in c["names"]}
+    assert named == {"player.example", "news.example"}
+    body = text(receipt.render_offscreen(r))
+    for name in ("both.example", "doubleclick", "lgtvsdp", "ocsp", "login", "rare.example"):
+        assert name not in body, name
+    assert places(off(screens, lg), PLAYER)["an input or live TV"] == 2  # an ordinary name of its site
+
+
+def test_the_lead_seconds_are_starting_and_two_minutes_after_a_reported_end_are_leaving(screens, lg):
+    """The lead seconds are the starting app's alone: in another app's, an app is where the TV said. An
+    app leaves the front only where the TV said so: after the gateway lost the TV, where it was is not
+    known."""
+    screens.talk(EVENING + 1799, OWN)  # in NEWS's lead seconds, with PLAYER still in front
+    screens.talk(EVENING + 1799, "cdn.news.example")  # NEWS starting
+    screens.talk(EVENING + 1921, OWN)  # a second past the two minutes after PLAYER left
+    r = off(screens, lg)
+    assert {p: places(r, PLAYER)[p] for p in ("starting", "on screen", "leaving", "another app")} == {
+        "starting": 1,
+        "on screen": 2,
+        "leaving": 1,
+        "another app": 2,
+    }
+    assert places(r, NEWS) == {"starting": 1, "on screen": 1, "another app": 1}
+    lost = [e for e in EVENTS if e.detail != "Request Power Off"]  # PLAYER still in front when lost at 5400
+    screens.talk(EVENING + 5460, OWN)  # a minute after
+    r = receipt.offscreen(receipt.gather(screens.conn, lg, GW, *WINDOW, lost, now=WINDOW[1]))
+    assert (places(r, PLAYER)["leaving"], places(r, PLAYER)["not known"]) == (1, 2)
+
+
+def test_a_place_names_its_three_most_used_sites(screens, lg):
+    sites = {"log.example": 3, "img.example": 2, "api.example": 1}  # each PLAYER's alone on five days
+    for d in range(5):
+        for site in sites:
+            screens.talk(evening(d, 20.4), f"player.{site}")
+    for site, n in sites.items():
+        for i in range(n):
+            screens.talk(EVENING + 6100 + i, f"player.{site}")
+    r = off(screens, lg)
+    assert [(n["name"], n["conns"]) for n in r["apps"][0]["classes"]["not known"]["names"]] == [
+        ("log.example", 3),
+        ("img.example", 2),
+        ("api.example", 1),  # a tie by name
+        ("player.example", 1),
+    ]
+    assert (
+        "  not known: 7 connections, 61.5 KB down, 6.8 KB up, on 1 day (log.example 3, img.example 2,"
+        " api.example 1)" in lines(receipt.render_offscreen(r))
+    )
+
+
+def test_the_view_reads_in_plain_words(screens, lg):
+    out = receipt.render_offscreen(off(screens, lg))
+    one = "1 connection, 8.8 KB down, 1.0 KB up, on 1 day (player.example 1)"
+    assert lines(out) == [
+        "com.example.player: 8 connections to names seen only with it, while it was not in front (about 4 a day)",
+        f"  starting: {one}",
+        "  leaving: 1 connection, 1.9 MB down, 1.0 KB up, on 1 day (player.example 1)",
+        f"  another app: {one}",
+        f"  an input or live TV: {one}",
+        f"  the home screen: {one}",
+        f"  screen saver: {one}",
+        f"  the TV off: {one}",
+        f"  not known: {one}",
+        "  on screen, for scale: 1 connection, 4.8 MB",
+        "",
+        "com.example.news: 1 connection to names seen only with it, while it was not in front (about 0.5 a day)",
+        "  another app: 1 connection, 8.8 KB down, 1.0 KB up, on 1 day (news.example 1)",
+        "  on screen, for scale: 1 connection, 9.8 KB",
+        "",
+        "Left out: 1 connection to 1 name seen with only one app on fewer than 2 days, too few days to call a"
+        " name an app's own.",
+        "",
+        "In these 2 days, names seen with only one app were reached 9 times while that app was not in front:"
+        " about 4.5 a day, 2.0 MB in all. 1 of them came in the half minute before the TV reported the app in"
+        " front. Those are app starts: a rule that waited for the TV's report would have refused them. 1 came"
+        " within two minutes after an app left the front, when an app may still be saving where you stopped."
+        " The largest single connection off screen carried 1.9 MB. Nothing was refused. This is a count for a"
+        " decision that is yours.",
+    ]
+    assert all(len(line) <= receipt.WIDTH for line in out) and not receipt.FORBIDDEN.search(text(out))
+
+
+SAID = {
+    "left out": "Left out:",
+    "reached": "names seen with only one app were reached",
+    "starts": "in the half minute before the TV reported the app in front",
+    "leaving": "within two minutes after an app left the front",
+    "largest": "The largest single connection off screen carried",
+}
+
+
+@pytest.mark.parametrize(
+    "a, b, apps, said",
+    [
+        (*WINDOW, [PLAYER, NEWS], {"left out", "reached", "starts", "leaving", "largest"}),
+        (EVENING + 500, EVENING + 1100, [NEWS, PLAYER], {"reached", "starts", "largest"}),  # a tie: by name
+        (EVENING + 1900, EVENING + 2000, [PLAYER], {"reached", "leaving", "largest"}),
+        (EVENING + 2000, EVENING + 6100, [PLAYER], {"left out", "reached", "largest"}),
+        (EVENING + 900, EVENING + 1000, [], set()),  # PLAYER on screen, nothing else
+    ],
+)
+def test_each_closing_line_is_said_only_when_its_number_is_not_zero(screens, lg, a, b, apps, said):
+    r = off(screens, lg, a, b)
+    out = receipt.render_offscreen(r)
+    assert [x["app"] for x in r["apps"]] == apps
+    assert {k for k, words in SAID.items() if words in " ".join(lines(out))} == said
+    assert lines(out)[-1].endswith("Nothing was refused. This is a count for a decision that is yours.")
+    assert not receipt.FORBIDDEN.search(text(out)) and all(len(line) <= receipt.WIDTH for line in out)
+
+
+@pytest.mark.parametrize(
+    "a, b, days",
+    [
+        (evening(0, 5.0), evening(5, 5.0), "5 days"),
+        (evening(0, 5.0), evening(1, 5.0), "1 day"),
+        (evening(5, 22.0), WINDOW[1], "1.3 days"),
+    ],
+)
+def test_a_window_the_tv_did_not_report_to_the_second_says_so_in_one_line(screens, lg, a, b, days):
+    """The five earlier days have hourly sessions only, and the day after the evening none."""
+    r = off(screens, lg, a, b)
+    assert r == {"days": float(days.split()[0]), "live": False}
+    assert receipt.render_offscreen(r) == [
+        f"No exact times in these {days}: readings an hour apart cannot place a connection to the minute."
+    ]
+
+
+def test_the_command_prints_the_view_and_its_json_holds_every_number_printed(
+    screens, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(time, "time", lambda: WINDOW[1])
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text("", encoding="utf-8")
+    base = ["--conf", str(conf), "--db", screens.path, "receipt", "--offscreen"]
+    assert cli.main([*base, "--since", "2d"]) == 0  # the store's own live table
+    printed = capsys.readouterr().out.splitlines()
+    assert cli.main([*base, "--since", "2d", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert printed == receipt.render_offscreen(data) and data["off_screen"] == 9
+    assert cli.main([*base, "--json"]) == 0  # 14 days by default
+    assert json.loads(capsys.readouterr().out)["days"] == 14.0
+    with pytest.raises(SystemExit):
+        cli.main([*base, "--replay"])

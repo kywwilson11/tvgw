@@ -91,6 +91,13 @@
 - **What you must do.** Nothing. The first apply after this install makes the tables again once, and every later one changes them in place. The rules are the same as before; only the way they are loaded changed.
 - For developers: `tvgw-apply`'s `load_table`, `load_text`, `loaded`, `quiet_queue` and `drop_table`, the records `/run/tvgw/loaded.<family>-<table>`, and the spool line's fifth field; `tests/unit/test_apply_inplace.py` (a model of nf_tables' objects, and every pair of test_fwcheck's variants) and `tests/virtual/test_virtual_inplace.py`.
 
+### The receipt counts how often an app's own names were reached while it was not in front, and refuses nothing (2026-12-05)
+
+- **What was missing.** Whether an app that is not on screen should reach its maker is the owner's decision, and the record did not say what a rule against it would have met. `sudo tvgw receipt --replay` says what is new to the app in front; nothing said how often an app's own names were reached while another app, an input, the screen saver or nothing was in front, nor how many of those were an app starting before the TV reported it.
+- **Now.** `sudo tvgw receipt --offscreen` (the last 14 days, or `--since`) counts each connection to a name seen with only one app, on at least 2 of its days before that time, by where that app was when it started: on screen, starting, leaving, another app, an input or live TV, the home screen, screen saver, the TV off, or not known. It prints one block per app with its three most used names in each place, the names left out as seen on too few days, and a closing paragraph that ends "Nothing was refused. This is a count for a decision that is yours." `--json` holds every number it prints. Without times to the second from the TV, it says so in one line ([design decision 117](docs/design-decisions.md#117-connections-to-one-apps-own-sites-are-counted-by-where-that-app-was-when-each-started-and-nothing-is-refused)).
+- **What you must do.** Nothing. Nothing is stored, refused or changed, and there is no new setting.
+- For developers: `receipt.offscreen()`, `receipt.render_offscreen()`, `receipt.PLACES`, `receipt.LEAVING`, `receipt.NEVER_OWN`, `receipt.OFFSCREEN_DAYS`.
+
 ## 0.5.0 (2026-11-14)
 
 ### Highlights
