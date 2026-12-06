@@ -837,8 +837,10 @@ def tvgw_step(s: Settings, env: Env, workdir: Path, conn_check: Callable[[dict],
             for old_file in keep_dir.glob("tvgw_*.deb"):
                 if old_file.name != deb:
                     old_file.unlink(missing_ok=True)
-        # the store needs no way back now, and a store an earlier attempt set aside is not needed either
-        _discard(copy, *glob.glob(glob.escape(s.db_path) + ASIDE + "*"))
+        # the store needs no way back now: this copy goes, and every store or copy an earlier attempt left,
+        # each the whole record (a copy is named for the version that ran then, so the pattern takes them all)
+        copies = os.path.join(glob.escape(backup.directory(s.state_dir)), PRE_UPDATE.format(version="*"))
+        _discard(*glob.glob(glob.escape(s.db_path) + ASIDE + "*"), *glob.glob(copies))
         return Step(INSTALLED, before=old, after=new)
     rc2, _ = env.run(_apt_install(kept, downgrade=True), timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
     if rc2 != 0:  # the copy stays where it is: with the kept package, the way back for the owner
@@ -917,19 +919,20 @@ def _swap_store(path: str, copy: str | None, new: str, t: float) -> str:
     missing. With no copy (no store before the swap) the writers start a new one. Returns the aside."""
     aside = f"{path}{ASIDE}{new}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(t))}"
     st = os.stat(path)
-    moved = [(path, aside)]
+    renames = [(path, aside)]
     if os.path.exists(path + "-journal"):
-        moved.append((path + "-journal", aside + "-journal"))
-    for src, dst in moved:
-        os.rename(src, dst)
-    if copy is None:
-        return aside
+        renames.append((path + "-journal", aside + "-journal"))
+    moved: list[tuple[str, str]] = []
     try:
-        os.chown(copy, st.st_uid, st.st_gid)
-        os.chmod(copy, st.st_mode & 0o7777)
-        os.rename(copy, path)
+        for src, dst in renames:
+            os.rename(src, dst)
+            moved.append((src, dst))
+        if copy is not None:
+            os.chown(copy, st.st_uid, st.st_gid)
+            os.chmod(copy, st.st_mode & 0o7777)
+            os.rename(copy, path)
     except OSError:
-        for src, dst in moved:
+        for src, dst in reversed(moved):  # only what was moved: the store goes back where it was
             os.rename(dst, src)
         raise
     return aside
@@ -1060,26 +1063,28 @@ def _stopped(env: Env, run: dict, result: str, why: str) -> dict:
 def install(s: Settings, env: Env, trigger: str) -> dict:
     """One run of the installs, `trigger` being `night` (the timer, in the window while the TV is quiet:
     the caller has asked) or `owner` (`tvgw updates --now`, which never restarts the gateway itself).
-    Returns the run as stored in `update_runs`. (updates) Design decision 109: the install lock is taken
-    without waiting, and one that is held makes a waited night; dpkg's database must be whole, after at
-    most one `dpkg --configure -a`, or nothing is installed; a restart comes only when may_reboot says so,
-    and one that does not start is said."""
+    Returns the run as stored in `update_runs`. (updates) Design decision 109: dpkg's database must be
+    whole, after at most one `dpkg --configure -a`, or nothing is installed; the install lock is taken
+    without waiting, and one that is held makes a waited night; a restart comes only when may_reboot says
+    so, and one that does not start is said."""
     from tvgw.setup import InstallBusy  # here: setup is heavy for verify, which imports this module
 
     mode = s.update_install
     t0 = env.now()
     run: dict = {"t": t0, "trigger": trigger, "mode": mode}
+    # an install cut short is finished once, as apt itself would ask, and before the install lock: the
+    # package left half-configured may be tvgw's, whose postinst runs install.sh, which takes that lock
+    if not audit_clean(env):
+        env.run(DPKG_CONFIGURE, timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
+        if not audit_clean(env):
+            return _stopped(env, run, FAILED, DPKG_BROKEN)
+        run["dpkg"] = "repaired"
     with contextlib.ExitStack() as held:
         try:
             held.enter_context(env.lock())
         except InstallBusy:  # a deploy or the owner's own install: this run waits, as for a TV in use
             return _stopped(env, run, WAITED, BUSY)
         tmp = held.enter_context(env.tmpdir())
-        if not audit_clean(env):  # an install cut short: finished once, as apt itself would ask
-            env.run(DPKG_CONFIGURE, timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
-            if not audit_clean(env):
-                return _stopped(env, run, FAILED, DPKG_BROKEN)
-            run["dpkg"] = "repaired"
         system = _guarded(lambda: system_step(env))
         run["system"] = system.as_dict()
         _spool_step(env, "system", system)

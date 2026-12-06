@@ -7,6 +7,7 @@ import contextlib
 import itertools
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -180,8 +181,8 @@ def test_a_precondition_that_falls_alone_holds_the_restart_and_names_itself(fall
         ({"files": (f"/boot/vmlinux-{KERNEL}",)}, ""),  # where the architecture's image is uncompressed
         # the newest by its numbers, 6.12.62 over 6.12.9; a removed kernel's left-over files count for none
         (
-            {"kernels": f"installed\tlinux-image-6.12.9+rpt-rpi-2712\ninstalled\tlinux-image-{KERNEL}\n"
-                        "config-files\tlinux-image-6.13.1+rpt-rpi-2712\n",
+            {"kernels": f"installed\tlinux-image-{KERNEL}\ninstalled\tlinux-image-6.12.9+rpt-rpi-2712\n"
+                        "config-files\tlinux-image-6.13.1+rpt-rpi-2712\n",  # by name, as dpkg-query lists them
              "files": ("/boot/vmlinuz-6.12.9+rpt-rpi-2712",)},
             f"the newest kernel, {KERNEL}, has no image in /boot",
         ),
@@ -263,6 +264,37 @@ def test_a_package_database_left_half_done_is_finished_once_or_nothing_is_instal
         )
 
 
+# install.sh as tvgw's postinst runs it, `[ -n "$TVGW_INSTALL_LOCKED" ] || exec 8>/run/tvgw/install.lock;
+# flock -w 600 8 || die`, with the wait cut to none: a lock of its own on the file, in a process of its own
+POSTINST = (
+    "import fcntl, os, sys\n"
+    "if os.environ.get('TVGW_INSTALL_LOCKED'): sys.exit(0)\n"
+    "fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT)\n"
+    "try:\n    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\nexcept BlockingIOError:\n"
+    "    print('tvgw: another install is running'); sys.exit(1)\n"
+)
+
+
+def test_the_nights_repair_finishes_a_half_configured_tvgw_whose_postinst_takes_the_install_lock(tmp_path):
+    """Review B1: dpkg --configure -a ran under the run's own install lock. When the package left
+    half-configured was tvgw's, its postinst ran install.sh, which met that lock and gave up, so the repair
+    could never finish it: every night failed and installed nothing until the owner came."""
+    lock = str(tmp_path / "install.lock")
+    postinst: list[int] = []
+
+    def dpkg(argv):
+        if argv == updates.DPKG_CONFIGURE:
+            done = subprocess.run([sys.executable, "-c", POSTINST, lock], capture_output=True, text=True)
+            postinst.append(done.returncode)
+            return done.returncode, done.stdout
+        return 0, "" if postinst == [0] else " tvgw                 Simple TV gateway (half-configured)"
+
+    env = fake_env(tmp_path, answers={"dpkg": dpkg})
+    env.lock = lambda: setup.install_lock(lock, wait=0, say=pytest.fail)
+    run = updates.install(replace(S, update_install="security", state_dir=str(tmp_path)), env, "night")
+    assert postinst == [0] and (run["dpkg"], run["result"]) == ("repaired", "nothing") and "system" in run
+
+
 def test_dpkg_is_asked_in_its_own_words_and_its_repair_keeps_changed_files_and_asks_nothing():
     assert updates.DPKG_AUDIT == ["dpkg", "--audit"] and updates.DPKG_LOCK == "/var/lib/dpkg/lock-frontend"
     assert " ".join(updates.KERNELS) == "dpkg-query -W -f ${db:Status-Status}\t${Package}\n linux-image-*"
@@ -279,7 +311,11 @@ def test_an_install_lock_another_install_holds_is_a_waited_night_at_once(tmp_pat
     with setup.install_lock(lock):
         assert updates.scheduled(replace(S, update_install="all"), env) == 0
     (run,) = updates.load_runs(env.conn)
-    assert (run["result"], run["why"], env.calls) == ("waited", "another install was running", [])
+    assert (run["result"], run["why"], env.calls) == (
+        "waited",
+        "another install was running",
+        [updates.DPKG_AUDIT],
+    )
     assert updates.run_sentence(run, "") == "The gateway waited: another install was running."
 
 
@@ -515,10 +551,12 @@ def test_a_store_the_new_tvgw_made_where_there_was_none_is_set_aside_for_the_wri
 
 
 def test_a_rollback_with_no_schema_change_does_not_touch_the_store(tmp_path):
-    s, env = gateway(tmp_path)
+    s, env = gateway(tmp_path, verify=judged(["ruleset"], ["services"]))
     before = (os.stat(s.db_path).st_ino, Path(s.db_path).read_bytes())
     run = updates.install(s, env, "night")
-    assert run["tvgw"]["why"] == "verify failed: ruleset; 0.3.2 was put back"
+    assert (
+        run["tvgw"]["why"] == "verify failed: ruleset; 0.3.2 was put back; after it, verify fails: services"
+    )
     assert (os.stat(s.db_path).st_ino, Path(s.db_path).read_bytes()) == before
     assert not [c for c in env.calls if c[0] == "systemctl"] and asides(s) == copies(s) == []  # the copy goes
 
@@ -545,15 +583,21 @@ def test_writers_that_do_not_stop_or_do_not_start_again_make_a_failed_step_never
     assert written_by(s.db_path) == store and bool(asides(s)) == (store == "0.3.2")
 
 
+@pytest.mark.parametrize("fails", ["chown", "journal"])
 def test_a_copy_that_cannot_take_the_stores_place_leaves_the_migrated_store_where_it_was(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, fails
 ):
+    """Review S2: the store's rename came before the try, so a journal that could not follow it left no
+    store at the store's path, and the writers started again would have made an empty one."""
     s, env = gateway(tmp_path, migrated)
+    rename = os.rename
 
     def refused(*args):
-        raise PermissionError(1, "Operation not permitted")
+        if fails == "chown" or str(args[0]).endswith("-journal"):
+            raise PermissionError(1, "Operation not permitted")
+        return rename(*args)
 
-    monkeypatch.setattr(updates.os, "chown", refused)
+    monkeypatch.setattr(updates.os, "chown" if fails == "chown" else "rename", refused)
     run = updates.install(s, env, "night")
     assert run["tvgw"]["outcome"] == "failed" and "could not take its place" in run["tvgw"]["why"]
     assert not asides(s) and Path(s.db_path + "-journal").read_bytes() == JOURNAL  # back with it
@@ -577,20 +621,58 @@ def test_a_package_or_a_store_that_does_not_go_back_leaves_the_stores_copy_for_t
     assert copies(s) == ["pre-update-0.3.2.db"]
 
 
-def test_without_room_for_the_stores_copy_tvgw_is_not_installed_and_the_system_still_is(tmp_path):
-    s, env = gateway(
-        tmp_path, migrated, statvfs=lambda path: space(backup.HEADROOM), files={updates.UNATTENDED: ""}
-    )
+def no_room(s, monkeypatch) -> dict:
+    return {"statvfs": lambda path: space(backup.HEADROOM)}
+
+
+def copy_fails_its_check(s, monkeypatch) -> dict:
+    monkeypatch.setattr(backup, "_quick_check", lambda path: ["*** in database main ***"])
+    return {}
+
+
+def store_unreadable(s, monkeypatch) -> dict:
+    unreadable(s.db_path)
+    return {}
+
+
+def backup_is_a_file(s, monkeypatch) -> dict:
+    Path(backup.directory(s.state_dir)).write_bytes(b"")
+    return {}
+
+
+@pytest.mark.parametrize(
+    "fault, why",
+    [
+        (no_room, "512 MiB free; a copy needs the store's size plus 512 MiB"),
+        (copy_fails_its_check, "quick_check on the copy: *** in database main ***"),
+        (store_unreadable, "file is not a database"),
+        (backup_is_a_file, "File exists"),
+    ],
+)
+def test_a_store_that_cannot_be_copied_installs_no_tvgw_and_the_system_still_is(
+    tmp_path, monkeypatch, fault, why
+):
+    s = all_mode(tmp_path)
+    os.makedirs(s.state_dir)
+    db.connect(s.db_path).close()
+    env = package(tmp_path / "env", files={updates.UNATTENDED: ""}, **fault(s, monkeypatch))
     run = updates.install(s, env, "night")
-    assert (run["tvgw"]["outcome"], apt_installs(env), copies(s)) == ("skipped", [], [])
-    assert run["tvgw"]["why"].startswith("not installed: the store could not be copied first (512 MiB free;")
+    assert (run["tvgw"]["outcome"], apt_installs(env)) == ("skipped", [])
+    assert (
+        run["tvgw"]["why"].startswith("not installed: the store could not be copied first (")
+        and why in run["tvgw"]["why"]
+    )
     assert [updates.UNATTENDED, "-v"] in env.calls
 
 
-def test_a_successful_update_removes_the_copy_and_every_store_an_earlier_attempt_set_aside(tmp_path):
+def test_a_successful_update_removes_the_copy_and_every_store_an_earlier_attempt_left(tmp_path):
+    """Review S1: a copy an earlier attempt left, when its way back failed, is named for the version that
+    ran then, and no later success removed it."""
     s, env = gateway(tmp_path, migrated, verify=judged([]))
-    for name in ("tvgw.db.from-0.3.9-20261020T090000Z", "tvgw.db.from-0.3.9-20261020T090000Z-journal"):
-        (tmp_path / "state" / name).write_bytes(b"0.3.9's")
+    os.makedirs(backup.directory(s.state_dir))
+    earlier = ("tvgw.db.from-0.3.9-20261020T090000Z", "tvgw.db.from-0.3.9-20261020T090000Z-journal")
+    for name in (*earlier, "backup/pre-update-0.3.1.db"):
+        (Path(s.state_dir) / name).write_bytes(b"an earlier attempt's")
     run = updates.install(s, env, "night")
     assert run["tvgw"]["outcome"] == "installed" and asides(s) == copies(s) == []
 
@@ -622,9 +704,16 @@ def test_a_copy_that_fails_its_check_is_refused_and_leaves_nothing(tmp_path, mon
     assert os.listdir(tmp_path / "backup") == []
 
 
-@pytest.mark.parametrize("name", [ASIDE, f"{ASIDE}-journal"])
-def test_tvgw_forget_takes_a_store_set_aside_with_the_rest_of_the_record(name):
-    assert forget.classify(name, forget.STATE_ENTRIES)[0] == forget.FORGET
+def test_tvgw_forget_deletes_the_store_set_aside_and_the_copy_from_before_an_update(request):
+    """Review S1: each holds the whole record, outside the daily copies' rotation, so forget takes both."""
+    s = request.getfixturevalue("gateway")  # conftest's tree, every path forget reads in it
+    db.connect(s.db_path).close()
+    for leftover in (ASIDE, f"{ASIDE}-journal"):
+        shutil.copy(s.db_path, Path(s.state_dir) / leftover)
+    copy = os.path.join(backup.directory(s.state_dir), "pre-update-0.3.2.db")
+    backup.copy_to(s.db_path, copy, lambda path: space(1 << 40))
+    forget.run(s, live=lambda folder: set(), lock=False)
+    assert asides(s) == [] and not os.path.exists(copy) and len(copies(s)) == 1  # one fresh daily copy
 
 
 def test_the_stores_writers_are_the_jobs_the_installer_starts_and_the_restore_procedure_stops():
