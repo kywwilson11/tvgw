@@ -181,6 +181,7 @@ READ = {
     "WEB_BIND": "uplink",  # (web)
     "TRIAL": "off",  # (trials) no coin is drawn
     "ADMIT": "off",  # (admit) no apply is judged
+    "UPLINK_REJOIN": "off",  # (decision 114) no try to rejoin the Wi-Fi
     # (updates) design decision 77: no request and no install from a file without them
     "UPDATE_CHECK": "off",
     "UPDATE_REPO": "kywwilson11/tvgw",

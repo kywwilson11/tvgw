@@ -256,6 +256,9 @@ WAN_ADDR = json.dumps(
     ]
 )
 DEFAULT_VIA_ROUTER = json.dumps([{"dst": "default", "gateway": ROUTER, "dev": "wlan0", "flags": []}])
+# (decision 114) uplink_router's one ping to the router, as iputils prints its summary when the router answers
+PING_ROUTER = ("ping", "-c", "1", "-W", "2", "-I", "wlan0", ROUTER)
+ANSWERED = "1 packets transmitted, 1 received, 0% packet loss, time 0ms\n"
 # (updates) apt-get -s with nothing to install, as Debian 13 prints it
 APT_NOTHING = (
     "NOTE: This is only a simulation!\n      apt-get needs root privileges for real execution.\n"
@@ -336,6 +339,7 @@ def gateway(
         ("ip", "-j", "-4", "addr", "show", "dev", "wlan0"): WAN_ADDR,
         ("ip", "-j", "route", "show", "table", "100", "default"): DEFAULT_VIA_ROUTER,
         ("ip", "-j", "route", "show", "default", "dev", "wlan0"): DEFAULT_VIA_ROUTER,
+        PING_ROUTER: ANSWERED,  # (decision 114)
         ("ip", "-j", "neigh", "show", "dev", "eth0"): json.dumps(
             [{"dst": "10.10.10.17", "lladdr": "00:00:5e:00:53:17", "state": ["REACHABLE"]}]
         ),
@@ -450,6 +454,7 @@ def test_healthy_gateway_passes_every_check(lg):
         "store_backup",
         "ingest_fresh",
         "uplink_ipv4",
+        "uplink_router",  # (decision 114) the home router answers its ping
         "wan_gateway",
         "forward_policy",
         "input_policy",
@@ -961,6 +966,8 @@ def test_a_locked_store_is_reported_after_the_checks(lg, monkeypatch, capsys, tm
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(verify, "record", locked)
+    # (decision 114) what a recorded run keeps beside the store has its own tests, in test_uplink_router.py
+    monkeypatch.setattr(verify, "keep_after", lambda s, r: None)
     s = Settings(**{**S.__dict__, "db_path": str(tmp_path / "tvgw.db")})
     assert verify.main(s, lg, record_to_store=True) == 1
     out, err = capsys.readouterr()

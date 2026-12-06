@@ -153,6 +153,14 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # (quiet) a recorded `tvgw verify` run whose failed checks passed when it looked again (design decision
     # 111): class B, since nothing changed; the subject is the first look's failed check names
     "check_recheck": ("B", 0, "a check failed once and passed when looked at again"),
+    # (decision 114) the home router silent in two recorded runs in a row (its time is the first silent
+    # run's), and answering again (detail: the minutes it was silent); the gateway's try to rejoin its Wi-Fi
+    "uplink_dead": ("A", 0, "home router stopped answering"),
+    "uplink_back": ("A", 0, "home router answers again"),
+    "uplink_rejoin": ("A", 1, "gateway rejoined its Wi-Fi"),
+    # (decision 114) a check whose level changed between two recorded runs: subject the check, detail the two
+    # levels. Never in the brief's change list (section)
+    "check_level": ("B", 0, "check changed level"),
 }
 GROUPS = {  # the brief's rows, by where the change acts
     "Gateway": (
@@ -163,7 +171,8 @@ GROUPS = {  # the brief's rows, by where the change acts
         "update_rolled_back", "update_reboot", "update_verified", "admit", "check_recheck",
     ),
     "Uplink": ("wan_flap", "wan_link_up", "wan_link_down", "wan_addr_change", "wan_gw_change", "vpn_flap",
-               "vpn_gone", "vpn_back", "vpn_up", "vpn_down", "pia_down"),
+               "vpn_gone", "vpn_back", "vpn_up", "vpn_down", "pia_down",
+               "uplink_dead", "uplink_back", "uplink_rejoin"),
     "TV path": ("tv_flap", "tv_link_up", "tv_link_down", "ct_drop", "ct_pressure"),
 }  # fmt: skip
 METRIC_FILES = ("ingest.py", "tshark.py", "queries.py", "names.py", "clienthello.py")  # the judged metric
@@ -204,6 +213,11 @@ PAUSE_ENDS = ("timer", "early", "fallback")
 # (admit) an admission's outcome: lines it would refuse the change for, or a change it could not judge
 ADMIT_REFUSE, ADMIT_UNJUDGED = "refuse", "unjudged"
 ADMIT_KEEP = 10  # lines of one admission the ledger keeps; the count says how many there were
+CHECK_LEVELS = ("ok", "warn", "held", "fail")  # (decision 114) verify.LEVELS, which this module cannot import
+REJOINED = ("ok", "failed")  # (decision 114) how a try to rejoin the Wi-Fi ended
+# (decision 114) how long before a window a silence of the router is looked for: the plain brief's "since
+# yesterday". A silence whose end a restart of the gateway lost is held open no longer than that
+SILENCE_BEFORE = 86400
 WAN_SALT = "wan.salt"  # (plain) the uplink tag's key, beside decision 47's name keys, never in a backup
 WAN_SALT_BYTES = 32
 
@@ -335,8 +349,8 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
         return _pause_row(t, rest[1:])
     if source == "admit":  # (admit) one line an admission that found something
         return _admit_row(t, rest)
-    if source == "verify" and len(rest) >= 2 and rest[0] == "recheck":  # (quiet) one line a second look
-        return Change(t, "verify", "check_recheck", ",".join(rest[1:]), t_precision=1.0)
+    if source == "verify":  # (quiet) a second look; (decision 114) the home router, a check's level
+        return _verify_row(t, rest)
     if source == "deploy" and len(rest) >= 3:
         version, code, metric = rest[0], rest[1], rest[2]
         changed = last_deploy is None or last_deploy.get("code") != code
@@ -352,6 +366,50 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
             metric_affecting="naming" if metric_changed else None,
         )
     return None
+
+
+def _verify_row(t: float, rest: list[str]) -> Change | None:
+    """A recorded `tvgw verify` run's line: `recheck <names>` (quiet), or (decision 114) `uplink dead <the
+    first silent run's epoch>`, `uplink back <minutes>`, `uplink rejoin ok|failed` and `level <check> <before>
+    <now>`; None for anything else, so a damaged line is counted as unread."""
+    if len(rest) >= 2 and rest[0] == "recheck":
+        return Change(t, "verify", "check_recheck", ",".join(rest[1:]), t_precision=1.0)
+    if len(rest) == 3 and rest[0] == "uplink" and rest[2].isdigit():
+        if rest[1] == "dead":  # its time is when the router first did not answer, known to 10 minutes
+            return Change(float(rest[2]), "verify", "uplink_dead", t_precision=SAMPLE_PRECISION)
+        if rest[1] == "back":
+            return Change(
+                t, "verify", "uplink_back", detail={"minutes": int(rest[2])}, t_precision=SAMPLE_PRECISION
+            )
+    if rest[:2] == ["uplink", "rejoin"] and len(rest) == 3 and rest[2] in REJOINED:
+        return Change(t, "verify", "uplink_rejoin", detail={"outcome": rest[2]}, t_precision=1.0)
+    if len(rest) == 4 and rest[0] == "level" and rest[2] in CHECK_LEVELS and rest[3] in CHECK_LEVELS:
+        detail = {"from": rest[2], "to": rest[3]}
+        return Change(t, "verify", "check_level", rest[1], detail, t_precision=SAMPLE_PRECISION)
+    return None
+
+
+def silences(conn: sqlite3.Connection, a: float, b: float) -> list[tuple[float, float | None]]:
+    """(decision 114) The home router's silences that overlap [a, b), oldest first: (the first silent run's
+    time, when it answered again or None while the store holds no answer), from the ledger's `uplink_dead`
+    and `uplink_back` rows. One may have begun up to SILENCE_BEFORE before `a`. A silence another one
+    follows before any answer lost its end (a restart of the gateway empties /run/tvgw), and is left out."""
+    try:
+        rows = conn.execute(
+            "SELECT t, kind FROM changes WHERE kind IN ('uplink_dead', 'uplink_back') AND t >= ? ORDER BY t",
+            (a - SILENCE_BEFORE,),
+        ).fetchall()
+    except sqlite3.OperationalError:  # a store from before the ledger
+        return []
+    found: list[list] = []
+    for t, kind in rows:
+        if kind == "uplink_dead":
+            if found and found[-1][1] is None:
+                found.pop()
+            found.append([t, None])
+        elif found and found[-1][1] is None:
+            found[-1][1] = t
+    return [(start, end) for start, end in found if start < b and (end is None or end > a)]
 
 
 def _pause_row(t: float, rest: list[str]) -> Change | None:
@@ -1269,9 +1327,10 @@ def section(
     """What changed in [a, b) and how much of it a judge could use, as plain data; None when the window
     has no ledger rows, no samples and no machine rule on trial (a store from before the ledger)."""
     try:
+        # (decision 114) a check's change of level is the engineering record's alone (tvgw verify --levels)
         rows = conn.execute(
             "SELECT t, t_end, t_precision, source, kind, subject, effect_class, metric_affecting"
-            " FROM changes WHERE t >= ? AND t < ? ORDER BY t",
+            " FROM changes WHERE t >= ? AND t < ? AND kind != 'check_level' ORDER BY t",
             (a, b),
         ).fetchall()
         n_samples = conn.execute("SELECT COUNT(*) FROM gw_samples WHERE t >= ? AND t < ?", (a, b)).fetchone()[
@@ -1337,6 +1396,9 @@ def section(
         "window": [a, b],
         "on_trial": on_trial,
         "groups": groups,
+        # (decision 114) the router's silences that overlap the window, each [start, end], the end None when
+        # it had not answered again by the window's end
+        "silences": [[s, e if e is not None and e < end else None] for s, e in silences(conn, a, end)],
         "tv_path": {
             "tv_flaps": sum(1 for r in rows if r[4] == "tv_flap"),
             "ct_max": ct_max,

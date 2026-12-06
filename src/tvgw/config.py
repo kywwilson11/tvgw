@@ -220,6 +220,9 @@ class Settings:
     # the change, and writes what it would refuse the change for to the change ledger and the brief, then
     # applies as before (design decision 104); off: nothing is asked. No value refuses anything
     admit: str = "off"
+    # (decision 114) on: a recorded `tvgw verify` run that finds the home router silent in it and in the run
+    # before makes one try an hour to rejoin the gateway's Wi-Fi through NetworkManager; off: nothing runs
+    uplink_rejoin: str = "off"
 
 
 # conf key -> Settings field (only the keys an operator is meant to set)
@@ -309,6 +312,7 @@ CONF_KEYS = {
     "REVERT_SUPPORTED": "revert_supported",  # (revert) read by tvgw-apply; verify reads the hold it leaves
     "TRIAL": "trial",  # (trials) read by the hourly ingest and tvgw trial
     "ADMIT": "admit",  # (admit) read by every apply of AdGuardHome.yaml
+    "UPLINK_REJOIN": "uplink_rejoin",  # (decision 114) read by tvgw verify --record
 }
 # switches tvgw-apply reads with an exact `case`; a near miss (`Yes`, `on`) must fail here, not there
 # the analyst's reasoning depth, checked here (tvgw-apply never reads it, so it is not in CHOICES)
@@ -357,6 +361,7 @@ MODES = {
     "WEB_BIND": ("uplink", "loopback"),  # (web)
     "TRIAL": ("off", "record"),  # (trials) read by the hourly ingest and tvgw trial; nothing refuses
     "ADMIT": ("off", "report"),  # (admit) read by every apply of AdGuardHome.yaml; nothing refuses
+    "UPLINK_REJOIN": ("off", "on"),  # (decision 114) read by tvgw verify --record
 }
 # (trials) the trial's later stages, each refused by name until it has landed: they would refuse
 TRIAL_LATER = ("one", "several")

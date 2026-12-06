@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
-import json
 import os
 import re
 import subprocess
@@ -312,17 +311,10 @@ def probe(s: Settings, profile: Profile, env: Env, lists: bool) -> tuple[str, st
     curl, the gateway's own resolver, and with `lists` the first subscribed blocklist's address."""
     if env.read(f"/sys/class/net/{s.wan_if}/carrier").strip() != "1":
         return NET_DOWN, f"this computer's connection to your router ({s.wan_if}) has no link"
-    routes = _json(env.run(["ip", "-j", "route", "show", "default", "dev", s.wan_if])[1])
-    router = next((r.get("gateway") for r in routes if isinstance(r, dict) and r.get("gateway")), None)
-    if router:
-        env.run(["ping", "-c", "1", "-W", "2", "-I", s.wan_if, router])
-        neigh = _json(env.run(["ip", "-j", "neigh", "show", "dev", s.wan_if, router])[1])
-        states = set()
-        for n in neigh:
-            st = n.get("state") if isinstance(n, dict) else None
-            states |= {st} if isinstance(st, str) else set(st) if isinstance(st, list) else set()
-        if not states & NEIGH_UP:
-            return NET_DOWN, "your router does not answer this computer"
+    # (decision 114) the same test uplink_router makes every 10 minutes, judged here by the entry alone
+    asked = verify.ask_router(lambda argv: env.run(argv)[1], s.wan_if)
+    if asked.router and not asked.states & NEIGH_UP:
+        return NET_DOWN, "your router does not answer this computer"
     upstream = next((u.strip() for u in s.dns_upstreams.split(",") if u.strip().startswith("https://")), "")
     if upstream:
         rc, _ = env.run(["curl", "--max-time", "5", "-sS", "-o", "/dev/null", upstream])
@@ -518,14 +510,6 @@ def plan_for(
 
 
 # ---- doing it -------------------------------------------------------------------------------------------
-def _json(text: str) -> list:
-    try:
-        data = json.loads(text) if text.strip() else []
-    except ValueError:
-        return []
-    return data if isinstance(data, list) else []
-
-
 def tv_known(s: Settings) -> bool:
     """(setup) The settings name a TV: a real MAC, not the template's placeholder."""
     return setup.has_identity({"TV_MAC": s.tv_mac})
