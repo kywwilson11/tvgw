@@ -8,7 +8,7 @@ You can check the gateway in a minute a day by reading its brief. This page give
 2. On the gateway, run `tvgw brief`. It shows yesterday in seven short lines; `tvgw brief <day>` shows another day, such as `tvgw brief 2026-10-26`.
 3. Read the Action line. When it says nothing needs your attention, you are done. Otherwise, do what it says. When it says to run `sudo tvgw doctor`, run it: the doctor explains the problem and offers the fix.
 4. If a `Not checked:` line follows, do what it asks once. For example, it may ask you to confirm that the TV's Wi-Fi is off.
-5. A `While off:`, `Uploads:`, `Apps:`, `Names:`, `Screen saver and inputs:` or `Counting:` line says something the gateway saw or counted, and nothing was stopped. Read it, and look further only if it surprises you ([lines worth an answer](#lines-worth-an-answer)). A `Known-bad:` line names what the Action line is about.
+5. A `While off:`, `Uploads:`, `Apps:`, `Names:`, `Resolver:`, `Sent:`, `Screen saver and inputs:` or `Counting:` line says something the gateway saw or counted, and nothing was stopped. Read it, and look further only if it surprises you ([lines worth an answer](#lines-worth-an-answer)). A `Known-bad:` line names what the Action line is about. An `Analyst:` line says the daily analyst suggests blocking or letting through some names. Run `sudo tvgw analyst --show` to read them and why.
 6. A `Clock:` line comes only after you closed the clock port. It says the gateway refused the TV's requests for the time. If the TV's clock goes wrong, the line says how to open the port again ([close the clock port](blocking.md#clock-port)).
 
 On the gateway:
@@ -24,7 +24,7 @@ A brief looks like this one, from the project's tests:
 ```text
 tvgw brief, Wednesday 4 November (yesterday, 24 hours)
   Protection: held all day (144 of 144 checks passed).
-  The TV: on about 5 hours. It asked for known tracking services 4,029 times; every one was refused.
+  The TV: on about 5 hours. It asked for known tracking services 4,029 times (28 different names); every one was refused.
   Blocked most: other advertisers, device fingerprinting, LG usage reporting.
   New: nothing new.
   Action: nothing needs your attention.
@@ -33,7 +33,7 @@ Engineering report: tvgw brief --full
 
 If the Protection line says part of the day's record is missing, part of the brief is unknown, not clean. [Fix a problem](troubleshooting.md#ingest-warnings) says why that happens. On the first day there is no brief yet: it says that your first brief is ready tomorrow morning.
 
-The TV line counts the times the TV asked for a known tracking service by name, and how many were refused. It also counts every other name a blocklist refused, such as a streaming app's own reports.
+The TV line counts the times the TV asked for a known tracking service by name, and how many were refused. It also counts every other name a blocklist refused, such as a streaming app's own reports. An app that asks twice at the same moment counts once, and the line says how many different names the TV asked for.
 
 Some tracking never shows up there. Three kinds never cross the TV's cable as a name the gateway could refuse: ads the streaming service adds on its own servers, each app's own records, and matching by your home's internet address. So a day with no tracking lookups does not mean a day without tracking ([what it cannot stop](../what-it-stops.md#what-it-cannot-stop)).
 
@@ -354,10 +354,11 @@ These are not red lines, but each deserves a look when it appears. Rows follow t
 | Line | What it means | What to do |
 |---|---|---|
 | `NOT ASSESSED` in Coverage | That source was not read recently, or its input is missing, so its sections are unknown. | Find the cause in [ingest warnings](troubleshooting.md#ingest-warnings). |
-| Firewall held: `DNS forced to AdGuard` above 0 | The TV sent lookups to another DNS server, and the gateway sent them to its filter instead. The TV has servers written into its software. | Note a rise after a software update of the TV. |
+| Firewall held: `DNS forced to AdGuard` above 0, or the short brief's `Resolver:` line | The TV sent lookups to another DNS server, and the gateway sent them to its filter instead. The TV has servers written into its software. The short brief says so on a day with many. When it comes three days running, it says so once and then waits for a day without them. | Note a rise after a software update of the TV. |
 | While off/asleep with traffic, or the short brief's `While off:` line | Lookups or connections between two hourly checks that both found the TV off, with the names it reached. The short brief says it only when the TV's own traffic was too small for anyone to be watching, or when the gateway cannot tell. A software update or a standby setting can start this. When it comes three days running, the short brief says so once and then waits for a change. | `tvgw tvstate 2d` shows the TV's checks. If nobody used the TV then, check that the standby options that keep it online are off. |
 | Counting, or the short brief's `Counting:` line | Each check the gateway runs that counts and refuses nothing yet, since when, and the day its two weeks end. The short brief speaks only when one has two weeks behind it, for three days. It says what the two weeks hold and what you may now decide. Nothing changes on its own. | Nothing, unless you want to decide. Read what the line says first, and the full report's Counting section for the numbers. |
 | Blocked names still reached over TLS | A name with blocked lookups that the TV still connected to: an answer it kept from before, an address written into its software, or a rule that changed during the day. | If its allowed lookups are 0, the TV reached it by address; an engineer can block the address ([block an address](blocking.md#block-an-address)). |
+| Sent most, or the short brief's `Sent:` line | One connection sent much more than it received, whatever service it went to. A download never shows here. The short brief speaks only of a large one. Nothing was stopped. | Run `tvgw host` with the name it gives. If it is a service you use, nothing needs doing. If not, you can block it ([block a name](blocking.md#block-a-name)). |
 | Upload budget, `would have capped`, or the short brief's `Uploads:` line | In one hour the TV's connections to a service outside its everyday ones sent more than came back on them, and more than the gateway's upload budget. The gateway set that budget once, from the two weeks of its record before that day. Nothing was stopped. An upload split into smaller pieces, over several hours or services, stays under it. When the same line comes three days running, the short brief says so once and then waits for a change. | Run `tvgw host` with the service exactly as the brief prints it: it lists the names, or the addresses, under it. If it is a service you use, nothing needs doing. If not, an engineer can block it ([block a name](blocking.md#block-a-name)). |
 | The short brief's New line: `registered in the 7 days before <day>` | A new service the TV used is on a list of names registered shortly before the list's own date. Scams use new names, and so do new services. Nothing was stopped. This line appears only when such a list is switched on. | If you do not know the service, run `sudo tvgw check <name>`: it says which list names it and whether the filter lets it through. |
 | Known-bad names, with `answered` 0 | A name on a list of malware servers that the gateway never let the TV reach: the filter refused it, or it had no address. Not a red line. | Nothing. |
@@ -386,11 +387,11 @@ Firewall held: no counter snapshots yet; no checks recorded
 Clock hosts: 1 lookups (0 blocked), first at 09:14
 
 By category:
-category    lookups  blocked  names  conns  up    down
-LG ads      1        1        1      0      0B    0B
-LG core     1        0        1      0      0B    0B
-Unresolved  0        0        0      1      2.2K  10.5K
-Gateway     0        0        0      1      64B   145B
+category    lookups  tries  blocked  names  conns  up    down
+LG ads      1        1      1        1      0      0B    0B
+LG core     1        1      0        1      0      0B    0B
+Unresolved  0        0      0        0      1      2.2K  10.5K
+Gateway     0        0      0        0      1      64B   145B
 
 New hosts (4):
 name                          category  dns  tls  http  state
@@ -410,6 +411,8 @@ name  category  lookups
 Top upload (per TLS name; IP when no hello was captured; payload<= strips 40 B of headers per packet):
 name           dst            port  conns  up    payload<=  down
 (no TLS name)  142.251.219.1  443   1      2.2K  1.5K       10.5K
+
+Sent most (connections that sent more than they received): none over 1 MB
 
 GFTS URL filter (status biz_code: requests):
   200 APP_STORE: 1, 403 PREMIUM: 1

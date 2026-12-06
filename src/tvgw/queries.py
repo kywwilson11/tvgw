@@ -33,7 +33,7 @@ from tvgw.names import (
     reverse_ptr,
     shannon_entropy,
 )
-from tvgw.profile import Profile
+from tvgw.profile import Profile, covers, rule_target
 
 # firewall counters worth a line in the brief, in the order shown (comment prefix -> label); every
 # counted comment in tvgw-apply has a line here or is a listed accept, and every line matches a counted
@@ -1952,6 +1952,7 @@ def window_report(
         )
         for r in top_upload(conn, a, b, 12, exclude_dst=gw_ip)
     ]
+    o["sent_most"] = sent_most(conn, a, b, profile, gw_ip)  # (units) whatever their name
     o["beacons"] = beacons(conn, a, b)
     # (acr) the ACR red line: ACR-shaped uploads; a timer only marks a periodic row whose name and port are
     # one of their cells, and never raises anything on its own
@@ -2006,6 +2007,7 @@ def window_report(
     o["firewall"]["activity"] = [x for x, capture in rows if not capture]
     o["capture_counters"] = [x for x, capture in rows if capture]  # (capture)
     o["acr_port"] = acr_port(conn, a, b, activity.get(ADTECH_RULE, 0))  # (acr) the ACR red line's second form
+    o["outside_resolver"] = outside_resolver(conn, a, b)  # (units) lookups the TV aimed elsewhere
     # runs the 10-minute timer owed in the observed part of the window, counted from the first recorded
     # run: a store that never recorded is NOT ASSESSED, not alarmed
     first = conn.execute("SELECT MIN(t) FROM verify").fetchone()[0]
@@ -2018,6 +2020,7 @@ def window_report(
     ]
     o["ptr"] = dict(zip(("lookups", "names"), ptr_sweeps(conn, a, b), strict=True))
     o["firmware_changes"] = firmware_changes(conn, a, b)
+    o["app_versions"] = app_versions(conn, a, b)  # (units) an app that updated itself
     o["standby"] = standby_activity(conn, a, b)
     # (tripwire) the names behind a While off/asleep line that has traffic; never in the analyst's pack
     talked = o["standby"]["lookups"] or o["standby"]["conns"]
@@ -2074,6 +2077,7 @@ def window_report(
     from tvgw import autoblock  # here, not at module level: autoblock imports this module
 
     o["autonomous"] = autoblock.summary(conn, a, b)
+    o["analyst"] = analyst_suggestion(conn, b)  # (decision 118) counts and kinds, never a name
     o["gate"] = {
         "new_connections": next(
             (x["packets"] for x in o["firewall"]["activity"] if x["rule"].startswith(GATE_RULE)), 0
@@ -2588,13 +2592,20 @@ def by_day(conn: sqlite3.Connection, since: float, until: float) -> list[tuple]:
 
 UNRESOLVED = "Unresolved"
 GATEWAY = "Gateway"
+# (units) seconds: a lookup of the same name and type less than this after the one before it is the same
+# try. One streaming app asks the gateway and a public resolver the firewall redirects to it for every
+# name at the same instant: 98.5% of its lookups are such pairs, against 0.5% of all others (decision 115)
+TWIN = 0.25
 
 
 def categories(
     conn: sqlite3.Connection, since: float, until: float, profile: Profile, gw_ip: str = "10.10.10.1"
 ) -> list[dict]:
     """Per profile category: lookups, blocked, distinct names, connections and bytes (flows named by
-    their TLS hello; unnamed ones are Unresolved, those to the gateway itself are Gateway)."""
+    their TLS hello; unnamed ones are Unresolved, those to the gateway itself are Gateway). (units) Beside
+    them `tries`, the lookups less those within TWIN of the one before of the same name and type, so an
+    app that asks two resolvers at once asks once; `blocked_tries`, the tries whose first lookup was
+    refused; and `blocked_names`, the names with a refused lookup (design decision 115)."""
     agg: dict[str, dict] = {}
 
     def row(cat: str) -> dict:
@@ -2603,22 +2614,34 @@ def categories(
             {
                 "category": cat,
                 "lookups": 0,
+                "tries": 0,
                 "blocked": 0,
+                "blocked_tries": 0,
                 "names": 0,
+                "blocked_names": 0,
                 "conns": 0,
                 "bytes_up": 0,
                 "bytes_down": 0,
             },
         )
 
-    for qname, n, blocked in conn.execute(
-        "SELECT qname, COUNT(*), COALESCE(SUM(blocked),0) FROM dns WHERE t >= ? AND t < ? GROUP BY qname",
-        (since, until),
+    # a window function (SQLite 3.25; Debian 12 has 3.40) marks the first lookup of each try; the id
+    # orders lookups logged at the same instant, so the same rows always make the same tries
+    for qname, n, blocked, tries, blocked_tries in conn.execute(
+        """SELECT qname, COUNT(*), COALESCE(SUM(blocked),0), SUM(first), SUM(first * blocked) FROM
+           (SELECT qname, blocked,
+                   COALESCE(t - LAG(t) OVER (PARTITION BY qname, qtype ORDER BY t, id) >= ?, 1) AS first
+            FROM dns WHERE t >= ? AND t < ?)
+           GROUP BY qname""",
+        (TWIN, since, until),
     ):
         r = row(profile.categorize(qname))
         r["lookups"] += n
+        r["tries"] += tries
         r["blocked"] += blocked
+        r["blocked_tries"] += blocked_tries
         r["names"] += 1
+        r["blocked_names"] += blocked > 0
     for name, dst, conns, up, down in conn.execute(
         f"""SELECT name, dst, COUNT(*), COALESCE(SUM(bytes_up),0), COALESCE(SUM(bytes_down),0) FROM
             (SELECT {FLOW_NAME} AS name, dst, bytes_up, bytes_down FROM flows f
@@ -2633,6 +2656,135 @@ def categories(
         r["bytes_down"] += down
     order = {c: i for i, c in enumerate([*profile.category_order, "Other", UNRESOLVED, GATEWAY])}
     return sorted(agg.values(), key=lambda r: order.get(r["category"], len(order)))
+
+
+# ---- (units) what the upload budget, the TV line and the New line did not say (design decision 115) -------
+SENT_FLOOR = 1_000_000  # bytes up: a connection that sent less is not among those that sent most
+SENT_SHOWN = 3  # connections the engineering brief lists
+NO_NAME = "an address with no name"  # a connection no hello named, as the brief names it
+OUTSIDE_LINE = 100  # lookups the firewall redirected in a day before the plain brief says so
+# the counter of the firewall's redirect of the TV's DNS aimed at another resolver (tvgw-apply's comment)
+RESOLVER_RULE = "TV DNS aimed elsewhere"
+UA_READ = 200  # characters of a user agent read: it is the TV's bytes
+# the first token of a user agent, `<Product>/<version>`: the version ends at a space, `(` or `-`
+UA_PRODUCT = re.compile(r"([A-Za-z0-9_-]{1,32})/([^ (-]+)")
+# products that name a browser engine, a system or a library, which every app shares
+GENERIC_PRODUCTS = ("Mozilla", "Mozila", "Linux", "Dalvik", "okhttp", "curl", "Wget", "python-requests")
+# (decision 118) the analyst's verdicts that ask the owner to change something: `watch`, `question` and
+# the remembered `quiet` and `held` propose nothing (analyst.KINDS, autoblock.QUIET and HELD)
+SUGGESTIONS = ("block", "allow", "unblock")
+
+
+def sent_most(
+    conn: sqlite3.Connection, since: float, until: float, profile: Profile, gw_ip: str = "10.10.10.1"
+) -> list[dict]:
+    """The connections that ended in the window having sent at least SENT_FLOOR bytes and more than they
+    received, the largest net first, at most SENT_SHOWN, whatever their name or category: `name` (the
+    connection's TLS name, or NO_NAME), `seconds` open, `bytes_up`, `bytes_down` and `category`, as By
+    category files it. One row per flow: a continuation conntrack opened mid-stream inherits its name
+    (FLOW_NAME) but is a row of its own, as in the upload budget."""
+    rows = conn.execute(
+        f"""SELECT {FLOW_NAME}, f.dst, f.t_end - COALESCE(f.t_start, f.t_end), f.bytes_up, f.bytes_down
+            FROM flows f WHERE f.t_end >= ? AND f.t_end < ? AND f.bytes_up >= ?
+            AND f.bytes_up > COALESCE(f.bytes_down, 0)
+            ORDER BY f.bytes_up - COALESCE(f.bytes_down, 0) DESC, f.t_end, f.id LIMIT ?""",
+        (since, until, SENT_FLOOR, SENT_SHOWN),
+    ).fetchall()
+    return [
+        {
+            "name": name or NO_NAME,
+            "seconds": seconds,
+            "bytes_up": up,
+            "bytes_down": down or 0,
+            "category": GATEWAY if dst == gw_ip else profile.categorize(name) if name else UNRESOLVED,
+        }
+        for name, dst, seconds, up, down in rows
+    ]
+
+
+def app_versions(conn: sqlite3.Connection, since: float, until: float) -> list[dict]:
+    """The apps whose version changed in the window, by the product and version that begin the user agent
+    of their plain-HTTP requests (UA_PRODUCT, never one of GENERIC_PRODUCTS): `product`, `old` (the last
+    version seen before the window) and `new` (the last in it), by product. A product first seen in the
+    window is not a change. Only the first UA_READ characters are read, and a version that is not
+    printable ASCII is no version, so the TV's bytes give nothing but a product and a version."""
+    before: dict[str, str] = {}
+    within: dict[str, str] = {}
+    for t, ua in conn.execute(
+        f"SELECT t, substr(ua, 1, {UA_READ}) FROM http WHERE ua IS NOT NULL AND t < ? ORDER BY t, id",
+        (until,),
+    ):
+        m = UA_PRODUCT.match(ua)
+        if not m or m[1] in GENERIC_PRODUCTS or not (m[2].isascii() and m[2].isprintable()):
+            continue
+        (within if t >= since else before)[m[1]] = m[2]
+    return [
+        {"product": p, "old": before[p], "new": v}
+        for p, v in sorted(within.items())
+        if p in before and before[p] != v
+    ]
+
+
+def _redirected(conn: sqlite3.Connection, since: float, until: float) -> int:
+    """The packets RESOLVER_RULE counted in the window, as Firewall held counts them."""
+    return sum(n for rule, n in fw_activity(conn, since, until) if rule.startswith(RESOLVER_RULE))
+
+
+def outside_resolver(conn: sqlite3.Connection, since: float, until: float) -> dict:
+    """The lookups the TV aimed at another resolver in the window, which the firewall redirected to the
+    gateway (RESOLVER_RULE's packets, `lookups`), and on a calendar day with at least OUTSIDE_LINE of them,
+    `days_running`, the days running (this one included, up to REPEAT_DAYS + 1) that had as many, which
+    the plain line's repeat rule follows; None otherwise."""
+    n = _redirected(conn, since, until)
+    day_long = until - since <= 90000 and datetime.fromtimestamp(since).time() == datetime.min.time()
+    if n < OUTSIDE_LINE or not day_long:  # a streak is of calendar days
+        return {"lookups": n, "days_running": None}
+    run, day = 1, since
+    while run <= REPEAT_DAYS:
+        start = (datetime.fromtimestamp(day) - timedelta(days=1)).timestamp()
+        if _redirected(conn, start, day) < OUTSIDE_LINE:
+            break
+        run, day = run + 1, start
+    return {"lookups": n, "days_running": run}
+
+
+def analyst_suggestion(conn: sqlite3.Connection, until: float) -> dict | None:
+    """(decision 118) The analyst's newest suggestion before `until` that asks the owner to change
+    something (SUGGESTIONS, as `judgments` keeps the verdict of each name): `t`, when it was made, and
+    `kinds`, how many names of each kind the suggestions of its local day hold that the AdGuard rules in
+    force at `until` do not already take. Counts and kinds only: `tvgw analyst --show` names them. None
+    when there is none. Nothing records a suggestion the owner dismissed, so only the rules end it."""
+    marks = ",".join("?" * len(SUGGESTIONS))
+    newest = conn.execute(
+        f"SELECT MAX(t) FROM judgments WHERE kind IN ({marks}) AND t < ?", (*SUGGESTIONS, until)
+    ).fetchone()[0]
+    if newest is None:
+        return None
+    start = datetime.fromtimestamp(newest).replace(hour=0, minute=0, second=0, microsecond=0)
+    end = min((start + timedelta(days=1)).timestamp(), until)
+    targets = [
+        rule_target(text)
+        for (text,) in conn.execute(
+            "SELECT text FROM rules WHERE kind = 'adguard' AND first_seen < ?"
+            " AND (removed_at IS NULL OR removed_at >= ?)",
+            (until, until),
+        )
+    ]
+    blocks = [host for kind, host in targets if kind in ("block", "rewrite", "typed")]
+    allows = [host for kind, host in targets if kind == "allow"]
+    kinds: dict[str, int] = {}
+    for name, kind in conn.execute(
+        f"SELECT name, kind FROM judgments WHERE kind IN ({marks}) AND t >= ? AND t < ?",
+        (*SUGGESTIONS, start.timestamp(), end),
+    ):
+        blocked = any(covers(host, name) for host in blocks)
+        allowed = any(covers(host, name) for host in allows)
+        # a block is taken by a rule that blocks the name; an allow by an exception; an unblock by either
+        # an exception or no block left
+        taken = blocked if kind == "block" else allowed or (kind == "unblock" and not blocked)
+        if not taken:
+            kinds[kind] = kinds.get(kind, 0) + 1
+    return {"t": newest, "kinds": kinds}
 
 
 def plain_http(

@@ -502,7 +502,9 @@ def test_a_day_has_its_brief_neighbours_the_table_and_its_new_names(site, lg):
         row = re.search(rf'<a href="/day/{DAY}">{DAY}</a></td>(.*?)</tr>', body).group(1)
         cells = re.findall(r"<td class=n>(.*?)</td>", row)
         # the table and the brief agree: the TV line's refusals and the New line's services
-        assert "every one was refused" in body and "asked for known tracking services 1 time;" in body
+        assert (
+            "every one was refused" in body and "asked for known tracking services 1 time (1 name);" in body
+        )
         assert re.search(r"the TV used 3 new services", body)
         assert cells[1:] == ["1", "3"]
         assert '<a href="/name/aic.recommend.lgtvcommon.com">' in body

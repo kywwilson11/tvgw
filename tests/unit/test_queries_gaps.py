@@ -525,6 +525,8 @@ def test_brief_has_every_section_and_quiet_ones_are_empty(conn, lg):
         "uplink",  # (uplink quality)
         "updates",  # (updates) what the gateway installed, from the store's meta (design decision 77)
         "pauses",  # (pause) the pauses of the shared lists, which Rule changes and the New line name
+        "sent_most", "outside_resolver", "app_versions",  # (units) design decision 115
+        "analyst",  # (decision 118) the analyst's newest suggestion, counts and kinds only
     }  # fmt: skip
     assert o["failed_starts"] == {"starts": 0, "with_cause": 0, "hourly": 0}
     assert o["threats"] is None
@@ -760,3 +762,132 @@ def test_a_continuation_inherits_the_name_of_the_flow_it_continues(conn):
     )
     conn.execute("INSERT INTO tls(t, dst, dport, sport, sni) VALUES (100, '9.9.9.9', 443, 8, 'v.example')")
     assert {r[0] or r[1]: r[6] for r in queries.top_upload(conn, 19000, 21000)} == {"9.9.9.9": 7}
+
+
+# ---- (units) counts in units that mean something (design decision 115) ---------------------------------
+TWINS = [(D1_NOON + 10 * i + d, "A", 0) for i in range(100) for d in (0.0, 0.1)]
+
+
+@pytest.mark.parametrize(
+    ("lookups", "counts"),
+    [
+        (TWINS, (200, 100, 0, 0, 0)),  # one app asks two resolvers at once: 100 tries, 200 lookups
+        ([(D1_NOON, "A", 0), (D1_NOON + 0.3, "A", 0)], (2, 2, 0, 0, 0)),
+        ([(D1_NOON, "A", 0), (D1_NOON + 0.1, "AAAA", 0)], (2, 2, 0, 0, 0)),  # another type: another try
+        ([(D1_NOON + 0.2 * i, "A", 0) for i in range(3)], (3, 1, 0, 0, 0)),  # each twin of the one before
+        ([(D1_NOON, "A", 1), (D1_NOON + 0.1, "A", 1)], (2, 1, 2, 1, 1)),  # a refused pair: one refused try
+        ([(D1_NOON, "A", 0), (D1_NOON + 0.1, "A", 1)], (2, 1, 1, 0, 1)),  # the try's first lookup decides
+    ],
+    ids=["twins", "0.3 s apart", "types differ", "a chain", "refused twins", "first answered"],
+)
+def test_a_try_is_a_lookup_and_its_twins_under_a_quarter_second_after_the_one_before(
+    conn, lg, lookups, counts
+):
+    """(decision 115) One streaming app asks the gateway and a redirected public resolver for every name at
+    the same instant, so each of its lookups was logged twice: its log upload, refused and retried every 61
+    seconds, read as 12,565 refusals where there were about 6,300 tries."""
+    conn.executemany(
+        "INSERT INTO dns(t, qname, qtype, blocked) VALUES (?, 'x.example', ?, ?)",
+        [(t, q, b) for t, q, b in lookups],
+    )
+    (row,) = queries.categories(conn, *queries.day_bounds("2026-10-26"), lg)
+    keys = ("lookups", "tries", "blocked", "blocked_tries", "blocked_names")
+    assert tuple(row[k] for k in keys) == counts and row["names"] == 1
+
+
+def test_the_connections_that_sent_most_are_listed_by_net_whatever_their_name(conn, lg):
+    """(decision 115) One connection to a streaming service's own name stayed open a whole evening and sent
+    10.0 MB while it received 0.4 MB, and no report named it: the upload budget sees only destinations
+    outside the expected categories."""
+    conn.execute(
+        "INSERT INTO tls(t, dst, dport, sport, sni) VALUES (?, '198.51.100.7', 443, 7, 'x.alphonso.tv')",
+        (D1_NOON,),
+    )
+    mb = 1024**2
+    conn.executemany(
+        "INSERT INTO flows(t_start, t_end, dst, dport, sport, bytes_up, bytes_down) VALUES (?,?,?,443,?,?,?)",
+        [
+            (D1_NOON, D1_NOON + 14520, "198.51.100.7", 7, 10 * mb, int(0.4 * mb)),  # sent most, named
+            (D2_NOON, D2_NOON + 60, "198.51.100.8", 8, 10 * mb, 800 * mb),  # the next day: a download
+            (D1_NOON, D1_NOON + 600, "198.51.100.9", 9, 4 * mb + 10, 10),  # 4 MB net, no name
+            (D1_NOON, D1_NOON + 60, "198.51.100.9", 10, queries.SENT_FLOOR - 1, 0),  # under the floor
+            (D1_NOON, D1_NOON + 60, "198.51.100.9", 11, 2 * mb, 0),
+            (D1_NOON, D1_NOON + 60, "198.51.100.9", 12, mb + 1, mb),  # the fifth, 1 byte net
+            (D1_NOON, D1_NOON + 60, "198.51.100.9", 13, 3 * mb, 2 * mb),  # the fourth: left out
+        ],
+    )
+    sent = queries.sent_most(conn, *queries.day_bounds("2026-10-26"), lg)
+    assert sent == [
+        {
+            "name": "x.alphonso.tv",
+            "seconds": 14520,
+            "bytes_up": 10 * mb,
+            "bytes_down": int(0.4 * mb),
+            "category": "ACR",
+        },
+        {
+            "name": queries.NO_NAME,
+            "seconds": 600,
+            "bytes_up": 4 * mb + 10,
+            "bytes_down": 10,
+            "category": "Unresolved",
+        },
+        {
+            "name": queries.NO_NAME,
+            "seconds": 60,
+            "bytes_up": 2 * mb,
+            "bytes_down": 0,
+            "category": "Unresolved",
+        },
+    ]
+    assert queries.sent_most(conn, *queries.day_bounds("2026-10-27"), lg) == []  # it received more
+
+
+@pytest.mark.parametrize(
+    ("before", "within", "changed"),
+    [
+        ("Acme/1.2 (Web0S)", "Acme/2.0 (Web0S)", [{"product": "Acme", "old": "1.2", "new": "2.0"}]),
+        ("Acme/1.2", "Acme/1.2-beta", []),  # the version ends at "-"
+        (None, "Acme/2.0", []),  # first seen in the window: not a change
+        ("Mozilla/5.0 (Linux)", "Mozilla/6.0 (Linux)", []),  # a browser's token, not an app
+        ("okhttp/4.9", "okhttp/4.12", []),
+        ("Acme/1.2", "A" * 33 + "/2.0", []),  # a product over 32 characters
+        ("Acme/1.2", "Ac.me/2.0", []),  # a product with a character no product has
+        ("Acme/1.2", "\x1b[2J/2.0", []),
+        ("Acme/1.2", "Acme/2.0\x1b[2J", []),  # a version that is no version
+        ("Acme/1.2", "A" * 10_000 + "/2.0", []),  # nothing after the first 200 characters is read
+        ("Acme/1.2", "Acme/", []),
+        ("Acme/1.2", "", []),
+    ],
+    ids=["update", "suffix", "first seen", "generic", "okhttp", "long product", "dot", "escape", "odd version",
+         "long agent", "no version", "empty"],
+)  # fmt: skip
+def test_an_app_that_changed_its_version_is_named_with_both(conn, before, within, changed):
+    """(decision 115) An app replaced itself with a new major version in standby and nothing said so; the
+    product and version it writes into its plain-HTTP requests were the only record of it."""
+    rows = [(D0_NOON, before)] * (before is not None) + [(D1_NOON, within), (D2_NOON, "Acme/9.0")]
+    conn.executemany("INSERT INTO http(t, host, ua, src) VALUES (?, 'h.example', ?, 'pcap')", rows)
+    assert queries.app_versions(conn, *queries.day_bounds("2026-10-26")) == changed
+
+
+@pytest.mark.parametrize(
+    ("counts", "said"),
+    [
+        ([150, 99, 100, 400], {"lookups": 400, "days_running": 2}),
+        ([100] * 6, {"lookups": 100, "days_running": 4}),  # REPEAT_DAYS + 1 at most
+        ([500, 99], {"lookups": 99, "days_running": None}),  # under the line: no streak
+        ([], {"lookups": 0, "days_running": None}),
+    ],
+)
+def test_lookups_aimed_at_another_resolver_and_the_days_running_they_were(conn, counts, said):
+    """(decision 115) The firewall counts every lookup it redirects from another resolver to the gateway
+    (12,735 in two weeks on the reference gateway), and nothing said so."""
+    rows = []
+    for back, n in enumerate(reversed(counts)):  # the last count is the day's own
+        start = queries.day_bounds(f"2026-10-{26 - back}")[0]
+        rows += [(start + 1800, 1000), (start + 43200, 1000 + n)]
+    conn.executemany(
+        "INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?, 'TV DNS aimed elsewhere -> AdGuard', ?, 0)",
+        rows,
+    )
+    assert queries.outside_resolver(conn, *queries.day_bounds("2026-10-26")) == said
