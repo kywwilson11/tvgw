@@ -112,6 +112,10 @@ ACR = ["alphonso.tv", "samba.tv", "nielsentam.tv"]
   # the browser engine's own chatter (Chrome update/usage pings, WebRTC STUN discovery): no TV function
   "tools.google.com", "stun.services.mozilla.com",
 ]
+# one streaming app's own reporting (design decision 113): the first is the app's log upload, the second the
+# names it asks for around its ad breaks; filed apart from the service's streaming names so that their
+# refusals count as tracking. Both are refused today by a subscribed blocklist, not by lg-webos.rules
+"App telemetry" = ["logs.netflix.com", "darnuid.netflix.com"]
 Streaming = [
   "netflix.*", "nflximg.*", "nflxvideo.net", "nflxso.net", "nflxext.com", "bamgrid.com", "disneyplus.com",
   "dssott.com", "dssedge.com", "disney-plus.net", "pluto.tv", "ytimg.com", "youtube.com", "googlevideo.com",

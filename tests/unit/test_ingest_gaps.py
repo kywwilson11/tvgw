@@ -1060,6 +1060,107 @@ def test_unusable_tvcheck_txt_records_nothing(gateway, text):
     assert conn.execute("SELECT COUNT(*) FROM tvsettings").fetchone()[0] == 0
 
 
+# ---- (design decision 113) an hourly reading that found no TV while the live reading held it -------------
+READING = "2026-10-26T09:20:00-05:00"
+T = local(READING)
+APP_ID, HOME = "com.example.player", "com.webos.app.home"
+EV_UP, EV_POWER, EV_APP = ("conn", "up", ""), ("power", "Active", ""), ("app", APP_ID, "")
+EV_CONFLICT, EV_LOST = ("conn", "down", "conflict"), ("conn", "down", "TimeoutError")
+SESSION = [(-120, *EV_UP), (-120, *EV_POWER), (-110, *EV_APP)]  # two minutes old, on, its app in front
+EV_OFF = [(-100, "power", "Active Standby", ""), (-100, "conn", "down", "standby")]  # the TV switched off
+UNREACHABLE = ("unreachable", None)
+
+
+@pytest.mark.parametrize(
+    ("events", "row"),
+    [
+        ([*SESSION, (5, *EV_CONFLICT)], ("Active", APP_ID)),
+        ([*SESSION, (5, *EV_LOST), (100, *EV_UP)], UNREACHABLE),
+        ([(-30, *EV_UP), (-30, *EV_POWER), (5, *EV_CONFLICT)], UNREACHABLE),
+        ([(-60, *EV_UP), (-60, *EV_POWER), (5, *EV_CONFLICT)], ("Active", None)),
+        ([*SESSION, (61, *EV_LOST)], ("Active", APP_ID)),
+        ([*SESSION, (60, *EV_LOST)], UNREACHABLE),
+        (SESSION, ("Active", APP_ID)),
+        ([*SESSION, *EV_OFF], UNREACHABLE),
+        ([(-200, *EV_POWER), (-120, *EV_UP), (-110, *EV_APP), (5, *EV_CONFLICT)], UNREACHABLE),
+        ([(-200, "app", HOME, ""), (-120, *EV_UP), (-120, *EV_POWER), (5, *EV_CONFLICT)], ("Active", None)),
+        ([*SESSION, (-100, "app", "", ""), (5, *EV_CONFLICT)], ("Active", None)),
+        (
+            [*SESSION, (0, "power", "Screen Off", ""), (0, "app", HOME, ""), (5, *EV_CONFLICT)],
+            ("Screen Off", APP_ID),
+        ),
+    ],
+    ids=[
+        "ended in the conflict",
+        "lost 5 s after, and back later",
+        "a session 30 s old",
+        "a session a minute old",
+        "answered for 61 s after",
+        "lost a minute after",
+        "no end on record yet",
+        "ended as the TV went off before the reading",
+        "no power in the session",
+        "an app of the session before",
+        "the app closed",
+        "a change at the reading's second",
+    ],
+)
+def test_a_reading_that_found_no_tv_in_a_session_the_live_reading_held_is_stored_as_it_had_it(
+    gateway, events, row
+):
+    """Five hourly readings in 279 could not reach the TV a minute into a session the live reading held, and
+    the store said `unreachable`: an evening hour with an app in front was reported under "while off"."""
+    conn = db.connect(gateway.db_path)
+    conn.execute("INSERT INTO tvstate(t, power, app) VALUES (?, 'unreachable', NULL)", (T,))
+    conn.executemany(
+        "INSERT INTO tv_events(t, kind, value, detail) VALUES (?, ?, ?, ?)", [(T + d, *e) for d, *e in events]
+    )
+    assert ingest.held_readings(conn, 0) == (row != UNREACHABLE)
+    assert conn.execute("SELECT power, app FROM tvstate").fetchall() == [row]
+
+
+def test_a_store_without_the_live_readings_table_keeps_its_readings(gateway):
+    conn = db.connect(gateway.db_path)
+    conn.execute("INSERT INTO tvstate(t, power, app) VALUES (?, 'unreachable', NULL)", (T,))
+    conn.execute("DROP TABLE tv_events")
+    assert ingest.held_readings(conn, 0) == 0
+    assert conn.execute("SELECT power, app FROM tvstate").fetchall() == [UNREACHABLE]
+
+
+def test_the_hourly_run_rewrites_its_own_readings_only_and_counts_them_in_its_notes(gateway, lg, clock):
+    """The run reads the history and the live reading's log, then rewrites the rows it stored itself: the
+    09:20 reading of the run before stays as it was, and the history file keeps its bytes."""
+
+    def run() -> list[str]:
+        clock.now += 60
+        kw = {"extract": fake_extract, "oddport_lines": fake_oddport, "gate_lines": no_kernel_lines}
+        ingest.run(gateway, lg, lock=False, **kw)
+        conn = db.connect(gateway.db_path, readonly=True)
+        (stats,) = conn.execute("SELECT stats FROM ingest_runs ORDER BY t DESC LIMIT 1").fetchone()
+        return json.loads(stats)["notes"]
+
+    history = Path(gateway.tvcheck_history)
+    history.write_text(f"{READING}\tunreachable\t\n")
+    assert run() == []  # no live record yet
+    # one session from 09:10, on and with its app, through 09:20 to the conflict 5 s after the 09:50 reading
+    said = [(-600, "session.up", {}), (-600, "power", {"state": "Active"}), (-540, "app", {"appId": APP_ID})]
+    said.append((1805, "session.down", {"why": "conflict"}))
+    log = "".join(json.dumps({"t": T + d, "kind": kind, **f}) + "\n" for d, kind, f in said)
+    Path(gateway.state_dir, "tvlive-events.log").write_text(log)
+    with history.open("a") as fh:
+        fh.write("2026-10-26T09:50:00-05:00\tunreachable\t\n")
+    before = history.read_bytes()
+    assert run() == [
+        "1 hourly reading found no TV while the live reading held it: stored as the live reading had it"
+    ]
+    conn = db.connect(gateway.db_path, readonly=True)
+    assert conn.execute("SELECT power, app FROM tvstate ORDER BY t").fetchall() == [
+        UNREACHABLE,
+        ("Active", APP_ID),
+    ]
+    assert history.read_bytes() == before
+
+
 # ---- policy history ---------------------------------------------------------------------------------
 def test_current_rules_kinds_are_stable_and_missing_files_are_tolerated(gateway):
     warnings = []

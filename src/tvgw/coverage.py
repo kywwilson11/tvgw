@@ -17,7 +17,9 @@ Three sources are judged:
 
 A source is judged over the window asked about, never by whether it is alive now. Every judgement is
 additive: a stretch is judged whole, from the times either side of it, and only then cut to the window, so
-the gaps of [a, c) are the gaps of [a, b) and [b, c) joined where they touch.
+the gaps of [a, c) are the gaps of [a, b) and [b, c) joined where they touch. Nothing after the newest run of
+the ingest is judged (`read_until`): the heartbeats and the connections reach the store only at a run, so a
+report run by hand between two runs would read the wait for the next one as silence.
 """
 
 from __future__ import annotations
@@ -134,11 +136,22 @@ def _logs(conn: sqlite3.Connection, source: str, a: float, b: float, now: float)
     return gaps
 
 
-def _holes(conn: sqlite3.Connection, a: float, b: float) -> list[Gap]:
+def read_until(conn: sqlite3.Connection) -> float | None:
+    """The time of the newest run of the ingest, None before the first: the store holds the live reading's
+    heartbeats and the TV's connections up to it, while the sampler writes its counters straight in."""
+    return conn.execute("SELECT MAX(t) FROM ingest_runs").fetchone()[0]
+
+
+def _holes(conn: sqlite3.Connection, a: float, b: float, until: float | None) -> list[Gap]:
     """The sampler's intervals overlapping [a, b) in which the TV's port carried more than RECONCILE_FLOOR to
     the TV while no connection in the record overlaps them: the flow log was not looking. A connection
-    overlaps an interval when it began before the interval ended and ended after it began."""
-    busy = [iv for iv in activity.buckets(conn, a, b) if iv.down > RECONCILE_FLOOR]
+    overlaps an interval when it began before the interval ended and ended after it began. An interval that
+    ends after `until`, the newest ingest run, is not judged: its connections have not been read yet."""
+    busy = [
+        iv
+        for iv in activity.buckets(conn, a, b)
+        if iv.down > RECONCILE_FLOOR and (until is None or iv.end <= until)
+    ]
     if not busy:
         return []
     spans = sorted(
@@ -160,9 +173,9 @@ def _holes(conn: sqlite3.Connection, a: float, b: float) -> list[Gap]:
 
 def _quiet(conn: sqlite3.Connection, a: float, b: float, now: float) -> list[Gap]:
     """The live reading's quiet stretches that bear on [a, b): more than LIVE_GAP between two heartbeats, or
-    from the last one to now, while an hourly reading in the stretch says the TV was on and no disconnect in
-    it explains the quiet. A gateway that never ran the live reading has no heartbeat to miss, and the time
-    before its first one is no gap."""
+    from the last one to `now` (the reading's time, or the newest ingest run when that is earlier), while an
+    hourly reading in the stretch says the TV was on and no disconnect in it explains the quiet. A gateway
+    that never ran the live reading has no heartbeat to miss, and the time before its first one is no gap."""
     alive = "FROM tv_events WHERE kind='alive' AND t"
     try:
         before = conn.execute(f"SELECT MAX(t) {alive} < ?", (a,)).fetchone()[0]
@@ -195,9 +208,11 @@ def covered(conn: sqlite3.Connection, source: str, a: float, b: float, now: floa
     window is judged up to `now` (the time of the reading): what is still to come is no gap."""
     now = time.time() if now is None else now
     if source in PREFIXES:
-        gaps = _logs(conn, source, a, b, now) + (_holes(conn, a, b) if source == "flows" else [])
+        holes = _holes(conn, a, b, read_until(conn)) if source == "flows" else []
+        gaps = _logs(conn, source, a, b, now) + holes
     elif source == "tvlive":
-        gaps = _quiet(conn, a, b, now)
+        until = read_until(conn)
+        gaps = _quiet(conn, a, b, now if until is None else min(now, until))
     else:
         raise ValueError(f"no source named {source!r}")
     return join(cut(gaps, a, min(b, now)))

@@ -13,6 +13,7 @@ import pytest
 from appfront_store import GW, HOUR, YT, Store, evening, watched
 from conftest import NOW as GATEWAY_NOW
 from conftest import fake_extract, fake_oddport
+from mutated import read_source
 
 from tvgw import (
     analyst,
@@ -299,6 +300,48 @@ def test_a_quiet_live_reading_the_record_explains_is_no_gap(conn, explain):
     assert coverage.covered(conn, "tvlive", DAY_A, DAY_B, NOW) == []
 
 
+@pytest.mark.parametrize(
+    ("last", "ran", "silent"),
+    [
+        (13.2, 13 + 20 / 60, None),  # heartbeats to 13:12, the ingest at 13:20, a report by hand at 13:44
+        (10.2, 10 + 44 / 60, (10.2, 10 + 44 / 60)),  # the ingest three hours behind, no heartbeat since
+    ],
+    ids=["heartbeats waiting for the next ingest", "the ingest behind"],
+)
+def test_a_report_by_hand_judges_the_live_reading_up_to_the_last_ingest_not_up_to_now(
+    conn, lg, last, ran, silent
+):
+    """A report run by hand 24 minutes after an ingest said the live reading had been silent for 32 minutes
+    while the TV was on: the three heartbeats since were in the service's log, waiting for the next ingest."""
+    beats(conn, at(last - 1), at(last))
+    readings = [(run_at(h), YT) for h in range(9, 14) if run_at(h) <= at(ran)]  # the hourly ones, on
+    conn.executemany("INSERT INTO tvstate(t, power, app) VALUES (?, 'Active', ?)", readings)
+    runs(conn, [at(ran)])
+    now = at(13 + 44 / 60)
+    found = spans(coverage.covered(conn, "tvlive", DAY_A, DAY_B, now))
+    assert found == ([(at(silent[0]), at(silent[1]), coverage.WHY_BEAT)] if silent else [])
+    o = queries.window_report(conn, DAY_A, DAY_B, lg, now=now, gw_ip=GW)
+    said = [x for x in o["red_lines"] if x.startswith("the live reading")]
+    assert said == (
+        ["the live reading has been silent since 2026-10-26 10:12 while the TV was on"] if silent else []
+    )
+
+
+def test_a_live_reading_quiet_still_is_a_red_line_in_the_report_written_after_the_ingest(conn, lg):
+    """The scheduled report comes a minute after the run that stored the last heartbeat it can know of: a
+    quiet that reaches that run is quiet still."""
+    quiet_evening(conn)
+    conn.execute("DELETE FROM tv_events WHERE t >= ?", (at(20),))  # quiet from 19:06 on
+    runs(conn, hourly())
+    conn.execute("DELETE FROM ingest_runs WHERE t > ?", (run_at(21),))
+    conn.commit()
+    o = queries.window_report(conn, DAY_A, DAY_B, lg, now=run_at(21) + 60, gw_ip=GW)
+    assert spans(coverage.covered(conn, "tvlive", DAY_A, DAY_B, run_at(21) + 60)) == [
+        (LAST_BEAT, run_at(21), coverage.WHY_BEAT)
+    ]
+    assert "the live reading has been silent since 2026-10-26 19:06 while the TV was on" in o["red_lines"]
+
+
 def test_only_a_heartbeat_ends_a_silence_and_only_a_disconnect_explains_one(conn):
     quiet_evening(conn)
     for kind, value in (("conn", "up"), ("power", "Active"), ("app", YT), ("conn", "lost")):
@@ -364,6 +407,22 @@ def test_a_connection_covers_an_interval_when_it_began_before_its_end_and_ended_
     )
     holes = [g.a for g in coverage.covered(conn, "flows", DAY_A, DAY_B, NOW)]
     assert (at(20) not in holes) is covers  # the first interval, [20:00, 20:10)
+
+
+@pytest.mark.parametrize(
+    ("ran", "hole"),
+    [((600,), True), ((300,), False), ((), True)],
+    ids=["the ingest ran as it ended", "it ended after the last ingest", "no ingest yet"],
+)
+def test_a_busy_interval_is_judged_only_once_an_ingest_has_run_after_it(conn, ran, hole):
+    """A report run by hand between two runs named a hole in the flow record: the sampler had stored the
+    interval, and its connections were waiting for the next ingest."""
+    runs(conn, [run_at(h) for h in range(12, 20) if ran] + [at(20) + s for s in ran])
+    samples(
+        conn, (at(20), 0), (at(20) + 600, 9 * 10**8)
+    )  # [20:00, 20:10) carried a stream, and no connection
+    holes = [g for g in coverage.covered(conn, "flows", DAY_A, DAY_B, at(20.5)) if g.why == coverage.WHY_PORT]
+    assert spans(holes) == ([(at(20), at(20) + 600, coverage.WHY_PORT)] if hole else [])
 
 
 def test_an_interval_across_the_windows_edge_counts_by_its_share_of_time_and_a_quiet_port_by_none(conn):
@@ -768,8 +827,7 @@ def absence_sentences(src: str, modules: tuple[str, ...] = MODULES) -> dict[tupl
     the one above: the claim is said only where the record was looking. A docstring prints nothing."""
     found: dict[tuple[str, str], bool] = {}
     for module in modules:
-        with open(os.path.join(src, f"{module}.py"), encoding="utf-8") as f:
-            text = f.read()
+        text = read_source(os.path.join(src, f"{module}.py"))
         lines = ["", *text.splitlines()]
         tree = ast.parse(text)
         docstrings = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
@@ -794,6 +852,17 @@ def test_no_sentence_of_absence_is_new_unless_it_is_gated_and_the_baseline_only_
     assert baseline() <= ungated, (
         f"take these out of absence_baseline.txt, gated or gone: {baseline() - ungated}"
     )
+
+
+def test_a_module_read_as_text_is_skipped_only_on_mutmuts_instrumented_copy(tmp_path):
+    """(design decision 113) mutmut's clean run read every mutant of a module beside it: this guard found
+    sentences of absence in the mutants, and test_tizen counted 50 sends where the module has one."""
+    module = tmp_path / "m.py"
+    module.write_text('say = "No lookup was refused."\n')
+    assert read_source(str(module)) == 'say = "No lookup was refused."\n'
+    module.write_text("def x_say__mutmut_orig():\n    return 1\n")  # what mutmut writes for each function
+    with pytest.raises(pytest.skip.Exception, match=r"^m\.py is mutmut's instrumented copy"):
+        read_source(str(module))
 
 
 @pytest.mark.parametrize(

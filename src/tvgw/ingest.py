@@ -27,6 +27,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 
 from tvgw import (
+    activity,
     adguard,
     attention,
     budget,
@@ -77,6 +78,9 @@ STEP_LIMITS = {"pcaps": PCAP_BUDGET + tshark.TIMEOUT}
 # (bounds) meta: the lookups from another address on the TV's side the last run that saw any counted,
 # `{t, lookups, addresses}`, counts only (verify's `tv_side_others` reads it)
 OTHERS_KEY = "dns_other_clients"
+# (design decision 113) seconds: a session of the live reading whose first `conn` event after an hourly
+# reading that found no TV came later than this answered the session's pings after the reading failed
+ANSWERED_AFTER = 60.0
 
 
 class SourceMissing(Exception):
@@ -157,6 +161,9 @@ class Stats:
     pruned: int = 0
     seconds: float = 0.0
     warnings: list[str] = field(default_factory=list)
+    # (design decision 113) plain counted sentences of what the run did that is no warning, kept with its
+    # counts in `ingest_runs.stats`: no time, no app
+    notes: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         return (
@@ -739,6 +746,57 @@ def ingest_tvlive(
     return _tail(conn, "tvlive", path, insert, warn)
 
 
+def held_readings(conn: sqlite3.Connection, since: int) -> int:
+    """(design decision 113) The `tvstate` rows stored after rowid `since` (this run's) that say
+    `unreachable` (`activity.OFF_READING`) while the live reading held a session to the TV, rewritten with
+    the session's last power and app before the reading: an hourly reading that could not reach the TV a
+    minute into a session was stored as "off". The live service reads the same failed reading from the
+    history file, ends its session as a conflict and backs off, which stays; the history file is not
+    touched, and rows of earlier runs are not rewritten. Returns the rows rewritten: none on a store from
+    before the live reading's table."""
+    unreached = conn.execute(
+        "SELECT t FROM tvstate WHERE rowid > ? AND power = ?", (since, activity.OFF_READING)
+    ).fetchall()
+    n = 0
+    for (t,) in unreached:
+        try:
+            held = _held_at(conn, t)
+        except sqlite3.OperationalError:  # a store from before the live reading's table (schema 12)
+            return 0
+        if held is not None:
+            conn.execute("UPDATE tvstate SET power = ?, app = ? WHERE t = ?", (*held, t))
+            n += 1
+    return n
+
+
+def _held_at(conn: sqlite3.Connection, t: float) -> tuple[str, str | None] | None:
+    """(power, app) of the live reading's session that held the TV at `t`, or None: the last `conn` event
+    before `t` is `up`, tvlive.CONFLICT_AFTER or more before it; the first one at or after `t`, if any, is
+    the session ending in the conflict (`tvlive.CONFLICT`) or comes more than ANSWERED_AFTER after it; and
+    the session has a `power` event by `t`. The app is the session's last before `t`, None when it has
+    none."""
+    from tvgw import tvlive  # here, as ingest_tvlive imports it
+
+    def last(kind: str, a: float, b: float, upto: str) -> str | None:
+        """The value of the last `kind` event from `a` up to `b` (`upto`: `<` or `<=`), None for none."""
+        row = conn.execute(
+            f"SELECT value FROM tv_events WHERE kind = ? AND t >= ? AND t {upto} ?"
+            " ORDER BY t DESC, id DESC LIMIT 1",
+            (kind, a, b),
+        ).fetchone()
+        return None if row is None else row[0]
+
+    links = "SELECT t, value, detail FROM tv_events WHERE kind = 'conn'"
+    up = conn.execute(f"{links} AND t < ? ORDER BY t DESC, id DESC LIMIT 1", (t,)).fetchone()
+    if up is None or up[1] != "up" or t - up[0] < tvlive.CONFLICT_AFTER:
+        return None
+    end = conn.execute(f"{links} AND t >= ? ORDER BY t, id LIMIT 1", (t,)).fetchone()
+    if end is not None and end[0] - t <= ANSWERED_AFTER and (end[1], end[2]) != ("down", tvlive.CONFLICT):
+        return None
+    power = last("power", up[0], t, "<=")
+    return None if power is None else (power, last("app", up[0], t, "<") or None)
+
+
 def _age_rotations(path: str, cutoff: float) -> None:
     """(app in front) Delete the rotated copies of a log whose newest line is older than `cutoff`: a
     `copytruncate` rotation keeps old second-level events, which must not outlive TV_EVENTS_DAYS. The
@@ -1258,6 +1316,15 @@ def run(
         current, readable = current_rules(s, warn)
         stats.rules_added, stats.rules_removed = ingest_rules(conn, current, readable)
 
+    def held(stored: int) -> None:  # (design decision 113) the readings this run stored after `stored`
+        n = held_readings(conn, stored)
+        if n:
+            readings = "reading" if n == 1 else "readings"
+            stats.notes.append(
+                f"{n} hourly {readings} found no TV while the live reading held it:"
+                " stored as the live reading had it"
+            )
+
     try:
         clock.install()  # (bounds)
         try:
@@ -1269,9 +1336,12 @@ def run(
         step("flows", lambda: setattr(stats, "flows", ingest_flows(conn, s, warn, flowlog_lines)))
         step("dns", lambda: setattr(stats, "dns", ingest_dns(conn, s, warn, **tagged)))
         step("gfts", lambda: setattr(stats, "gfts", ingest_gfts(conn, s, warn, **tagged)))
+        # (design decision 113) every row the tvstate step stores comes after this one, a REPLACE included
+        (stored,) = conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM tvstate").fetchone()
         step("tvstate", lambda: setattr(stats, "tvstate", ingest_tvstate(conn, s, warn)))
         step("onscreen", lambda: ingest_onscreen(conn, s, warn))  # (depth)
         step("tvlive", lambda: ingest_tvlive(conn, s, warn))  # (app in front) design decision 67
+        step("held", lambda: held(stored))  # (design decision 113) after this run's readings and events
         step("pairing", lambda: ingest_pairing(conn, s, warn))  # (W12)
         step("oddport", lambda: setattr(stats, "oddport", ingest_oddport(conn, oddport_lines)))
         step("gate", lambda: setattr(stats, "gate", ingest_gate(conn, gate_lines)))

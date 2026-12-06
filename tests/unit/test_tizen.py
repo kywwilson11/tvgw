@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from mutated import read_source
 
 from tvgw import cli, db, ingest, queries, tizen
 from tvgw.config import Settings
@@ -112,7 +113,7 @@ def test_the_module_can_send_no_other_request():
     """A POST to /api/v2/applications/<id> launches the app on some sets: the module's only bytes on the
     wire are REQUEST, and no string in its code (docstrings aside) opens the remote-control channel,
     names another method or presses a key."""
-    source = Path(tizen.__file__).read_text(encoding="utf-8")
+    source = read_source(tizen.__file__)
     tree = ast.parse(source)
     docstrings = {
         id(node.body[0].value)

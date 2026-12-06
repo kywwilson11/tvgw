@@ -198,6 +198,10 @@ SUFFIX_PLAIN: dict[str, str] = {
 }
 # the categories that are "known tracking services": blocked by definition, never the TV's job
 TRACKING_SUFFIXES = ("ads", "telemetry", "fingerprint")
+# Blocked most's words for a category outside them, where a blocklist refused names: what it refused under
+# Streaming is a service's own reporting, never the streaming; any other such category is "<its plain words>
+# names on a blocklist" (design decision 113)
+REFUSED_PLAIN = {"Streaming": "streaming services' own reporting", OTHER: "other names on a blocklist"}
 _ACR_WORDS = re.compile(r"\bACR\b|content recognition", re.IGNORECASE)
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTHS = (
@@ -351,13 +355,15 @@ def _protection(o: dict) -> str:
 
 
 def _the_tv(o: dict, activity: Activity | None) -> str:
-    """The TV line. Its tracking half counts lookups of names in the known tracking categories, which is
-    all the wire shows: ads a server stitches into the stream, an app's own logging and matching by the
-    home's address never reach it (docs/what-it-stops.md), so a day with none says "by name" and never
-    that there was no tracking (tests/unit/test_plain.py holds every form of the brief to that)."""
+    """The TV line. Its tracking half counts lookups of names in the known tracking categories, and the
+    refused lookups in every other category: a name a blocklist refuses that the profile files with what
+    the TV is for, such as a streaming service's own log upload (design decision 113). That is all the
+    wire shows: ads a server stitches into the stream, an app's own logging and matching by the home's
+    address never reach it (docs/what-it-stops.md), so a day with none says "by name" and never that there
+    was no tracking (tests/unit/test_plain.py holds every form of the brief to that)."""
     cats = o.get("categories") or []
-    asked = sum(c.get("lookups", 0) for c in cats if is_tracking(c["category"]))
-    refused = sum(c.get("blocked", 0) for c in cats if is_tracking(c["category"]))
+    asked = sum(c.get("lookups" if is_tracking(c["category"]) else "blocked", 0) for c in cats)
+    refused = sum(c.get("blocked", 0) for c in cats)
     if not asked:
         tracking = "asked for no known tracking service by name."
     elif refused == asked:
@@ -402,7 +408,15 @@ def _blocked_most(o: dict, prof: Profile | None) -> str:
     top = sorted(enumerate(cats), key=lambda ic: (-ic[1]["blocked"], ic[0]))[:3]
     if not top:
         return "Blocked most: nothing was blocked."
-    return "Blocked most: " + ", ".join(category_label(c["category"], prof) for _, c in top) + "."
+    return "Blocked most: " + ", ".join(_refused_label(c["category"], prof) for _, c in top) + "."
+
+
+def _refused_label(cat: str, prof: Profile | None) -> str:
+    """A category as Blocked most names it: a tracking one in its plain words, any other by what a
+    blocklist refused in it (`REFUSED_PLAIN`, design decision 113)."""
+    if is_tracking(cat):
+        return category_label(cat, prof)
+    return REFUSED_PLAIN.get(cat) or f"{category_label(cat, prof)} names on a blocklist"
 
 
 def _new(o: dict, update: str | None) -> str:
@@ -432,6 +446,7 @@ def _new(o: dict, update: str | None) -> str:
     if waiting := security_waiting(o):  # (updates)
         news.append(f"the gateway's system has security updates waiting since {waiting}")
     news += _paused(o)  # (pause)
+    news += _moved_quietly(o)  # (uplink)
     return "New: " + ("; ".join(news) + "." if news else "nothing new.")
 
 
@@ -545,21 +560,42 @@ def items(o: dict, prof: Profile | None = None) -> list[tuple[str, str, str]]:
 
 
 def uplink_moved(o: dict) -> tuple[str, str, str] | None:
-    """(uplink) The act-tier item for a day on which the router gave the gateway a new address, with the
-    count of the TV's connections that change cut (`changes_in_effect`'s evidence), or None."""
+    """(uplink) The act-tier item for a day on which the router gave the gateway a new address and the
+    change cut connections of the TV's (`changes_in_effect`'s evidence), or None. A change that cut none is
+    the New line's, with its time (`_moved_quietly`, design decision 113)."""
+    times, cut = _address_changes(o)
+    if not times or not cut:
+        return None
+    verb = "was" if cut == 1 else "were"
+    sentence = (
+        f"Your router gave the gateway a new address, and {_n(cut)} of the TV's connections {verb} cut."
+    )
+    return "act", sentence, RESERVE_ACTION
+
+
+def _address_changes(o: dict) -> tuple[list[float], int]:
+    """(uplink) The times of the window's `wan_addr_change` events, oldest first, and how many of the TV's
+    connections they cut."""
     sec = o.get("changes_in_effect") or {}
     events = ((sec.get("groups") or {}).get("Uplink") or {}).get("events") or []
-    if not any(e.get("kind") == "wan_addr_change" for e in events):
-        return None
-    cut = ((sec.get("evidence") or {}).get("by_cause") or {}).get("uplink address changed", 0)
-    if cut:
-        verb = "was" if cut == 1 else "were"
-        sentence = (
-            f"Your router gave the gateway a new address, and {_n(cut)} of the TV's connections {verb} cut."
-        )
-    else:
-        sentence = "Your router gave the gateway a new address, which cuts the TV's streams when it is on."
-    return "act", sentence, RESERVE_ACTION
+    times = sorted(e["t"] for e in events if e.get("kind") == "wan_addr_change")
+    return times, ((sec.get("evidence") or {}).get("by_cause") or {}).get("uplink address changed", 0)
+
+
+def _moved_quietly(o: dict) -> list[str]:
+    """(uplink) The New line's words for a day the router gave the gateway a new address while no
+    connection of the TV's was there to cut: when, the first two times and how many more. Nobody needs to
+    act at once, so it is never an action (design decision 113)."""
+    times, cut = _address_changes(o)
+    if not times or cut:
+        return []
+    at = [datetime.fromtimestamp(t).strftime("%H:%M") for t in times]
+    when = f"at {at[0]}" + (f", and again at {at[1]}" if len(at) > 1 else "")
+    more = f" and {_plural(len(at) - 2, 'more time')}" if len(at) > 2 else ""
+    return [
+        f"your router gave the gateway a new address {when}{more} while the TV had nothing open"
+        " (a reservation in the router's settings stops this)"
+    ]
 
 
 def _times(n: int) -> str:
