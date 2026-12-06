@@ -60,7 +60,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO
 
-from tvgw import __version__, backup, db, ledger, quiet
+from tvgw import __version__, backup, db, durable, ledger, quiet
 from tvgw.config import Settings
 
 # ---- the requests -------------------------------------------------------------------------------------
@@ -1944,11 +1944,7 @@ def _rename_durably(src: str, dst: str) -> None:
     """(decision 120) A rename the disk holds before anything that follows: the guard is disarmed even if
     the power goes while what came before is put back."""
     os.replace(src, dst)
-    fd = os.open(os.path.dirname(dst), os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    durable.sync_dir(os.path.dirname(dst))
 
 
 def _private_dir(path: str) -> None:

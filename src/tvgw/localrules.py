@@ -330,11 +330,7 @@ def write(path: str, text: str) -> None:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
         raise
-    dfd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    durable.sync_dir(directory)
 
 
 def _put_back(path: str, before: str | None) -> None:

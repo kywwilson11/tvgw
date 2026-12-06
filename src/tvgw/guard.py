@@ -91,7 +91,7 @@ CAP_NAMES = [
 
 
 def run_cmd(cmd: list[str]) -> str:
-    """stdout of a command, '' when it fails or is missing (as verify.run_cmd)."""
+    """stdout of a command, '' when it fails or is missing (verify's run_cmd too: one copy)."""
     try:
         return subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30

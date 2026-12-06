@@ -6,6 +6,13 @@
 
 ### Status
 
+### Helpers that were copied between modules keep one copy, and seven writers fsync their directory through one function (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. verify's command runner, file reader and file time copied guard's, scrub's and updates', walls held another reader, listguard copied profile's address test, the TV client's two records each defined one flag word, and seven writers fsynced their directory in five lines each.
+- **Now.** One copy of each, named where the copies were, and durable.sync_dir for the seven; the same outputs, files, modes and system calls, and every start reads the modules it read.
+- **What you must do.** Nothing.
+- For developers: `verify.run_cmd`, `verify.read_file`, `verify.file_mtime` are `guard.run_cmd`, `scrub.read_file`, `updates.file_mtime` (patch them on verify as before); `walls._read` is gone; `listguard._is_address` is profile's; `lgwebos.word` is new; tests/unit/test_one_copy.py.
+
 ### The brief is printed by nine parts in reading order instead of one function of 471 lines (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. `cli.render_brief` was one function of 471 lines and 149 branch points; its failure guard was written six times, its one-line parts' print five times and the gate's sample table three times.

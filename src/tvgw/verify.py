@@ -211,16 +211,12 @@ def pia_state(out: str) -> str | None:
 # through tvgw's own path, which checks the live config with it first (docs/how-it-works/adguard.md)
 ADGUARD_UPDATE = "download the new release and run: sudo tvgw adguard upgrade <its AdGuardHome binary>"
 
-
-def run_cmd(cmd: list[str]) -> str:
-    """stdout of a command, '' when it fails or is missing (every check treats '' as 'not there')."""
-    try:
-        return subprocess.run(
-            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
-        ).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-
+# a command's stdout, '' when it fails or is missing (every check treats '' as 'not there'); a file's text, ''
+# when it cannot be read; its mtime, None: the one copy of each (guard's, scrub's, updates'), named here so
+# main() looks them up when it runs and the tests can point them elsewhere
+run_cmd = guard.run_cmd
+read_file = scrub.read_file
+file_mtime = upd.file_mtime
 
 # (depth) the free space of a directory and the pause before the must-allow names are asked again: module
 # attributes, so main() looks them up when it runs and the tests can point them elsewhere
@@ -230,14 +226,6 @@ list_files = glob.glob  # (updates) the package lists' Release files, for their 
 # (quiet) seconds a recorded run waits before it looks once more at a failed check (design decision 111):
 # longer than the probe's SPACING, so the second look's probe finds the kernel's allowance for refusals whole
 RECHECK_PAUSE = 8.0
-
-
-def read_file(path: str) -> str:
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return fh.read()
-    except OSError:
-        return ""
 
 
 def apply_settings(conf_text: str) -> dict[str, str]:
@@ -253,13 +241,6 @@ def apply_settings(conf_text: str) -> dict[str, str]:
     if used["PROFILE"] != WALL_PROFILE:  # (profile)
         used["ADTECH_PORT_WALL"] = "no"
     return used
-
-
-def file_mtime(path: str) -> float | None:
-    try:
-        return os.stat(path).st_mtime
-    except OSError:
-        return None
 
 
 # (scrub) what a check's detail is scrubbed with: check() sets this gateway's scrubber for its run, and a

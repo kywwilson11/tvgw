@@ -45,7 +45,7 @@ from typing import BinaryIO
 
 import yaml
 
-from tvgw import __version__, adguard, adguardcfg
+from tvgw import __version__, adguard, adguardcfg, durable
 from tvgw.config import Settings
 from tvgw.profile import Profile
 
@@ -771,11 +771,7 @@ def _write_private(path: str, text: str, mode: int) -> None:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
         raise
-    dfd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    durable.sync_dir(directory)
 
 
 def write_admin(path: str, username: str, password: str) -> None:

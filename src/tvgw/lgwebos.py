@@ -159,20 +159,21 @@ def manifest_for(kind: str) -> dict:
     return MANIFEST
 
 
+def word(v) -> str:
+    """A flag of the consent or agreements record as a key's value: `true`, `false` or `unknown`."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, str) and v.lower() in ("true", "false"):
+        return v.lower()
+    return "unknown"
+
+
 def consent(settings) -> dict[str, str]:
     """The consent record as settings-like keys. Every known flag is present: `true` or `false` when the
     TV said so, `unknown` otherwise; a flag this list does not know is kept when its name is plain, the
     first CONSENT_EXTRA_MAX by name, and CONSENT_MORE says how many more there were."""
     record = settings.get(CONSENT_KEY) if isinstance(settings, dict) else None
     record = record if isinstance(record, dict) else {}
-
-    def word(v) -> str:
-        if isinstance(v, bool):
-            return "true" if v else "false"
-        if isinstance(v, str) and v.lower() in ("true", "false"):
-            return v.lower()
-        return "unknown"
-
     out = {f"{CONSENT_PREFIX}{flag}": word(record.get(flag)) for flag in CONSENT_FLAGS}
     extra = sorted(f for f in record if isinstance(f, str) and f not in CONSENT_FLAGS and _FLAG.fullmatch(f))
     for flag in extra[:CONSENT_EXTRA_MAX]:
@@ -195,14 +196,6 @@ def agreements(settings) -> dict[str, str]:
     elif isinstance(record, dict):
         entries = [(k, v if isinstance(v, dict) else {}) for k, v in record.items()]
     out: dict[str, str] = {}
-
-    def word(v) -> str:
-        if isinstance(v, bool):
-            return "true" if v else "false"
-        if isinstance(v, str) and v.lower() in ("true", "false"):
-            return v.lower()
-        return "unknown"
-
     docs = {doc: entry for doc, entry in entries if isinstance(doc, str) and _DOC_ID.fullmatch(doc)}
     for doc in sorted(docs)[:AGREEMENTS_MAX]:
         entry = docs[doc]

@@ -27,6 +27,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from tvgw import durable
+
 NAME = "tvgw-%Y%m%dT%H%M%SZ.db"  # UTC, sortable, never repeats in the fall-back hour
 PREFIX, SUFFIX = "tvgw-", ".db"
 # (depth) what a copy needs free: COPIES times the store's size (VACUUM INTO writes exactly one copy before
@@ -126,11 +128,7 @@ def run(
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
-    dfd = os.open(backup_dir, os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    durable.sync_dir(backup_dir)
     copies = sorted(f for f in os.listdir(backup_dir) if f.startswith(PREFIX) and f.endswith(SUFFIX))
     # by day, not by count: the newest `keep` copies by name let a burst of copies in one day (a deploy
     # took one each time) remove the day's timer copy and every earlier day. Each day keeps its first
@@ -442,9 +440,5 @@ def copy_to(db_path: str, dest: str, statvfs: Callable[[str], os.statvfs_result]
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
-    dfd = os.open(folder, os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    durable.sync_dir(folder)
     return os.path.getsize(dest)

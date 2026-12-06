@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from tvgw import db
 from tvgw.config import Settings
 from tvgw.names import is_public_name, normalize
-from tvgw.profile import Profile, covers, filled_names, rule_target
+from tvgw.profile import Profile, _is_address, covers, filled_names, rule_target
 
 # a finding's kind, most serious first: a line that opens a must-allow name or the URL filter's rewrite to
 # a list's say, one that lifts a block of the TV's, and an exception the block's `$important` outranks
@@ -266,14 +266,6 @@ def _mods(text: str) -> tuple[tuple[str, str], ...] | None:
             return None
         out.append((name, value.strip()))
     return tuple(out)
-
-
-def _is_address(text: str) -> bool:
-    try:
-        ipaddress.ip_address(text)
-    except ValueError:
-        return False
-    return True
 
 
 def parse(line: str) -> list[Rule] | None:

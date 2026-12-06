@@ -328,19 +328,11 @@ def _run(cmd: list[str]) -> tuple[int, str]:
         return 127, ""
 
 
-def _read(path: str) -> str:
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return fh.read()
-    except OSError:
-        return ""
-
-
 def read_live(
     since: float,
     until: float,
     run: Callable[[list[str]], tuple[int, str]] = _run,
-    read: Callable[[str], str] = _read,
+    read: Callable[[str], str] = verify.read_file,
     mtime: Callable[[str], float | None] = verify.file_mtime,
     journal: Callable[[str], list[str]] | None = None,
 ) -> Reading | None:

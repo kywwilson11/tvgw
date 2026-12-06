@@ -44,8 +44,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from tvgw import durable, tizen
 from tvgw import profile as profile_mod
-from tvgw import tizen
 from tvgw.profile import Profile
 
 LEASES = "/var/lib/misc/dnsmasq.leases"
@@ -794,11 +794,7 @@ def write_conf(path: str | os.PathLike, text: str) -> None:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
         raise
-    dfd = os.open(os.path.dirname(path), os.O_RDONLY)
-    try:
-        os.fsync(dfd)
-    finally:
-        os.close(dfd)
+    durable.sync_dir(os.path.dirname(path))
 
 
 def render(cands: Iterable[Candidate]) -> list[str]:

@@ -34,7 +34,7 @@ from pathlib import Path
 
 import yaml
 
-from tvgw import dnsmsg, dnsq
+from tvgw import dnsmsg, dnsq, durable
 from tvgw.config import Settings
 from tvgw.profile import Profile, held_twin
 
@@ -743,11 +743,7 @@ def _stage(beside: str, data: bytes, mode_from: str) -> str:
 def _commit(tmp: str, path: str) -> None:
     """Move a staged file over `path`; the directory is fsynced so the rename survives a power loss."""
     os.replace(tmp, path)
-    fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    durable.sync_dir(os.path.dirname(os.path.abspath(path)))
 
 
 def _backup(path: str, now: float | None) -> str:
