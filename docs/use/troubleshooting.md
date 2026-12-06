@@ -106,7 +106,7 @@ day                  TV in use  signal       weak     slowest link  drops  most 
 | `TV not in use` | The TV's traffic says it was off. | Nothing: there was nothing to judge. |
 | `no samples` | The gateway kept no figures that day. | Run `sudo tvgw doctor`. |
 
-A day with a problem also gets one note in the daily brief, and the doctor warns when the last hour's link was weak or dropped. The gateway never changes its own Wi-Fi or your router. The figures behind each verdict are in [the Uplink section of the full brief](../reference/brief-sections.md#uplink).
+A day with a problem also gets one note in the daily brief, and the doctor warns when the last hour's link was weak or dropped. When your router stops answering the gateway, `tvgw status` says so in plain words ("The TV has had no internet since 13:53: your router is not answering the gateway."), and so does the day's brief, with when it began and ended. Restart your router; if the TV is still offline after that, restart the gateway. `sudo tvgw verify --levels` says how long each check spent at each level. The gateway never changes your router, and it changes its own Wi-Fi only with `UPLINK_REJOIN=on`, which makes it try once an hour to rejoin while the router stays silent ([the setting](../reference/settings.md)). Otherwise it leaves its Wi-Fi alone. The figures behind each verdict are in [the Uplink section of the full brief](../reference/brief-sections.md#uplink).
 
 ### Pause the blocklists for a few minutes
 
