@@ -22,7 +22,9 @@ when the new one had changed its format (`put_store_back`). Never a minor or maj
 Home without the owner, never a pre-release, never unattended-upgrades' own reboot, mail or removal of
 packages. Every install, rollback and restart is a line in the change ledger and in the store's
 `update_runs`, which the brief and `tvgw updates` read; nothing else is told, and nothing is sent anywhere
-beyond the requests listed in docs/how-it-works/privacy-and-retention.md.
+beyond the requests listed in docs/how-it-works/privacy-and-retention.md. (decision 120) A night's restart
+after which the home router cannot be reached is undone once by the update guard: the firmware's files and
+a kernel the night installed go back, and the gateway restarts again (guard_save, guard_boot).
 
 `UPDATE_CHECK=weekly` is the notice alone: one request a week for tvgw's latest release, stored in `meta`
 as `update_check` (the version, its publication date and the time of the check) for the brief's New line.
@@ -38,13 +40,16 @@ import contextlib
 import fcntl
 import glob
 import hashlib
+import itertools
 import json
 import os
 import re
 import shutil
 import sqlite3
 import ssl
+import stat
 import subprocess
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -659,7 +664,9 @@ INSTALLED, ROLLED_BACK, WAITED, FAILED, NOTHING, HELD, SKIPPED = (
 DPKG_AUDIT = ["dpkg", "--audit"]  # prints nothing, and exits 0, when no package is left half-done
 DPKG_CONFIGURE = ["dpkg", CONFOLD, "--configure", "-a"]  # finishes them, keeping changed configuration files
 DPKG_LOCK = "/var/lib/dpkg/lock-frontend"  # apt and dpkg hold its fcntl lock while they change packages
-KERNELS = ["dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\n", "linux-image-*"]
+# (decision 120) every package dpkg knows, each with its state (`installed` for one that is)
+DPKG_INSTALLED = ["dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\n"]
+KERNELS = [*DPKG_INSTALLED, "linux-image-*"]
 _KERNEL = re.compile(r"linux-image-(\d\S*)")  # a kernel's own package, not the one that pulls it in
 BOOT = ("/boot", "/boot/firmware")  # each that is there: a Pi boots from the small firmware partition
 BOOT_FREE_MIN = 1 << 20  # bytes: under this a boot partition is full, and what was copied to it may be cut
@@ -726,7 +733,15 @@ class Env:
     installed: Callable[[], tuple[str | None, str]]  # ("package" | "source" | None, dpkg version)
     dpkg_lock_free: Callable[[], bool]  # nobody holds DPKG_LOCK (lock_free)
     statvfs: Callable[[str], os.statvfs_result]
+    # (updates) the update guard's (design decision 120)
+    router: Callable[[], bool]  # the home router answers the gateway now (verify.router_answers)
+    rejoin: Callable[[], str]  # one fresh join of the Wi-Fi: ok, failed or not tried (verify.fresh_join)
+    lstat: Callable[[str], os.stat_result]  # OSError for a file that is not there
+    tar: Callable[[str, list[str]], None]  # path, files -> an uncompressed tar of them from /; OSError
+    rename: Callable[[str, str], None]  # renamed and on disk before it returns
+    mkdir: Callable[[str], None]  # the directory, mode 700, made where it is missing
     now: Callable[[], float] = time.time
+    sleep: Callable[[float], None] = time.sleep
     say: Callable[[str], None] = print
     tmpdir: Callable[[], contextlib.AbstractContextManager] = lambda: tempfile.TemporaryDirectory(
         prefix="tvgw-update-"
@@ -745,15 +760,23 @@ def dpkg_versions(text: str) -> dict[str, str]:
 DPKG_LIST = ["dpkg-query", "-W", "-f", "${Package}\t${Version}\n"]
 
 
-def system_step(env: Env) -> Step:
+def system_lists(env: Env) -> tuple[bool, str]:
+    """The package lists fetched, then apt's simulation: (whether the fetch failed, so the lists from before
+    were used; the simulation's text). (decision 120) A night's run takes it before the update guard's
+    save and hands it to system_step, so apt is asked once for both."""
+    rc, _ = env.run(["apt-get", "-q", "update"], timeout=APT_UPDATE_TIMEOUT, env=NONINTERACTIVE)
+    _, sim = env.run(list(APT_SIM), timeout=120, env=NONINTERACTIVE)
+    return rc != 0, sim
+
+
+def system_step(env: Env, lists: tuple[bool, str] | None = None) -> Step:
     """The system's updates through unattended-upgrade with tvgw's configuration: the package lists
-    fetched first, then what changed told from dpkg's own list before and after. No rollback: apt has
-    none, so verify's result is recorded and its warning stands."""
+    fetched first (`lists`, when the run has already fetched them), then what changed told from dpkg's own
+    list before and after. No rollback: apt has none, so verify's result is recorded and its warning
+    stands; (decision 120) the update guard alone can put a firmware's files or a new kernel back."""
     if not env.exists(UNATTENDED):
         return Step(SKIPPED, "unattended-upgrades is not installed")
-    rc, _ = env.run(["apt-get", "-q", "update"], timeout=APT_UPDATE_TIMEOUT, env=NONINTERACTIVE)
-    stale = rc != 0
-    _, sim = env.run(list(APT_SIM), timeout=120, env=NONINTERACTIVE)
+    stale, sim = lists if lists is not None else system_lists(env)
     _, security = parse_apt_sim(sim)
     _, listed = env.run(DPKG_LIST, timeout=60)
     before = dpkg_versions(listed)
@@ -1015,20 +1038,43 @@ def audit_clean(env: Env) -> bool:
     return rc == 0 and not out.strip()
 
 
-def boot_problem(env: Env) -> str | None:
-    """Why the next boot may not come up, or None: the newest kernel dpkg has installed has its image in
-    /boot, and each boot partition there is has BOOT_FREE_MIN free. The newest by its release's numbers,
-    so 6.12.62 is newer than 6.12.9."""
+def installed_kernels(env: Env) -> list[str]:
+    """The releases of the kernels dpkg has installed, read from their own packages (`linux-image-<release>`),
+    never from a package that only pulls one in."""
     _, listed = env.run(KERNELS, timeout=60)
-    releases = [
+    return [
         m.group(1)
         for status, _, name in (line.partition("\t") for line in listed.splitlines())
         if status == "installed" and (m := _KERNEL.fullmatch(name))
     ]
+
+
+def release_order(release: str) -> list[int]:
+    """A kernel release's numbers, to sort by: 6.12.62 comes after 6.12.9."""
+    return [int(n) for n in re.findall(r"\d+", release)]
+
+
+def flavour(release: str) -> str:
+    """(decision 120) The kind of kernel a release is, its leading version taken off: `+rpt-rpi-2712` of
+    6.18.65+rpt-rpi-2712, `-amd64` of 6.1.0-28-amd64. A board starts one kind, so a kernel to go back to must
+    be of the running one's."""
+    return re.sub(r"^[0-9.]+(-[0-9]+)?", "", release)
+
+
+def has_image(env: Env, release: str) -> bool:
+    """The kernel of that release has its image in /boot, compressed or not as the architecture has it."""
+    return any(env.exists(f"/boot/{image}-{release}") for image in ("vmlinuz", "vmlinux"))
+
+
+def boot_problem(env: Env) -> str | None:
+    """Why the next boot may not come up, or None: the newest kernel dpkg has installed has its image in
+    /boot, and each boot partition there is has BOOT_FREE_MIN free. The newest by its release's numbers,
+    so 6.12.62 is newer than 6.12.9."""
+    releases = installed_kernels(env)
     if not releases:
         return "no installed kernel was found"
-    newest = max(releases, key=lambda release: [int(n) for n in re.findall(r"\d+", release)])
-    if not any(env.exists(f"/boot/{image}-{newest}") for image in ("vmlinuz", "vmlinux")):
+    newest = max(releases, key=release_order)
+    if not has_image(env, newest):
         return f"the newest kernel, {newest}, has no image in /boot"
     for part in BOOT:
         if env.exists(part):
@@ -1130,8 +1176,16 @@ def install(s: Settings, env: Env, trigger: str) -> dict:
         except InstallBusy:  # a deploy or the owner's own install: this run waits, as for a TV in use
             return _stopped(env, run, WAITED, BUSY)
         tmp = held.enter_context(env.tmpdir())
-        system = _guarded(lambda: system_step(env))
+        # (decision 120) a night's run reads apt's simulation once, for the update guard's save and the step;
+        # the guard says in the run what it could not save, and never stops or holds an install
+        guarded = trigger == "night" and mode != "off" and env.exists(UNATTENDED)
+        lists = system_lists(env) if guarded else None
+        if lists is not None and (why := guard_save(s, env, parse_apt_sim(lists[1])[0])) is not None:
+            run["guard"] = why
+        system = _guarded(lambda: system_step(env, lists))
         run["system"] = system.as_dict()
+        if lists is not None and system.count and (why := guard_after(s, env)) is not None:
+            run["guard"] = why
         _spool_step(env, "system", system)
         agh_dir = Path(tmp) / "adguard"
         agh_dir.mkdir()
@@ -1252,6 +1306,13 @@ def after_reboot(s: Settings, env: Env) -> dict | None:
     marker = os.path.join(s.state_dir, REBOOT_MARKER)
     if not env.exists(marker):
         return None
+    # (decision 120) before verify, a set the night's run saved: the router answers, or what came before is
+    # put back once; the boot after a put-back guards nothing and records it
+    after_put_back = _read_json(env, marker).get("guard") == PUT_BACK
+    if not after_put_back and s.update_install != "off" and env.exists(guard_file(s, GUARD_JSON)):
+        guarded = guard_boot(s, env, marker)
+        if guarded is not None:
+            return guarded
     failing = env.verify()
     run = {
         "t": env.now(),
@@ -1260,10 +1321,487 @@ def after_reboot(s: Settings, env: Env) -> dict | None:
         "result": "held" if not failing else FAILED,
         "verify": "held" if not failing else "failed: " + ", ".join(failing),
     }
+    if after_put_back:
+        g = guard_summary(_read_json(env, guard_file(s, GUARD_USED)))
+        run.update(result=ROLLED_BACK, system={"outcome": ROLLED_BACK, "why": put_back_words(g)}, guard=g)
     env.store(lambda conn: remember(conn, run))
     env.spool(["update", "verified", "reboot", "ok" if not failing else "failed"])
     env.remove(marker)
     return run
+
+
+# ---- (updates) the update guard: a restart for an update that costs the uplink is undone once --------------
+# Design decision 120. With UPDATE_INSTALL on, a night's updates can bring a Wi-Fi firmware that will not
+# associate, or a kernel whose driver fails, and the gateway restarts with nobody awake; where Wi-Fi is the
+# only uplink, no remote hand can reach it then. So before such a night's updates the firmware's files are
+# saved and the kernels noted, and after the restart the router is asked: when it never answers, what came
+# before is put back once and the gateway restarts again. Only what goes back without the network: the
+# files of firmware packages and a kernel installed in the run; never a bootloader, a boot configuration
+# file or any other package, and nothing for a kernel that does not boot at all (no tvgw runs then).
+GUARD_DIR = "update-guard"  # under STATE_DIR, root's, 700: the set the night's run saves
+GUARD_JSON = "guard.json"  # the set, armed while this file is there
+GUARD_USED = "guard.used.json"  # a set that was put back: stands until `tvgw updates --take-again`
+GUARD_TAR = "firmware.tar"  # the firmware's files from before, uncompressed
+GUARD_DRILL = "drill"  # `tvgw updates --guard-drill`'s flag: nothing else takes the router as silent unasked
+# the packages whose files are saved: the radios' firmware. Not rpi-eeprom, whose update is flashed into the
+# board and cannot be put back by files, and not raspi-firmware, which the kernel's own hooks follow
+GUARD_FIRMWARE = ("firmware-", "bluez-firmware")
+GUARD_MAX = 256 * 2**20  # bytes: the saved firmware's files total less than this
+GUARD_STEP = 15  # seconds between two asks of the router after the restart
+GUARD_WAIT = 480  # seconds the router has to answer before what came before is put back
+GUARD_UNTAR_TIMEOUT = 300  # tar putting back at most GUARD_MAX of files
+GUARD_REMOVE_TIMEOUT = 600  # apt-get remove of the new kernel, offline: its hooks run once
+SYNC_TIMEOUT = 120
+PUT_BACK = "put back"  # the restart marker's `guard` after a put-back: the boot after it guards nothing
+NOT_TRIED = "not tried"
+_PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+")  # a Debian package's name
+_VERSIONED = re.compile(r"linux-(?:image|headers)-\d\S*")  # a kernel's own package or its headers'
+GUARD_OFF = (
+    "tvgw updates: the update guard works only while the gateway installs updates itself, and"
+    " UPDATE_INSTALL is off, so nothing was done."
+)
+TAKE_AGAIN = "sudo tvgw updates --take-again"
+
+
+def guard_dir(s: Settings) -> str:
+    return os.path.join(s.state_dir, GUARD_DIR)
+
+
+def guard_file(s: Settings, name: str) -> str:
+    return os.path.join(s.state_dir, GUARD_DIR, name)
+
+
+def not_quiet(flag: str) -> str:
+    """The refusal of an owner's command that restarts or installs while the TV is not quiet."""
+    return (
+        "tvgw updates: the TV is in use, or the night window is not open, so nothing was done. Run sudo tvgw"
+        f" updates {flag} in the window, or add --now to go on all the same."
+    )
+
+
+def _read_json(env: Env, path: str) -> dict:
+    """The JSON object in `path`, or {} when there is none or it is not one."""
+    try:
+        got = json.loads(env.read(path)) if env.exists(path) else None
+    except (OSError, ValueError):
+        got = None
+    return got if isinstance(got, dict) else {}
+
+
+def _names(values: object) -> list[str]:
+    """The package names of a list a set holds; anything else is left out, so no word of a broken file
+    reaches apt as one of its options."""
+    return (
+        [v for v in values if isinstance(v, str) and _PACKAGE.fullmatch(v)]
+        if isinstance(values, list)
+        else []
+    )
+
+
+def installed_packages(env: Env) -> set[str]:
+    _, listed = env.run(DPKG_INSTALLED, timeout=60)
+    return {
+        name
+        for state, _, name in (line.partition("\t") for line in listed.splitlines())
+        if state == "installed"
+    }
+
+
+def _drop_set(s: Settings, env: Env) -> None:
+    """The set, unarmed: its json, its tar and a drill's flag. A put-back's record stays."""
+    for name in (GUARD_JSON, GUARD_TAR, GUARD_DRILL):
+        env.remove(guard_file(s, name))
+
+
+def _lstat(env: Env, path: str) -> os.stat_result | None:
+    try:
+        return env.lstat(path)
+    except OSError:
+        return None
+
+
+def _save_firmware(s: Settings, env: Env, packages: list[str]) -> tuple[list[str], list[str]]:
+    """firmware.tar of each package's regular files and symlinks as they are now (`dpkg -L`, no directory):
+    a package is left out when its files would take the total to GUARD_MAX, or leave the set's file system
+    less than backup.HEADROOM free, the nightly copy's margin. (saved, left out); a package dpkg has no files
+    of, one the night installs new, is in neither, since there is nothing of it to put back."""
+    fs = env.statvfs(guard_dir(s))
+    room = fs.f_bavail * fs.f_frsize - backup.HEADROOM
+    members: list[str] = []
+    total, saved, left = 0, [], []
+    for package in packages:
+        rc, listed = env.run(["dpkg", "-L", package], timeout=60)
+        files = [
+            (path, st.st_size)
+            for path in (listed.splitlines() if rc == 0 else [])
+            if path.startswith("/")
+            and (st := _lstat(env, path)) is not None
+            and (stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode))
+        ]
+        if not files:
+            continue
+        size = sum(n for _, n in files)
+        if total + size >= GUARD_MAX or total + size > room:
+            left.append(package)
+            continue
+        members += [path for path, _ in files]
+        total += size
+        saved.append(package)
+    if members:
+        env.tar(guard_file(s, GUARD_TAR), members)
+    return saved, left
+
+
+def guard_save(s: Settings, env: Env, upgrading: list[str]) -> str | None:
+    """Before a night's system updates, from what apt's simulation would install or upgrade (`upgrading`):
+    with a firmware package (GUARD_FIRMWARE) or a kernel image among them, a new set: firmware.tar, then
+    guard.json, which arms it, with the time, the firmware saved and left out, the kernel image packages
+    installed now and the running kernel's release. With neither, no set, and an older one is removed,
+    unless a restart it guards is still needed (one a TV in use held back, or the one `--take-again` leaves
+    for the night). None, or what could not be saved: the night goes on either way."""
+    firmware = sorted({name for name in upgrading if name.startswith(GUARD_FIRMWARE)})
+    kernel = any(name.startswith("linux-image-") for name in upgrading)
+    try:
+        if not (firmware or kernel):
+            if reboot_needed(env) is None:
+                _drop_set(s, env)
+            return None
+        _drop_set(s, env)
+        env.mkdir(guard_dir(s))
+        saved, left = _save_firmware(s, env, firmware)
+        if not (saved or kernel):
+            return f"not saved: {_and(left)} did not fit" if left else None
+        _, release = env.run(["uname", "-r"], timeout=10)
+        kept = {
+            "t": env.now(),
+            "firmware": saved,
+            "left_out": left,
+            "kernels": [f"linux-image-{r}" for r in installed_kernels(env)],
+            "kernel_before": release.strip(),
+        }
+        env.write(guard_file(s, GUARD_JSON), json.dumps(kept))
+        return None
+    except Exception as e:  # anything at all: the guard never stops an install
+        with contextlib.suppress(Exception):
+            _drop_set(s, env)
+        return f"not saved: {type(e).__name__}: {e}"[:200]
+
+
+def guard_after(s: Settings, env: Env) -> str | None:
+    """After a step that installed something: the set gains `kernels_new`, the kernel image packages
+    installed now that were not when it was saved; with no firmware saved and no new kernel it is removed.
+    None, or why the set was dropped."""
+    path = guard_file(s, GUARD_JSON)
+    if not env.exists(path):
+        return None
+    try:
+        kept = json.loads(env.read(path))
+        new = sorted({f"linux-image-{r}" for r in installed_kernels(env)} - set(_names(kept["kernels"])))
+        if not (_names(kept.get("firmware")) or new):
+            _drop_set(s, env)
+            return None
+        env.write(path, json.dumps({**kept, "kernels_new": new}))
+        return None
+    except Exception as e:
+        with contextlib.suppress(Exception):
+            _drop_set(s, env)
+        return f"not saved: {type(e).__name__}: {e}"[:200]
+
+
+def guard_wait(env: Env, drill: bool) -> tuple[bool, str]:
+    """After the restart: whether the router answered within GUARD_WAIT, asked every GUARD_STEP seconds, and
+    the outcome of the one fresh join of the Wi-Fi made at half the wait, the smaller step: a router that
+    stopped renewing the lease is answered by a join, and a put-back must not answer what a join would
+    have. The asking goes on to GUARD_WAIT either way. A drill waits GUARD_STEP once and asks nothing."""
+    if drill:
+        env.sleep(GUARD_STEP)
+        return False, NOT_TRIED
+    joined, tried, waited = NOT_TRIED, False, 0
+    while not env.router():
+        if waited >= GUARD_WAIT:
+            return False, joined
+        if waited >= GUARD_WAIT // 2 and not tried:
+            tried, joined = True, env.rejoin()
+        env.sleep(GUARD_STEP)
+        waited += GUARD_STEP
+    return True, joined
+
+
+def guard_boot(s: Settings, env: Env, marker: str) -> dict | None:
+    """In after_reboot, with a set armed: None when the router answers (the set goes) or the set has nothing
+    to put back, and the boot goes on as before; else the put-back's run. Anything raised is a failed run
+    with no restart, the marker gone: the gateway stays up as it is."""
+    try:
+        kept = _read_json(env, guard_file(s, GUARD_JSON))
+        if not (_names(kept.get("firmware")) or _names(kept.get("kernels_new"))):
+            _drop_set(s, env)
+            return None
+        drill = env.exists(guard_file(s, GUARD_DRILL))  # the flag file, and nothing else, makes a drill
+        answered, joined = guard_wait(env, drill)
+        if answered:
+            _drop_set(s, env)
+            return None
+        return put_back(s, env, marker, kept, drill, joined)
+    except Exception as e:
+        return _no_restart(s, env, marker, f"the update guard stopped: {type(e).__name__}: {e}"[:200], {})
+
+
+def remove_kernels(env: Env, kernels_new: list[str], before: str) -> tuple[str | None, list[str]]:
+    """`apt-get remove` of the new kernel image packages and the headers of their releases that are
+    installed, offline, once the kernel that ran before is still installed with its image in /boot. What
+    apt removed, the packages that depend on them included, is read from dpkg before and after. (why it
+    failed or None, what was removed)"""
+    listed = installed_packages(env)
+    if not before or f"linux-image-{before}" not in listed or not has_image(env, before):
+        return f"the kernel from before, {before or 'unknown'}, is not installed with its image in /boot", []
+    releases = [m.group(1) for name in kernels_new if (m := _KERNEL.fullmatch(name))]
+    headers = [name for r in releases if (name := f"linux-headers-{r}") in listed]
+    argv = ["apt-get", "-y", "-q", "remove", *kernels_new, *headers]
+    rc, _ = env.run(argv, timeout=GUARD_REMOVE_TIMEOUT, env=NONINTERACTIVE)
+    removed = sorted(listed - installed_packages(env))
+    return (None if rc == 0 else f"apt-get remove stopped with status {rc}"), removed
+
+
+def put_back(s: Settings, env: Env, marker: str, kept: dict, drill: bool, joined: str) -> dict:
+    """The router never answered: disarm first, so whatever happens next no boot does this twice, then the
+    firmware's files back, then the new kernel removed; a restart only when dpkg's audit is clean and the
+    next boot has its kernel (boot_problem), with the marker saying `put back`. Else no restart: the gateway
+    stays up as it is, the marker goes, and the run is failed with the reason."""
+    used = guard_file(s, GUARD_USED)
+    env.rename(guard_file(s, GUARD_JSON), used)
+    env.remove(guard_file(s, GUARD_DRILL))
+    record = {**kept, "rejoin": joined, "put_back_t": env.now(), "drill": drill, "removed": []}
+    env.write(used, json.dumps(record))
+    firmware = _names(kept.get("firmware"))
+    kernels_new = [name for name in _names(kept.get("kernels_new")) if _KERNEL.fullmatch(name)]
+    why, put = None, []
+    if firmware:
+        argv = ["tar", "--keep-directory-symlink", "-xpf", guard_file(s, GUARD_TAR), "-C", "/"]
+        rc, _ = env.run(argv, timeout=GUARD_UNTAR_TIMEOUT)
+        why, put = (None, firmware) if rc == 0 else (f"tar stopped with status {rc}", [])
+    if why is None and kernels_new:
+        why, record["removed"] = remove_kernels(env, kernels_new, str(kept.get("kernel_before") or ""))
+        env.write(used, json.dumps(record))
+    if why is None and not audit_clean(env):
+        why = "dpkg says packages are left half-installed"
+    if why is None:
+        why = boot_problem(env)
+    summary = {"put_back": put, "removed": record["removed"], "drill": drill}
+    if why is None:
+        env.write(marker, json.dumps({"t": env.now(), "guard": PUT_BACK}))
+        env.spool(["update", "rolled_back", "system", str(len(put) + len(record["removed"]))])
+        env.run(["sync"], timeout=SYNC_TIMEOUT)
+        env.say("tvgw updates: the router did not answer, so what came before is put back; restarting")
+        rc = env.reboot()
+        if rc == 0:
+            return {"t": env.now(), "trigger": "reboot", "mode": s.update_install, "result": ROLLED_BACK,
+                    "guard": summary}  # fmt: skip
+        why = f"systemctl reboot stopped with status {rc}"
+    return _no_restart(s, env, marker, why, summary)
+
+
+def _no_restart(s: Settings, env: Env, marker: str, why: str, summary: dict) -> dict:
+    env.remove(marker)
+    run = {"t": env.now(), "trigger": "reboot", "mode": s.update_install, "result": FAILED, "why": why}
+    run["guard"] = summary
+    env.store(lambda conn: remember(conn, run))
+    return run
+
+
+def guard_summary(used: dict) -> dict:
+    """What the record of a run says of a put-back, from guard.used.json."""
+    return {"put_back": _names(used.get("firmware")), "removed": _names(used.get("removed")),
+            "drill": used.get("drill") is True}  # fmt: skip
+
+
+def put_back_words(g: dict) -> str:
+    """The put-back in the owner's words, each half only when it happened."""
+    lead = (
+        "in a drill of the update guard the router was taken as unreachable after the restart"
+        if g.get("drill")
+        else f"after the restart for the night's updates the router could not be reached for"
+        f" {GUARD_WAIT // 60} minutes"
+    )
+    halves = [
+        *(["the firmware from before was put back"] if g.get("put_back") else []),
+        *(
+            ["the new kernel removed" if g.get("put_back") else "the new kernel was removed"]
+            if g.get("removed")
+            else []
+        ),
+    ]
+    return f"{lead}, so {' and '.join(halves)}"
+
+
+def _guard_sentence(run: dict) -> str:
+    g = run["guard"]
+    if run.get("result") == FAILED:
+        lead = "a drill of the update guard" if g.get("drill") else "the night's updates"
+        return (
+            f"after the restart for {lead} the update guard could not put back what came before"
+            f" ({run.get('why')}), so the gateway did not restart"
+        )
+    removed = _names(g.get("removed"))
+    out = put_back_words(g) + (f" ({', '.join(removed)})" if removed else "")
+    v = run.get("verify")
+    if v == "held":
+        out += "; the gateway's checks held afterwards"
+    elif v:
+        out += f"; afterwards the gateway's checks found trouble ({v[8:]})"
+    return out
+
+
+def take_again(s: Settings, env: Env, now: bool = False) -> int:
+    """`sudo tvgw updates --take-again`, never automatic: the firmware a put-back put back is reinstalled and
+    the packages it removed are installed again, as a guarded run of its own (guard_save first, guard_after
+    after, so the restart that finishes them is guarded again), and guard.used.json goes once apt succeeded.
+    An archive keeps only its newest kernel, so a removed kernel image or headers of one release is left
+    out whenever another removed package remains, the one that pulls the current kernel in; with none
+    other, all are installed. It never restarts the gateway: the night does, as usual. While the TV is not
+    quiet it refuses, unless `now`. Exits 0 when done or when nothing was put back, else 1."""
+    from tvgw.setup import InstallBusy  # here, as in install()
+
+    if s.update_install == "off":
+        env.say(GUARD_OFF)
+        return 1
+    path = guard_file(s, GUARD_USED)
+    if not env.exists(path):
+        env.say("tvgw updates: nothing was put back, so there is nothing to take again.")
+        return 0
+    if not now and not env.quiet():
+        env.say(not_quiet("--take-again"))
+        return 1
+    used = _read_json(env, path)
+    firmware = [name for name in _names(used.get("firmware")) if name.startswith(GUARD_FIRMWARE)]
+    removed = _names(used.get("removed"))
+    removed = [name for name in removed if not _VERSIONED.fullmatch(name)] or removed
+    install = ["apt-get", "install", "-y", "-q", "-o", f"Dpkg::Options::={CONFOLD}"]
+    rc = 0
+    try:
+        with env.lock():
+            if (why := guard_save(s, env, [*firmware, *removed])) is not None:
+                env.say(f"tvgw updates: the update guard's set was {why}")
+            for how, names in ((["--reinstall"], firmware), ([], removed)):
+                if names and rc == 0:
+                    rc, _ = env.run([*install, *how, *names], timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
+            if (why := guard_after(s, env)) is not None:
+                env.say(f"tvgw updates: the update guard's set was {why}")
+    except InstallBusy:
+        env.say(f"tvgw updates: {BUSY}, so nothing was installed.")
+        return 1
+    if rc != 0:
+        env.say(
+            f"tvgw updates: apt stopped with status {rc}; what was put back stays, and {TAKE_AGAIN}"
+            " tries again."
+        )
+        return 1
+    env.remove(path)
+    env.say(
+        f"tvgw updates: installed again: {_and([*firmware, *removed])}. A restart is needed to finish them;"
+        " the gateway makes it in its next quiet night window, as usual."
+    )
+    return 0
+
+
+def guard_drill(s: Settings, env: Env, with_kernel: bool = False, now: bool = False) -> int:
+    """`sudo tvgw updates --guard-drill [--with-kernel]`: the way back tried for real. A set from what is
+    installed now (the firmware packages' current files; with `with_kernel`, the running kernel as the one
+    to remove, only when it is the newest installed of its flavour and an older one of that flavour has its
+    image in /boot, which is the one the board starts next), the drill's flag, the
+    restart's marker, what the next two boots will do, and a restart. While the TV is not quiet it refuses,
+    unless `now`, which first says the TV will be offline. Exits 0 once the restart is under way, else 1."""
+    from tvgw.setup import InstallBusy
+
+    if s.update_install == "off":
+        env.say(GUARD_OFF)
+        return 1
+    if now:
+        env.say("tvgw updates: going on now: the TV will be offline while the gateway restarts twice.")
+    elif not env.quiet():
+        env.say(not_quiet("--guard-drill"))
+        return 1
+    try:
+        with env.lock():
+            return _drill(s, env, with_kernel)
+    except InstallBusy:
+        env.say(f"tvgw updates: {BUSY}, so there was no drill.")
+        return 1
+
+
+def _drill(s: Settings, env: Env, with_kernel: bool) -> int:
+    marker = os.path.join(s.state_dir, REBOOT_MARKER)
+    try:
+        releases = sorted(installed_kernels(env), key=release_order)
+        running = env.run(["uname", "-r"], timeout=10)[1].strip()
+        kernels_new, before = [], running
+        if with_kernel:  # a board starts one flavour: the way back stays in the running kernel's
+            mine = [r for r in releases if flavour(r) == flavour(running)]
+            if mine[-1:] != [running]:
+                env.say(
+                    "tvgw updates: --with-kernel needs the running kernel to be the newest installed of its"
+                    " kind, and a newer one waits for a restart, so there was no drill."
+                )
+                return 1
+            older = [r for r in mine[:-1] if has_image(env, r)]
+            if not older:
+                env.say(
+                    "tvgw updates: --with-kernel needs an older kernel installed with its image in /boot to"
+                    " go back to, and there is none, so there was no drill."
+                )
+                return 1
+            kernels_new, before = [f"linux-image-{running}"], older[-1]
+        _drop_set(s, env)
+        env.mkdir(guard_dir(s))
+        firmware = sorted(name for name in installed_packages(env) if name.startswith(GUARD_FIRMWARE))
+        saved, left = _save_firmware(s, env, firmware)
+        if not (saved or kernels_new):
+            _drop_set(s, env)
+            env.say(
+                "tvgw updates: no firmware's files could be saved and no kernel is to be removed, so there"
+                " was no drill."
+            )
+            return 1
+        kernels = [f"linux-image-{r}" for r in releases]
+        kept = {"t": env.now(), "firmware": saved, "left_out": left, "kernels": kernels,
+                "kernel_before": before, "kernels_new": kernels_new}  # fmt: skip
+        env.write(guard_file(s, GUARD_JSON), json.dumps(kept))
+        env.write(guard_file(s, GUARD_DRILL), "")
+        why = "dpkg says packages are left half-installed" if not audit_clean(env) else boot_problem(env)
+        if why is not None:
+            _drop_set(s, env)
+            env.say(f"tvgw updates: there was no drill, since the gateway does not restart now: {why}.")
+            return 1
+        env.write(marker, json.dumps({"t": env.now(), "drill": True}))
+        done = [
+            *([f"puts back the files of {_and(saved)}"] if saved else []),
+            *(
+                [f"removes {_and(kernels_new)}, so the kernel it starts next is {before}"]
+                if kernels_new
+                else []
+            ),
+        ]
+        env.say("tvgw updates: a drill of the update guard. The gateway restarts now.")
+        env.say(
+            f"After this restart it waits {GUARD_STEP} seconds, takes the router as unreachable without"
+            f" asking it, {_and(done)}, and restarts again."
+            + (f" Left out, for want of room: {_and(left)}." if left else "")
+        )
+        env.say(
+            "After the second restart it runs its checks and records the drill. Then sudo tvgw updates says"
+            f" what was put back, and {TAKE_AGAIN} installs it again."
+        )
+        env.run(["sync"], timeout=SYNC_TIMEOUT)
+        rc = env.reboot()
+        if rc == 0:
+            return 0
+        why = f"systemctl reboot stopped with status {rc}"
+    except Exception as e:
+        why = f"{type(e).__name__}: {e}"[:200]
+    with contextlib.suppress(Exception):
+        env.remove(marker)
+        _drop_set(s, env)
+    env.say(f"tvgw updates: the drill stopped and nothing restarts: {why}.")
+    return 1
 
 
 def settled_failures(
@@ -1383,7 +1921,44 @@ def live_env(s: Settings, prof, conf: str) -> Env:
         installed=installed_kind,
         dpkg_lock_free=lambda: lock_free(DPKG_LOCK),
         statvfs=os.statvfs,
+        router=lambda: verify.router_answers(s),
+        rejoin=lambda: verify.fresh_join(s),
+        lstat=os.lstat,
+        tar=_make_tar,
+        rename=_rename_durably,
+        mkdir=_private_dir,
     )
+
+
+def _make_tar(path: str, members: list[str]) -> None:
+    """(decision 120) An uncompressed tar of the files as they are, a symlink as a link, each by its path
+    from /, so `tar -xpf <path> -C /` puts them back; written beside and renamed, so a failure leaves none."""
+    part = path + ".part"
+    try:
+        with tarfile.open(part, "w") as out:
+            for member in members:
+                out.add(member, arcname=member.lstrip("/"), recursive=False)
+        os.replace(part, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(part)
+        raise
+
+
+def _rename_durably(src: str, dst: str) -> None:
+    """(decision 120) A rename the disk holds before anything that follows: the guard is disarmed even if
+    the power goes while what came before is put back."""
+    os.replace(src, dst)
+    fd = os.open(os.path.dirname(dst), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _private_dir(path: str) -> None:
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    os.chmod(path, 0o700)
 
 
 # ---- what the owner reads: tvgw updates, the brief, verify ----------------------------------------------
@@ -1432,9 +2007,11 @@ def report(
     installed: str,
     adguard: Version | None,
     reboot: int | None,
+    put_back: dict | None = None,
 ) -> Report:
-    """The three lines of `tvgw updates`, then the last night's run and a restart that waits. Each line
-    that needs the owner names the command."""
+    """The three lines of `tvgw updates`, then the last night's run, a restart that waits and (decision 120)
+    a put-back of the update guard while its record (`put_back`, guard.used.json) stands. Each line that
+    needs the owner names the command."""
     auto = s.update_install
     lines = [
         _tvgw_line(s, check, kind, installed, auto),
@@ -1450,6 +2027,8 @@ def report(
             else "Run: sudo systemctl reboot"
         )
         lines.append(f"Restart: an update needs the gateway restarted to finish. {then}")
+    if put_back is not None:
+        lines.append(put_back_line(put_back))
     data = {
         "tvgw": {"installed": installed, "kind": kind, "latest": (check or {}).get("latest"), "check": check},
         "adguard": {"running": dotted(adguard) if adguard else None, "tested": _pin()},
@@ -1458,8 +2037,27 @@ def report(
         "check": s.update_check,
         "runs": runs[-5:],
         "reboot_needed": reboot is not None,
+        "put_back": put_back,
     }
     return Report(lines, data)
+
+
+def put_back_line(used: dict) -> str:
+    """(decision 120) `tvgw updates`'s line while a put-back's record stands: what was put back and removed,
+    when, and the command that takes the updates again."""
+    t = used.get("put_back_t")
+    at = f"on {when(t)}, " if isinstance(t, (int, float)) else ""
+    did = [
+        *([f"put back the firmware of {_and(fw)}"] if (fw := _names(used.get("firmware"))) else []),
+        *([f"removed {_and(rm)}"] if (rm := _names(used.get("removed"))) else []),
+    ]
+    done = _and(did) if did else "changed nothing"
+    who = (
+        "a drill of the update guard"
+        if used.get("drill") is True
+        else "the gateway could not reach your router after the night's updates, so it"
+    )
+    return f"Put back: {at}{who} {done}. To take these updates again: {TAKE_AGAIN}"
 
 
 def _tvgw_line(s: Settings, check: dict | None, kind: str | None, installed: str, auto: str) -> str:
@@ -1528,6 +2126,8 @@ def run_sentence(run: dict, head: str | None = None) -> str:
     t = run.get("t")
     if head is None:
         head = f"{when(t)}: " if isinstance(t, (int, float)) else ""
+    if run.get("trigger") == "reboot" and isinstance(run.get("guard"), dict):  # (decision 120)
+        return _sentence(head, _guard_sentence(run))
     if run.get("trigger") == "reboot":
         v = run.get("verify", "")
         held = "the gateway's checks held" if v == "held" else f"the gateway's checks found trouble ({v[8:]})"
@@ -1600,6 +2200,45 @@ def brief_section(conn: sqlite3.Connection, a: float, b: float) -> dict:
             (r for r in reversed(every) if isinstance(r.get("t"), (int, float)) and r["t"] < a), None
         ),
     }
+
+
+# (decision 120) the notes `tvgw status` says of the updates, as verify's recorded run writes them
+NOTE_PUT_BACK, NOTE_DRILL = "update_put_back", "update_drill"
+NOTE_HELD, NOTE_WAITING = "restart_held", "updates_waiting"
+
+
+def notes(
+    s: Settings, runs: list[dict], reading: dict | None, reboot_t: float | None, used: str, now: float
+) -> dict[str, float]:
+    """The updates' notes, each with the time it holds since: a put-back, or a drill's, while its record
+    stands (`used`, guard.used.json's text, '' without one); with installs on, a restart still needed (the
+    flag's time `reboot_t`) that the last run to weigh one held back or could not start, since the first of
+    those runs in a row; and security updates waiting longer than SECURITY_WARN, since the oldest was first
+    seen. Read from the store and the files alone: no command."""
+    out: dict[str, float] = {}
+    if used.strip():
+        try:
+            got = json.loads(used)
+        except ValueError:
+            got = None
+        got = got if isinstance(got, dict) else {}
+        t = got.get("put_back_t")
+        out[NOTE_DRILL if got.get("drill") is True else NOTE_PUT_BACK] = (
+            t if isinstance(t, (int, float)) else now
+        )
+    if s.update_install != "off" and reboot_t is not None:
+        weighed = [
+            r
+            for r in runs
+            if r.get("reboot") in ("done", "held", "failed") and isinstance(r.get("t"), (int, float))
+        ]
+        held = list(itertools.takewhile(lambda r: r["reboot"] != "done", reversed(weighed)))
+        if held:
+            out[NOTE_HELD] = held[-1]["t"]
+    since = (reading or {}).get("since")
+    if (reading or {}).get("security") and isinstance(since, (int, float)) and now - since > SECURITY_WARN:
+        out[NOTE_WAITING] = since
+    return out
 
 
 def weekly(first_t: float | None, a: float, b: float) -> bool:

@@ -3125,6 +3125,23 @@ def _add_updates_parser(sub) -> None:
         action="store_true",
         help="install.sh's step: apt's configuration and the timer's window",
     )
+    # (decision 120) the update guard's two commands for the owner; --now lets either go on with the TV in use
+    guard = u.add_mutually_exclusive_group()
+    guard.add_argument(
+        "--take-again",
+        action="store_true",
+        help="install again what the update guard put back or removed; a night's restart finishes it (root)",
+    )
+    guard.add_argument(
+        "--guard-drill",
+        action="store_true",
+        help="try the update guard's way back for real: two restarts, the router taken as silent (root)",
+    )
+    u.add_argument(
+        "--with-kernel",
+        action="store_true",
+        help="with --guard-drill: also remove the running kernel, the newest of its kind, for an older one",
+    )
     u.set_defaults(fn=cmd_updates)
 
 
@@ -3132,10 +3149,19 @@ def cmd_updates(a, s, prof) -> int:
     """(updates) `tvgw updates` and its modes: the report needs no root; every mode that writes does."""
     from tvgw import updates
 
-    writes = a.now or a.check_now or a.scheduled or a.after_reboot or a.configure
+    guard = a.take_again or a.guard_drill  # (decision 120)
+    if a.with_kernel and not a.guard_drill:
+        return _usage("--with-kernel goes with --guard-drill", "updates")
+    if guard and (a.check_now or a.scheduled or a.after_reboot or a.configure):
+        return _usage("--take-again and --guard-drill take --now and nothing else", "updates")
+    writes = a.now or a.check_now or a.scheduled or a.after_reboot or a.configure or guard
     if writes and os.geteuid() != 0:
         print("tvgw updates: this writes the gateway's record; run it with sudo")
         return 2
+    if a.take_again:
+        return updates.take_again(s, updates.live_env(s, prof, a.conf), now=a.now)
+    if a.guard_drill:
+        return updates.guard_drill(s, updates.live_env(s, prof, a.conf), with_kernel=a.with_kernel, now=a.now)
     if a.configure:
         for line in updates.configure(s, updates._write, updates._remove):
             print(f"tvgw updates: {line}")
@@ -3206,9 +3232,14 @@ def _updates_report(a, s) -> int:
                 reboot = len(set(fh.read().split()))
         except OSError:
             reboot = 0
+    put_back = None  # (decision 120) a put-back's record, in a directory only root may read
+    with contextlib.suppress(OSError, ValueError):
+        with open(updates.guard_file(s, updates.GUARD_USED), encoding="utf-8") as fh:
+            got = json.load(fh)
+        put_back = got if isinstance(got, dict) else None
     rep = updates.report(
         s, now, check, system, runs, kind, updates.upstream(deb) if deb else __version__,
-        adguardcfg.binary_version(exe), reboot,
+        adguardcfg.binary_version(exe), reboot, put_back,
     )  # fmt: skip
     if a.json:
         print(json.dumps(rep.data, indent=1))

@@ -325,6 +325,8 @@ class Result:
     system: dict | None = None
     # (decision 114) the home router as this run found it, for what a recorded run keeps (keep_after)
     router: Router | None = None
+    # (decision 120) the updates' notes for `tvgw status`, by key, with their times (updates.notes)
+    update_notes: dict[str, float] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -798,6 +800,7 @@ def _check(
     # 7h1b. (updates) what waits to be installed and how the gateway installs it (design decision 77): apt's
     #       own reading, taken again once a day or after its lists or dpkg's status changed. A WARN at most
     up, r.system = updates_check(s, run, mtime, recorded, r.t, read)
+    r.update_notes = update_notes(s, recorded, r.system, mtime, read, r.t)  # (decision 120)
     r.checks.append(up)
     # 7h2. (reliability) the gateway's own hardware over the last 24 hours of its samples (design decision 73)
     view = health_view or (lambda: store_health(s.db_path, r.t))
@@ -2703,6 +2706,30 @@ def updates_level(
     return OK, "; ".join(said)
 
 
+def update_notes(
+    s: Settings,
+    meta: dict[str, str] | None,
+    reading: dict | None,
+    mtime: Callable[[str], float | None],
+    read: Callable[[str], str],
+    now: float,
+) -> dict[str, float]:
+    """(decision 120) The updates' notes for `tvgw status` (updates.notes), from what the store records (the
+    runs, and the system's reading where this run took none), the restart flag and the update guard's
+    record of a put-back. It runs no command."""
+    runs = _meta_json(meta, upd.META_RUNS)
+    stored = _meta_json(meta, upd.META_SYSTEM)
+    reading = reading if reading is not None else stored if isinstance(stored, dict) else None
+    return upd.notes(
+        s,
+        [r for r in runs if isinstance(r, dict)] if isinstance(runs, list) else [],
+        reading,
+        mtime(upd.REBOOT_FLAG),
+        read(upd.guard_file(s, upd.GUARD_USED)),
+        now,
+    )
+
+
 def record(conn: sqlite3.Connection, r: Result) -> None:
     # the reload pair first, so it sits between the last snapshot and this one in the order taken;
     # once only, and only when newer than every snapshot stored (an apply that ran while the last run
@@ -2867,7 +2894,7 @@ def keep_after(s: Settings, r: Result) -> None:
             notes["uplink_router"] = router.kept
         if bare is not None and router.no_address:
             notes["uplink_no_address"] = bare
-    write_notes(notes, beside(NOTES))
+    write_notes({**notes, **r.update_notes}, beside(NOTES))  # (decision 120) the updates' notes beside them
     if notes:  # after the notes, which a try that takes its minute must not hold back from `tvgw status`
         rejoin(s, r.t)
 
@@ -3006,11 +3033,35 @@ def rejoin(
     dispatcher's `up` re-applies the firewall as it always does. Its time is kept before it starts, so one
     that hangs (killed at REJOIN_WAIT) counts too. Returns ok or failed, written as one change-ledger line,
     or None when nothing ran and nothing was written."""
-    dev = s.wan_if
-    if s.uplink_rejoin != "on" or not exists(f"/sys/class/net/{dev}/wireless"):
+    if s.uplink_rejoin != "on":
         return None
     last = _number(read(beside(REJOIN_LAST)).strip())
-    if read(f"/sys/class/net/{dev}/carrier").strip() != "1" or (last is not None and t - last < REJOIN_EVERY):
+    if last is not None and t - last < REJOIN_EVERY:
+        return None
+    uuid = wifi_connection(s.wan_if, run, read, exists, which)
+    if uuid is None:
+        return None
+    try:
+        guard.write_atomic(beside(REJOIN_LAST), f"{t:.0f}\n", 0o644)
+    except OSError as e:  # the try is not made: without its time kept it could be made every 10 minutes
+        print(f"tvgw verify: could not keep the time of a try to rejoin the Wi-Fi: {e}", file=sys.stderr)
+        return None
+    outcome = connection_up(s.wan_if, uuid, run)
+    _note(s, ["uplink", "rejoin", outcome], t, "the try to rejoin the Wi-Fi")
+    return outcome
+
+
+def wifi_connection(
+    dev: str,
+    run: Callable[[list[str], float], tuple[int | None, str]] = run_for,
+    read: Callable[[str], str] = read_file,
+    exists: Callable[[str], bool] = os.path.exists,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    """The UUID of the connection a fresh join of `dev` brings up, or None unless all hold: `dev` is Wi-Fi
+    and has carrier, and NetworkManager manages it and names its connection (rejoin's inner part, which
+    the update guard's one join shares: design decision 120)."""
+    if not exists(f"/sys/class/net/{dev}/wireless") or read(f"/sys/class/net/{dev}/carrier").strip() != "1":
         return None
     if which("nmcli") is None:
         return None
@@ -3018,15 +3069,36 @@ def rejoin(
     uuid = run(["nmcli", "-g", "GENERAL.CON-UUID", "device", "show", dev], ledger.CMD_TIMEOUT)[1].strip()
     if not state or "unmanaged" in state or not uuid:
         return None
-    try:
-        guard.write_atomic(beside(REJOIN_LAST), f"{t:.0f}\n", 0o644)
-    except OSError as e:  # the try is not made: without its time kept it could be made every 10 minutes
-        print(f"tvgw verify: could not keep the time of a try to rejoin the Wi-Fi: {e}", file=sys.stderr)
-        return None
+    return uuid
+
+
+def connection_up(
+    dev: str, uuid: str, run: Callable[[list[str], float], tuple[int | None, str]] = run_for
+) -> str:
+    """`nmcli connection up` of that connection on `dev`, killed at REJOIN_WAIT: ok or failed."""
     rc, _ = run(["nmcli", "-w", "45", "connection", "up", "uuid", uuid, "ifname", dev], REJOIN_WAIT)
-    outcome = "ok" if rc == 0 else "failed"
-    _note(s, ["uplink", "rejoin", outcome], t, "the try to rejoin the Wi-Fi")
-    return outcome
+    return "ok" if rc == 0 else "failed"
+
+
+def fresh_join(
+    s: Settings,
+    run: Callable[[list[str], float], tuple[int | None, str]] = run_for,
+    read: Callable[[str], str] = read_file,
+    exists: Callable[[str], bool] = os.path.exists,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str:
+    """(decision 120) The update guard's one fresh join of the Wi-Fi after a restart for an update: rejoin's
+    command and time limit on the same conditions, without its once-an-hour file, whatever UPLINK_REJOIN
+    says, and with no ledger line (the guard keeps the outcome in its set). ok, failed or not tried."""
+    uuid = wifi_connection(s.wan_if, run, read, exists, which)
+    return "not tried" if uuid is None else connection_up(s.wan_if, uuid, run)
+
+
+def router_answers(s: Settings, run: Runner = run_cmd, read: Callable[[str], str] = read_file) -> bool:
+    """(decision 120) Whether the home router answers the gateway now, by uplink_router's own test: WAN_IF
+    has carrier and a default route, and the router answers a ping or its neighbour entry is up. Anything
+    else (no carrier, no route, no answer) is no answer."""
+    return router_look(s, run, read, time.time()).state in (ANSWERS, THERE)
 
 
 def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Result) -> None:

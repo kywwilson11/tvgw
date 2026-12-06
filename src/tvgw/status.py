@@ -10,7 +10,9 @@ since when and when its two weeks end or what they counted, under up to two head
 for, then what has one: design decision 112), and none when nothing counts or the file is not there.
 (decision 114) A note the last recorded run left in `notes.txt` beside the status takes the third line's
 place: a router that has stopped answering the gateway, or has given it no address, is said in plain words,
-with what to do.
+with what to do. (decision 120) The notes of the updates follow it, or take its place when it says
+nothing needs your attention: a put-back of the update guard, a restart held back, security updates that
+have waited too long.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -26,7 +28,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple
 
-from tvgw import counting, uplink, verify
+from tvgw import counting, updates, uplink, verify
 
 STALE = 30 * 60  # tvgw-verify.timer runs every 10 minutes: three missed runs are a stopped check
 ACT_CHECKS = frozenset({"tv_paths"})  # failed checks whose fix is on the TV, not on the gateway
@@ -173,6 +175,39 @@ def router_lines(since: float, now: float, failed: bool, why: str = "silent") ->
     return [*said, *([] if failed else [OWN_CHECKS_PASS]), uplink.RESTART_ROUTER]
 
 
+# (decision 120) the updates' notes, in the order they are said; a put-back's (or a drill's) needs a look, as
+# a held finding does, without the doctor's line, and the other two leave the exit status as it is
+TAKE_AGAIN = f"Kernel updates are stopped until you run: {updates.TAKE_AGAIN}"
+UPDATE_NOTES = {
+    updates.NOTE_PUT_BACK: (
+        "After an update on {} the gateway could not reach your router. It put back the firmware and kernel"
+        " from before and restarted, and works as it did before the update.",
+        TAKE_AGAIN,
+    ),
+    updates.NOTE_DRILL: (
+        "After a drill of the update guard on {} the gateway put back the firmware and kernel from before and"
+        " restarted, and works as it did before the drill.",
+        TAKE_AGAIN,
+    ),
+    updates.NOTE_HELD: (
+        "A restart to finish an update has been held back since {}. sudo tvgw updates says why.",
+    ),
+    updates.NOTE_WAITING: ("Security updates have waited since {}. sudo tvgw updates lists them.",),
+}
+NEEDS_A_LOOK = frozenset({updates.NOTE_PUT_BACK, updates.NOTE_DRILL})
+
+
+def update_lines(notes: dict[str, float]) -> tuple[list[str], int]:
+    """(decision 120) The lines of the updates' notes that hold, and the exit status they call for."""
+    said = [
+        line.format(updates.day(notes[key]))
+        for key, lines in UPDATE_NOTES.items()
+        if key in notes
+        for line in lines
+    ]
+    return said, DOCTOR_EXIT if NEEDS_A_LOOK & notes.keys() else FINE_EXIT
+
+
 def main(path: str | None = None, now: float | None = None, out: Callable[[str], None] = print) -> int:
     path = path or verify.STATUS
     now = time.time() if now is None else now
@@ -185,6 +220,9 @@ def main(path: str | None = None, now: float | None = None, out: Callable[[str],
     if held is not None and got is not None:
         said = router_lines(held[0], now, got.word == "fail", held[1])
         shown, code = [*shown[:2], *said], max(code, DOCTOR_EXIT)
+    said, needs = update_lines(notes) if got is not None else ([], FINE_EXIT)
+    if said:  # (decision 120) after the third line, or in its place when that says nothing needs doing
+        shown, code = [*(shown[:2] if shown[2:] == [FINE] else shown), *said], max(code, needs)
     # (counting) what counts and refuses nothing, from the file verify --record leaves beside the status
     beside = counting.file_beside(path)
     shown += counting.status_lines(read_status(beside), now, _file_age(beside, now))
