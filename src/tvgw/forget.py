@@ -203,6 +203,11 @@ ATTEMPTS = "tvlive-attempts"
 STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("tvgw.db", FORGET, "the store: its rows go table by table, the file stays"),
     ("tvgw.db-journal", KEEP, "SQLite's rollback journal; removing a live one corrupts the store"),
+    (
+        "tvgw.db.from-*",
+        FORGET,
+        "(updates) a whole store a newer tvgw had changed, set aside when it was put back, with its journal",
+    ),
     ("backup", FORGET, "whole copies of the store; one fresh copy is made afterwards"),
     ("pcap", FORGET, "the captures; the file the capture is writing stays"),
     ("reports", FORGET, "every brief, report, proposal and pack; the directories stay"),

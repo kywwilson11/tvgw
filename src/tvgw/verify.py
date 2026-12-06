@@ -793,7 +793,7 @@ def _check(
     r.checks += depth_checks(s, run, read, everything, statvfs, recorded, r.t, mtime(CONF), samples)
     # 7h1b. (updates) what waits to be installed and how the gateway installs it (design decision 77): apt's
     #       own reading, taken again once a day or after its lists or dpkg's status changed. A WARN at most
-    up, r.system = updates_check(s, run, mtime, recorded, r.t)
+    up, r.system = updates_check(s, run, mtime, recorded, r.t, read)
     r.checks.append(up)
     # 7h2. (reliability) the gateway's own hardware over the last 24 hours of its samples (design decision 73)
     view = health_view or (lambda: store_health(s.db_path, r.t))
@@ -2503,9 +2503,17 @@ def _meta_json(meta: dict[str, str] | None, key: str):
 
 
 def updates_check(
-    s: Settings, run: Runner, mtime: Callable[[str], float | None], meta: dict[str, str] | None, now: float
+    s: Settings,
+    run: Runner,
+    mtime: Callable[[str], float | None],
+    meta: dict[str, str] | None,
+    now: float,
+    read: Callable[[str], str] = read_file,
 ) -> tuple[Check, dict | None]:
-    """(updates) The check and the new system reading for the store (None when the stored one stands)."""
+    """(updates) The check and the new system reading for the store (None when the stored one stands).
+    With installs on, (decision 109) needrestart's file for tvgw is read where needrestart is installed."""
+    on = s.update_install != "off"
+    needrestart = read(upd.NEEDRESTART_CONF) if on and mtime(upd.NEEDRESTART_DIR) is not None else None
     stored = _meta_json(meta, upd.META_SYSTEM)
     reading, new = upd.system_state(
         stored if isinstance(stored, dict) else None, run, now, mtime, lambda pattern: list_files(pattern)
@@ -2516,10 +2524,11 @@ def updates_check(
         reading,
         _meta_json(meta, upd.META_CHECK),
         [r for r in runs if isinstance(r, dict)] if isinstance(runs, list) else [],
-        run(["apt-config", "dump"]) if s.update_install != "off" else "",
+        run(["apt-config", "dump"]) if on else "",
         mtime(upd.UNATTENDED) is not None,
         mtime(upd.REBOOT_FLAG),
         now,
+        needrestart,
     )
     return Check("updates", *held("updates", *found)), reading if new else None
 
@@ -2533,22 +2542,28 @@ def updates_level(
     unattended: bool,
     reboot_t: float | None,
     now: float,
+    needrestart: str | None = None,
 ) -> tuple[str, str]:
     """(updates) WARN, never more (decision 58): security updates waiting over 14 days, package lists over
     30 days old, the weekly check failing 4 times in a row, and with UPDATE_INSTALL on: no
     unattended-upgrades, apt's configuration not tvgw's, a recent automatic run rolled back or failed, the
-    check after the gateway's own restart failed, or a restart still needed after 7 days. The detail holds
-    counts, ages and check names."""
+    check after the gateway's own restart failed, or a restart still needed after 7 days; (decision 109) or,
+    at once, a restart still needed that the last run to weigh one held back or could not start, and
+    needrestart's file for tvgw (`needrestart`, its text, None without needrestart) missing or not tvgw's.
+    The detail holds counts, ages, check names and the run's own reason."""
     found: list[str] = []
     said: list[str] = []
     if reading is None:
         found.append("apt did not say whether system updates are waiting")
     else:
         sec, since, lists_t = reading.get("security") or 0, reading.get("since"), reading.get("lists_t")
-        if sec and isinstance(since, (int, float)) and now - since > upd.SECURITY_WARN:
-            found.append(f"{sec} security update{'s' if sec != 1 else ''} waiting for {_ago(now - since)}")
+        # (updates) since when the oldest still waiting has waited (design decision 109)
+        waiting = f"{sec} security update{'s' if sec != 1 else ''} waiting"
+        dated = isinstance(since, (int, float))
+        if sec and dated and now - since > upd.SECURITY_WARN:
+            found.append(f"{waiting}, the oldest for {_ago(now - since)}")
         elif sec:
-            said.append(f"{sec} security update{'s' if sec != 1 else ''} waiting")
+            said.append(f"{waiting}, the oldest since {upd.day(since)}" if dated else waiting)
         else:
             said.append("no security update waiting")
         if not isinstance(lists_t, (int, float)):
@@ -2564,6 +2579,7 @@ def updates_level(
         if not unattended:
             found.append("unattended-upgrades is not installed")
         found += upd.apt_conf_problems(apt_dump, s.update_install)
+        found += upd.needrestart_problems(needrestart)  # (decision 109)
         recent = [r for r in runs if isinstance(r.get("t"), (int, float)) and now - r["t"] < UPDATES_RECENT]
         last = recent[-1] if recent else {}
         if last.get("result") in (upd.ROLLED_BACK, upd.FAILED):
@@ -2579,6 +2595,14 @@ def updates_level(
             found.append(f"{what} ({_ago(now - last['t'])} ago)")
         if reboot_t is not None and now - reboot_t > REBOOT_WAIT_WARN:
             found.append(f"a restart to finish an update has waited {_ago(now - reboot_t)}")
+        weighed = [r for r in recent if r.get("reboot") in ("done", "held", "failed")]
+        if reboot_t is not None and weighed and weighed[-1]["reboot"] != "done":
+            why = weighed[-1].get("reboot_why")
+            found.append(
+                f"a restart to finish an update was held back because {why}"
+                if weighed[-1]["reboot"] == "held"
+                else f"a restart to finish an update did not start ({why})"
+            )
     if found:
         return WARN, "; ".join(found)
     return OK, "; ".join(said)

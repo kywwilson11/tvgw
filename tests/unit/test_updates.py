@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -296,7 +297,7 @@ Inst newdep (1.0 Ubuntu:24.04/noble-security [arm64])
     "text, every, security",
     [
         (DEBIAN_13, 3, 2),
-        (RPI_OS, 4, 3),  # the Pi's kernel and raspi-config come from Raspberry Pi's archive: security
+        (RPI_OS, 4, 2),  # (updates) of Raspberry Pi's archive the kernel is security, raspi-config is not
         (UBUNTU, 3, 2),
         ("Reading package lists...\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n", 0, 0),
     ],
@@ -315,7 +316,9 @@ def test_the_reading_is_taken_once_a_day_or_when_the_lists_or_dpkg_changed():
 
     times = {updates.LISTS: NOW - 3 * DAY}
     first, new = updates.system_state(None, run, NOW, times.get, lambda p: [])
-    assert new and first == {"t": NOW, "waiting": 3, "security": 2, "lists_t": NOW - 3 * DAY, "since": NOW}
+    seen = {"libssl3t64": NOW, "openssl": NOW}  # (updates) when each security update was first seen
+    want = {"t": NOW, "waiting": 3, "security": 2, "lists_t": NOW - 3 * DAY, "seen": seen, "since": NOW}
+    assert new and first == want
     assert runs == [list(updates.APT_SIM)]
     again, new = updates.system_state(first, run, NOW + 3600, times.get, lambda p: [])
     assert not new and again is first and len(runs) == 1  # the 10-minute verify asks apt nothing
@@ -458,9 +461,12 @@ def test_the_timer_starts_in_the_window_and_leaves_time_for_the_run(window, at, 
 
 def test_configure_writes_both_files_and_off_removes_apts(tmp_path):
     files = {}
-    lines = updates.configure(replace(S, update_install="security"), files.__setitem__, files.pop)
+    no_needrestart = {}.get  # (updates) its file is test_updates_safe.py's
+    lines = updates.configure(
+        replace(S, update_install="security"), files.__setitem__, files.pop, no_needrestart
+    )
     assert set(files) == {updates.APT_CONF, updates.TIMER_DROPIN} and len(lines) == 2
-    updates.configure(S, files.__setitem__, lambda p: files.pop(p, None))
+    updates.configure(S, files.__setitem__, lambda p: files.pop(p, None), no_needrestart)
     assert set(files) == {updates.TIMER_DROPIN}
 
 
@@ -492,6 +498,7 @@ def fake_env(tmp_path, **kw) -> updates.Env:
 
     def reboot():
         order.append("reboot")
+        return 0
 
     e = updates.Env(
         run=kw.pop("run", run),
@@ -511,6 +518,8 @@ def fake_env(tmp_path, **kw) -> updates.Env:
         adguard_extract=kw.pop("adguard_extract", lambda tar, stage, floor: Path(stage) / "AdGuardHome"),
         arch=lambda: "arm64",
         installed=kw.pop("installed", lambda: ("source", "")),
+        dpkg_lock_free=kw.pop("dpkg_lock_free", lambda: True),
+        statvfs=kw.pop("statvfs", lambda path: space(1 << 40)),
         now=lambda: NOW,
         say=kw.pop("say", lambda line: None),
         tmpdir=lambda: contextlib.nullcontext(str(tmp_path / "work")),
@@ -521,6 +530,11 @@ def fake_env(tmp_path, **kw) -> updates.Env:
     return e
 
 
+def space(free: int) -> os.statvfs_result:
+    """What os.statvfs says of a filesystem with `free` bytes available, in 4 KiB blocks."""
+    return os.statvfs_result((4096, 4096, 1 << 30, free // 4096, free // 4096, 0, 0, 0, 0, 255))
+
+
 def dpkg_lists(before: str, after: str):
     seen = []
 
@@ -529,6 +543,23 @@ def dpkg_lists(before: str, after: str):
         return 0, before if len(seen) == 1 else after
 
     return answer
+
+
+KERNEL = "6.12.62+rpt-rpi-2712"  # the newest kernel dpkg has installed, on a Raspberry Pi
+
+
+def sound_night(tmp_path, **kw) -> updates.Env:
+    """(updates) A night on which a restart may come: unattended-upgrades installed a kernel and libc6, which
+    ask for one, the checks held, dpkg is whole and free, and the newest kernel has its image in /boot."""
+    lists = dpkg_lists(f"linux-image-{KERNEL}\t1\nlibc6\t1\n", f"linux-image-{KERNEL}\t2\nlibc6\t2\n")
+
+    def dpkg_query(argv):  # the kernels the restart asks about, or dpkg's list before and after
+        return (0, f"installed\tlinux-image-{KERNEL}\n") if argv == updates.KERNELS else lists(argv)
+
+    flag = {updates.REBOOT_FLAG: "", updates.REBOOT_FLAG + ".pkgs": f"linux-image-{KERNEL}\nlibc6\n"}
+    files = {updates.UNATTENDED: "", f"/boot/vmlinuz-{KERNEL}": "", **flag, **kw.pop("files", {})}
+    answers = {"apt-get -s -q": (0, DEBIAN_13), "dpkg-query": dpkg_query, **kw.pop("answers", {})}
+    return fake_env(tmp_path, files=files, answers=answers, **kw)
 
 
 def test_a_night_with_system_updates_installs_them_counts_the_security_ones_and_checks_after(tmp_path):
@@ -667,7 +698,8 @@ def tvgw_http(immutable=True, old=True, new_bytes=DEB_NEW):
 
 
 def all_mode(tmp_path):
-    return replace(S, update_install="all", state_dir=str(tmp_path / "state"))
+    state = tmp_path / "state"
+    return replace(S, update_install="all", state_dir=str(state), db_path=str(state / "tvgw.db"))
 
 
 def apt_installs(env) -> list[list[str]]:
@@ -755,9 +787,7 @@ def test_security_mode_never_asks_about_tvgw(tmp_path):
 # ---- the restart -----------------------------------------------------------------------------------------
 def test_a_restart_comes_only_at_night_while_the_tv_is_quiet_and_after_the_record(tmp_path):
     s = replace(S, update_install="security", state_dir=str(tmp_path))
-    env = fake_env(
-        tmp_path, files={updates.REBOOT_FLAG: "", updates.REBOOT_FLAG + ".pkgs": "linux-image\nlibc6\n"}
-    )
+    env = sound_night(tmp_path)
     run = updates.install(s, env, "night")
     assert run["reboot"] == "done" and env.order[-1] == "reboot"
     assert env.order.index("store") < env.order.index("reboot")  # what it did is stored first
@@ -767,10 +797,10 @@ def test_a_restart_comes_only_at_night_while_the_tv_is_quiet_and_after_the_recor
 
 def test_no_restart_when_the_tv_woke_meanwhile_or_the_owner_ran_it(tmp_path):
     s = replace(S, update_install="security", state_dir=str(tmp_path))
-    flags = {updates.REBOOT_FLAG: ""}
     for trigger, quiet in (("night", False), ("owner", True)):
-        env = fake_env(tmp_path / trigger, files=dict(flags), quiet=lambda q=quiet: q,
-                       reboot=lambda: pytest.fail("restarted"))  # fmt: skip
+        env = sound_night(
+            tmp_path / trigger, quiet=lambda q=quiet: q, reboot=lambda: pytest.fail("restarted")
+        )
         run = updates.install(s, env, trigger)
         assert run["reboot"] == "needed" and "a restart is still needed" in updates.run_sentence(run)
 
@@ -810,16 +840,17 @@ def test_settling_failures_are_asked_again_and_any_other_failure_stands_at_once(
     answers = iter(
         [{"checks": [{"name": "list_sentinels", "ok": False}]}, {"checks": [{"name": "x", "ok": True}]}]
     )
-    assert updates.settled_failures(lambda: next(answers), slept.append) == [] and slept == [
+    settling = verify.SETTLING
+    assert updates.settled_failures(lambda: next(answers), settling, slept.append) == [] and slept == [
         updates.SETTLE_STEP
     ]
     slept.clear()
     stuck = {"checks": [{"name": "services", "ok": False}]}
-    assert updates.settled_failures(lambda: stuck, slept.append) == ["services"]
+    assert updates.settled_failures(lambda: stuck, settling, slept.append) == ["services"]
     assert sum(slept) == updates.SETTLE_WAIT and "services" in verify.SETTLING
     real = {"checks": [{"name": "ruleset", "ok": False}, {"name": "services", "ok": False}]}
-    assert updates.settled_failures(lambda: real, pytest.fail) == ["ruleset", "services"]
-    assert updates.settled_failures(lambda: {}, pytest.fail) == ["verify"]  # it printed nothing to read
+    assert updates.settled_failures(lambda: real, settling, pytest.fail) == ["ruleset", "services"]
+    assert updates.settled_failures(lambda: {}, settling, pytest.fail) == ["verify"]  # it printed nothing
 
 
 # ---- the ledger --------------------------------------------------------------------------------------------
@@ -854,7 +885,7 @@ def test_the_report_names_each_command_the_owner_needs():
     assert "0.3.2 installed; the latest release is 0.4.0" in tvgw and "TVGW_NO_SETUP=1 sh" in tvgw
     assert "older. Run: sudo tvgw adguard upgrade --fetch" in agh
     assert (
-        "1 of them for security, waiting since" in system
+        "1 of them for security, the oldest since" in system
         and "has not looked for system updates since" in system
     )
     assert "sudo apt update && sudo apt upgrade" in system
@@ -891,17 +922,18 @@ def test_a_step_that_raises_is_a_failed_step_and_the_night_is_still_recorded(tmp
 
 
 def test_a_run_that_could_not_start_is_recorded_and_fails_the_unit(tmp_path):
-    from tvgw import setup
-
+    """(updates) A lock another install holds is a waited night (decision 109, test_updates_safe.py); a
+    lock that cannot be taken at all still fails the unit, and the night says why."""
     env = fake_env(tmp_path)
 
     def locked():
-        raise setup.SetupError("another install is running (waited 10 minutes)")
+        raise PermissionError(13, "Permission denied", "/run/tvgw/install.lock")
 
     env.lock = locked
     assert updates.scheduled(replace(S, update_install="all"), env) == 1
     (run,) = updates.load_runs(env.conn)
-    assert run["result"] == "failed" and "another install is running" in run["why"]
+    assert run["result"] == "failed" and "Permission denied" in run["why"]
+    assert updates.run_sentence(run, "").startswith("The run stopped: PermissionError: ")
 
 
 def test_apts_names_are_read_whatever_their_case():

@@ -65,7 +65,7 @@ def test_security_updates_are_news_after_a_week_of_waiting_then_weekly():
     ):
         o = day_with({"security": 2, "security_since": since}, day)
         line = plain.plain_brief(o)[4]
-        want = "the gateway's system has security updates waiting since Monday 26 October"
+        want = "the gateway's system has security updates waiting, the oldest since Monday 26 October"
         assert (want in line) is said, (day, line)
     assert (
         "waiting"
