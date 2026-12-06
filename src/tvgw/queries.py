@@ -1978,6 +1978,7 @@ def window_report(
     o["ntp"] = ntp_servers(conn, a, b, profile)  # (ntp) the clock servers the TV sent NTP to
     o["firewall"] = verify_summary(conn, a, b)
     activity = dict(fw_activity(conn, a, b))
+    redirected = sum(n for r, n in activity.items() if r.startswith(RESOLVER_RULE))  # before any is set aside
     # the gate counts a connection before it samples it (`counter limit rate 6/minute log`), so its
     # count is never below the samples it logged, whatever the re-applies that zero its counter cost
     samples = o["coverage"]["sources"]["gate"]["rows"]
@@ -2007,7 +2008,7 @@ def window_report(
     o["firewall"]["activity"] = [x for x, capture in rows if not capture]
     o["capture_counters"] = [x for x, capture in rows if capture]  # (capture)
     o["acr_port"] = acr_port(conn, a, b, activity.get(ADTECH_RULE, 0))  # (acr) the ACR red line's second form
-    o["outside_resolver"] = outside_resolver(conn, a, b)  # (units) lookups the TV aimed elsewhere
+    o["outside_resolver"] = outside_resolver(conn, a, b, redirected)  # (units) lookups the TV aimed elsewhere
     # runs the 10-minute timer owed in the observed part of the window, counted from the first recorded
     # run: a store that never recorded is NOT ASSESSED, not alarmed
     first = conn.execute("SELECT MIN(t) FROM verify").fetchone()[0]
@@ -2103,9 +2104,9 @@ def window_report(
     o["quic_fallback"] = quic_fallback(conn, a, b)
     o["quic_fallback"]["refused"] = sum(n for r, n in activity.items() if r.startswith("QUIC"))
     _updates_key(o, conn, a, b)  # (updates)
-    if app_in_front:
-        _app_sessions(o, conn, a, b, profile, now, gw_ip)  # (app in front) interactive only; never persisted
-    _failed_starts(o, conn, a, b, profile, now, gw_ip, app_in_front)  # (did it work)
+    # (app in front) interactive only; never persisted
+    rec = _app_sessions(o, conn, a, b, profile, now, gw_ip) if app_in_front else None
+    _failed_starts(o, conn, a, b, profile, now, gw_ip, app_in_front, rec)  # (did it work)
     _counting_key(o, conn, b, profile, now, upload_ceiling)  # (counting)
     o["red_lines"] = red_lines(o)
     return o
@@ -2387,18 +2388,22 @@ def _has_live_record(conn: sqlite3.Connection, a: float, b: float) -> bool:
 
 def _app_sessions(
     o: dict, conn: sqlite3.Connection, a: float, b: float, profile: Profile, now: float, gw_ip: str
-) -> None:
+):
     """(app in front) The window's viewing sessions as `app_sessions`. Computed only for the interactive
     brief and receipt (never a persisted report), and only where the store holds a live record of the TV
-    (design decision 67). A failure here costs the section, never the report."""
+    (design decision 67). A failure here costs the section, never the report. Returns the record it
+    gathered (`receipt.Record`), which holds what `_failed_starts` would read again, or None."""
     if not o.get("has_live_record"):
-        return
+        return None
     from tvgw import receipt  # here, not at module level: receipt's modules import this one
 
     try:
-        o["app_sessions"] = receipt.brief_section(receipt.gather(conn, profile, gw_ip, a, b, now=now))
+        rec = receipt.gather(conn, profile, gw_ip, a, b, now=now)
+        o["app_sessions"] = receipt.brief_section(rec)
     except Exception as e:
         o.setdefault("warnings", []).append(f"app in front: {type(e).__name__}: {str(e)[:120]}")
+        return None
+    return rec
 
 
 def _failed_starts(
@@ -2410,15 +2415,17 @@ def _failed_starts(
     now: float,
     gw_ip: str,
     detail: bool,
+    rec=None,
 ) -> None:
     """(did it work) The window's failed app starts (design decision 72): `failed_starts` holds their
     counts, which a persisted report may carry, and, for an interactive run only (`detail`), `lines`, one
     plain sentence each with the app, the time and the name refused in its minutes, which no persisted
-    report carries (design decision 67). A failure here costs the key, never the report."""
+    report carries (design decision 67). A failure here costs the key, never the report. `rec` is the
+    record `_app_sessions` gathered for the same window, when it gathered one."""
     from tvgw import didit  # here, not at module level: didit's modules import this one
 
     try:
-        found = didit.for_window(conn, profile, gw_ip, a, b, now)
+        found = didit.for_window(conn, profile, gw_ip, a, b, now, rec)
     except Exception as e:
         o["failed_starts"] = None
         o.setdefault("warnings", []).append(f"failed starts: {type(e).__name__}: {str(e)[:120]}")
@@ -2731,12 +2738,15 @@ def _redirected(conn: sqlite3.Connection, since: float, until: float) -> int:
     return sum(n for rule, n in fw_activity(conn, since, until) if rule.startswith(RESOLVER_RULE))
 
 
-def outside_resolver(conn: sqlite3.Connection, since: float, until: float) -> dict:
+def outside_resolver(
+    conn: sqlite3.Connection, since: float, until: float, redirected: int | None = None
+) -> dict:
     """The lookups the TV aimed at another resolver in the window, which the firewall redirected to the
     gateway (RESOLVER_RULE's packets, `lookups`), and on a calendar day with at least OUTSIDE_LINE of them,
     `days_running`, the days running (this one included, up to REPEAT_DAYS + 1) that had as many, which
-    the plain line's repeat rule follows; None otherwise."""
-    n = _redirected(conn, since, until)
+    the plain line's repeat rule follows; None otherwise. `redirected` is the window's own count, from a
+    caller that has summed RESOLVER_RULE's packets over `fw_activity(conn, since, until)` already."""
+    n = _redirected(conn, since, until) if redirected is None else redirected
     day_long = until - since <= 90000 and datetime.fromtimestamp(since).time() == datetime.min.time()
     if n < OUTSIDE_LINE or not day_long:  # a streak is of calendar days
         return {"lookups": n, "days_running": None}

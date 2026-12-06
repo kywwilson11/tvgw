@@ -6,6 +6,13 @@
 
 ### Status
 
+### The brief and the receipt ask what a name is once, not at every connection (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. The reports that show the app in front asked the profile what a name is at every hello, every connection and every refused lookup: tens of thousands of times for a few hundred names. The interactive brief also read and learned the same four weeks of hellos twice, and summed the day's firewall counters twice.
+- **Now.** A report asks about each name once, the brief judges failed starts by the record its "App in front" section has already gathered, and a window's counters are summed once. Over a real store of 40 days, a day's brief takes a third less time and the hourly report and the receipt a fifth less. Every report prints what it printed before.
+- **What you must do.** Nothing.
+- For developers: `appfront.learn` keeps each name's unit for the length of one call, and `appfront.connections` each address's answer; `receipt.Record.kind()` stands where the views called `appfront.classify(rec.profile, ...)`; `didit.for_window()` takes that record as `rec`, and `queries.outside_resolver()` the window's count as `redirected`. `appfront.classify` is unchanged and remembers nothing.
+
 ### A command reads only the modules it uses (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. Every start of `tvgw` read the modules behind the reports before it knew which command it was, and reading the TV client for a constant read an event loop and TLS with it. The five services that run all day held all of it in memory, and each of the hundreds of timed runs a day paid for it.

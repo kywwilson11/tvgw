@@ -33,7 +33,7 @@ import textwrap
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 
 from tvgw import appfront, names, plain
@@ -131,6 +131,15 @@ class Record:
     stacks: appfront.Stacks
     live: bool  # the store, or the file, holds a live record at all
     dns_gaps: list[cover.Gap]  # (coverage) the stretches of the window the query log cannot vouch for
+    kinds: dict[str, Kind] = field(default_factory=dict, repr=False, compare=False)  # `kind`'s answers
+
+    def kind(self, name: str) -> Kind:
+        """What the profile says a name is (`appfront.classify`), worked out once per name as it was sent:
+        the views ask it for every connection and every refused lookup."""
+        found = self.kinds.get(name)
+        if found is None:
+            found = self.kinds[name] = appfront.classify(self.profile, name)
+        return found
 
 
 def gather(
@@ -227,7 +236,7 @@ def receipts(rec: Record, since: float | None = None, last: bool = False) -> lis
         if not blocked:
             answered[id(s)][host] = answered[id(s)].get(host, 0) + 1
             continue
-        kind = appfront.classify(rec.profile, name)
+        kind = rec.kind(name)
         row = refused[id(s)].setdefault(host, {"name": host, "plain": label(kind, rec.profile), "lookups": 0})
         row["lookups"] += 1
     for sid, rows in refused.items():
@@ -263,7 +272,7 @@ def _receipt(rec: Record, s: Session, conns: list[Conn], refused: dict[str, dict
             unnamed["conns"] += 1
             unnamed["bytes"] += c.bytes
             continue
-        kind = appfront.classify(rec.profile, c.name)
+        kind = rec.kind(c.name)
         host = names.normalize(c.name)
         if advertising(kind):
             group, key = "tracking", host  # the full name: one site holds an app's video and its beacon
@@ -1049,7 +1058,7 @@ def replay(rec: Record) -> dict:
             a["unnamed_conns"] += 1
             a["unnamed_bytes"] += c.bytes
             continue
-        kind = appfront.classify(rec.profile, c.name)
+        kind = rec.kind(c.name)
         host = names.normalize(c.name)
         if any(covers(pat, host) for pat in rec.profile.must_allow):
             a["must_allow_seen"].add(host)
@@ -1315,7 +1324,7 @@ def offscreen(rec: Record) -> dict:
     thin: dict = {"conns": 0, "names": set()}
     largest = 0
     for c in rec.conns:
-        kind = appfront.classify(rec.profile, c.name)  # a connection no hello named: a site in no picture
+        kind = rec.kind(c.name)  # a connection no hello named: a site in no picture
         if kind.cls in NEVER_OWN or kind.unit not in own:
             continue
         app = own[kind.unit]
@@ -1492,7 +1501,7 @@ CLASS_MEANS: dict[str, Callable[[str], str]] = {
 
 def why(rec: Record, name: str, app: str | None = None) -> list[str]:
     """Why `name` counts as it does: what the profile says it is, and what each app's days say of it."""
-    kind = appfront.classify(rec.profile, name)
+    kind = rec.kind(name)
     host = names.normalize(name)
     vendor = rec.profile.vendor or "the TV maker"
     means = (

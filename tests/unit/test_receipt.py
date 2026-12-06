@@ -72,6 +72,33 @@ def test_a_session_sorts_what_started_under_it_by_what_each_name_is(rec):
     assert [r["name"] for r in yt["groups"]["tracking"]] == ["pubads.g.doubleclick.net"]
 
 
+def test_a_record_asks_what_a_name_is_once_for_all_its_views(rec, monkeypatch):
+    """(efficiency) A name is the same thing at every connection and every refused lookup: a record asks
+    the profile once for each name as it was sent, and every view reads what it read when each row asked."""
+    views = (
+        receipt.receipts,
+        receipt.evening,
+        receipt.replay,
+        receipt.offscreen,
+        lambda r: receipt.why(r, "ichnaea.netflix.com"),
+        lambda r: receipt.why(r, "www.netflix.com"),
+    )
+    real = appfront.classify
+    with monkeypatch.context() as each_row:
+        each_row.setattr(receipt.Record, "kind", lambda self, name: real(self.profile, name))
+        want = [view(rec) for view in views]
+    assert rec.kinds == {}
+    asked = []
+    monkeypatch.setattr(appfront, "classify", lambda p, n: asked.append(n) or real(p, n))
+    assert [view(rec) for view in views] == want
+    assert len(asked) == len(set(asked)) > 8 and "" in asked  # a connection no hello named asks like another
+    assert rec.kinds == {n: real(rec.profile, n) for n in asked}
+    # two names of one site that the profile files apart stay apart
+    assert rec.kind("ichnaea.netflix.com").domain == rec.kind("www.netflix.com").domain
+    assert rec.kind("ichnaea.netflix.com").category != rec.kind("www.netflix.com").category
+    assert len(asked) == len(set(asked))  # and asking again asked the profile nothing
+
+
 def test_the_tv_makers_other_services_are_listed_with_the_tvs_own_not_as_advertising(store, lg):  # noqa: F811
     """Only the maker's advertising, usage reporting and fingerprinting are advertising and measurement; its
     smart-home links (LG IoT, an AWS IoT endpoint among them) sit with the TV's own services."""

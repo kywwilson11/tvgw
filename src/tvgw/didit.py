@@ -448,13 +448,24 @@ def find(
 
 
 def for_window(
-    conn: sqlite3.Connection, profile: Profile, gw_ip: str, a: float, b: float, now: float
+    conn: sqlite3.Connection,
+    profile: Profile,
+    gw_ip: str,
+    a: float,
+    b: float,
+    now: float,
+    rec: receipt.Record | None = None,
 ) -> list[FailedStart]:
     """The failed starts of [a, b) from the store alone, for the brief: the live record and the readings
-    from LIVE_LOOKBACK before; the pictures, as the receipt has them, only when a candidate needs them."""
+    from LIVE_LOOKBACK before; the pictures, as the receipt has them, only when a candidate needs them.
+    `rec` is the receipt's record of the same window, profile and gateway, gathered from the store alone
+    (`receipt.gather` without `events`), when the caller has one: its connections are the ones read here
+    and its pictures the ones `evidence()` learns, so neither is read a second time."""
     back = a - LIVE_LOOKBACK
     tl = appfront.timeline(appfront.stored_events(conn, back, b), appfront.readings(conn, back, b), back, b)
-    return find(conn, profile, tl, appfront.connections(conn, a, b, gw_ip), a, b, now)
+    if rec is None:
+        return find(conn, profile, tl, appfront.connections(conn, a, b, gw_ip), a, b, now)
+    return find(conn, profile, tl, rec.conns, a, b, now, ev=rec.ev)
 
 
 # ---- the probation hook ---------------------------------------------------------------------------------

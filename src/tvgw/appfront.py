@@ -736,8 +736,11 @@ def connections(conn: sqlite3.Connection, a: float, b: float, gw_ip: str) -> lis
         (a - queries.FLOW_SLACK, b + CONT_TAIL),
     ).fetchall()
     out = []
+    left_out: dict[str, bool] = {}  # by address: the gateway's own, or one no internet host answers from
     for t_start, t_end, dst, up, down, ht, sni, ja4 in rows:
-        if dst == gw_ip or not names.is_public_address(dst):
+        if dst not in left_out:
+            left_out[dst] = dst == gw_ip or not names.is_public_address(dst)
+        if left_out[dst]:
             continue
         t = ht if ht is not None else t_start
         if a <= t < b:
@@ -835,8 +838,10 @@ def learn(
 ) -> Evidence:
     """What each app's sessions show: every hello sent while an app (not the home screen, an input or a
     cast receiver) was in front, kept by unit and viewing day, unless the profile says the name is the
-    platform's or the TV maker's. `only_days` keeps those viewing days alone."""
+    platform's or the TV maker's. `only_days` keeps those viewing days alone. A name is the same at every
+    hello, so each is sorted once, at the first hello that needs it: `key` gives one name one unit."""
     ev = Evidence()
+    kept: dict[str, tuple[object, str] | None] = {}  # a name as sent: its unit and host; None: in no picture
     for t, name, _ in seen:
         cls, s, _lead = tl.at(t)
         if cls != SESSION or s is None or s.kind != APP:
@@ -845,11 +850,17 @@ def learn(
         if only_days is not None and day not in only_days:
             continue
         ev.days.setdefault(s.app, set()).add(day)
-        kind = classify(profile, name)
-        if kind.cls in PICTURE_CLASSES:
-            host = names.normalize(name)
-            ev.seen.setdefault(s.app, {}).setdefault(key(kind, host), set()).add(day)
-            ev.names.setdefault(s.app, {}).setdefault(host, set()).add(day)
+        if name not in kept:
+            kind = classify(profile, name)
+            if kind.cls in PICTURE_CLASSES:
+                host = names.normalize(name)
+                kept[name] = (key(kind, host), host)
+            else:
+                kept[name] = None
+        found = kept[name]
+        if found is not None:
+            ev.seen.setdefault(s.app, {}).setdefault(found[0], set()).add(day)
+            ev.names.setdefault(s.app, {}).setdefault(found[1], set()).add(day)
     return ev
 
 

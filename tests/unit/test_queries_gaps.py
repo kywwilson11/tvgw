@@ -879,7 +879,9 @@ def test_an_app_that_changed_its_version_is_named_with_both(conn, before, within
         ([], {"lookups": 0, "days_running": None}),
     ],
 )
-def test_lookups_aimed_at_another_resolver_and_the_days_running_they_were(conn, counts, said):
+def test_lookups_aimed_at_another_resolver_and_the_days_running_they_were(
+    conn, lg, monkeypatch, counts, said
+):
     """(decision 115) The firewall counts every lookup it redirects from another resolver to the gateway
     (12,735 in two weeks on the reference gateway), and nothing said so."""
     rows = []
@@ -891,3 +893,12 @@ def test_lookups_aimed_at_another_resolver_and_the_days_running_they_were(conn, 
         rows,
     )
     assert queries.outside_resolver(conn, *queries.day_bounds("2026-10-26")) == said
+    # (efficiency) the report hands over the count it has summed already, and reads the window's snapshots
+    # once where it read them twice; the days before, which the streak asks about, are still read
+    reads = []
+    real = queries.fw_activity
+    monkeypatch.setattr(queries, "fw_activity", lambda c, a, b=None: reads.append((a, b)) or real(c, a, b))
+    day = queries.day_bounds("2026-10-26")
+    assert queries.brief(conn, "2026-10-26", lg, now=day[1] + 3600)["outside_resolver"] == said
+    assert reads.count(day) == 1 and len(reads) == 1 + min(said["days_running"] or 0, queries.REPEAT_DAYS)
+    assert queries.outside_resolver(conn, *day, 7) == {"lookups": 7, "days_running": None}

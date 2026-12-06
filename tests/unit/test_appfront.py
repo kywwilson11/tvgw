@@ -30,7 +30,7 @@ from appfront_store import (
     watched,
 )
 
-from tvgw import appfront, lgwebos, queries
+from tvgw import appfront, lgwebos, names, queries
 from tvgw.appfront import GAP, HOURLY, LIVE, NONE, SESSION, Conn, Event, Piece, timeline
 
 T = evening(0)  # 20:00 on the first day
@@ -507,6 +507,101 @@ def test_a_unit_shared_by_two_apps_is_in_both_pictures(lg):
     ev = appfront.learn(timeline(evs, [], H0, H0 + 10 * DAY), sorted(seen), lg)
     assert ev.apps_with(("doubleclick.net", "3rd-party ads")) == [NF, YT]
     assert ev.apps_with(("cdn.fastly.net", "Infra")) == [NF, YT]
+
+
+def learn_hello_by_hello(tl, seen, profile, key=appfront.unit_key, only_days=None):
+    """The learner as it was first written, asking the profile at every hello: what `learn` must return."""
+    ev = appfront.Evidence()
+    for t, name, _ in seen:
+        cls, s, _lead = tl.at(t)
+        if cls != SESSION or s is None or s.kind != appfront.APP:
+            continue
+        day = appfront.viewing_day(t)
+        if only_days is not None and day not in only_days:
+            continue
+        ev.days.setdefault(s.app, set()).add(day)
+        kind = appfront.classify(profile, name)
+        if kind.cls in appfront.PICTURE_CLASSES:
+            host = names.normalize(name)
+            ev.seen.setdefault(s.app, {}).setdefault(key(kind, host), set()).add(day)
+            ev.names.setdefault(s.app, {}).setdefault(host, set()).add(day)
+    return ev
+
+
+def in_order(ev):
+    """Evidence with its apps, units and names in the order each was first met: reports list them in it."""
+    return (
+        [(a, sorted(days)) for a, days in ev.days.items()],
+        [(a, [(u, sorted(days)) for u, days in units.items()]) for a, units in ev.seen.items()],
+        [(a, [(h, sorted(days)) for h, days in hosts.items()]) for a, hosts in ev.names.items()],
+    )
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_learning_asks_what_a_name_is_once_and_learns_what_asking_at_every_hello_learned(
+    lg, monkeypatch, seed
+):
+    """(efficiency) A name is the same thing at every hello. `learn` asks the profile once for each name as
+    it was sent, at the first hello that needs it, and returns what asking at every hello returned, in the
+    same order, whatever unit the picture is kept by and whichever days are kept."""
+    rng = random.Random(seed)
+    pool = [
+        "rr1.googlevideo.com",
+        "RR1.GoogleVideo.com.",
+        "i.ytimg.com",
+        "cdn.example.net",
+        "api.example.net",
+    ]
+    pool += [
+        "pubads.g.doubleclick.net",
+        "a.fastly.net",
+        "us.lgtvsdp.com",
+        "us.ad.lgsmartad.com",
+        "snu.lge.com:443",
+    ]
+    pool += ["ichnaea.netflix.com", "www.netflix.com", "x.example.org"]
+    evs, seen = [], []
+    for d in range(8):
+        t = evening(d)
+        first, second = rng.choice([YT, NF, HOME]), rng.choice([YT, NF, PV, HDMI])
+        evs += watched(t, t + 3 * HOUR, (t, first), (t + HOUR, second))
+        seen += [(t + rng.uniform(-600, 3 * HOUR + 600), rng.choice(pool), "") for _ in range(60)]
+    if seed % 2:
+        seen.sort()  # the store hands them over in order; the learner does not need it
+    tl = timeline(evs, [], H0, H0 + 10 * DAY)
+    asked = []
+    real = appfront.classify
+    monkeypatch.setattr(appfront, "classify", lambda p, n: asked.append(n) or real(p, n))
+    some = {appfront.viewing_day(evening(d)) for d in rng.sample(range(8), k=5)}
+    for key in (appfront.unit_key, lambda kind, name: name, lambda kind, name: kind.domain):
+        for only_days in (None, some):
+            asked.clear()
+            got = appfront.learn(tl, seen, lg, key, only_days)
+            once = list(asked)
+            asked.clear()
+            want = learn_hello_by_hello(tl, seen, lg, key, only_days)
+            assert got == want and in_order(got) == in_order(want)
+            assert once == list(dict.fromkeys(asked)) and len(once) < len(asked)
+    assert got.seen  # the last pass learned something: the comparison was of two full pictures
+
+
+def test_connections_asks_once_whether_an_address_is_on_the_internet(tmp_path, monkeypatch):
+    """(efficiency) An address is the same at every connection: each is asked about once, the gateway's
+    own never, and the connections kept are the ones kept when every row asked."""
+    s = Store(tmp_path / "s.db")
+    for i in range(6):
+        s.talk(T + 10 * i, "rr1.googlevideo.com", dst="203.0.113.10")
+        s.talk(T + 10 * i + 1, None, dst="10.10.10.50")  # the TV's own network: nobody on the internet
+        s.talk(T + 10 * i + 2, None, dst=GW)
+        s.talk(T + 10 * i + 3, None, dst="198.51.100.7")
+    asked = []
+    real = names.is_public_address
+    monkeypatch.setattr(names, "is_public_address", lambda ip: asked.append(ip) or real(ip))
+    got = appfront.connections(s.conn, A, B, GW)
+    assert sorted(asked) == ["10.10.10.50", "198.51.100.7", "203.0.113.10"]
+    assert [(c.t - T, c.name) for c in got] == [
+        (10 * i + k, name) for i in range(6) for k, name in ((0, "rr1.googlevideo.com"), (3, ""))
+    ]
 
 
 # ---- properties ----------------------------------------------------------------------------------------

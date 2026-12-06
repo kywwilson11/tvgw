@@ -545,6 +545,49 @@ def test_the_interactive_brief_names_the_app_the_time_and_the_name(store, lg):
     assert note.endswith(": sudo tvgw check api.example.net. 1 more: sudo tvgw receipt --since 2026-10-29")
 
 
+def test_the_interactive_brief_judges_starts_by_the_record_its_app_section_gathered(store, lg, monkeypatch):
+    """(efficiency) The interactive brief gathers the receipt's record for its App in front section: the
+    window's connections and the pictures of the days before it. Its failed starts are judged by that
+    record, read once, and read as they did when they read both again."""
+    two_failures(store)
+    a, b = queries.day_bounds(DAY)
+    alone = didit.for_window(store.conn, lg, GW, a, b, LATER)
+    assert [(f.app, f.times, bool(f.causes)) for f in alone] == [(NF, 2, True), (YT, 2, False)]
+    rec = receipt.gather(store.conn, lg, GW, a, b, now=LATER)
+    read = []
+    for name in ("learn", "hellos", "connections"):
+        real = getattr(appfront, name)
+        monkeypatch.setattr(
+            appfront, name, lambda *x, name=name, real=real, **k: read.append(name) or real(*x, **k)
+        )
+    handed = didit.for_window(store.conn, lg, GW, a, b, LATER, rec)
+    assert [f.as_dict() for f in handed] == [f.as_dict() for f in alone] and read == []
+    # a persisted report gathers no record and reads for itself, once; the interactive brief reads once
+    # too, where it read twice, and says the same
+    persisted = queries.brief(store.conn, DAY, lg, now=LATER, gw_ip=GW)
+    assert (read.count("learn"), read.count("hellos")) == (1, 1)
+    read.clear()
+    o = queries.brief(store.conn, DAY, lg, now=LATER, gw_ip=GW, app_in_front=True)
+    assert (read.count("learn"), read.count("hellos"), read.count("connections")) == (1, 1, 1)
+    assert o["failed_starts"].pop("lines") == [didit.describe(f) for f in alone]
+    assert o["failed_starts"] == persisted["failed_starts"] and len(o["app_sessions"]) > 2
+    # what the hand-over rests on: both learn the pictures from the same days
+    assert receipt.LOOKBACK == didit.PICTURE_LOOKBACK
+
+
+def test_a_brief_whose_app_section_failed_still_judges_its_starts(store, lg, monkeypatch):
+    two_failures(store)
+    want = queries.brief(store.conn, DAY, lg, now=LATER, gw_ip=GW, app_in_front=True)["failed_starts"]
+
+    def broken(rec):
+        raise ValueError("no section today")
+
+    monkeypatch.setattr(receipt, "brief_section", broken)
+    o = queries.brief(store.conn, DAY, lg, now=LATER, gw_ip=GW, app_in_front=True)
+    assert "app_sessions" not in o and "app in front: ValueError: no section today" in o["warnings"]
+    assert o["failed_starts"] == want and len(want["lines"]) == 2
+
+
 def test_a_day_without_a_failed_start_prints_what_it_printed_before(store, lg):
     stored(store, opened(T - 600, (YT, T + 300, 1800)))
     o = queries.brief(store.conn, DAY, lg, now=LATER, gw_ip=GW)
