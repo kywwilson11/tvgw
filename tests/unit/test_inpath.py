@@ -699,6 +699,21 @@ def test_the_adder_thread_survives_an_add_that_raises():
     assert got == [errno.ENOBUFS, errno.EIO, 0] and adder.is_alive()
 
 
+def test_an_adder_with_one_add_in_hand_is_not_idle():
+    gate, begun = threading.Event(), threading.Event()
+    adder = inpath.Adder(lambda addrs: begun.set() or (gate.wait(5) and 0))
+    adder.start()
+    assert adder.idle()
+    job = adder.submit((b"abcd",))
+    assert begun.wait(5) and not adder.idle()  # nothing waits behind it, and it is still not idle
+    gate.set()
+    assert job.done.wait(5) and job.errno == 0
+    deadline = time.monotonic() + 5
+    while not adder.idle() and time.monotonic() < deadline:
+        time.sleep(0.001)
+    assert adder.idle()
+
+
 def test_the_adders_backlog_is_bounded():
     gate = threading.Event()
     adder = inpath.Adder(lambda addrs: gate.wait(5) and 0, backlog=2)
@@ -1077,6 +1092,31 @@ def found_bytes(seq: int) -> bytes:
     return nfnl.NLMSG_HDR.pack(20 + len(attrs), kind, 0, seq, 4242) + nfnl.NFGENMSG.pack(family, 0, 5) + attrs
 
 
+def test_a_committed_transaction_costs_one_read_and_a_refused_one_too():
+    """The kernel answers a committed transaction with the end's acknowledgement and a refused one with
+    the error: one datagram either way, and nothing is read after the one that decides."""
+    sock = Scripted([ack_bytes(3)], [ack_bytes(5, errno.ENOENT)], [ack_bytes(8), ack_bytes(9)])
+    nft = inpath.NftSocket(sock, wait=0.05)
+    assert nft.add((ip4("203.0.113.5"),)) == 0 and sock.reads == 1
+    assert nft.add((ip4("203.0.113.5"),)) == errno.ENOENT and sock.reads == 2
+    assert nft.add((ip4("203.0.113.5"),)) == 0 and sock.reads == 4  # a message that was acknowledged too
+    assert sock.sent == [
+        nfnl.setelem_add(seq, "tvgw_gate", "resolved4_inpath", [ip4("203.0.113.5")], 86400)
+        for seq in (1, 4, 7)
+    ]
+
+
+def test_what_an_earlier_transaction_left_unread_decides_nothing():
+    """A transaction of several messages the kernel refuses is answered with an error for each; the first
+    decides, and the rest are read past by the next transaction, whose numbers they do not carry."""
+    parts = [nfnl.set_flush_part("tvgw_attn", "idle4"), nfnl.set_flush_part("tvgw_attn", "app4")]
+    sock = Scripted([ack_bytes(2, errno.ENOENT), ack_bytes(3, errno.ENOENT)], [ack_bytes(7)], [])
+    nft = inpath.NftSocket(sock, wait=0.0)
+    assert nft.transact(lambda seq: nfnl.transaction(seq, parts), 2) == errno.ENOENT and sock.reads == 1
+    assert nft.add((ip4("203.0.113.5"),)) == 0 and sock.reads == 3 and sock.inbox == []
+    assert nft.seq == 8
+
+
 def test_the_switch_asks_whether_its_port_is_there_before_it_creates_it():
     """Every LIVE_EVERY seconds the loop puts the port in again. While it is there, a create would be
     refused, and the kernel rolls a refused transaction back under nf_tables' lock, waiting there for an
@@ -1204,6 +1244,10 @@ def test_notify_writes_one_datagram_to_the_socket_systemd_named(tmp_path):
             pytest.skip("the temporary path is too long for a unix socket")
         assert inpath.notify("WATCHDOG=1", {"NOTIFY_SOCKET": path}) is True
         assert server.recv(64) == b"WATCHDOG=1"
+        kept = inpath._notify_sock
+        assert inpath.notify("WATCHDOG=1", {"NOTIFY_SOCKET": path}) is True
+        assert server.recv(64) == b"WATCHDOG=1"
+        assert kept is not None and inpath._notify_sock is kept  # one socket for every ping
     assert inpath.notify("READY=1", {}) is False
     assert inpath.notify("READY=1", {"NOTIFY_SOCKET": "relative"}) is False
     assert inpath.notify("READY=1", {"NOTIFY_SOCKET": str(tmp_path / "nobody")}) is False

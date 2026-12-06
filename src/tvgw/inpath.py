@@ -387,11 +387,12 @@ class Adder(threading.Thread):
         super().__init__(name="tvgw-inpath-adder", daemon=True)
         self._add = add
         self._add_essential = add_essential  # (attention)
-        self._jobs: queue.Queue[Job] = queue.Queue(maxsize=backlog)
-        self._busy = threading.Event()
+        self._backlog = backlog
+        self._jobs: queue.SimpleQueue[Job] = queue.SimpleQueue()
+        self._busy = False
 
     def idle(self) -> bool:
-        return not self._busy.is_set() and self._jobs.empty()
+        return not self._busy and self._jobs.empty()
 
     def submit(self, addrs: tuple[bytes, ...], essential: tuple[bytes, ...] = ()) -> Job | None:
         return self._put(Job(addrs, essential=essential))
@@ -401,16 +402,17 @@ class Adder(threading.Thread):
         return self._put(Job(fn=fn))
 
     def _put(self, job: Job) -> Job | None:
-        try:
-            self._jobs.put_nowait(job)
-        except queue.Full:
+        # only the loop's thread puts, so the count can only have fallen by the time the job is in; a
+        # backlog of 0 is no bound, as queue.Queue reads it
+        if 0 < self._backlog <= self._jobs.qsize():
             return None
+        self._jobs.put(job)
         return job
 
     def run(self) -> None:
         while True:
             job = self._jobs.get()
-            self._busy.set()
+            self._busy = True
             try:
                 if job.fn is not None:
                     job.errno = job.fn()
@@ -423,7 +425,7 @@ class Adder(threading.Thread):
             except Exception:
                 job.errno = errno.EIO
             finally:
-                self._busy.clear()
+                self._busy = False
                 job.done.set()
 
     def _essential(self, addrs: tuple[bytes, ...]) -> int:
@@ -700,30 +702,31 @@ class NftSocket:
         self.wait = wait
         self.seq = 1
 
-    def _answers(self) -> list[bytes]:
-        """Every datagram waiting on the socket, without waiting for more."""
-        out: list[bytes] = []
-        while True:
-            try:
-                out.append(self.sock.recv(65536, socket.MSG_DONTWAIT))
-            except BlockingIOError:
-                return out
-
     def transact(self, build: Callable[[int], bytes], parts: int = 1) -> int:
         """Send the transaction `build(seq)`, of `parts` messages between its begin and its end, and
         return its errno, 0 when it was committed. The kernel runs the whole batch inside the send and
-        queues every answer before the send returns, so the answers are read without waiting; only when
-        none is there does the read wait once, so that nothing here depends on that order."""
+        queues every answer before the send returns, so the answers are read without waiting, one at a
+        time until one decides: the end's acknowledgement, or an error. Only when none is there does the
+        read wait once, so that nothing here depends on that order."""
         seq = self.seq
         self.seq = seq + parts + 2 if seq < 0x7FFFFFF0 else 1
+        replies: list[bytes] = []
+        waited = False
         try:
             self.sock.send(build(seq))
-            replies = self._answers()
-            if not replies and select.select([self.sock], [], [], self.wait)[0]:
-                replies = self._answers()
+            while True:
+                try:
+                    replies.append(self.sock.recv(65536, socket.MSG_DONTWAIT))
+                except BlockingIOError:
+                    if replies or waited or not select.select([self.sock], [], [], self.wait)[0]:
+                        return errno.EIO
+                    waited = True
+                    continue
+                result = nfnl.batch_result(replies, seq, parts)
+                if result != errno.EIO:
+                    return result
         except OSError as e:  # ENOBUFS: an answer was lost, and the outcome with it
             return e.errno or errno.EIO
-        return nfnl.batch_result(replies, seq, parts)
 
     def add(self, addrs: tuple[bytes, ...]) -> int:
         return self.transact(lambda seq: nfnl.setelem_add(seq, TABLE, SET, list(addrs), TTL))
@@ -852,15 +855,20 @@ class QueueSocket:
         self.sock.close()
 
 
+_notify_sock: socket.socket | None = None  # one for the life of the process: a ping is one sendto
+
+
 def notify(state: str, env: dict[str, str] | None = None) -> bool:
     """sd_notify: one datagram to the socket systemd named, if it named one."""
+    global _notify_sock
     path = (os.environ if env is None else env).get("NOTIFY_SOCKET", "")
     if not path or path[0] not in "/@":
         return False
     address = "\0" + path[1:] if path[0] == "@" else path
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
-            s.sendto(state.encode("ascii"), address)
+        if _notify_sock is None:
+            _notify_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        _notify_sock.sendto(state.encode("ascii"), address)
     except OSError:
         return False
     return True

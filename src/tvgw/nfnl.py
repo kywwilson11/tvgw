@@ -174,13 +174,6 @@ def _name(text: str) -> bytes:
     return text.encode("ascii") + b"\x00"
 
 
-def _batch(seq: int, kind: int, flags: int, family: int, attrs: bytes) -> bytes:
-    """One nf_tables transaction of one message: begin (seq), the message (seq + 1), end (seq + 2).
-    The message and the end both ask for an acknowledgement: the message's says whether it was taken
-    (0 or an errno), the end's arrives only when the transaction was committed."""
-    return transaction(seq, [(kind, flags, family, attrs)])
-
-
 # (attention) one message of a transaction, before its sequence number is known: (kind, flags, family,
 # attributes). The dead-man entries of design decision 69 move the TV from one state's set to another's in
 # one transaction, so that the kernel never holds it in two states, nor drops it while it moves
@@ -189,13 +182,15 @@ Part = tuple[int, int, int, bytes]
 
 def transaction(seq: int, parts: list[Part]) -> bytes:
     """One nf_tables transaction: begin (seq), each part (seq + 1 onward), end (seq + len(parts) + 1).
-    Every part and the end ask for an acknowledgement, as `_batch` does; `batch_result(replies, seq,
-    len(parts))` reads them. The kernel applies the parts in order and commits all of them or none."""
+    Only the end asks for an acknowledgement, which arrives only when the transaction was committed; a
+    part the kernel refuses is answered with its error whether it asked or not (`nfnetlink_rcv_batch`),
+    and a part it takes says nothing. `batch_result(replies, seq, len(parts))` reads them. The kernel
+    applies the parts in order and commits all of them or none."""
     if not parts:
         raise ValueError("a transaction needs at least one message")
     out = message(NFNL_MSG_BATCH_BEGIN, 0, seq, 0, NFNL_SUBSYS_NFTABLES)
     for i, (kind, flags, family, attrs) in enumerate(parts, 1):
-        out += message((NFNL_SUBSYS_NFTABLES << 8) | kind, flags | NLM_F_ACK, seq + i, family, 0, attrs)
+        out += message((NFNL_SUBSYS_NFTABLES << 8) | kind, flags, seq + i, family, 0, attrs)
     return out + message(NFNL_MSG_BATCH_END, NLM_F_ACK, seq + len(parts) + 1, 0, NFNL_SUBSYS_NFTABLES)
 
 
@@ -355,8 +350,8 @@ def ack(msg: Msg) -> tuple[int, int] | None:
 
 
 def batch_result(replies: list[bytes], seq: int, parts: int = 1) -> int:
-    """The outcome of the transaction `transaction(seq, <parts messages>)` sent (`_batch(seq, ...)` is one
-    of one), from every datagram the kernel answered it with: 0 when the end's acknowledgement is there
+    """The outcome of the transaction `transaction(seq, <parts messages>)` sent, from every datagram the
+    kernel answered it with: 0 when the end's acknowledgement is there
     and nothing reported an error, else the first errno reported, else EIO (5) for an answer that never
     said the transaction was committed."""
     end = seq + parts + 1

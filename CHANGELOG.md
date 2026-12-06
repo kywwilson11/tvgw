@@ -6,6 +6,13 @@
 
 ### Status
 
+### Two system calls fewer for every held DNS answer (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. The in-path filler and the attention holder asked the kernel to acknowledge every message of an nf_tables transaction and read on after the answer that settled it, and the watchdog ping opened a socket each time.
+- **Now.** They ask one acknowledgement per transaction and stop reading at the answer that decides, and the ping keeps its socket: 7 system calls per held answer become 5. What is held, added and counted is unchanged.
+- **What you must do.** Nothing.
+- For developers: `nfnl.transaction()` flags only its end with `NLM_F_ACK`; `nfnl._batch` and `inpath.NftSocket._answers` are gone; `inpath.Adder` queues on a `queue.SimpleQueue`.
+
 ### One DNS answer in a hundred no longer waits behind a request the gateway knew would be refused (2026-12-06)
 
 - **What went wrong.** With `DNSGATE_FILL=inpath` the filler made sure every 2 seconds that its port was still in `inpath_live` by creating it. The kernel refused, and rolled the refusal back holding nf_tables' lock: 8 ms at a time on the reference gateway, 36 at most, 43,200 times a day. No answer's addresses could be added in that time, so about one held answer in a hundred waited for it.

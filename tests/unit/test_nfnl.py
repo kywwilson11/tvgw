@@ -44,8 +44,8 @@ ADD = h(
     # batch begin, seq 10, for subsystem 10 (nf_tables)
     "14000000 1000 0100 0a000000 00000000"
     "00 00 000a"
-    # NFT_MSG_NEWSETELEM, REQUEST|ACK|CREATE, seq 11, family inet
-    "68000000 0c0a 0504 0b000000 00000000"
+    # NFT_MSG_NEWSETELEM, REQUEST|CREATE, seq 11, family inet: only the end asks an acknowledgement
+    "68000000 0c0a 0104 0b000000 00000000"
     "01 00 0000"
     "0e00 0100 747667775f6761746500 0000"  # NFTA_SET_ELEM_LIST_TABLE "tvgw_gate\0"
     "1500 0200 7265736f6c766564345f696e7061746800 000000"  # NFTA_SET_ELEM_LIST_SET "resolved4_inpath\0"
@@ -61,7 +61,7 @@ ADD = h(
 LIVE_ON = h(
     "14000000 1000 0100 14000000 00000000"
     "00 00 000a"
-    "48000000 0c0a 0506 15000000 00000000"  # REQUEST|ACK|EXCL|CREATE: nft's `create element`
+    "48000000 0c0a 0106 15000000 00000000"  # REQUEST|EXCL|CREATE: nft's `create element`
     "01 00 0000"
     "0e00 0100 747667775f6761746500 0000"
     "1000 0200 696e706174685f6c69766500"  # "inpath_live\0"
@@ -72,8 +72,8 @@ LIVE_ON = h(
 FLUSH = h(
     "14000000 1000 0100 1e000000 00000000"
     "00 00 000a"
-    "34000000 0e0a 0500 1f000000 00000000"
-    "01 00 0000"  # NFT_MSG_DELSETELEM, REQUEST|ACK, no elements
+    "34000000 0e0a 0100 1f000000 00000000"
+    "01 00 0000"  # NFT_MSG_DELSETELEM, REQUEST, no elements
     "0e00 0100 747667775f6761746500 0000"
     "1000 0200 696e706174685f6c69766500"
     "14000000 1100 0500 20000000 00000000"
@@ -107,7 +107,7 @@ FOUND_FOR_40 = h(
 ENOENT_FOR_11 = h(
     "24000000 0200 0000 0b000000 39300000"  # NLMSG_ERROR, to seq 11
     "feffffff"  # -2
-    "68000000 0c0a 0504 0b000000 00000000"  # the header of the message it answers
+    "68000000 0c0a 0104 0b000000 00000000"  # the header of the message it answers
 )
 
 
@@ -141,7 +141,7 @@ def test_an_add_carries_the_timeout_and_the_expiry_in_one_transaction():
 def test_the_live_switch_is_an_element_without_a_lifetime_and_a_flush():
     assert nfnl.setelem_add(20, "tvgw_gate", "inpath_live", [b"\x00\x35"], create=True) == LIVE_ON
     plain = nfnl.setelem_add(20, "tvgw_gate", "inpath_live", [b"\x00\x35"])
-    assert plain != LIVE_ON and plain.replace(bytes.fromhex("0c0a0504"), bytes.fromhex("0c0a0506")) == LIVE_ON
+    assert plain != LIVE_ON and plain.replace(bytes.fromhex("0c0a0104"), bytes.fromhex("0c0a0106")) == LIVE_ON
     assert nfnl.set_flush(30, "tvgw_gate", "inpath_live") == FLUSH
 
 
@@ -174,7 +174,7 @@ def test_several_addresses_go_in_one_message():
     begin, add, end = nfnl.messages(nfnl.setelem_add(1, "tvgw_gate", "resolved4_inpath", keys, 86400))
     assert (begin.kind, end.kind) == (nfnl.NFNL_MSG_BATCH_BEGIN, nfnl.NFNL_MSG_BATCH_END)
     assert (begin.seq, add.seq, end.seq) == (1, 2, 3)
-    assert add.flags & nfnl.NLM_F_ACK and end.flags & nfnl.NLM_F_ACK and not begin.flags & nfnl.NLM_F_ACK
+    assert end.flags & nfnl.NLM_F_ACK and not add.flags & nfnl.NLM_F_ACK and not begin.flags & nfnl.NLM_F_ACK
     top = nfnl.attrs(add.body[4:])
     assert top[nfnl.NFTA_SET_ELEM_LIST_TABLE] == b"tvgw_gate\x00"
     elements = top[nfnl.NFTA_SET_ELEM_LIST_ELEMENTS]
@@ -246,7 +246,8 @@ def test_an_error_names_the_message_it_answers():
 
 
 def test_a_transaction_is_committed_only_when_its_end_is_acknowledged():
-    ok = [ack_bytes(11), ack_bytes(12)]
+    assert nfnl.batch_result([ack_bytes(12)], 10) == 0  # the end's acknowledgement: all the kernel sends
+    ok = [ack_bytes(11), ack_bytes(12)]  # a message that asked one too changes nothing
     assert nfnl.batch_result(ok, 10) == 0
     assert nfnl.batch_result([b"".join(ok)], 10) == 0  # in one datagram or in two
     assert nfnl.batch_result([ack_bytes(11)], 10) == 5  # the element was taken, the commit never confirmed
@@ -262,8 +263,8 @@ def test_a_transaction_is_committed_only_when_its_end_is_acknowledged():
 
 def test_a_transaction_of_several_messages_numbers_each_and_is_committed_by_its_last_ack():
     """(attention) The dead-man entries move the TV from one state's set to another in one transaction
-    (design decision 69): begin, each part, end, numbered from seq, every part and the end asking for an
-    acknowledgement; one message is `_batch` byte for byte."""
+    (design decision 69): begin, each part, end, numbered from seq, the end alone asking for an
+    acknowledgement."""
     one = nfnl.set_flush_part("tvgw_attn", "idle4")
     two = nfnl.setelem_add_part("tvgw_attn", "app4", [bytes([10, 10, 10, 17])], 8)
     data = nfnl.transaction(40, [one, two])
@@ -275,10 +276,11 @@ def test_a_transaction_of_several_messages_numbers_each_and_is_committed_by_its_
         (nfnl.NFNL_SUBSYS_NFTABLES << 8) | nfnl.NFT_MSG_NEWSETELEM,
         nfnl.NFNL_MSG_BATCH_END,
     ]
-    assert all(m.flags & nfnl.NLM_F_ACK for m in msgs[1:]) and not msgs[0].flags & nfnl.NLM_F_ACK
+    assert [bool(m.flags & nfnl.NLM_F_ACK) for m in msgs] == [False, False, False, True]
     assert nfnl.transaction(30, [nfnl.set_flush_part("tvgw_gate", "inpath_live")]) == nfnl.set_flush(
         30, "tvgw_gate", "inpath_live"
     )
+    assert nfnl.batch_result([ack_bytes(43)], 40, parts=2) == 0
     assert nfnl.batch_result([ack_bytes(41), ack_bytes(42), ack_bytes(43)], 40, parts=2) == 0
     assert nfnl.batch_result([ack_bytes(41), ack_bytes(42)], 40, parts=2) == 5  # the end never came
     assert nfnl.batch_result([ack_bytes(42, 2), ack_bytes(43)], 40, parts=2) == 2  # the second part refused
