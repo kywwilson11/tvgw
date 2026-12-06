@@ -35,7 +35,6 @@ decision 106).
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import contextlib
 import hashlib
@@ -43,14 +42,18 @@ import json
 import os
 import re
 import resource
-import ssl
 import struct
 import sys
 import time
 from dataclasses import dataclass, field
 from importlib import resources
 
-from tvgw import lgkeys
+from tvgw import later, lgkeys
+
+# (start) queries, plain and verify read this module for its constants and never talk to the TV: the
+# event loop and TLS are read when a function here first uses them (later.py)
+asyncio = later.module("asyncio")
+ssl = later.module("ssl")
 
 READS = (
     ("option", ("livePlus", "zipcode", "country", "audioGuidance", "storeMode")),

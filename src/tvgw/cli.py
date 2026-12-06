@@ -15,21 +15,19 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import NoReturn
 
-from tvgw import (
-    __version__,
-    attention,
-    budget,
-    config,
-    coverage,
-    db,
-    ingest,
-    ledger,
-    namebound,
-    pcaps,
-    profile,
-    queries,
-    uplink,
-)
+from tvgw import __version__, config, db, later, profile
+
+# (start) every command and every daemon starts by reading this module, and most use none of these nine:
+# each is read at its first use (later.py). config, db and profile are main()'s own.
+attention = later.module("tvgw.attention")
+budget = later.module("tvgw.budget")
+coverage = later.module("tvgw.coverage")
+ingest = later.module("tvgw.ingest")
+ledger = later.module("tvgw.ledger")
+namebound = later.module("tvgw.namebound")
+pcaps = later.module("tvgw.pcaps")
+queries = later.module("tvgw.queries")
+uplink = later.module("tvgw.uplink")
 
 
 def hb(n: float | None) -> str:

@@ -846,6 +846,9 @@ def main(s: Settings, profile=None, group: int = GROUP, status_path: str = STATU
     if not wanted(s):
         print(f"tvgw names-tap: NAME_BINDING={s.name_binding}, nothing to count", flush=True)
         return 0
+    # (start) read here, before the loop: _count takes ECH_PUBLIC_NAMES from it at the first hello it counts
+    from tvgw import queries  # noqa: F401
+
     stopping = [False]
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stopping.__setitem__(0, True))

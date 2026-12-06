@@ -6,6 +6,13 @@
 
 ### Status
 
+### A command reads only the modules it uses (2026-12-06)
+
+- **What went wrong.** Nothing was wrong. Every start of `tvgw` read the modules behind the reports before it knew which command it was, and reading the TV client for a constant read an event loop and TLS with it. The five services that run all day held all of it in memory, and each of the hundreds of timed runs a day paid for it.
+- **Now.** A module is read when a command first uses it. `tvgw --version` starts in about half the time, and each service holds a few megabytes less. Every command prints what it printed before.
+- **What you must do.** Nothing.
+- For developers: `tvgw/later.py`; `cli.py` names `attention`, `budget`, `coverage`, `ingest`, `ledger`, `namebound`, `pcaps`, `queries` and `uplink` with `later.module()`, and `lgwebos.py` names `asyncio` and `ssl` so. They are still `cli.queries`, `lgwebos.asyncio` and so on, and a patch through them lands on the module. tests/unit/test_later.py fails when a start reads a module it does not use.
+
 ### The attention count costs a packet of an open connection one rule, not four (2026-12-06)
 
 - **What went wrong.** Nothing was wrong. Where the live reading runs, the attention table looked every packet of a connection already open up in three sets to learn that none of its rules was for it: each rule asks for a connection's first packet.
