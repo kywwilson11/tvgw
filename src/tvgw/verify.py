@@ -10,6 +10,7 @@ the logic is testable away from the gateway.
 from __future__ import annotations
 
 import contextvars
+import functools
 import glob
 import ipaddress
 import json
@@ -227,6 +228,9 @@ def run_cmd(cmd: list[str]) -> str:
 free_space = os.statvfs
 pause = time.sleep
 list_files = glob.glob  # (updates) the package lists' Release files, for their age
+# (quiet) seconds a recorded run waits before it looks once more at a failed check (design decision 111):
+# longer than the probe's SPACING, so the second look's probe finds the kernel's allowance for refusals whole
+RECHECK_PAUSE = 8.0
 
 
 def read_file(path: str) -> str:
@@ -2633,7 +2637,8 @@ def record(conn: sqlite3.Connection, r: Result) -> None:
 
 def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: bool = False) -> int:
     # the module attributes, looked up now rather than bound as check()'s defaults, so tests can patch them
-    r = check(
+    look = functools.partial(
+        check,
         s,
         profile,
         run=run_cmd,
@@ -2650,6 +2655,15 @@ def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: 
         if record_to_store and s.tv_probe == "on"
         else None,
     )
+    r = look()
+    if record_to_store and not r.ok:
+        # (quiet) a recorded failure is looked at once more before anything of it is printed or written: a
+        # check wrong for one second of an address change stood in the reports as a red line for days
+        # (design decision 111). The second look is the run; `tvgw verify` without --record shows what it sees
+        pause(RECHECK_PAUSE)
+        first, r = r, look()
+        if r.ok:
+            note_recheck(s, first)
     # the verdict first: the 10-minute run's only output is the journal, and a store in trouble must
     # not take the checks down with it
     if as_json:
@@ -2685,6 +2699,19 @@ def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: 
             print(f"tvgw verify: could not record the run: {e}", file=sys.stderr)
             ok = False
     return 0 if ok else 1
+
+
+def note_recheck(s: Settings, first: Result) -> None:
+    """(quiet) One line in the change ledger's spool for a recorded run whose failure passed when it looked
+    again: `verify recheck`, then the first look's failed check names, one field each (a field is a plain
+    word, so the ledger joins them with `,`), never a detail. A spool that cannot be written is a line on
+    stderr, never a failed run."""
+    try:
+        ledger.append_spool(
+            ledger.spool_path(s), ["verify", "recheck", *(c.name for c in first.checks if not c.ok)]
+        )
+    except OSError as e:
+        print(f"tvgw verify: could not note the second look in the change ledger: {e}", file=sys.stderr)
 
 
 def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Result) -> None:

@@ -9,7 +9,7 @@ import time
 import pytest
 from conftest import NOW, plan, statements
 
-from tvgw import config, db, dnsq, flowlog, guard, health, ingest, queries, updates, verify
+from tvgw import config, db, dnsq, flowlog, guard, health, ingest, probe, queries, updates, verify
 from tvgw.config import Settings
 
 
@@ -1389,4 +1389,101 @@ def test_with_no_hold_the_check_says_so_only_while_an_apply_is_confirmed():
     # a hold left from a time the setting was on still shows, whatever the setting says now
     assert verify.apply_held_check(S, held_reader("x reverted dot - -\n")).detail.startswith(
         "the gateway undid the apply at an unknown time"
+    )
+
+
+# ---- (quiet) a recorded run's failure is looked at once more (design decision 111) -------------------------
+CHECKS = ("ruleset", "tv_route", "gw_reply_route")
+
+
+def looked_at(monkeypatch, tmp_path, *runs: tuple[str, ...]) -> tuple[Settings, list]:
+    """main() on a gateway whose runs fail the checks `runs` names, one run a call to `check`, each
+    10 seconds after the one before; returns the settings and every call to `check` and to `pause`, in
+    order. A failed check's detail is one the spool may never hold."""
+    results = iter(
+        verify.Result([verify.Check(n, n not in failed, "via tun0" if n in failed else "") for n in CHECKS], t=NOW + 10 * i)
+        for i, failed in enumerate(runs)
+    )  # fmt: skip
+    seen: list = []
+    monkeypatch.setattr(verify, "check", lambda *a, **k: seen.append(("check", a, k)) or next(results))
+    monkeypatch.setattr(verify, "pause", lambda seconds: seen.append(("pause", seconds)))
+    return dataclasses.replace(
+        S, db_path=str(tmp_path / "tvgw.db"), state_dir=str(tmp_path), ledger="off"
+    ), seen
+
+
+@pytest.mark.parametrize(
+    ("record", "runs", "spool"),
+    [
+        (True, [("tv_route",), ()], "verify\trecheck\ttv_route"),
+        (True, [("tv_route", "gw_reply_route"), ()], "verify\trecheck\ttv_route\tgw_reply_route"),
+        (True, [("tv_route",), ("tv_route",)], None),  # both looks failed: the failure it is
+        (True, [()], None),  # a pass is not looked at again
+        (False, [("tv_route",)], None),  # `tvgw verify` shows a person what it sees
+    ],
+    ids=["passed-again", "two-passed-again", "failed-twice", "passed", "not-recorded"],
+)
+def test_a_recorded_failure_is_looked_at_once_more_and_the_second_look_is_the_run(
+    monkeypatch, tmp_path, capsys, status_file, lg, record, runs, spool
+):
+    """F3: one recorded run read `tv_route: via tun0` for the second of an address change, and it stood in
+    the reports as a red line for ten days. Now a recorded run with a failed check waits RECHECK_PAUSE and
+    looks once more with the same arguments; nothing of the first look is printed, written or stored, and
+    a failure that passed is one line of check names in the change ledger's spool."""
+    s, seen = looked_at(monkeypatch, tmp_path, *runs)
+    code = verify.main(s, lg, record_to_store=record)
+    last, t = runs[-1], NOW + 10 * (len(runs) - 1)
+    assert [e if e[0] == "pause" else e[0] for e in seen] == (
+        ["check", ("pause", 8.0), "check"] if len(runs) == 2 else ["check"]  # the 8 seconds the pages say
+    )
+    assert seen[0][1:] == seen[-1][1:]  # the same arguments
+    assert code == (1 if last else 0)
+    assert capsys.readouterr().out.splitlines() == [
+        f"FAIL {n}: via tun0" if n in last else f"OK   {n}" for n in CHECKS
+    ]
+    said = f"fail {int(t)} {' '.join(last)}" if last else f"ok {int(t)} 3"
+    assert status_file.read_text(encoding="utf-8") == said + "\n"
+    if record:
+        conn = db.connect(s.db_path, readonly=True)
+        assert conn.execute("SELECT t, ok FROM verify").fetchall() == [(t, int(not last))]
+        conn.close()
+    written = tmp_path / "changes.spool"
+    got = (
+        [ln.split("\t", 1)[1] for ln in written.read_text(encoding="utf-8").splitlines()]
+        if written.exists()
+        else []
+    )
+    assert got == ([spool] if spool else [])
+
+
+@pytest.mark.parametrize("failed", [("tv_route",), ("tv_route", "gw_reply_route")], ids=["one", "two"])
+def test_the_second_looks_line_is_a_change_of_its_own_kind_in_the_ledger(monkeypatch, tmp_path, lg, failed):
+    from tvgw import ledger
+
+    s, _ = looked_at(monkeypatch, tmp_path, failed, ())
+    assert verify.main(s, lg, record_to_store=True) == 0
+    (line,) = (tmp_path / "changes.spool").read_text(encoding="utf-8").splitlines()
+    row = ledger._spool_row(line.split("\t"), s, None)
+    assert (row.source, row.kind, row.subject, row.detail) == (
+        "verify",
+        "check_recheck",
+        ",".join(failed),
+        None,
+    )
+    assert ledger.KINDS["check_recheck"] == ("B", 0, "a check failed once and passed when looked at again")
+    assert "check_recheck" in ledger.GROUPS["Gateway"]
+    # a line with no names, or another verb, is one this version cannot read
+    assert ledger._spool_row(["1", "verify", "recheck"], s, None) is None
+    assert ledger._spool_row(["1", "verify", "looked", "tv_route"], s, None) is None
+    assert verify.RECHECK_PAUSE > probe.SPACING  # the second look's probe finds the allowance whole
+
+
+def test_a_spool_that_cannot_be_written_is_a_line_on_stderr_never_a_failed_run(
+    monkeypatch, tmp_path, capsys, lg
+):
+    s, _ = looked_at(monkeypatch, tmp_path, ("tv_route",), ())
+    s = dataclasses.replace(s, state_dir=str(tmp_path / "gone"))
+    assert verify.main(s, lg, record_to_store=True) == 0
+    assert capsys.readouterr().err.startswith(
+        "tvgw verify: could not note the second look in the change ledger: "
     )

@@ -532,6 +532,7 @@ class Host:
             sleep=lambda _s: None,
             euid=lambda: self.euid,
             exists=lambda path: path in self.files,
+            end=str(tmp_path / "probe.end"),  # (quiet)
             **kw,
         )
 
@@ -781,7 +782,13 @@ def test_a_lock_that_cannot_be_opened_is_unknown_and_never_a_run_without_one(tmp
 def test_the_lock_lives_in_tvgws_own_directory_which_a_reboot_empties_and_the_run_makes(tmp_path, lg):
     """/run/tvgw is root's alone (tvgw-apply makes it 0755), and /run is emptied at every boot: the
     10-minute check may be the first of tvgw's programs to run after one."""
-    assert os.path.dirname(probe.LOCK) == os.path.dirname(probe.LAST) == "/run/tvgw"
+    assert (
+        os.path.dirname(probe.LOCK)
+        == os.path.dirname(probe.LAST)
+        == os.path.dirname(probe.END)
+        == "/run/tvgw"
+    )
+    assert probe.Env().end == probe.END  # (quiet)
     env = Host(answers={CLIENT: client_says(whole(lg))}).env(tmp_path)
     env.lock = str(tmp_path / "tvgw" / "tvgw-probe.lock")
     was = os.umask(
@@ -792,6 +799,102 @@ def test_the_lock_lives_in_tvgws_own_directory_which_a_reboot_empties_and_the_ru
     finally:
         os.umask(was)
     assert (tmp_path / "tvgw").is_dir() and (tmp_path / "tvgw").stat().st_mode & 0o777 == 0o755
+
+
+# ---- (quiet) runs keep SPACING apart (design decision 111) -------------------------------------------------
+
+
+def ended_ago(env: probe.Env, seconds: float | None) -> None:
+    """The last run's end, `seconds` ago (in the future when negative), or no end left at all (None)."""
+    if seconds is not None:
+        t = time.time() - seconds
+        os.close(os.open(env.end, os.O_WRONLY | os.O_CREAT, 0o600))
+        os.utime(env.end, (t, t))
+
+
+@pytest.mark.parametrize(
+    ("ago", "wait"),
+    [(2.0, 5.0), (0.0, probe.SPACING), (probe.SPACING, None), (60.0, None), (-60.0, None), (None, None)],
+    ids=["2s-ago", "just-now", "spacing-ago", "a-minute-ago", "in-the-future", "no-end"],
+)
+def test_a_run_sends_its_first_packet_spacing_seconds_after_the_last_ones_end(tmp_path, lg, ago, wait):
+    """F2: a run started seconds after another found the kernel's allowance of ICMP errors to the probe's
+    address spent, a try the gateway refused came back silent, and silence reads as let out: twelve times
+    the 10-minute check's run, within seconds of an apply's, took 4.6 to 6.9 s instead of 0.2, and six
+    ended `fail`. Now it waits, under the lock, until SPACING seconds have passed since the last run's end."""
+    host = Host(answers={CLIENT: client_says(whole(lg))})
+    env = host.env(tmp_path)
+    ended_ago(env, ago)
+    seen: list = []
+    env.sleep = seen.append
+    env.run = lambda cmd, timeout=15.0: (
+        (seen.append("packets") if "--client" in cmd else None) or host.run(cmd, timeout)
+    )
+    assert probe.run(S, lg, env).verdict == PASS
+    assert seen == [*([pytest.approx(wait)] if wait else []), "packets"]
+
+
+@pytest.mark.parametrize("bracketing", [False, True], ids=["run", "across"])
+def test_a_wait_longer_than_the_run_was_given_sends_nothing_and_is_unknown(
+    tmp_path, lg, monkeypatch, bracketing
+):
+    """An unknown fails no check and undoes no apply; a run that sends nothing leaves no end of its own."""
+    monkeypatch.setattr(probe, "LOCK_WAIT", 4.0)
+    host = Host(answers={CLIENT: client_says(whole(lg))})
+    env = host.env(tmp_path)
+    ended_ago(env, 2.0)
+    before = os.stat(env.end).st_mtime
+    slept: list[float] = []
+    env.sleep = slept.append
+    if bracketing:
+        (tmp_path / "confirm").mkdir()
+        assert probe.across(S, lg, str(tmp_path / "confirm"), env) == probe.EXIT[UNKNOWN]
+        reason = json.loads((tmp_path / "confirm" / "pre").read_text(encoding="utf-8").splitlines()[1])[
+            "reason"
+        ]
+    else:
+        reason = probe.run(S, lg, env).reason
+    assert (
+        reason == "probe: another test ran 2 s ago, and the gateway's allowance for refusals had not refilled"
+    )
+    assert slept == [] and not [c for c in host.calls if c[:3] == ("ip", "netns", "add") or "--client" in c]
+    assert os.stat(env.end).st_mtime == before
+
+
+def test_a_wait_as_long_as_the_run_was_given_fits(tmp_path):
+    env = Host().env(tmp_path)
+    ended_ago(env, 2.0)
+    slept: list[float] = []
+    env.sleep = slept.append
+    assert probe.spaced(env, 4.9) is not None and slept == []
+    assert probe.spaced(env, 5.0) is None and slept == [5.0]
+
+
+@pytest.mark.parametrize(
+    ("answers", "verdict"),
+    [({}, PASS), ({CLIENT: (0, "")}, UNKNOWN), ({("ip", "-j", "route", "get"): (2, "")}, FAIL)],
+    ids=["pass", "unknown", "fail"],
+)
+def test_every_run_that_sent_packets_leaves_its_end_whatever_its_verdict(tmp_path, lg, answers, verdict):
+    env = Host(answers={CLIENT: client_says(whole(lg)), **answers}).env(tmp_path)
+    assert not os.path.exists(env.end)
+    assert probe.run(S, lg, env).verdict == verdict
+    assert os.stat(env.end).st_mtime == time.time()  # by the clock the next run reads it with
+
+
+def test_the_two_halves_of_a_bracketing_run_are_one_run_and_only_its_start_waits(tmp_path, lg, monkeypatch):
+    """`across`: the verdict before an apply waits for the last run's allowance; the verdict after it is the
+    same run's, under the same lock, and does not wait again."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    unspaced = on_the_clock(tmp_path / "a", lg, monkeypatch, (1.0, GOOD), NONE_DUE, "completes")
+    ended_ago(Host().env(tmp_path / "b"), 2.0)
+    spaced = on_the_clock(tmp_path / "b", lg, monkeypatch, (1.0, GOOD), NONE_DUE, "completes")
+    assert [line for line, _, _ in spaced] == ["pass -", "pass -"]
+    (_, _, pre), (_, _, post) = spaced
+    (_, _, pre_unspaced), (_, _, post_unspaced) = unspaced
+    assert pre - pre_unspaced == pytest.approx(probe.SPACING - 2.0)  # the first half waited
+    assert post - pre == pytest.approx(post_unspaced - pre_unspaced)  # and the second did not
 
 
 class Held:
