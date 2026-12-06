@@ -3130,17 +3130,12 @@ def _add_updates_parser(sub) -> None:
     guard.add_argument(
         "--take-again",
         action="store_true",
-        help="install again what the update guard put back or removed; a night's restart finishes it (root)",
+        help="install again what the update guard put back; a night's restart finishes it (root)",
     )
     guard.add_argument(
         "--guard-drill",
         action="store_true",
         help="try the update guard's way back for real: two restarts, the router taken as silent (root)",
-    )
-    u.add_argument(
-        "--with-kernel",
-        action="store_true",
-        help="with --guard-drill: also remove the running kernel, the newest of its kind, for an older one",
     )
     u.set_defaults(fn=cmd_updates)
 
@@ -3150,8 +3145,6 @@ def cmd_updates(a, s, prof) -> int:
     from tvgw import updates
 
     guard = a.take_again or a.guard_drill  # (decision 120)
-    if a.with_kernel and not a.guard_drill:
-        return _usage("--with-kernel goes with --guard-drill", "updates")
     if guard and (a.check_now or a.scheduled or a.after_reboot or a.configure):
         return _usage("--take-again and --guard-drill take --now and nothing else", "updates")
     writes = a.now or a.check_now or a.scheduled or a.after_reboot or a.configure or guard
@@ -3161,7 +3154,7 @@ def cmd_updates(a, s, prof) -> int:
     if a.take_again:
         return updates.take_again(s, updates.live_env(s, prof, a.conf), now=a.now)
     if a.guard_drill:
-        return updates.guard_drill(s, updates.live_env(s, prof, a.conf), with_kernel=a.with_kernel, now=a.now)
+        return updates.guard_drill(s, updates.live_env(s, prof, a.conf), now=a.now)
     if a.configure:
         for line in updates.configure(s, updates._write, updates._remove):
             print(f"tvgw updates: {line}")

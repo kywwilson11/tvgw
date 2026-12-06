@@ -15,8 +15,8 @@ Environment=PYTHONUTF8=1
 Type=oneshot
 # (decision 120) the update guard asks the router for up to 8 minutes (33 asks, each a ping that waits 2
 # seconds) with one fresh join of the Wi-Fi (at most 70 seconds); then the put-back (tar at most 5 minutes,
-# the kernel's removal 10, dpkg's audit 2, the boot check 1) or verify, asked again for up to 5 minutes
-# while only its settling checks fail, in the 20 minutes this unit had before. All of it: about 48 minutes
+# dpkg's audit 2, the boot check 1) or verify, asked again for up to 5 minutes while only its settling
+# checks fail, in the 20 minutes this unit had before. All of it: about 38 minutes
 TimeoutStartSec=50min
 ExecStart=/usr/local/bin/tvgw updates --after-reboot
 Nice=10

@@ -1,6 +1,8 @@
 [Unit]
 Description=LG TV gateway: the weekly update check, then the updates UPDATE_INSTALL allows while the TV is quiet
-After=network-online.target tvgw.service
+# (decision 120) the night's run, also when the timer catches up at boot, waits until the boot's own test
+# of the update guard's armed set is over
+After=network-online.target tvgw.service tvgw-update-boot.service
 Wants=network-online.target
 
 [Service]

@@ -1,11 +1,12 @@
-"""(updates) Design decision 120: the update guard. Before a night's updates that bring a firmware package or a
-kernel, the firmware's files are saved and the kernels noted; on the first boot after that, whatever made it,
-the router is asked for 8 minutes, with one fresh join of the Wi-Fi at half of them, and when it never answers, the guard is disarmed,
-the firmware's files are put back, the new kernel is removed, and the gateway restarts once more, only on a
-clean dpkg audit and a sound next boot. The first test holds what a gateway with UPDATE_INSTALL=off, the
-reference among them until its owner turns installs on, does once this is deployed: none of it. Every
-command goes through a fake runner; no test here touches a system, a router or a Wi-Fi."""
+"""(updates) Design decision 120: the update guard. Before a night's updates that bring a firmware package, the
+firmware's files are saved; on the first boot after that, whatever made it, the router is asked for 8 minutes, with
+one fresh join of the Wi-Fi at half of them, and when it never answers, the guard is disarmed, the firmware's files
+are put back, and the gateway restarts once more, only on a clean dpkg audit and a sound next boot. A kernel plays
+no part: the guard never removes, installs or selects one. The first test holds what a gateway with
+UPDATE_INSTALL=off, the reference among them until its owner turns installs on, does once this is deployed: none
+of it. Every command goes through a fake runner; no test here touches a system, a router or a Wi-Fi."""
 
+import contextlib
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from test_uplink_router import CONN, STATE, UP, UUID, files, router, spooled
 
 from tvgw import cli, ledger, status, updates, verify
 from tvgw.config import Settings
+from tvgw.setup import InstallBusy
 
 OLD, NEW = "6.12.47+rpt-rpi-2712", "6.12.62+rpt-rpi-2712"  # the kernel that ran, and the night's
 THIS, EARLIER = "boot-now", "boot-before"  # this boot's id, and the one a set of an earlier boot holds
@@ -45,6 +47,9 @@ SIM = (  # apt's simulation of a night that brings the Wi-Fi's firmware, the Blu
     "3 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.\n"
 )
 UNIT = ROOT / "deploy" / "systemd" / "tvgw-update-boot.service"
+NIGHT_UNIT = ROOT / "deploy" / "systemd" / "tvgw-update.service"
+UNTAR = ["tar", "--keep-directory-symlink", "-xpf"]  # the put-back's command, before the tar's path
+REMOVALS = {"remove", "--remove", "purge", "--purge"}  # what apt-get or dpkg would take a package away with
 
 
 def on(tmp_path, **kw) -> Settings:
@@ -79,21 +84,12 @@ def lstat(tree: dict):
 
 class Box:
     """A gateway's packages as dpkg and apt answer for them: `installed` until unattended-upgrade runs and
-    `upgraded` from then on; `apt-get remove` takes its packages and every one in `depends` on them away,
-    and `apt-get install` brings its own and what each `pulls` in. The kernel `running` is uname's. Each
-    command is logged in the env's order by its first two words."""
+    `upgraded` from then on, with the kernel OLD running (uname's). Each command is logged in the env's order
+    by its first two words."""
 
-    def __init__(self, installed, upgraded=None, depends=(), remove_rc=0, untar_rc=0, install_rc=0,
-                 audit=(0, ""), running=OLD, pulls=None, listing_fails=0):  # fmt: skip
-        self.listing_fails = listing_fails  # the first listings of the kernels that time out
-        self.start, self.installed, self.running, self.pulls = (
-            set(installed),
-            set(installed),
-            running,
-            pulls or {},
-        )
-        self.upgraded, self.depends = set(upgraded or installed), set(depends)
-        self.remove_rc, self.untar_rc, self.install_rc, self.audit = remove_rc, untar_rc, install_rc, audit
+    def __init__(self, installed, upgraded=None, untar_rc=0, install_rc=0, audit=(0, "")):
+        self.start, self.installed, self.upgraded = set(installed), set(installed), set(upgraded or installed)
+        self.untar_rc, self.install_rc, self.audit = untar_rc, install_rc, audit
 
     def env(self, tmp_path, files=None, **kw):
         files = {updates.UNATTENDED: "", updates.BOOT_ID: f"{THIS}\n", **(files or {})}
@@ -108,9 +104,6 @@ class Box:
         words = argv[2:] if argv[0] == "env" else argv
         if words[0] == updates.UNATTENDED:
             self.installed = self.upgraded
-        elif argv == updates.KERNELS and self.listing_fails:
-            self.listing_fails -= 1
-            return 124, "timed out"
         elif argv in (updates.KERNELS, updates.DPKG_INSTALLED):
             names = sorted(
                 n for n in self.installed if argv == updates.DPKG_INSTALLED or n.startswith("linux-image-")
@@ -127,29 +120,24 @@ class Box:
         elif argv == updates.DPKG_AUDIT:
             return self.audit
         elif argv[0] == "uname":
-            return 0, f"{self.running}\n"
+            return 0, f"{OLD}\n"
         elif argv[0] == "tar":
             return self.untar_rc, ""
-        elif argv[:2] == ["apt-get", "-y"] and "remove" in argv:
-            if self.remove_rc == 0:
-                self.installed -= {*argv[argv.index("remove") + 1 :], *self.depends}
-            return self.remove_rc, ""
         elif argv[:2] == ["apt-get", "install"]:
-            names = {word for word in argv[6:] if not word.startswith("-")}
-            self.installed |= (
-                set() if self.install_rc else {*names, *(p for n in names for p in self.pulls.get(n, ()))}
-            )
             return self.install_rc, ""
         return 0, ""
 
 
 INSTALLED = {"firmware-brcm80211", "bluez-firmware", "libc6", f"linux-image-{OLD}", "linux-image-rpi-2712"}
 UPGRADED = {*INSTALLED, f"linux-image-{NEW}", f"linux-headers-{NEW}"}
-KEPT = {  # the set a night that installed the kernel and both firmwares left, in an earlier boot
+KEPT = {  # the set a night that brought both firmwares left, in an earlier boot
     "t": NOW,
     "boot": EARLIER,
     "firmware": ["bluez-firmware", "firmware-brcm80211"],
     "left_out": [],
+}
+OLDER = {  # the same set as older code wrote it, with the kernels it noted and the one it would remove
+    **KEPT,
     "kernels": [f"linux-image-{OLD}"],
     "kernel_before": OLD,
     "kernels_new": [f"linux-image-{NEW}"],
@@ -171,13 +159,13 @@ def test_with_installs_off_no_command_of_the_guard_runs_on_any_night_boot_or_own
     assert updates.scheduled(s, env) == 0
     assert updates.after_reboot(s, env)["result"] == "held"  # verify, recorded as before; nothing guarded
     assert not kept_files(s, env) and env.calls == []  # a set no boot will test is not kept, and nothing ran
-    assert updates.take_again(s, env) == updates.guard_drill(s, env, with_kernel=True, now=True) == 1
+    assert updates.take_again(s, env) == updates.guard_drill(s, env, now=True) == 1
     assert said[1:] == [updates.GUARD_OFF] * 2
 
 
 # ---- 1. before the night's updates: what is saved ------------------------------------------------------------
 @pytest.mark.parametrize("boot, kept", [(THIS, True), (EARLIER, False)])
-def test_a_night_without_firmware_or_kernel_keeps_a_set_of_this_boot_and_drops_one_of_an_earlier_boot(
+def test_a_night_without_firmware_keeps_a_set_of_this_boot_and_drops_one_of_an_earlier_boot(
     tmp_path, boot, kept
 ):
     """Review B2: firmware that comes alone asks for no restart, and its set was dropped the next night, so the
@@ -193,18 +181,29 @@ def test_a_night_without_firmware_or_kernel_keeps_a_set_of_this_boot_and_drops_o
     assert at(s, updates.GUARD_USED) in env.files and not env.calls  # a put-back's record is not the night's
 
 
+def test_a_night_that_brings_only_a_kernel_saves_nothing_and_reads_no_kernel(tmp_path):
+    """The guard also noted the kernels and removed a new one on its way back. Drilled on the reference
+    gateway, that removal left Raspberry Pi OS starting the same kernel from its boot volume, without its
+    modules and so without a Wi-Fi driver. A kernel among the night's updates now plays no part."""
+    s = on(tmp_path)
+    env = Box(INSTALLED).env(tmp_path)
+    assert updates.guard_save(s, env, [f"linux-image-{NEW}", "linux-image-rpi-2712"]) is None
+    assert not kept_files(s, env) and env.calls == []
+
+
 def test_two_firmware_packages_are_saved_file_by_file_and_the_set_is_armed_last(tmp_path):
     s = on(tmp_path)
     box = Box(INSTALLED)
     env = box.env(tmp_path)
+    tar = env.tar
+    env.tar = lambda *a: (env.order.append("tar"), tar(*a))
     assert (
         updates.guard_save(s, env, ["libc6", "firmware-brcm80211", "bluez-firmware", "linux-image-rpi-2712"])
         is None
     )
     assert env.files[at(s, updates.GUARD_TAR)].split("\n") == [*BLUEZ, *BRCM]  # no directory, no diversion
-    kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
-    assert kept == {**{k: v for k, v in KEPT.items() if k != "kernels_new"}, "boot": THIS}
-    assert box.order[-3:] == ["dpkg-query -W", "uname -r", "write guard.json"]  # armed last
+    assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == {**KEPT, "boot": THIS}
+    assert box.order == ["dpkg -L", "dpkg -L", "tar", "write guard.json"]  # armed last; no kernel is read
 
 
 MIB = 1 << 20
@@ -220,27 +219,29 @@ MIB = 1 << 20
             ["bluez-firmware"],
             ["firmware-brcm80211"],
         ),
-        (updates.backup.HEADROOM + MIB - 1, updates.GUARD_MAX, [], ["bluez-firmware", "firmware-brcm80211"]),
         (1 << 40, 3 * MIB + 1, ["bluez-firmware", "firmware-brcm80211"], []),
         (1 << 40, 3 * MIB, ["bluez-firmware"], ["firmware-brcm80211"]),  # the total stays under GUARD_MAX
     ],
-    ids=["room-for-both", "one-does-not-fit", "no-free-space", "under-the-cap", "at-the-cap"],
+    ids=["room-for-both", "one-does-not-fit", "under-the-cap", "at-the-cap"],
 )
 def test_a_package_that_does_not_fit_is_left_out_and_named(tmp_path, monkeypatch, free, max_, saved, left):
     monkeypatch.setattr(updates, "GUARD_MAX", max_)
     s = on(tmp_path)
     env = Box(INSTALLED).env(tmp_path, statvfs=lambda path: space(free))
-    upgrading = ["bluez-firmware", "firmware-brcm80211"] + (["linux-image-rpi-2712"] if not saved else [])
-    assert updates.guard_save(s, env, upgrading) is None
+    assert updates.guard_save(s, env, ["bluez-firmware", "firmware-brcm80211"]) is None
     kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
     assert (kept["firmware"], kept["left_out"]) == (saved, left)
-    assert (at(s, updates.GUARD_TAR) in env.files) == bool(saved)
 
 
-def test_firmware_alone_that_does_not_fit_is_said_and_arms_nothing(tmp_path):
+@pytest.mark.parametrize(
+    "free", [updates.backup.HEADROOM + MIB - 1, 0], ids=["no-room-for-the-smallest", "a-full-disk"]
+)
+def test_firmware_that_does_not_fit_is_said_and_arms_nothing_for_the_kernel_beside_it(tmp_path, free):
     s = on(tmp_path)
-    env = Box(INSTALLED).env(tmp_path, statvfs=lambda path: space(0))
-    assert updates.guard_save(s, env, ["firmware-brcm80211"]) == "not saved: firmware-brcm80211 did not fit"
+    env = Box(INSTALLED).env(tmp_path, statvfs=lambda path: space(free))
+    assert updates.guard_save(s, env, ["bluez-firmware", "firmware-brcm80211", f"linux-image-{NEW}"]) == (
+        "not saved: bluez-firmware and firmware-brcm80211 did not fit"
+    )
     assert not kept_files(s, env)
 
 
@@ -258,15 +259,15 @@ def test_a_tar_that_fails_is_said_in_the_run_and_the_night_installs_and_restarts
     assert not kept_files(s, env)
 
 
-# ---- 2. after the night's updates: what is new ----------------------------------------------------------------
-def test_the_night_asks_apt_once_and_the_set_gains_the_kernels_it_installed(tmp_path):
+# ---- 2. the night's run ----------------------------------------------------------------------------------------
+def test_the_night_asks_apt_once_and_saves_the_firmware_before_its_updates(tmp_path):
     s = on(tmp_path)
     flag = {updates.REBOOT_FLAG: "", f"/boot/vmlinuz-{NEW}": ""}
     box = Box(INSTALLED, UPGRADED)
     env = box.env(tmp_path, files=flag)
     run = updates.install(s, env, "night")
     assert "guard" not in run and run["reboot"] == "done"
-    assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == {**KEPT, "boot": THIS}
+    assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == {**KEPT, "boot": THIS}  # kept after the step
     assert [c for c in box.calls if "-s" in c] == [list(updates.APT_SIM)]  # one simulation for both
     steps = [
         box.order.index(word) for word in ("apt-get -q", "dpkg -L", updates.UNATTENDED + " -v", "reboot")
@@ -274,13 +275,11 @@ def test_the_night_asks_apt_once_and_the_set_gains_the_kernels_it_installed(tmp_
     assert steps == sorted(steps)  # the lists, the save, the upgrade, the restart
 
 
-def test_a_set_with_no_firmware_and_no_new_kernel_is_removed_after_the_step(tmp_path):
+def test_a_night_whose_firmware_has_no_files_to_save_arms_no_set_for_the_kernel_it_brings(tmp_path):
     s = on(tmp_path)
-    env = Box(INSTALLED - {"firmware-brcm80211", "bluez-firmware"}, UPGRADED - {f"linux-image-{NEW}"}).env(
-        tmp_path
-    )
+    env = Box(INSTALLED - {"firmware-brcm80211", "bluez-firmware"}, UPGRADED).env(tmp_path)
     run = updates.install(s, env, "night")
-    assert run["system"]["count"] and not kept_files(s, env)
+    assert run["system"]["count"] and "guard" not in run and not kept_files(s, env)
 
 
 def test_the_owners_install_now_is_not_guarded(tmp_path):
@@ -295,14 +294,13 @@ def boot(tmp_path, answers=(), box=None, drill=False, marker="{}", **kw):
     """The boot after a night's restart with KEPT armed: the router answers each ask from `answers`, then
     stays silent; each ask and the one join are logged in the order."""
     s = on(tmp_path)
-    box = box or Box(UPGRADED, depends=["linux-image-rpi-2712"])
+    box = box or Box(UPGRADED)
     asks = list(answers)
     files = {
         str(tmp_path / updates.REBOOT_MARKER): marker,
         at(s, updates.GUARD_JSON): json.dumps(KEPT),
         at(s, updates.GUARD_TAR): "the firmware from before",
-        f"/boot/vmlinuz-{OLD}": "",
-        f"/boot/vmlinuz-{NEW}": "",
+        f"/boot/vmlinuz-{NEW}": "",  # the newest kernel's image: the next boot has its kernel
         **({at(s, updates.GUARD_DRILL): ""} if drill else {}),
     }
     env = box.env(tmp_path, files=files, **kw)
@@ -319,9 +317,7 @@ def test_a_router_that_answers_on_the_third_ask_ends_the_guard_and_verify_runs_a
     assert (run["result"], run["verify"]) == ("held", "held")
     assert run["guard"] == {"answered": True, "waited": 2 * updates.GUARD_STEP, "rejoin": "not tried"}
     assert not kept_files(s, env)
-    assert str(tmp_path / updates.REBOOT_MARKER) not in env.files and env.calls == [
-        updates.KERNELS
-    ]  # no other
+    assert str(tmp_path / updates.REBOOT_MARKER) not in env.files and env.calls == []  # no command at all
 
 
 HALF = updates.GUARD_WAIT // 2 // updates.GUARD_STEP + 1  # the ask after which the join is made
@@ -397,7 +393,7 @@ def test_the_router_answers_by_uplink_routers_own_test(run, read, answers):
     assert verify.router_answers(replace(Settings(), wan_if="wlan0"), run, read) is answers
 
 
-PUT_BACK_ORDER = ["rename guard.json", "tar --keep-directory-symlink", "apt-get -y", "dpkg --audit",
+PUT_BACK_ORDER = ["rename guard.json", "tar --keep-directory-symlink", "dpkg --audit",
                   "write reboot-pending.json", "spool", "sync", "reboot"]  # fmt: skip
 
 
@@ -405,38 +401,71 @@ def test_a_router_that_never_answers_is_disarmed_first_then_put_back_then_the_ga
     s, env, box = boot(tmp_path, verify=lambda: pytest.fail("verified"))
     run = updates.after_reboot(s, env)
     assert seen(env, *PUT_BACK_ORDER) == PUT_BACK_ORDER
-    removed = [f"linux-headers-{NEW}", f"linux-image-{NEW}", "linux-image-rpi-2712"]
-    remove = next(c for c in box.calls if c[:2] == ["apt-get", "-y"])
-    assert remove == ["apt-get", "-y", "-q", "-o", "DPkg::Lock::Timeout=120", "remove", f"linux-image-{NEW}",
-                      f"linux-headers-{NEW}"]  # fmt: skip
-    assert ["tar", "--keep-directory-symlink", "-xpf", at(s, updates.GUARD_TAR), "-C", "/"] in box.calls
+    assert [*UNTAR, at(s, updates.GUARD_TAR), "-C", "/"] in box.calls
     used = json.loads(env.files[at(s, updates.GUARD_USED)])
-    assert used == {**KEPT, "rejoin": "failed", "put_back_t": NOW, "drill": False, "removed": removed,
-                    "restarted": True}  # fmt: skip
+    assert used == {**KEPT, "rejoin": "failed", "put_back_t": NOW, "drill": False, "restarted": True}
     assert env.order[env.order.index("sync") - 1] == "write guard.used.json"  # `restarted`, on disk first
     assert json.loads(env.files[str(tmp_path / updates.REBOOT_MARKER)]) == {"t": NOW, "guard": "put back"}
-    assert env.spooled == [["update", "rolled_back", "system", "5"]]  # two firmwares, three packages
+    assert env.spooled == [["update", "rolled_back", "system", "2"]]  # the two firmwares
+    assert run["guard"] == {"put_back": ["bluez-firmware", "firmware-brcm80211"], "drill": False}
     assert at(s, updates.GUARD_JSON) not in env.files and run["result"] == "rolled_back" and not env.stored
+
+
+def test_a_set_and_a_record_older_code_wrote_put_back_with_tar_alone(tmp_path):
+    """Older code wrote the kernels it noted into the set (`kernels`, `kernel_before`, `kernels_new`) and what
+    a put-back removed into the record (`removed`): none of it is read or carried over."""
+    s, env, box = boot(tmp_path)
+    env.files[at(s, updates.GUARD_JSON)] = json.dumps({**OLDER, "firmware": ["firmware-brcm80211"]})
+    env.files[at(s, updates.GUARD_USED)] = json.dumps(
+        {**OLDER, "firmware": [], "removed": ["linux-image-rpi-2712"]}
+    )
+    assert updates.after_reboot(s, env)["result"] == "rolled_back"
+    untar = [*UNTAR, at(s, updates.GUARD_TAR), "-C", "/"]
+    assert box.calls == [untar, updates.DPKG_AUDIT, updates.KERNELS, ["sync"]]  # the audit, the boot check
+    assert json.loads(env.files[at(s, updates.GUARD_USED)]) == {
+        **KEPT,
+        "firmware": ["firmware-brcm80211"],
+        "rejoin": "failed",
+        "put_back_t": NOW,
+        "drill": False,
+        "restarted": True,
+    }
+
+
+@pytest.mark.parametrize("how", ["night", "drill"])
+def test_no_way_back_ever_removes_a_package(tmp_path, how):
+    """The way back removed the kernel a night had installed. Drilled on the reference gateway, that left
+    Raspberry Pi OS starting the same kernel from its boot volume without its modules, so with no Wi-Fi
+    driver, until its SD card was edited by hand. After a night that brought a kernel, or a drill, the two
+    boots that follow run no removal of any package."""
+    s = on(tmp_path)
+    flag = {updates.REBOOT_FLAG: ""} if how == "night" else {}  # a drill refuses while a restart waits
+    images = {f"/boot/vmlinuz-{r}": "" for r in (OLD, NEW)}
+    env = Box(INSTALLED, UPGRADED).env(tmp_path, files={**flag, **images}, router=lambda: False)
+    if how == "night":
+        assert updates.install(s, env, "night")["reboot"] == "done"
+    else:
+        assert updates.guard_drill(s, env) == 0
+    for boot_id in (EARLIER, "the boot after"):
+        env.files[updates.BOOT_ID] = boot_id
+        assert updates.after_reboot(s, env)["result"] == "rolled_back"
+    assert [c for c in env.calls if c[0] in ("apt-get", "dpkg") and REMOVALS & set(c)] == []
 
 
 @pytest.mark.parametrize(
     "box, files, why",
     [
         (Box(UPGRADED, untar_rc=2), {}, "tar stopped with status 2"),
-        (Box(UPGRADED, remove_rc=100), {}, "apt-get remove stopped with status 100"),
-        (Box(UPGRADED - {f"linux-image-{OLD}"}), {}, f"the kernel from before, {OLD}, is not installed with"),
-        (Box(UPGRADED), {f"/boot/vmlinuz-{OLD}": None}, f"the kernel from before, {OLD}, is not"),
         (Box(UPGRADED, audit=(0, " libc6 (half-configured)")), {}, "dpkg says packages are left half-installed"),
         (Box(UPGRADED), {"/boot": ""}, "/boot is full"),  # the next boot's check: no room on /boot
     ],
-    ids=["untar", "removal", "no-kernel-before", "no-image-before", "audit", "boot-check"],
+    ids=["untar", "audit", "boot-check"],
 )  # fmt: skip
 def test_a_put_back_that_cannot_finish_never_restarts_and_is_a_failed_run(tmp_path, box, files, why):
     s, env, _ = boot(
         tmp_path, box=box, reboot=lambda: pytest.fail("restarted"), statvfs=lambda path: space(0)
     )
-    for path, text in files.items():
-        env.files.pop(path) if text is None else env.files.__setitem__(path, text)
+    env.files.update(files)
     run = updates.after_reboot(s, env)
     assert run["result"] == "failed" and run["why"].startswith(why) and updates.load_runs(env.conn) == [run]
     assert str(tmp_path / updates.REBOOT_MARKER) not in env.files
@@ -445,6 +474,21 @@ def test_a_put_back_that_cannot_finish_never_restarts_and_is_a_failed_run(tmp_pa
     assert updates.run_sentence(run, "").startswith(
         "After the restart for the night's updates the update guard could not put back what came before ("
     ) and updates.run_sentence(run, "").endswith("), so the gateway did not restart.")
+
+
+def test_a_disarm_that_fails_is_a_failed_run_with_no_restart_and_the_set_still_armed(tmp_path):
+    """The final review: a rename that raised went out of after_reboot as an exception, which left the marker
+    for the next boot and no record of the run."""
+    s, env, _ = boot(tmp_path, reboot=lambda: pytest.fail("restarted"))
+    env.rename = lambda src, dst: (_ for _ in ()).throw(OSError(30, "Read-only file system"))
+    run = updates.after_reboot(s, env)
+    assert (run["result"], run["why"]) == (
+        "failed",
+        "the update guard stopped: OSError: [Errno 30] Read-only file system",
+    )
+    assert str(tmp_path / updates.REBOOT_MARKER) not in env.files and updates.load_runs(env.conn) == [run]
+    assert at(s, updates.GUARD_JSON) in env.files and at(s, updates.GUARD_USED) not in env.files
+    assert env.calls == []  # nothing put back
 
 
 def test_a_restart_that_does_not_start_after_a_put_back_is_a_failed_run_and_the_marker_goes(tmp_path):
@@ -456,22 +500,19 @@ def test_a_restart_that_does_not_start_after_a_put_back_is_a_failed_run_and_the_
 
 WORDS = (
     "after the restart for the night's updates the router could not be reached for 8 minutes, so the firmware"
-    " from before was put back and the new kernel removed"
+    " from before was put back"
 )
 
 
 @pytest.mark.parametrize(
     "used, said",
     [
-        ({"firmware": ["firmware-brcm80211"], "removed": [f"linux-image-{NEW}", "linux-image-rpi-2712"]},
-         f"{WORDS} (linux-image-{NEW}, linux-image-rpi-2712); the gateway's checks held afterwards"),
-        ({"firmware": ["firmware-brcm80211"], "removed": []},
-         f"{WORDS.removesuffix(' and the new kernel removed')}; the gateway's checks held afterwards"),
-        ({"firmware": [], "removed": [f"linux-image-{NEW}"], "drill": True},
-         "in a drill of the update guard the router was taken as unreachable after the restart, so the new kernel"
-         f" was removed (linux-image-{NEW}); the gateway's checks held afterwards"),
+        ({"firmware": ["firmware-brcm80211"]}, f"{WORDS}; the gateway's checks held afterwards"),
+        ({"firmware": ["bluez-firmware"], "removed": [f"linux-image-{NEW}"], "drill": True},
+         "in a drill of the update guard the router was taken as unreachable after the restart, so the firmware"
+         " from before was put back; the gateway's checks held afterwards"),  # an older record's `removed`
     ],
-    ids=["both", "firmware", "drill-kernel"],
+    ids=["night", "older-drill-record"],
 )  # fmt: skip
 def test_the_boot_after_a_put_back_guards_nothing_and_records_it_rolled_back_in_the_owners_words(
     tmp_path, used, said
@@ -495,39 +536,37 @@ def test_the_boot_after_a_put_back_guards_nothing_and_records_it_rolled_back_in_
     assert updates.after_reboot(s, again)["result"] == "held"
 
 
-def test_a_set_with_nothing_to_put_back_or_one_that_cannot_be_read_guards_nothing(tmp_path):
-    """The kernels to remove are worked out again at boot: a stale `kernels_new` counts for nothing."""
-    nothing_new = {
-        **KEPT,
-        "firmware": [],
-        "kernels": [f"linux-image-{OLD}", f"linux-image-{NEW}"],
-        "kernels_new": ["x"],
-    }
-    for text in ("{not json", json.dumps(nothing_new)):
+def test_a_set_without_firmware_or_one_that_cannot_be_read_guards_nothing_and_goes(tmp_path):
+    """An older set that holds a kernel to remove (`kernels_new`) and no firmware was tested and acted on."""
+    for text in ("{not json", json.dumps({**OLDER, "firmware": []})):
         s, env, _ = boot(tmp_path / str(len(text)), verify=lambda: [])
         env.files[at(s, updates.GUARD_JSON)] = text
         assert updates.after_reboot(s, env)["result"] == "held" and "ask" not in env.order
+        assert not kept_files(s, env)
 
 
 # ---- 4. what the owner is told, and the way forward ---------------------------------------------------------------
 def test_tvgw_updates_says_what_was_put_back_when_and_the_command_while_the_record_stands():
-    used = {"put_back_t": NOW, "restarted": True, "firmware": ["firmware-brcm80211"],
-            "removed": [f"linux-image-{NEW}", "linux-image-rpi-2712"]}  # fmt: skip
+    used = {
+        "put_back_t": NOW,
+        "restarted": True,
+        "firmware": ["firmware-brcm80211"],
+        "removed": [f"linux-image-{NEW}"],  # an older record's, never read
+    }
     rep = updates.report(
         replace(Settings(), update_install="all"), NOW, None, None, [], "source", "0.5.0", None, None, used
     )
     assert rep.data["put_back"] == used and rep.lines[-1] == (
         "Put back: on Monday 26 October at 10:00, the gateway could not reach your router after the night's"
-        f" updates, so it put back the firmware of firmware-brcm80211 and removed linux-image-{NEW} and"
-        " linux-image-rpi-2712. To take these updates again: sudo tvgw updates --take-again"
+        " updates, so it put back the firmware of firmware-brcm80211. To take these updates again: sudo tvgw"
+        " updates --take-again"
     )
     drill = updates.put_back_line({"drill": True, "restarted": True, "firmware": ["bluez-firmware"]})
     assert drill.startswith("Put back: a drill of the update guard put back the firmware of bluez-firmware.")
 
 
-def taken(tmp_path, box, quiet=True, now=False, removed=(f"linux-image-{NEW}", "linux-image-rpi-2712")):
+def taken(tmp_path, box, quiet=True, now=False, used=KEPT):
     s = on(tmp_path)
-    used = {**KEPT, "removed": list(removed)}
     said = []
     env = box.env(
         tmp_path, files={at(s, updates.GUARD_USED): json.dumps(used)}, quiet=lambda: quiet, say=said.append
@@ -535,32 +574,24 @@ def taken(tmp_path, box, quiet=True, now=False, removed=(f"linux-image-{NEW}", "
     return s, env, updates.take_again(s, env, now=now), said
 
 
-def test_take_again_saves_a_set_first_reinstalls_the_firmware_installs_the_removed_and_then_drops_the_record(
-    tmp_path,
-):
-    """The removed kernel's own release is left to the package that pulls kernels in: an archive keeps only its
-    newest kernel, so `apt-get install` of the release removed could fail for ever."""
-    pulls = {"linux-image-rpi-2712": [f"linux-image-{NEW}"]}
-    box = Box(UPGRADED - {f"linux-image-{NEW}", "linux-image-rpi-2712"}, pulls=pulls)
-    s, env, rc, said = taken(tmp_path, box)
+def test_take_again_saves_a_set_first_reinstalls_only_the_firmware_and_then_drops_the_record(tmp_path):
+    """An older record also names the kernel packages a put-back removed, and `--take-again` installed them
+    again: it reinstalls the record's firmware alone."""
+    box = Box(UPGRADED)
+    s, env, rc, said = taken(
+        tmp_path, box, used={**OLDER, "removed": [f"linux-image-{NEW}", "linux-image-rpi-2712"]}
+    )
     installs = [c for c in box.calls if c[:2] == ["apt-get", "install"]]
     assert rc == 0 and installs == [
         ["apt-get", "install", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", "--reinstall", "bluez-firmware", "firmware-brcm80211"],
-        ["apt-get", "install", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", "linux-image-rpi-2712"],
     ]  # fmt: skip
     assert box.order.index("dpkg -L") < box.order.index("apt-get install")  # the set first
-    assert json.loads(env.files[at(s, updates.GUARD_JSON)])["kernels_new"] == [f"linux-image-{NEW}"]
+    assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == {**KEPT, "boot": THIS}
     assert at(s, updates.GUARD_USED) not in env.files and env.order[-1] != "reboot"
-    assert said[-1].endswith(
-        " Nothing more is needed: the update guard watches their first restart, whenever it comes."
+    assert said[-1] == (
+        "tvgw updates: installed again: bluez-firmware and firmware-brcm80211. Nothing more is needed: the"
+        " update guard watches their first restart, whenever it comes."
     )
-
-
-def test_take_again_installs_the_removed_kernels_own_packages_when_nothing_else_was_removed(tmp_path):
-    removed = [f"linux-headers-{NEW}", f"linux-image-{NEW}"]
-    box = Box(UPGRADED - set(removed))
-    rc = taken(tmp_path, box, removed=removed)[2]
-    assert rc == 0 and [c[6:] for c in box.calls if c[:2] == ["apt-get", "install"]][-1] == removed
 
 
 def test_take_again_keeps_the_record_when_apt_fails_and_refuses_while_the_tv_is_in_use_unless_now(tmp_path):
@@ -708,32 +739,23 @@ def test_the_commands_the_notes_and_the_report_name_exist_in_this_version():
 
 
 # ---- 5. the drill --------------------------------------------------------------------------------------------------
-def drill(tmp_path, quiet=True, now=False, with_kernel=True, box=None):
+def drill(tmp_path, quiet=True, now=False, box=None):
     s = on(tmp_path)
     said = []
-    box = box or Box(UPGRADED, running=NEW)
-    files = {f"/boot/vmlinuz-{r}": "" for r in (OLD, NEW, *REFERENCE)}
-    env = box.env(tmp_path, files=files, quiet=lambda: quiet, say=said.append)
-    return s, env, updates.guard_drill(s, env, with_kernel=with_kernel, now=now), said
+    box = box or Box(UPGRADED)
+    env = box.env(tmp_path, files={f"/boot/vmlinuz-{NEW}": ""}, quiet=lambda: quiet, say=said.append)
+    return s, env, updates.guard_drill(s, env, now=now), said
 
 
 def test_the_drill_saves_a_set_with_its_flag_says_what_the_two_boots_do_and_restarts(tmp_path):
     s, env, rc, said = drill(tmp_path)
-    kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
     assert rc == 0 and env.order[-1] == "reboot" and at(s, updates.GUARD_DRILL) in env.files
-    assert (
-        kept["kernels_new"] == [f"linux-image-{NEW}"]
-        and kept["kernel_before"] == OLD
-        and kept["boot"] == THIS
-    )
-    assert kept["kernels"] == [f"linux-image-{OLD}"]  # the kernels from before leave out the one to remove
-    assert kept["firmware"] == ["bluez-firmware", "firmware-brcm80211"]
+    assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == {**KEPT, "boot": THIS}
     assert json.loads(env.files[str(tmp_path / updates.REBOOT_MARKER)]) == {"t": NOW, "drill": True}
     assert said == [
         "tvgw updates: a drill of the update guard. The gateway restarts now.",
         "After this restart it waits 15 seconds, takes the router as unreachable without asking it, puts back the"
-        f" files of bluez-firmware and firmware-brcm80211 and removes linux-image-{NEW}, so the kernel it starts"
-        f" next is {OLD}, and restarts again.",
+        " files of bluez-firmware and firmware-brcm80211, and restarts again.",
         "After the second restart it runs its checks and records the drill. Then sudo tvgw updates says what was"
         " put back, and sudo tvgw updates --take-again installs it again.",
     ]
@@ -752,48 +774,13 @@ def test_the_drill_refuses_while_the_tv_is_in_use_unless_now_which_says_the_tv_g
     )
 
 
-# the reference gateway's kernels: two flavours of each release, and a package that pulls in each flavour
-REFERENCE = [f"6.18.{v}+rpt-rpi-{kind}" for v in (50, 60, 65) for kind in ("2712", "v8")]
-REF_PACKAGES = {*(f"linux-image-{r}" for r in REFERENCE), "linux-image-rpi-2712", "linux-image-rpi-v8"}
-
-
-@pytest.mark.parametrize(
-    "installed, running, said",
-    [
-        (REF_PACKAGES, "6.18.65+rpt-rpi-2712", None),
-        (REF_PACKAGES, "6.18.60+rpt-rpi-2712", "the running kernel to be the newest installed of its kind"),
-        (REF_PACKAGES - {"linux-image-6.18.50+rpt-rpi-2712", "linux-image-6.18.60+rpt-rpi-2712"},
-         "6.18.65+rpt-rpi-2712", "an older kernel installed with its image in /boot"),  # only the v8 flavour's
-        (UPGRADED - {f"linux-image-{OLD}"}, NEW, "an older kernel installed with its image in /boot"),
-    ],
-    ids=["reference", "a-newer-one-waits", "only-another-flavour-older", "no-older"],
-)  # fmt: skip
-def test_with_kernel_the_drill_removes_the_running_kernel_for_an_older_one_of_its_flavour(
-    tmp_path, installed, running, said
-):
-    """On the reference it removed 6.18.65+rpt-rpi-2712 and said the next kernel was 6.18.65+rpt-rpi-v8,
-    which that board does not start: the newest and the older one were taken across both flavours."""
-    s, env, rc, told = drill(tmp_path, box=Box(installed, running=running))
-    if said:
-        assert rc == 1 and said in told[-1] and not kept_files(s, env)
-    else:
-        kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
-        assert (kept["kernels_new"], kept["kernel_before"]) == (
-            ["linux-image-6.18.65+rpt-rpi-2712"],
-            "6.18.60+rpt-rpi-2712",
-        )
-
-
-@pytest.mark.parametrize(
-    "release, kind",
-    [
-        ("6.18.65+rpt-rpi-2712", "+rpt-rpi-2712"),
-        ("6.1.0-28-amd64", "-amd64"),
-        ("6.8.0-45-generic", "-generic"),
-    ],
-)
-def test_a_kernels_flavour_is_its_release_without_the_leading_version(release, kind):
-    assert updates.flavour(release) == kind
+def test_the_parser_refuses_a_drill_with_a_kernel_and_runs_nothing(monkeypatch, capsys):
+    """`--guard-drill --with-kernel` removed the running kernel's package, which took the reference gateway off
+    the network. The option is gone, so the parser refuses it as any option it does not know."""
+    monkeypatch.setattr(cli, "cmd_updates", lambda *a: pytest.fail("ran"))
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["updates", "--guard-drill", "--with-kernel"])
+    assert refused.value.code == 2 and "unrecognized arguments: --with-kernel" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("flag", [True, False])
@@ -814,96 +801,14 @@ def test_the_boot_units_time_limit_covers_the_wait_the_put_back_and_verifys_sett
     (limit,) = re.findall(r"^TimeoutStartSec=(\d+)min$", UNIT.read_text(encoding="utf-8"), re.M)
     asks = updates.GUARD_WAIT // updates.GUARD_STEP + 1
     wait = updates.GUARD_WAIT + asks * 2 + verify.REJOIN_WAIT + 2 * ledger.CMD_TIMEOUT  # ping -W 2
-    put_back = updates.GUARD_UNTAR_TIMEOUT + updates.GUARD_REMOVE_TIMEOUT + 120 + 60  # the audit, the kernels
+    put_back = updates.GUARD_UNTAR_TIMEOUT + 120 + 60  # the audit, the boot check
     assert int(limit) * 60 >= wait + put_back + 20 * 60  # verify's 20 minutes before this change
-
-
-# ---- (amended) B1: a kernel is removed only on a whole reading, and never the one from before ---------------------
-@pytest.mark.parametrize(
-    "answer, want",
-    [
-        ((0, f"installed\tlinux-image-{OLD}\ninstalled\tlinux-image-rpi-2712\n"), [OLD]),
-        ((124, ""), None),  # timed out
-        ((1, f"installed\tlinux-image-{OLD}\n"), None),  # a list from a run that failed is no reading
-        (
-            (0, "installed\tlinux-image-rpi-2712\nconfig-files\tlinux-image-6.1.0-9-amd64\n"),
-            None,
-        ),  # no kernel
-    ],
-)
-def test_the_guard_reads_the_kernels_whole_or_not_at_all(tmp_path, answer, want):
-    env = fake_env(tmp_path, answers={"dpkg-query": answer})
-    assert updates.kernels_read(env) == want
-
-
-def test_a_failed_listing_at_the_save_guards_the_firmware_alone_and_no_kernel_is_removed(tmp_path):
-    """Review B1: one dpkg-query that timed out saved `kernels: []`, every kernel became new, and the put-back
-    removed the kernel from before with the rest: a gateway up, offline, with no kernel to start."""
-    s = on(tmp_path)
-    flag = {updates.REBOOT_FLAG: "", f"/boot/vmlinuz-{NEW}": "", f"/boot/vmlinuz-{OLD}": ""}
-    box = Box(INSTALLED, UPGRADED, depends=["linux-image-rpi-2712"], listing_fails=1)
-    env = box.env(tmp_path, files=flag)
-    run = updates.install(s, env, "night")
-    kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
-    assert run["guard"] == "the kernels could not be listed, so only the firmware is guarded"
-    assert (kept["kernels"], kept["kernels_new"], run["reboot"]) == (None, [], "done")
-    env.files.update({updates.BOOT_ID: EARLIER, str(tmp_path / updates.REBOOT_MARKER): "{}"})  # the next boot
-    env.router = lambda: False
-    assert updates.after_reboot(s, env)["result"] == "rolled_back"
-    assert (
-        not [c for c in box.calls if "remove" in c]
-        and {f"linux-image-{OLD}", f"linux-image-{NEW}"} <= box.installed
-    )
-
-
-def test_a_kernel_without_firmware_and_without_a_reading_is_not_saved(tmp_path):
-    s = on(tmp_path)
-    env = Box(INSTALLED - {"bluez-firmware", "firmware-brcm80211"}, listing_fails=1).env(tmp_path)
-    assert updates.guard_save(s, env, [f"linux-image-{NEW}"]) == "not saved: the kernels could not be listed"
-    assert not kept_files(s, env)
-
-
-@pytest.mark.parametrize(
-    "kept, reading, want",
-    [
-        ({"kernels": [f"linux-image-{OLD}"], "kernel_before": OLD}, [OLD, NEW], [f"linux-image-{NEW}"]),
-        ({"kernels": [f"linux-image-{OLD}"], "kernel_before": OLD}, None, []),  # a reading that failed now
-        ({"kernels": None, "kernel_before": OLD}, [OLD, NEW], []),  # one that failed at the save
-        ({"kernels": [], "kernel_before": OLD}, [OLD, NEW], []),  # the kernel from before is not among them
-        ({"kernels": [f"linux-image-{NEW}"], "kernel_before": NEW}, [OLD, NEW], [f"linux-image-{OLD}"]),
-    ],
-)
-def test_the_kernels_to_remove_are_worked_out_in_one_place(kept, reading, want):
-    assert updates.kernels_to_remove(kept, reading) == want
-
-
-def test_remove_kernels_never_takes_the_kernel_from_before_and_hands_apt_only_kernel_packages(tmp_path):
-    env = Box(UPGRADED).env(tmp_path, files={f"/boot/vmlinuz-{OLD}": ""})
-    assert (
-        updates.remove_kernels(env, [f"linux-image-{OLD}", f"linux-image-{NEW}"], OLD)
-        == (f"the kernel from before, {OLD}, is among the ones to remove", [])
-        and env.calls == []
-    )
-    why, _ = updates.remove_kernels(env, ["linux-image-rpi-2712", "-o", f"linux-image-{NEW}"], OLD)
-    remove = next(c for c in env.calls if "remove" in c)
-    assert why is None and remove[remove.index("remove") + 1 :] == [
-        f"linux-image-{NEW}",
-        f"linux-headers-{NEW}",
-    ]
-
-
-def test_the_boot_works_the_kernels_out_again_and_a_stale_kernels_new_counts_for_nothing(tmp_path):
-    s, env, box = boot(tmp_path)
-    env.files[at(s, updates.GUARD_JSON)] = json.dumps({**KEPT, "firmware": [], "kernels_new": []})
-    assert (
-        updates.after_reboot(s, env)["result"] == "rolled_back" and f"linux-image-{NEW}" not in box.installed
-    )
 
 
 # ---- (amended) B2: a set stays until a boot has tested it, and any boot tests it -----------------------------------
 def test_firmware_that_comes_alone_is_kept_over_nights_and_extended_until_a_boot_tests_it(tmp_path):
-    """Review B2's night that brings the Wi-Fi's firmware alone, then nothing, then a kernel: the set keeps its
-    firmware from before, its kernels and its time, and adds what a later night brings that it does not hold."""
+    """Review B2's night that brings the Wi-Fi's firmware alone, then nothing, then more: the set keeps its
+    firmware from before and its time, and adds what a later night brings that it does not hold."""
     s = on(tmp_path)
     box = Box(INSTALLED)
     env = box.env(tmp_path)
@@ -915,11 +820,7 @@ def test_firmware_that_comes_alone_is_kept_over_nights_and_extended_until_a_boot
     env.files[at(s, updates.GUARD_JSON)] = json.dumps({**first, "t": 1.0})  # as first written, whatever comes
     assert updates.guard_save(s, env, ["bluez-firmware", "firmware-brcm80211", f"linux-image-{NEW}"]) is None
     kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
-    assert (kept["firmware"], kept["t"], kept["kernels"]) == (
-        ["firmware-brcm80211", "bluez-firmware"],
-        1.0,
-        first["kernels"],
-    )
+    assert kept == {**first, "t": 1.0, "firmware": ["firmware-brcm80211", "bluez-firmware"]}
     assert env.files[at(s, updates.GUARD_TAR)].split("\n") == [*BRCM, *BLUEZ]  # appended, not made again
 
 
@@ -939,6 +840,16 @@ def test_what_the_tar_holds_counts_toward_the_cap_when_a_set_is_extended(tmp_pat
     )
 
 
+def test_a_package_a_set_of_this_boot_left_out_is_not_tried_again_in_that_boot(tmp_path):
+    """The final review's surviving mutant: nothing failed when a set of this boot forgot what it had left
+    out, which a later run of the same boot would then save after all."""
+    s = on(tmp_path)
+    kept = {**KEPT, "boot": THIS, "firmware": ["firmware-brcm80211"], "left_out": ["bluez-firmware"]}
+    env = Box(INSTALLED).env(tmp_path, files={at(s, updates.GUARD_JSON): json.dumps(kept)})
+    assert updates.guard_save(s, env, ["bluez-firmware", "firmware-brcm80211"]) is None
+    assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == kept and env.calls == []
+
+
 def test_the_smallest_package_goes_first_so_a_large_one_cannot_leave_it_out(tmp_path, monkeypatch):
     monkeypatch.setattr(updates, "GUARD_MAX", 2 * MIB + 1)
     monkeypatch.setitem(LISTED, "bluez-firmware", BRCM)  # 2 MiB, and first by name
@@ -950,12 +861,42 @@ def test_the_smallest_package_goes_first_so_a_large_one_cannot_leave_it_out(tmp_
     assert (kept["firmware"], kept["left_out"]) == (["firmware-brcm80211"], ["bluez-firmware"])
 
 
-def test_the_boot_unit_runs_for_the_marker_or_an_armed_set():
+def test_the_boot_unit_runs_for_the_marker_or_an_armed_set_and_the_nights_unit_starts_after_it():
     conditions = [ln for ln in UNIT.read_text(encoding="utf-8").splitlines() if ln.startswith("Condition")]
     assert conditions == [
         f"ConditionPathExists=|/var/lib/tvgw/{updates.REBOOT_MARKER}",
         f"ConditionPathExists=|/var/lib/tvgw/{updates.GUARD_DIR}/{updates.GUARD_JSON}",
     ]
+    after = [ln for ln in NIGHT_UNIT.read_text(encoding="utf-8").splitlines() if ln.startswith("After=")]
+    assert after == ["After=network-online.target tvgw.service tvgw-update-boot.service"]
+
+
+@contextlib.contextmanager
+def install_lock(order: list[str], busy: bool):
+    """The install lock as the env takes it: held from `lock` to `unlock`, or InstallBusy at once."""
+    if busy:
+        raise InstallBusy("another install is running")
+    order.append("lock")
+    try:
+        yield
+    finally:
+        order.append("unlock")
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_a_boot_tests_a_set_under_the_install_lock_and_leaves_it_armed_while_an_install_runs(tmp_path, busy):
+    """The final review: the night's run, also when its timer caught up at boot, could install while the boot
+    tested a set, and a put-back would then go on beside apt."""
+    s, env, _ = boot(tmp_path, [True], verify=lambda: [])
+    said = []
+    env.say, env.lock = said.append, lambda: install_lock(env.order, busy)
+    run = updates.after_reboot(s, env)
+    assert (run["result"], run["verify"]) == ("held", "held")  # verified with the marker there either way
+    if busy:
+        assert said == ["tvgw updates: an install is running, so the update guard did not test this boot"]
+        assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == KEPT and "ask" not in env.order
+    else:
+        assert seen(env, "lock", "ask", "unlock") == ["lock", "ask", "unlock"] and not kept_files(s, env)
 
 
 @pytest.mark.parametrize("answers", [[False, True], []])
@@ -994,9 +935,9 @@ def test_a_set_saved_in_this_boot_is_left_for_the_next_one(tmp_path):
 def test_take_again_says_a_restart_is_needed_only_when_one_is_flagged(tmp_path, flag, then):
     """Review S5: firmware taken again asks for no restart, and the sentence said the night would make one."""
     s = on(tmp_path)
-    used = {**KEPT, "removed": [], "put_back_t": NOW}
     said = []
-    files = {at(s, updates.GUARD_USED): json.dumps(used), **({updates.REBOOT_FLAG: ""} if flag else {})}
+    files = {at(s, updates.GUARD_USED): json.dumps({**KEPT, "put_back_t": NOW}),
+             **({updates.REBOOT_FLAG: ""} if flag else {})}  # fmt: skip
     env = Box(INSTALLED).env(tmp_path, files=files, say=said.append)
     assert updates.take_again(s, env, now=True) == 0 and f". {then}" in said[-1]
     assert updates.guard_save(s, env, ["libc6"]) is None and at(s, updates.GUARD_JSON) in env.files  # kept
@@ -1006,9 +947,8 @@ def test_take_again_tried_twice_keeps_the_firmware_the_first_try_saved(tmp_path)
     """Review S9: apt failed once after the firmware went in; the second try saved the new firmware as the
     one to go back to."""
     s = on(tmp_path)
-    used = {**KEPT, "removed": ["linux-image-rpi-2712"], "put_back_t": NOW}
-    box = Box(INSTALLED - {"linux-image-rpi-2712"})
-    env = box.env(tmp_path, files={at(s, updates.GUARD_USED): json.dumps(used)})
+    box = Box(INSTALLED)
+    env = box.env(tmp_path, files={at(s, updates.GUARD_USED): json.dumps({**KEPT, "put_back_t": NOW})})
     saves = []
     env.tar = lambda path, members, append=False: saves.append(append) or env.files.__setitem__(path, "saved")
     box.install_rc = 100
@@ -1018,38 +958,38 @@ def test_take_again_tried_twice_keeps_the_firmware_the_first_try_saved(tmp_path)
 
 
 def test_two_nights_before_one_restart_go_back_to_what_ran_before_the_first(tmp_path):
-    """Review S6: the second night's set replaced the first's, so a put-back left the first night's kernel and
-    firmware, which never started."""
+    """Review S6: the second night's set replaced the first's, so a put-back left the first night's firmware,
+    which had never started."""
     s = on(tmp_path)
-    newer = "6.12.70+rpt-rpi-2712"
-    box = Box(INSTALLED, UPGRADED)
+    box = Box(INSTALLED)
     env = box.env(tmp_path)
-    assert updates.guard_save(s, env, ["firmware-brcm80211", f"linux-image-{NEW}"]) is None
-    box.installed = {*UPGRADED}
-    assert updates.guard_save(s, env, ["firmware-brcm80211", f"linux-image-{newer}"]) is None
-    box.installed.add(f"linux-image-{newer}")
-    kept = json.loads(env.files[at(s, updates.GUARD_JSON)])
-    reading = updates.kernels_read(env)
-    assert updates.kernels_to_remove(kept, reading) == [f"linux-image-{NEW}", f"linux-image-{newer}"]
-    assert env.files[at(s, updates.GUARD_TAR)] == "\n".join(BRCM)  # the first night's, made once
+    assert updates.guard_save(s, env, ["firmware-brcm80211"]) is None
+    assert updates.guard_save(s, env, ["firmware-brcm80211", "bluez-firmware"]) is None
+    assert json.loads(env.files[at(s, updates.GUARD_JSON)])["firmware"] == [
+        "firmware-brcm80211",
+        "bluez-firmware",
+    ]
+    assert box.calls == [["dpkg", "-L", "firmware-brcm80211"], ["dpkg", "-L", "bluez-firmware"]]  # each once
 
 
 # ---- (amended) S1 to S6 of the review --------------------------------------------------------------------------
-def test_a_second_put_back_carries_the_first_records_names_over_so_take_again_still_installs_them(tmp_path):
-    """Review S1: the second put-back's record replaced the first, and `--take-again` installed no kernel."""
-    first = {**KEPT, "removed": ["linux-image-rpi-2712"], "firmware": ["bluez-firmware"], "put_back_t": 1.0}
-    s, env, box = boot(tmp_path, box=Box(INSTALLED - {"linux-image-rpi-2712"}))
+def test_a_second_put_back_carries_the_first_records_firmware_over_so_take_again_still_reinstalls_it(
+    tmp_path,
+):
+    """Review S1: the second put-back's record replaced the first, and `--take-again` left out what the first
+    had put back."""
+    first = {**KEPT, "firmware": ["bluez-firmware"], "put_back_t": 1.0}
+    s, env, box = boot(tmp_path)
     env.files[at(s, updates.GUARD_USED)] = json.dumps(first)
     env.files[at(s, updates.GUARD_JSON)] = json.dumps({**KEPT, "firmware": ["firmware-brcm80211"]})
     assert updates.after_reboot(s, env)["result"] == "rolled_back"
     used = json.loads(env.files[at(s, updates.GUARD_USED)])
-    assert (used["firmware"], used["removed"]) == (
-        ["bluez-firmware", "firmware-brcm80211"],
-        ["linux-image-rpi-2712"],
-    )
+    assert used["firmware"] == ["bluez-firmware", "firmware-brcm80211"]
     box.calls.clear()
     assert updates.take_again(s, env, now=True) == 0
-    assert [c[6:] for c in box.calls if c[:2] == ["apt-get", "install"]][-1] == ["linux-image-rpi-2712"]
+    assert [c[6:] for c in box.calls if c[:2] == ["apt-get", "install"]] == [
+        ["--reinstall", "bluez-firmware", "firmware-brcm80211"]
+    ]
 
 
 RECORD = "tvgw updates: an earlier put-back's record still stands; run sudo tvgw updates --take-again first, so there was no drill."
@@ -1072,20 +1012,22 @@ def test_the_drill_refuses_while_a_record_stands_or_an_update_waits_for_its_firs
     s = on(tmp_path)
     path = name if name.startswith("/") else at(s, name)
     told = []
-    env = Box(UPGRADED, running=NEW).env(tmp_path, files={path: "{}"}, say=told.append)
-    assert updates.guard_drill(s, env, with_kernel=True, now=True) == 1 and told[-1] == said
+    env = Box(UPGRADED).env(tmp_path, files={path: "{}"}, say=told.append)
+    assert updates.guard_drill(s, env, now=True) == 1 and told[-1] == said
     assert (
         env.calls == [] and env.files[path] == "{}" and str(tmp_path / updates.REBOOT_MARKER) not in env.files
     )
 
 
-@pytest.mark.parametrize("how", ["interrupt", "restart-failed", "audit"])
+@pytest.mark.parametrize("how", ["interrupt", "restart-failed", "audit", "no-firmware"])
 def test_a_drill_that_does_not_restart_leaves_no_marker_set_or_flag(tmp_path, how):
     """Review S2 and its mutants M2 and M6: an interrupt after the flag was written, or a restart that did not
     start, left the drill armed for whatever boot came next; and the audit is asked before the restart."""
     s = on(tmp_path)
-    box = Box(UPGRADED, running=NEW, audit=(0, " libc6 (half-configured)") if how == "audit" else (0, ""))
-    env = box.env(tmp_path, files={f"/boot/vmlinuz-{r}": "" for r in (OLD, NEW)},
+    gone = {"firmware-brcm80211", "bluez-firmware"} if how == "no-firmware" else set()
+    box = Box(UPGRADED - gone, audit=(0, " libc6 (half-configured)") if how == "audit" else (0, ""))
+    told = []
+    env = box.env(tmp_path, files={f"/boot/vmlinuz-{NEW}": ""}, say=told.append,
                   reboot=(lambda: 1) if how == "restart-failed" else (lambda: pytest.fail("restarted")))  # fmt: skip
     if how == "interrupt":
         inner = env.run
@@ -1095,35 +1037,32 @@ def test_a_drill_that_does_not_restart_leaves_no_marker_set_or_flag(tmp_path, ho
             else inner(argv, timeout, env)
         )
         with pytest.raises(KeyboardInterrupt):
-            updates.guard_drill(s, env, with_kernel=True, now=True)
+            updates.guard_drill(s, env, now=True)
     else:
-        assert updates.guard_drill(s, env, with_kernel=True, now=True) == 1
+        assert updates.guard_drill(s, env, now=True) == 1
     assert not kept_files(s, env) and str(tmp_path / updates.REBOOT_MARKER) not in env.files
+    no_firmware = "tvgw updates: no firmware's files could be saved, so there was no drill."
+    assert (told[-1] == no_firmware) == (how == "no-firmware")
 
 
 def test_tvgw_updates_says_a_put_back_that_stopped_and_why():
-    used = {
-        "put_back_t": NOW,
-        "why": "apt-get remove stopped with status 100",
-        "firmware": ["firmware-brcm80211"],
-    }
+    used = {"put_back_t": NOW, "why": "tar stopped with status 2", "firmware": ["firmware-brcm80211"]}
     assert updates.put_back_line(used) == (
         "Put back: on Monday 26 October at 10:00, the gateway could not reach your router after the night's"
-        " updates and tried to put back what came before, but stopped (apt-get remove stopped with status 100)."
+        " updates and tried to put back what came before, but stopped (tar stopped with status 2)."
         " To take these updates again: sudo tvgw updates --take-again"
     )
 
 
 def test_take_again_on_a_record_with_nothing_to_install_drops_it_and_says_so(tmp_path):
-    """Review S4: `_and([])` raised after the record was gone."""
+    """Review S4: `_and([])` raised after the record was gone. An older record that names only removed
+    kernel packages has nothing to install either."""
     s = on(tmp_path)
     said = []
-    used = {**KEPT, "firmware": [], "removed": []}
+    used = {**OLDER, "firmware": [], "removed": [f"linux-image-{NEW}"]}
     env = Box(UPGRADED).env(tmp_path, files={at(s, updates.GUARD_USED): json.dumps(used)}, say=said.append)
     assert updates.take_again(s, env) == 0 and at(s, updates.GUARD_USED) not in env.files and env.calls == []
-    assert said == [
-        "tvgw updates: nothing had been put back or removed, so there is nothing to install again."
-    ]
+    assert said == ["tvgw updates: nothing had been put back, so there is nothing to install again."]
 
 
 @pytest.mark.parametrize(
@@ -1205,30 +1144,3 @@ def test_the_resolver_rewrite_check_is_waited_on_after_a_restart_as_the_resolver
     """The first drill's boot verified 12 seconds after start: AdGuard Home was not answering yet, and the run
     recorded `failed: resolver_rewrite`."""
     assert {"resolver_rewrite", "resolver_must_allow"} <= verify.SETTLING
-
-
-@pytest.mark.parametrize(
-    "extra, after, removed",
-    [
-        (37, None, sorted([f"linux-headers-{NEW}", f"linux-image-{NEW}", "linux-image-rpi-2712", *(f"lib{n:02d}" for n in range(37))])),
-        (38, None, [f"linux-headers-{NEW}", f"linux-image-{NEW}"]),  # 41 names gone: more than REMOVED_MAX
-        (0, (124, ""), [f"linux-headers-{NEW}", f"linux-image-{NEW}"]),  # the listing after timed out
-        (0, (0, ""), [f"linux-headers-{NEW}", f"linux-image-{NEW}"]),  # and came back empty
-    ],
-    ids=["forty", "forty-one", "timed-out", "empty"],
-)  # fmt: skip
-def test_what_was_removed_is_the_names_handed_to_apt_when_the_listing_after_cannot_be_believed(
-    tmp_path, extra, after, removed
-):
-    """A listing after the removal that failed or came back empty recorded every package as removed, and
-    `--take-again` would then hand apt two thousand names."""
-    libs = {f"lib{n:02d}" for n in range(extra)}
-    box = Box({*UPGRADED, *libs}, depends=["linux-image-rpi-2712", *libs])
-    env = box.env(tmp_path, files={f"/boot/vmlinuz-{OLD}": ""})
-    inner = env.run
-    env.run = lambda argv, timeout=60, env=None: (
-        after
-        if after and argv == updates.DPKG_INSTALLED and any("remove" in c for c in box.calls)
-        else inner(argv, timeout, env)
-    )
-    assert updates.remove_kernels(env, [f"linux-image-{NEW}"], OLD) == (None, removed)
