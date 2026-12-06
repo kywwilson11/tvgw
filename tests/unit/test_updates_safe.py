@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import test_verify
 from conftest import NOW, ROOT
 from test_updates import (
     KERNEL,
@@ -232,6 +233,8 @@ def test_with_installs_on_a_restart_held_back_or_not_started_warns_at_once_while
     found, detail = level(s, runs=runs, reboot_t=NOW - DAY, dump=good_dump("all"))
     assert found == (verify.WARN if said else verify.OK) and (said or "") in detail
     assert level(s, runs=runs, reboot_t=None, dump=good_dump("all"))[0] == verify.OK  # restarted by hand
+    old = [{"t": NOW - 9 * DAY, "reboot": "held", "reboot_why": why}]  # weighed past the recent runs' 8 days
+    assert level(s, runs=old, reboot_t=NOW - DAY, dump=good_dump("all"))[0] == verify.OK
 
 
 def test_verify_never_runs_dpkg_with_installs_on_either():
@@ -886,3 +889,15 @@ def test_with_installs_on_verify_warns_when_needrestart_could_restart_the_nights
         f"needrestart could restart the night's update run as it installs: {updates.NEEDRESTART_CONF} {said}"
     )
     assert (check.warn, check.detail) == (True, words) if said else not check.warn
+
+
+def test_a_whole_verify_run_reads_needrestarts_file_through_its_own_reader(lg):
+    seams = test_verify.gateway(
+        overrides={("apt-config", "dump"): good_dump("security")},
+        files={updates.NEEDRESTART_CONF: NEEDRESTART_LINES[0]},
+        mtimes={updates.NEEDRESTART_DIR: NOW, updates.UNATTENDED: NOW},
+    )
+    s = replace(test_verify.S, update_install="security")
+    checks = verify.check(s, lg, **seams, resolve=test_verify.resolver()).checks
+    (c,) = [c for c in checks if c.name == "updates"]
+    assert c.warn and c.detail.endswith(f"{updates.NEEDRESTART_CONF} is not tvgw's")
