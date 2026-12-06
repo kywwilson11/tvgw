@@ -20,9 +20,10 @@ lookups away:
   the kernel accepts the packet itself.
 - **Starting.** The rule matches only while the set `inpath_live` holds port 53. The filler empties
   that set, binds and configures the queue in one message, and only then puts the port in: no answer
-  can reach a queue that is bound but not yet configured, which the kernel would drop. It puts the
-  port in again every LIVE_EVERY seconds, as a create: when the port turns out to have gone (an apply
-  made the table anew), it forgets every address it knew, since the set it added them to went too.
+  can reach a queue that is bound but not yet configured, which the kernel would drop. Every
+  LIVE_EVERY seconds it asks whether the port is still there and, when it is not, puts it in again, as
+  a create: a port that has gone (an apply made the table anew) means the set the addresses went into
+  has gone too, so it forgets every address it knew.
 - **A full queue, or a full socket buffer.** The queue is configured fail-open: the kernel accepts
   what does not fit. At most MAXLEN answers wait at once.
 - **A slow add.** The add runs on a second thread. An answer waits at most HOLD_BOUND for it and is
@@ -92,9 +93,11 @@ QUEUE = 53053  # the netfilter queue number; tvgw-apply's INPATH_QUEUE (test_dep
 # trap before the kernel starts accepting on its own (fail-open)
 MAXLEN = 128
 # seconds an answer may wait for its add. The add is one netlink transaction, tens of microseconds on
-# an idle kernel; what can stretch it is another transaction holding nf_tables' lock (a re-apply, a
-# list refresh), a few milliseconds on the gateway. 20 ms is a hundred times the normal case and a
-# fiftieth of the shortest resolver retry timer (1 s), so a held answer is never a lost one
+# an idle kernel; what can stretch it is another transaction holding nf_tables' lock: a re-apply for
+# a few milliseconds, and any transaction the kernel refuses for an RCU grace period (8 to 36 ms
+# measured on a Raspberry Pi 5), since it is rolled back under the lock. 20 ms is a hundred times the
+# normal case and a fiftieth of the shortest resolver retry timer (1 s), so a held answer is never a
+# lost one
 HOLD_BOUND = 0.020
 # seconds an address stays "known" after its add was acknowledged: an answer naming only known
 # addresses is released at once. Every other answer renews its addresses' day before it leaves, so an
@@ -108,8 +111,8 @@ ADD_BACKLOG = 64  # adds that may wait for the adder once it has fallen behind; 
 RCVBUF = 1 << 20  # the queue socket's receive buffer, so MAXLEN is the limit that is reached first
 RECV_SIZE = 1 << 17  # a queued packet is at most 65531 bytes and its attributes a few hundred
 PING_EVERY = 0.4  # seconds between watchdog pings: a fifth of the unit's WatchdogSec=2
-# seconds between re-assertions of inpath_live: how long answers pass unheld after an apply has made
-# the set anew. A create that finds the port there is refused by the kernel and commits nothing
+# seconds between looks at inpath_live: how long answers pass unheld after an apply has made the set
+# anew. The look is a get; the create follows only when the port has gone (`NftSocket.switch`)
 LIVE_EVERY = 2.0
 STATUS_EVERY = 10.0  # seconds between writes of the status file
 STATUS = "/run/tvgw-dnsgate-inpath/status.json"  # the unit's RuntimeDirectory; verify reads it
@@ -739,6 +742,30 @@ class NftSocket:
             return self.transact(lambda seq: nfnl.setelem_add(seq, TABLE, LIVE_SET, [LIVE_KEY], create=True))
         return self.transact(lambda seq: nfnl.set_flush(seq, TABLE, LIVE_SET))
 
+    def is_live(self) -> bool:
+        """Whether LIVE_PORT is in inpath_live, asked with a get: no transaction, no lock, nothing
+        changed. False for every doubt (an error, no answer, bytes that do not parse)."""
+        seq = self.seq
+        self.seq = seq + 1 if seq < 0x7FFFFFF0 else 1
+        try:
+            self.sock.send(nfnl.setelem_get(seq, TABLE, LIVE_SET, LIVE_KEY))
+            while True:
+                found = nfnl.setelem_found(self.sock.recv(65536, socket.MSG_DONTWAIT), seq)
+                if found is not None:
+                    return found
+        except OSError:  # nothing there (the kernel answers inside the send), or the socket's own error
+            return False
+
+    def switch(self, on: bool) -> int:
+        """`live(on)` as the loop asks it every LIVE_EVERY seconds. A port that is still there is EEXIST,
+        as the create would answer, but without the transaction: one the kernel refuses is rolled back
+        under nf_tables' lock, and the rollback waits there for an RCU grace period (`__nf_tables_abort`),
+        8 to 36 ms on a Raspberry Pi 5, in which nobody's add can run, the next answer's among them. A
+        port that is not there, and every doubt, is asked with the create as before."""
+        if on and self.is_live():
+            return errno.EEXIST
+        return self.live(on)
+
     def close(self) -> None:
         self.sock.close()
 
@@ -1060,7 +1087,7 @@ def main(s: Settings, queue_num: int = QUEUE, status_path: str = STATUS, profile
     loop = Loop(
         qsock,
         filler,
-        nft.live,
+        nft.switch,
         ping=lambda: notify("WATCHDOG=1"),
         publish=lambda doc: write_status(status_path, doc),
         adder_alive=adder.is_alive,

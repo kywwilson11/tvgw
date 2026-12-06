@@ -908,6 +908,8 @@ How the comparison is read: with both fillers running, the brief's line `passive
 
 *Changed 2026-11-17 by [decision 110](../design-decisions.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed): an apply changes its tables in place and removes no hook where they stand as its last apply left them, so it no longer takes the filler's switch away; the row "Running while `tvgw-apply` runs" holds now only for an apply that remakes or takes away a table, and the wait is `INPATH_DRAIN_S`, 2 seconds.*
 
+*Changed 2026-12-06 (pass 7): every 2 seconds the filler asks with a get whether its port is in `inpath_live` and sends the create only when it is not; a create the kernel refuses is rolled back under nf_tables' lock across an RCU grace period, 8 to 36 ms measured on the reference gateway.*
+
 ## 65. A test client stands where the TV stands; an apply is probed before and after, and only reports what it would undo
 
 *2026-11-05, from research pass 4 (its reliability section and build item 5). Built the same day: the probe, its check and its series, and the confirmation in `tvgw-apply` with `report` and `revert`. Nothing is on by default, and `revert` is a default nowhere.*

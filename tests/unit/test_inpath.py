@@ -966,8 +966,8 @@ def test_the_adder_runs_any_transaction_in_its_turn():
 
 
 def test_an_adder_busy_with_the_switch_does_not_make_an_answer_late():
-    """Only an add that has not come back opens the breaker. The switch-on, every two seconds on the
-    same thread, is over in a moment, and the answer waits for its own add behind it."""
+    """Only an add that has not come back opens the breaker. The look at the switch, every two seconds on
+    the same thread, is over in a moment, and the answer waits for its own add behind it."""
 
     class Busy(FakeAdder):
         def idle(self):
@@ -1046,6 +1046,100 @@ def test_a_transaction_reads_every_answer_already_there(pair):
     kernel.send(ack_bytes(11) + ack_bytes(12))
     assert nft.live(False) == 0
     assert kernel.recv(4096) == nfnl.set_flush(10, "tvgw_gate", "inpath_live")
+
+
+class Scripted:
+    """A netlink socket whose kernel answers inside the send, as the real one does: each send takes the
+    next list of datagrams of the script into the receive queue."""
+
+    def __init__(self, *answers: list[bytes]):
+        self.script = list(answers)
+        self.sent: list[bytes] = []
+        self.inbox: list[bytes] = []
+        self.reads = 0
+
+    def send(self, data: bytes) -> int:
+        self.sent.append(data)
+        self.inbox += self.script.pop(0) if self.script else []
+        return len(data)
+
+    def recv(self, size: int, flags: int = 0) -> bytes:
+        self.reads += 1
+        if not self.inbox:
+            raise BlockingIOError(errno.EAGAIN, "nothing there")
+        return self.inbox.pop(0)
+
+
+def found_bytes(seq: int) -> bytes:
+    """The kernel's answer to a get that found its element: the element, as a NEWSETELEM message."""
+    _kind, _flags, family, attrs = nfnl.setelem_add_part("tvgw_gate", "inpath_live", [b"\x00\x35"])
+    kind = (nfnl.NFNL_SUBSYS_NFTABLES << 8) | nfnl.NFT_MSG_NEWSETELEM
+    return nfnl.NLMSG_HDR.pack(20 + len(attrs), kind, 0, seq, 4242) + nfnl.NFGENMSG.pack(family, 0, 5) + attrs
+
+
+def test_the_switch_asks_whether_its_port_is_there_before_it_creates_it():
+    """Every LIVE_EVERY seconds the loop puts the port in again. While it is there, a create would be
+    refused, and the kernel rolls a refused transaction back under nf_tables' lock, waiting there for an
+    RCU grace period: some 20 ms in which no answer's add can run. So the filler asks with a get, which
+    takes no lock, and sends the create only when the port is not there, or when the get left a doubt."""
+    get = lambda seq: nfnl.setelem_get(seq, "tvgw_gate", "inpath_live", b"\x00\x35")  # noqa: E731
+    create = lambda seq: nfnl.setelem_add(seq, "tvgw_gate", "inpath_live", [b"\x00\x35"], create=True)  # noqa: E731
+    # the port is there: EEXIST, as the create would say, and no transaction was sent
+    sock = Scripted([found_bytes(1)])
+    nft = inpath.NftSocket(sock, wait=0.0)
+    assert nft.switch(True) == errno.EEXIST and sock.sent == [get(1)]
+    assert not any(m.kind == nfnl.NFNL_MSG_BATCH_BEGIN for m in nfnl.messages(sock.sent[0]))
+    # not there (the first time, or an apply made the set anew): created, 0
+    sock = Scripted([ack_bytes(1, errno.ENOENT)], [ack_bytes(4)])
+    nft = inpath.NftSocket(sock, wait=0.0)
+    assert nft.switch(True) == 0 and sock.sent == [get(1), create(2)]
+    # no table or no set: the create says so, as before
+    sock = Scripted([ack_bytes(1, errno.ENOENT)], [ack_bytes(3, errno.ENOENT)])
+    nft = inpath.NftSocket(sock, wait=0.0)
+    assert nft.switch(True) == errno.ENOENT and sock.sent == [get(1), create(2)]
+    # a get nobody answers, one answered with noise, the answer to an earlier get: each a doubt, so the
+    # create decides
+    for doubt in ([], [b"\x10\x00\x00\x00noise that is no message"], [found_bytes(7)]):
+        sock = Scripted(doubt, [ack_bytes(3, errno.EEXIST)])
+        nft = inpath.NftSocket(sock, wait=0.0)
+        assert nft.switch(True) == errno.EEXIST and sock.sent == [get(1), create(2)]
+    # a socket that fails is a doubt too, and the create's own failure is the errno
+    ours, kernel = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+    kernel.close()
+    nft = inpath.NftSocket(ours, wait=0.0)
+    assert nft.is_live() is False and nft.switch(True) != 0
+    ours.close()
+    # switching off asks nothing: the flush, as before
+    sock = Scripted([ack_bytes(3)])
+    nft = inpath.NftSocket(sock, wait=0.0)
+    assert nft.switch(False) == 0 and sock.sent == [nfnl.set_flush(1, "tvgw_gate", "inpath_live")]
+
+
+def test_the_loop_with_the_asking_switch_follows_the_table_as_before():
+    """The loop's own account of the switch (live, what it knows) through `NftSocket.switch`, the port
+    there, gone and put back, and the table gone: what `test_the_live_switch_follows_the_table` shows
+    with a scripted errno, here from the kernel's answers."""
+    now = [0.0]
+    sock = Scripted(
+        [ack_bytes(1, errno.ENOENT)],
+        [ack_bytes(4)],  # not there: created
+        [found_bytes(5)],  # still there
+        [ack_bytes(6, errno.ENOENT)],
+        [ack_bytes(9)],  # gone (an apply): created again
+        [ack_bytes(10, errno.ENOENT)],
+        [ack_bytes(12, errno.ENOENT)],  # the table gone
+    )
+    nft = inpath.NftSocket(sock, wait=0.0)
+    f = inpath.Filler(lambda i: None, FakeAdder(), lambda: now[0], lambda s: None, 0.01)
+    lp = inpath.Loop(FakeQueue(), f, nft.switch, clock=lambda: now[0], wall=lambda: 1793020000.0)
+    seen = []
+    for _ in range(4):
+        f.known.add([b"abcd"], now[0])
+        lp.tick()
+        seen.append((lp.live, len(f.known)))
+        now[0] += inpath.LIVE_EVERY
+    assert seen == [(True, 0), (True, 1), (True, 0), (False, 0)]
+    assert [len(list(nfnl.messages(d))) for d in sock.sent] == [1, 3, 1, 1, 3, 1, 3]
 
 
 def test_a_transaction_nobody_answers_is_a_failure_after_a_short_wait(pair):

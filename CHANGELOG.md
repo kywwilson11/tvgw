@@ -6,6 +6,13 @@
 
 ### Status
 
+### One DNS answer in a hundred no longer waits behind a request the gateway knew would be refused (2026-12-06)
+
+- **What went wrong.** With `DNSGATE_FILL=inpath` the filler made sure every 2 seconds that its port was still in `inpath_live` by creating it. The kernel refused, and rolled the refusal back holding nf_tables' lock: 8 ms at a time on the reference gateway, 36 at most, 43,200 times a day. No answer's addresses could be added in that time, so about one held answer in a hundred waited for it.
+- **Now.** The filler asks first, with a read that takes no lock, and creates the port only when it has gone. What is held, added and counted is unchanged.
+- **What you must do.** Nothing.
+- For developers: `nfnl.setelem_get()`, `setelem_found()`, `NFT_MSG_GETSETELEM`; `inpath.NftSocket.is_live()` and `switch()`, which the loop is given in place of `live()`.
+
 ## 0.6.0 (2026-12-06)
 
 ### Highlights

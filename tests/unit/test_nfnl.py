@@ -90,6 +90,20 @@ PACKET = (
     )
     + PAYLOAD
 )
+GET = h(
+    "48000000 0d0a 0100 28000000 00000000"  # NFT_MSG_GETSETELEM, REQUEST alone, seq 40: no begin, no end
+    "01 00 0000"
+    "0e00 0100 747667775f6761746500 0000"
+    "1000 0200 696e706174685f6c69766500"  # "inpath_live\0"
+    "1400 0380 1000 0180 0c00 0180 0600 0100 0035 0000"  # the element asked for: port 53
+)
+FOUND_FOR_40 = h(
+    "48000000 0c0a 0000 28000000 39300000"  # the kernel's answer: NFT_MSG_NEWSETELEM to seq 40
+    "01 00 0005"
+    "0e00 0100 747667775f6761746500 0000"
+    "1000 0200 696e706174685f6c69766500"
+    "1400 0380 1000 0180 0c00 0180 0600 0100 0035 0000"
+)
 ENOENT_FOR_11 = h(
     "24000000 0200 0000 0b000000 39300000"  # NLMSG_ERROR, to seq 11
     "feffffff"  # -2
@@ -129,6 +143,30 @@ def test_the_live_switch_is_an_element_without_a_lifetime_and_a_flush():
     plain = nfnl.setelem_add(20, "tvgw_gate", "inpath_live", [b"\x00\x35"])
     assert plain != LIVE_ON and plain.replace(bytes.fromhex("0c0a0504"), bytes.fromhex("0c0a0506")) == LIVE_ON
     assert nfnl.set_flush(30, "tvgw_gate", "inpath_live") == FLUSH
+
+
+@little_endian
+def test_a_get_is_one_message_outside_any_transaction():
+    """What the filler asks every two seconds: is the port still in inpath_live? A get takes no lock in
+    the kernel and changes nothing; its attributes are the create's own."""
+    assert nfnl.setelem_get(40, "tvgw_gate", "inpath_live", b"\x00\x35") == GET
+    (get,) = nfnl.messages(GET)
+    assert get.kind == (nfnl.NFNL_SUBSYS_NFTABLES << 8) | nfnl.NFT_MSG_GETSETELEM
+    assert get.flags == nfnl.NLM_F_REQUEST  # no acknowledgement asked: the answer is the element or an error
+    _begin, create, _end = nfnl.messages(LIVE_ON)
+    assert get.body == create.body
+
+
+@little_endian
+def test_only_the_element_itself_says_it_is_there():
+    assert nfnl.setelem_found(FOUND_FOR_40, 40) is True
+    assert nfnl.setelem_found(ack_bytes(40, 2), 40) is False  # ENOENT: no such element, set or table
+    assert nfnl.setelem_found(ack_bytes(40), 40) is False  # an acknowledgement is not the element
+    assert nfnl.setelem_found(FOUND_FOR_40, 41) is None  # the answer to an earlier get, read late
+    assert nfnl.setelem_found(ack_bytes(39, 2), 40) is None
+    assert nfnl.setelem_found(PACKET, 40) is None and nfnl.setelem_found(b"", 40) is None
+    assert nfnl.setelem_found(FOUND_FOR_40[:-3], 40) is False  # bytes that do not parse are a doubt
+    assert nfnl.setelem_found(ack_bytes(40, 2) + FOUND_FOR_40, 40) is False  # an error wins
 
 
 def test_several_addresses_go_in_one_message():
@@ -290,7 +328,7 @@ def test_no_bytes_make_the_decoders_raise_anything_but_nlerror():
     """Truncations and single-byte changes of every real message, and random noise: fuzzing with a
     fixed seed, so a failure names its input."""
     rng = random.Random(64)
-    seeds = [PACKET, ENOENT_FOR_11, ADD, BIND, VERDICT, PACKET + ack_bytes(1) + PACKET]
+    seeds = [PACKET, ENOENT_FOR_11, ADD, BIND, VERDICT, PACKET + ack_bytes(1) + PACKET, FOUND_FOR_40]
     cases = [s[:n] for s in seeds for n in range(len(s) + 1)]
     for s in seeds:
         for _ in range(400):
@@ -303,3 +341,4 @@ def test_no_bytes_make_the_decoders_raise_anything_but_nlerror():
         with contextlib.suppress(nfnl.NlError):
             decode(data)
         assert isinstance(nfnl.batch_result([data], 10), int)  # an errno, whatever the bytes
+        assert nfnl.setelem_found(data, 40) in (True, False, None)

@@ -26,6 +26,7 @@ the `direct` scenario of matrix.txt has it."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import re
@@ -301,6 +302,29 @@ def test_a_switch_left_on_with_nobody_bound_is_passed_by_the_kernel(gw):
         assert lookup(net, "203.0.113.62", "dns-tcp") == "answer:203.0.113.62"
         assert count(net, inpath.OFFERED_RULES[0]) - before >= 200
         assert count(net, inpath.OFFERED_RULES[1]) >= 1
+    finally:
+        net.ns(net.gw, "nft", "flush", "set", "inet", "tvgw_gate", "inpath_live")
+
+
+ASKER = (  # the look the filler takes at its switch every LIVE_EVERY seconds, and what follows it
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from tvgw import inpath\n"
+    "nft = inpath.NftSocket()\n"
+    "print(nft.is_live(), nft.switch(True), nft.is_live(), nft.switch(True), flush=True)\n"
+)
+
+
+def test_the_kernel_answers_the_fillers_look_at_its_switch(gw):
+    """The get the filler asks with, against this kernel: the port not there, so the create puts it in
+    (0); then there, which is EEXIST, as the create would have answered, without a transaction that the
+    kernel would have to roll back under nf_tables' lock."""
+    net = gw
+    assert elements(net, "inpath_live") == {}
+    try:
+        said = net.ns(net.gw, sys.executable, "-I", "-c", ASKER, str(vnet.ROOT / "src")).stdout.split()
+        assert said == ["False", "0", "True", str(errno.EEXIST)], said
+        assert elements(net, "inpath_live") == {"53": 0}
     finally:
         net.ns(net.gw, "nft", "flush", "set", "inet", "tvgw_gate", "inpath_live")
 

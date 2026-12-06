@@ -84,6 +84,7 @@ NFULNL_COPY_PACKET = 2
 # nf_tables
 NFPROTO_INET = 1
 NFT_MSG_NEWSETELEM = 12
+NFT_MSG_GETSETELEM = 13
 NFT_MSG_DELSETELEM = 14
 NFTA_SET_ELEM_LIST_TABLE = 1
 NFTA_SET_ELEM_LIST_SET = 2
@@ -245,6 +246,14 @@ def setelem_add(
     return transaction(seq, [setelem_add_part(table, set_name, keys, ttl, family, create)])
 
 
+def setelem_get(seq: int, table: str, set_name: str, key: bytes, family: int = NFPROTO_INET) -> bytes:
+    """`get element <family> <table> <set> { key }`: one message outside any transaction, so the kernel
+    takes no lock for it and changes nothing. It answers with the element (`setelem_found`) or with an
+    error: ENOENT for no such element, set or table. The attributes are the add's."""
+    _kind, _flags, family, attrs = setelem_add_part(table, set_name, [key], family=family)
+    return message((NFNL_SUBSYS_NFTABLES << 8) | NFT_MSG_GETSETELEM, 0, seq, family, 0, attrs)
+
+
 def set_flush_part(table: str, set_name: str, family: int = NFPROTO_INET) -> Part:
     """The message of `set_flush`, for a transaction of several."""
     attrs = attr(NFTA_SET_ELEM_LIST_TABLE, _name(table)) + attr(NFTA_SET_ELEM_LIST_SET, _name(set_name))
@@ -364,3 +373,19 @@ def batch_result(replies: list[bytes], seq: int, parts: int = 1) -> int:
                 return errno_
             committed = committed or answered == end
     return 0 if committed else 5
+
+
+def setelem_found(data: bytes, seq: int) -> bool | None:
+    """What one datagram says to `setelem_get(seq, ...)`: True for the element (the kernel sends it as a
+    NFT_MSG_NEWSETELEM message with the get's sequence number), False for an error to that number and
+    for bytes that do not parse, None for a datagram that answers something else."""
+    try:
+        for m in messages(data):
+            answer = ack(m)
+            if answer is not None and answer[0] == seq:
+                return False
+            if m.seq == seq and m.kind == (NFNL_SUBSYS_NFTABLES << 8) | NFT_MSG_NEWSETELEM:
+                return True
+    except NlError:
+        return False
+    return None
