@@ -99,7 +99,7 @@ A generated table sits between a `<!-- generated:NAME -->` line and a `<!-- /gen
 
 User pages do not cite design decisions: where a reason is needed, give it in one plain clause, and end the page, if it helps, with one "Why it works this way" link. Engineering pages cite them as follows.
 
-- Write "design decision N", in lowercase, and link it to its heading in docs/design-decisions.md on first mention in a section: `[design decision 20](design-decisions.md#20-the-gateway-blocks-on-its-own-under-three-watches)`. For several, write `design decisions [19](...) and [20](...)`. Never write "DD20", "ADR 20" or "decision #20".
+- Write "design decision N", in lowercase, and link it to its heading on first mention in a section. A decision made since the last release is in docs/design-decisions.md, an older one on its history page in docs/history/, and the log's table lists every older one with a link to its heading: `[design decision 20](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches)`. For several, write `design decisions [19](...) and [20](...)`. Never write "DD20", "ADR 20" or "decision #20".
 - Give the consequence the reader needs in one clause and link for the reasoning. Do not restate the context or quote the record.
 - Where the code and a decision differ, describe the code and cite the decision that matches it. For example, decision 19 says nothing is applied, while decision 20 and the code apply blocks when `ANALYST_APPLY=auto`.
 - The anchors:

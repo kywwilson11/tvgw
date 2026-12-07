@@ -1,6 +1,6 @@
 # Design decisions 1 to 95
 
-This page holds decisions 1 to 95 of the design log, the choices made up to release 0.5.0, word for word as they were written. They are history: each still says why the code is as it is, and a later decision may have changed or removed what one decided, which its own note says. The decisions since release 0.5.0 and the table that lists these are in [the design decisions](../design-decisions.md).
+This page holds decisions 1 to 95 of the design log, the choices made up to release 0.5.0, word for word as they were written. They are history: each still says why the code is as it is, and a later decision may have changed or removed what one decided, which its own note says. Decisions 96 to 125 are on [their own history page](design-decisions-96-125.md), and the table that lists these, with the decisions made since the last release, is in [the design decisions](../design-decisions.md).
 
 ## 1. The TV uses the direct uplink, not the VPN
 
