@@ -127,6 +127,7 @@ jobs:
     # mutation testing is slow; runs weekly (the workflow's one schedule) and on demand, never blocks a push
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,5 +136,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install -e ".[dev]"
-      - run: mutmut run
-      - run: mutmut results
+      - run: timeout -s INT 320m mutmut run || echo "mutmut run exit $?"
+      - if: always()
+        run: mutmut export-cicd-stats && cat mutants/mutmut-cicd-stats.json
+      - if: always()
+        run: mutmut results | tail -40

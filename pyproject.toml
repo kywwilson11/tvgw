@@ -23,7 +23,7 @@ dependencies = ["pyyaml>=6"]
 [project.optional-dependencies]
 lgwebos = ["bscpylgtv>=0.5"]
 analyst = ["anthropic>=2.0,<3"]
-dev = ["pytest>=8", "pytest-xdist>=3.6", "hypothesis>=6.100", "ruff>=0.15,<0.18", "mutmut>=3.2"]
+dev = ["pytest>=8", "pytest-xdist>=3.6", "hypothesis>=6.100", "ruff>=0.15,<0.18", "mutmut>=3.10,<4"]
 
 [project.scripts]
 tvgw = "tvgw.cli:main"
@@ -52,10 +52,11 @@ ignore = ["RUF012"]
 "tests/**" = ["E501"]  # verbatim log lines and base64 fixtures are long on purpose
 
 [tool.mutmut]
-paths_to_mutate = ["src/tvgw/"]
+source_paths = ["src/tvgw/"]
 pytest_add_cli_args_test_selection = ["tests/unit/"]
-# the clean run before any mutant uses every core, and goes to its end: a test that fails there is listed
-# with every other one that does, not alone (design decision 113)
-pytest_add_cli_args_stats_run = ["-n", "auto", "--maxfail=1000"]
 # lgwebos.py needs a TV; it should not shape the score.
 do_not_mutate = ["src/tvgw/lgwebos.py"]
+# the two runs before any mutant (stats, then clean) use every core and go to their end: a test that fails
+# there is listed with every other one that does, not alone (design decision 113)
+pytest_add_cli_args_stats_run = ["-n", "auto", "--maxfail=1000"]
+pytest_add_cli_args_clean_run = ["-n", "auto", "--maxfail=1000"]
