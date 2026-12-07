@@ -16,7 +16,7 @@ This folder holds `tvgw-apply`, the one script that decides what the TV can reac
 
 ## Where the script's text lives
 
-`tvgw-apply` is assembled, not written by hand: its text is kept in `apply/`, and `tools/assemble_apply.py` writes the script from it, with two comment lines after the shebang that say so ([design decision 124](../../docs/design-decisions.md#124-the-firewall-scripts-text-is-kept-in-one-file-per-feature-and-the-installed-script-does-not-change)). Everything that installs, packages or lints the script reads it at this path, as before.
+`tvgw-apply` is assembled, not written by hand: its text is kept in `apply/`, and `tools/assemble_apply.py` writes the script from it, with two comment lines after the shebang that say so ([design decision 124](../../docs/history/design-decisions-96-125.md#124-the-firewall-scripts-text-is-kept-in-one-file-per-feature-and-the-installed-script-does-not-change)). Everything that installs, packages or lints the script reads it at this path, as before.
 
 - `apply/skeleton.sh` is the flow every apply takes. Where a feature's block goes it holds one line, `#@include <feature> <slot>`.
 - `apply/<feature>.sh` holds that feature's blocks, each one a section opened by `#@section <slot>`: the lines from its `# ---- (<feature>) begin` line to its `# ---- (<feature>) end ----` line (the outermost pair where blocks nest), in the order they stand in the script. Lines before the first section are a header and are not copied.
@@ -79,7 +79,7 @@ To reload the firewall, run `sudo tvgw-apply`, not `systemctl restart tvgw`. The
 
 ## Loading in place
 
-(inplace) Four tables are each loaded by one text that begins `table T` and `delete table T`: `inet tvgw`, `netdev tvgw_l2`, and, where their settings ask for them, `inet tvgw_capture` and `inet tvgw_names`. The script's function `load_table` loads each ([design decision 110](../../docs/design-decisions.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed)). Deleting a table removes every hook its base chains hold, and the kernel then drops what waits in every netfilter queue, the in-path filler's among them. So a table that stands is changed in place wherever that ends where a fresh load ends.
+(inplace) Four tables are each loaded by one text that begins `table T` and `delete table T`: `inet tvgw`, `netdev tvgw_l2`, and, where their settings ask for them, `inet tvgw_capture` and `inet tvgw_names`. The script's function `load_table` loads each ([design decision 110](../../docs/history/design-decisions-96-125.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed)). Deleting a table removes every hook its base chains hold, and the kernel then drops what waits in every netfilter queue, the in-path filler's among them. So a table that stands is changed in place wherever that ends where a fresh load ends.
 
 | The table | How it is loaded |
 |---|---|
@@ -207,7 +207,7 @@ NTP on UDP 123 stays open in both modes in case a firmware uses it, unless the c
 |---|---|---|
 | `oifname "eth0" ip daddr { 10.10.10.255, 255.255.255.255, 224.0.0.0/4 } udp dport != { 67, 68 } counter drop` | `no NetBIOS/SSDP chatter from the Pi into the TV subnet` | The gateway's own broadcast and multicast stay off the TV subnet; DHCP is the exception. |
 
-`tvgw discover` opens holes for the length of its SSDP search, each commented `tvgw-discover`, and deletes them all again whatever happens (src/tvgw/discover.py): at the top of this chain `oifname "eth0" udp dport 1900 counter accept`, for the search, and, once its socket is bound, at the top of `input`, and of the guard's `input`, `iifname "eth0" ip saddr 10.10.10.0/24 ip daddr 10.10.10.1 udp dport <the socket's port> counter accept`, for the TV's unicast answer, which conntrack sees as a new flow and `TV may not reach other Pi services` (and the guard's final drop) would otherwise drop. (edges) The hole sits ahead of both chains' source check, so it names the TV subnet itself; without it a datagram with a forged source reached the search ([design decision 108](../../docs/design-decisions.md#108-the-capture-is-a-ring-sized-from-both-retention-settings-and-what-answers-the-gateway-is-checked-before-it-is-believed)). Each hole goes only into a table that is loaded: on a first install, before `tvgw-apply` has run, only the guard's.
+`tvgw discover` opens holes for the length of its SSDP search, each commented `tvgw-discover`, and deletes them all again whatever happens (src/tvgw/discover.py): at the top of this chain `oifname "eth0" udp dport 1900 counter accept`, for the search, and, once its socket is bound, at the top of `input`, and of the guard's `input`, `iifname "eth0" ip saddr 10.10.10.0/24 ip daddr 10.10.10.1 udp dport <the socket's port> counter accept`, for the TV's unicast answer, which conntrack sees as a new flow and `TV may not reach other Pi services` (and the guard's final drop) would otherwise drop. (edges) The hole sits ahead of both chains' source check, so it names the TV subnet itself; without it a datagram with a forged source reached the search ([design decision 108](../../docs/history/design-decisions-96-125.md#108-the-capture-is-a-ring-sized-from-both-retention-settings-and-what-answers-the-gateway-is-checked-before-it-is-believed)). Each hole goes only into a table that is loaded: on a first install, before `tvgw-apply` has run, only the guard's.
 
 The rule "the TV's LAN API from root only" (TCP 3000 and 3001 to the TV subnet from any user but root) is not here but in the guard's `output` chain, so it holds when this table is gone ([the guard](#the-guard)).
 
@@ -396,7 +396,7 @@ No rule has a verdict, so the table can lose a copy but never let a packet throu
 
 ## The retired mint table
 
-(mint) No apply loads `inet tvgw_mint`, the table of the made-up-address count, any more: [design decision 123](../../docs/design-decisions.md#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file) removed the count. One line of `tvgw-apply` stands where its blocks stood. Only when `/run/tvgw/settings.applied` says the last apply, an older version's, was asked for it (`MINT=shadow`) does it delete the table, where `nft list tables` names it, after `quiet_queue`; any other apply runs no command for it. The line may go a release after 0.6.0.
+(mint) No apply loads `inet tvgw_mint`, the table of the made-up-address count, any more: [design decision 123](../../docs/history/design-decisions-96-125.md#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file) removed the count. One line of `tvgw-apply` stands where its blocks stood. Only when `/run/tvgw/settings.applied` says the last apply, an older version's, was asked for it (`MINT=shadow`) does it delete the table, where `nft list tables` names it, after `quiet_queue`; any other apply runs no command for it. The line may go a release after 0.6.0.
 
 ## Checking it
 

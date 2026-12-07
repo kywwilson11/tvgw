@@ -475,7 +475,11 @@ def test_the_usual_ports_are_restated_and_agree_with_the_probes():
 
 
 def test_every_promise_cites_a_design_decision_that_exists_and_no_two_share_a_name():
-    pages = (ROOT / "docs" / "design-decisions.md", ROOT / "docs" / "history" / "design-decisions-1-95.md")
+    pages = (
+        ROOT / "docs" / "design-decisions.md",
+        ROOT / "docs" / "history" / "design-decisions-1-95.md",
+        ROOT / "docs" / "history" / "design-decisions-96-125.md",
+    )
     page = "\n".join(p.read_text(encoding="utf-8") for p in pages)
     decisions = {int(n) for n in re.findall(r"^## (\d+)\. ", page, re.M)}
     said = [*fwpolicy.PROMISES, *fwpolicy.RELATIONS]

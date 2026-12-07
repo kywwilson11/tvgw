@@ -906,7 +906,7 @@ How the comparison is read: with both fillers running, the brief's line `passive
 
 **Not in this change.** Enforcement. It would still need: decision 18's condition met by the two weeks above; the list kept across a reboot, so the TV's cache does not outlive it; a refusal by reset and not by silent drop, so an app retries at once; exceptions for LG's fixed firmware fallback address and for the gateway itself; a way to refuse without re-checking a connection that is already open; and the automatic undo of a bad change that research pass 4 ranks beside it. Reading a TCP answer that spans segments, and running the dnsmasq build in CI for comparison, are also left out: the first needs stream reassembly in the answer's path, and the second would change who AdGuard sees.
 
-*Changed 2026-11-17 by [decision 110](../design-decisions.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed): an apply changes its tables in place and removes no hook where they stand as its last apply left them, so it no longer takes the filler's switch away; the row "Running while `tvgw-apply` runs" holds now only for an apply that remakes or takes away a table, and the wait is `INPATH_DRAIN_S`, 2 seconds.*
+*Changed 2026-11-17 by [decision 110](design-decisions-96-125.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed): an apply changes its tables in place and removes no hook where they stand as its last apply left them, so it no longer takes the filler's switch away; the row "Running while `tvgw-apply` runs" holds now only for an apply that remakes or takes away a table, and the wait is `INPATH_DRAIN_S`, 2 seconds.*
 
 *Changed 2026-12-06 (pass 7): every 2 seconds the filler asks with a get whether its port is in `inpath_live` and sends the create only when it is not; a create the kernel refuses is rolled back under nf_tables' lock across an RCU grace period, 8 to 36 ms measured on the reference gateway.*
 
@@ -1299,7 +1299,7 @@ The first build measured each destination-hour by the brief's gross payload boun
 
 ## 75. The inventions not built are measured first: five report-only experiments, an evidence file chained by hash and kept local, request drafts tvgw never sends, and fail-closed drills in CI
 
-*Removed by [decision 123](../design-decisions.md#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file) (December 2026): its evidence file and `tvgw evidence`, since nothing ran the command, the reference gateway never wrote the file, and its check called a missing file a broken chain; the experiments, the request drafts and the drills stay.*
+*Removed by [decision 123](design-decisions-96-125.md#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file) (December 2026): its evidence file and `tvgw evidence`, since nothing ran the command, the reference gateway never wrote the file, and its check called a missing file a broken chain; the experiments, the request drafts and the drills stay.*
 
 *2026-11-08, from research pass 5 (its package of pass 4's remaining inventions; internal note sections 3.4, 3.5, 3.7 and 4.8) and research pass 4's invention table, whose "cheapest experiment" column each item below builds. Built, report-only: nothing refuses, holds or sends anything, and no setting is added. No table is added.*
 
