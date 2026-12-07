@@ -86,25 +86,29 @@ ingest.run(
 | `conftest.py` | The shared fixtures above. |
 | `acr_synth.py` | Synthetic flows for the ACR upload detector, generated from published summary statistics only. |
 | `adbreak_synth.py` | A stand-in evening of streaming with ad breaks, as the refused lookups it leaves. |
+| `appfront_store.py` | A synthetic store and live record for the session, picture and evaluation tests: readings, connections with their hellos, lookups, and events. |
 | `corpus.py` | Not a test file: loads the corpus builder, `tests/corpora/build.py`, for `test_corpora.py`, `test_clienthello.py` and `test_tshark.py`. |
 | `tvdouble.py` | A stand-in that plays the TV's part for the screen test, on a clock of its own: no socket, no sleep, nothing that can run late. |
 | `test_acr.py` | The ACR red line: the upload test, daily and hourly, on synthetic flows built from published statistics (acr_synth), and the adtech port wall's counter and samples. |
 | `test_acr_profile.py` | The rule-set edits: the Nevo hub regex, rules of our own for `rdl.`, `wiseconfig.` and `ads.lgtvcommon.com`, `lgchhomeapp` as ads, the FAST category allowed and never blocked. |
 | `test_adtech_wall.py` | The adtech port wall in `tvgw-apply`: its place in `tv_out` in every mode, `ADTECH_PORT_WALL=no` removing it, the near misses refused, and the settings record `verify` compares. |
 | `ledger_store.py` | A synthetic store for the change ledger, the hour classifier and judge v2: hours of streaming, hours on an input, hours off, changes and gateway samples, each one call. |
-| `mutated.py` | Not a test file: `read_source(path)`, a module's text for a test that reads it. |
+| `mutated.py` | Not a test file: `read_source(path)`, a module's text for a test that reads it, and `importable()`, which holds off mutmut's forced failure while conftest.py imports the package. |
 | `test_appeval.py` | `tvgw receipt --evaluate` over a store whose every number is known: five evenings the hourly readings saw, a sixth held by a `tvgw tvprobe` log, and the connections of each. |
 | `test_appfront.py` | Sessions from the live record and the hourly readings, the connection each session holds, and the pictures learned from them. |
 | `test_activity.py` | Passive TV activity from the TV port's byte counters. |
 | `test_adbreaks.py` | Ad breaks read from the lookups an ad makes: the rule on cases worked by hand, on a stand-in evening (adbreak_synth.py) and on anything at all; the timers. |
 | `test_adguard.py` | AdGuard query-log records: blocked and allowed, reason codes, oddly typed fields, times; `user_rules` read from the YAML. |
 | `test_adguard_discipline.py` | AdGuard Home's upgrade and outage discipline: the keys the plan now owns, the schema ceiling, the restart guard, `upgrade()` with its rollback, and the --no-check-update drop-in. |
+| `test_adguard_listen.py` | ADGUARD_LISTEN: which addresses AdGuard Home answers DNS on. |
 | `test_adguardcfg.py` | AdGuard Home config-as-code: planning, diffing and applying against a realistic YAML. |
+| `test_aghinstall.py` | AdGuard Home without the wizard: the pinned release, its archive, the wizard's API, whose AdGuard a computer runs, and the install with its run-scoped rollback. |
 | `test_analyst.py` | The daily analyst: what leaves the Pi, how the answer is vetted, and the files it writes. |
 | `test_apply.py` | `tvgw-apply` run for real against stub commands (`nft`, `sysctl`, `ip`, `modprobe`, `flock`) with its paths under `tmp_path`: the shell logic and the rules it hands nft. |
 | `test_apply_fail_closed.py` | An apply that ends with no filter loaded leaves the TV dark, never unfiltered, against the stubs of test_apply.py. |
 | `test_apply_inplace.py` | tvgw-apply changes a table that stands in place, so an apply removes no hook, and every table ends as a fresh load leaves it, object for object. |
 | `test_apply_check.py` | `tvgw-apply --check` against the stub commands of test_apply.py: it renders and checks, and nothing else. |
+| `test_assemble_apply.py` | tools/assemble_apply.py: the firewall script's text lives in per-feature files and the installed script is their assembly. |
 | `test_autoblock.py` | Autonomous blocking: the traffic-shape gate, the machine's own rules file, the second key, the live canary, the hourly judge, the owner's undo. |
 | `test_backup.py` | The checked store copy: VACUUM INTO, quick_check before the name, rotation, failure leaves nothing. |
 | `test_brief_sections.py` | The brief's red lines and evidence sections on a seeded store: clock hosts (and none under `[clock] model = "none"`), unresolved flows, reverse-lookup sweeps, firmware, standby, the watchdog, Live Plus. |
@@ -119,6 +123,7 @@ ingest.run(
 | `test_coverage.py` | Design decision 100: each source's gaps over a window, from what the store already keeps, and no sentence that claims an absence across one. |
 | `test_cli_golden.py` | Golden output of the read-only subcommands and of the whole brief, and the `sql` command's read-only rules. |
 | `test_cli_rich.py` | Rendering branches the fake gateway never reaches, and the usage errors for malformed time arguments. |
+| `test_clock_port.py` | The clock port in tvgw-apply, against the stub commands of test_apply.py. |
 | `test_companies.py` | The shipped snapshot of AdGuard's companies database. |
 | `test_config.py` | Settings parsing: quotes, comments, types, exact switches, retention numbers, an unreadable file. |
 | `test_connpoll.py` | The one-second poll: a listing's lines read, the payload taken from the counters, a tick's difference from the tick before, what a failed listing costs. |
@@ -126,6 +131,7 @@ ingest.run(
 | `test_container_harness.py` | The container tier's own parts that need no Docker. |
 | `test_corpora.py` | The extractor against its golden corpus (tests/corpora): every reader of a hello must reach the same hellos, names and JA4 strings the corpus expects. |
 | `test_counting.py` | What is counting: each count-only mechanism's run, kept by `tvgw verify --record` and backfilled from its own record; the judging of two weeks. |
+| `test_deferred_autonomy.py` | The autonomy's own applies, reverts and undos meet `adguardcfg.Deferred`, the restart guard's answer while AdGuard's upstreams are down. |
 | `test_deploy_files.py` | The shell jobs as text: what tvgw-analyze promises, checked before it runs anywhere (shell syntax and the contracts between deploy files are in test_deploy_lint.py). |
 | `test_deploy_lint.py` | The deploy tree as a system: contracts between files that only the live gateway used to check. |
 | `test_deploy_units.py` | The units as text: UTC pcap names and why, the analyze unit's OOM score, no stray `%` or `$` in an `Exec` line. |
@@ -146,9 +152,11 @@ ingest.run(
 | `test_evidencekit.py` | The arithmetic every judgement needs: the Wilson interval, the exact Poisson bound and its words, the spread of the exposure over days, the day-block bootstrap, and the binomial tail. |
 | `test_experiments.py` | `tvgw experiment`, design decision 75: its five report-only experiments over a synthetic store (the sixth, design decision 89's ad breaks, is in test_adbreaks.py; the command's test here runs all six). |
 | `test_extractor_store.py` | Schema 8: the migration of a schema 7 store, named and nameless hellos into `tls` and `tls_noname`, pruning, `queries.tls_noname`, flow names unchanged, the ECH canary's public names. |
+| `test_figures.py` | The documentation figures stay consistent with their shared files, the code and their embeds. |
 | `test_flowlog.py` | The flow logger's event socket, found through a fake /proc: the netlink table, the process tree and the descriptors, laid out as the kernel lays them out. |
 | `test_flowlog_ingest.py` | The ingest's warning when the flow logger's event socket dropped events: from the counter `tvgw verify --record` stores (flowlog.DROPS_RULE), which a reboot cannot erase. |
 | `test_forget.py` | `tvgw forget` on a seeded store and tree: every table and file tree classified, the dry run's counts and never a row, the refusal without `--yes`. |
+| `test_fuzz_parsers.py` | Properties of the parsers that read hostile bytes: each one's contract over the inputs hypothesis makes, at the gate's 300 examples, derandomized so a failure reproduces. |
 | `test_fuzz_ssap.py` | The probe's and the live reading's readers of a TV's messages never raise, over text and JSON of any shape hypothesis finds, `{"id": []}` among them. |
 | `test_fw_lines.py` | `queries.FW_LINES` against the counted comments in `tvgw-apply`. |
 | `test_fwcheck.py` | The firewall worked out for every class of packets: the reader and the walk on rules small enough to check by eye. |
@@ -158,6 +166,7 @@ ingest.run(
 | `test_guard.py` | The guard of design decision 42 as text and logic: the template's placeholders, transaction shape, rule order and unique comments; the unit's ordering and refused stop; `CO_TENANT_UNITS`. |
 | `test_guard_install.py` | install.sh's guard block run for real against fakes of systemctl, ss, nft and nginx, its paths moved under tmp_path. |
 | `test_health.py` | The gateway's own health (src/tvgw/health.py, design decision 73). |
+| `test_help_strings.py` | Every command's `--help` can be printed. |
 | `test_imports.py` | Every module of the package imports first, in an interpreter that has read nothing of tvgw: a cycle between modules shows only for the module read first. |
 | `test_ingest.py` | End-to-end ingest on the fake gateway: counts, idempotency, rotation, hosts, rules, pruning, broken sources. |
 | `test_ingest_gaps.py` | Ingest behaviours the first suite never pinned: persisted keys, cursors, limits, boundaries, locking. |
@@ -170,6 +179,7 @@ ingest.run(
 | `test_list_changes.py` | "List changes": the names a blocklist's own update began or stopped blocking that the TV had been using, from the dns table alone, on hand-seeded stores. |
 | `test_listguard.py` | The pushed-content guard: the rule forms the model reads and the ones it refuses to guess; AdGuard's precedence, `$badfilter`, `$dnsrewrite`, `$dnstype`, `$client`, `$ctag` and `$denyallow`. |
 | `test_judge2.py` | Judge v2 in shadow and the placebo calibration, on synthetic stores. |
+| `test_later.py` | A module named at a head and read at its first use (later.py), and what each start reads. |
 | `test_ledger.py` | The change ledger: the spool, the sampler, events from samples, the hour classifier, the brief's "Changes in effect" and the analyst's counts. |
 | `test_ledger_deploy.py` | The change ledger's three shell writers, its settings and its schema: tvgw-apply, the NetworkManager dispatcher and install.sh each append one line to the spool and never fail for it. |
 | `test_lgkeys.py` | The key store's key: the reference gateway's key file (the library's pickled key, tvgw's tables at schema 1) migrates once and its first reading hands the library the same key. |
@@ -188,24 +198,34 @@ ingest.run(
 | `test_off_tripwire.py` | The notice for a TV that speaks while off. |
 | `test_ntp_count.py` | The count of the clock servers the TV sends NTP to. |
 | `test_offbox_backup.py` | The copy that leaves the box and the drill that proves a copy restores. |
+| `test_one_copy.py` | Helpers written once and named in each module that had a copy: verify's run_cmd is guard's, its read_file scrub's, its file_mtime updates'; listguard's address test is profile's. |
 | `test_onscreen.py` | The on-screen record: the owner's dated answers about TV settings the TV does not report. |
 | `test_onscreen_store.py` | The on-screen record in the store and the brief. |
 | `test_parsers_gaps.py` | Boundaries and defaults across the parsers, the profile and the store. |
 | `test_packaging.py` | The .deb (packaging, R&D §8.2): its layout, its maintainer scripts, the lock, the release job, and the build a pull request runs. |
 | `test_pcaps.py` | The pcap directory as a store: which file the capture is writing (from a /proc tree), which are finished, and which retention may delete. |
 | `test_plain.py` | The plain brief: its golden lines, the tiers, every red line's row, the menu paths from the profile, the first-day line, and BRIEF_STYLE. |
+| `test_policy.py` | The admission check: what AdGuard would answer before and after a change, judged against the names the TV must reach and against what the change says it does. |
+| `test_ports.py` | `tvgw ports`: whether STRICT_PORTS and the clock port's narrowing have two clean weeks. |
+| `test_probe_ports.py` | The probe's port steps: the ports the TV uses pass, the clock port is refused when the last apply closed it, and an unusual port is refused exactly when STRICT_PORTS=yes. |
 | `test_profile.py` | The LG profile, loading and validation (the `[clock]`, `[support]` and Wi-Fi tables among it), the lint, the generated rules, the nginx files against the profile, the categorizer against its reference. |
+| `test_profile_firewall.py` | A profile's `[firewall]` table: the clock port its TV gets. |
 | `test_profile_property.py` | The five bundled profiles against every rule the lint lets in (L5-6, design decision 86). |
 | `test_profile_records.py` | Profile format v2: the `[[lan_api]]` and `[[privacy_setting]]` records and their provenance, the citation check for `.rules` files, and what `tvgw profile` prints. |
 | `test_queries_cli.py` | Queries, the brief and the CLI on a store built from the fake gateway. |
 | `test_queries_gaps.py` | Read-side queries on hand-seeded data: columns, day windows, limits, ordering, ECH, periodic connections. |
 | `test_quic_fallback.py` | The QUIC fallback watch: each refused QUIC attempt the capture stored. |
+| `test_record_deploy.py` | The retention the deploy files set: logrotate's policy, the journald drop-in, and the install.sh block that writes it, run here on fixtures. |
 | `test_refused.py` | `tvgw refused` against a query-log file written as AdGuard appends it and a loopback stand-in for its query-log API. |
 | `test_release_notes.py` | A release's notes (packaging/release_notes.py, .github/release-notes.md.in) and the changelog convention they read: a version's section starts with `### Highlights` and `### Status` (docs/project/packaging.md#the-changelogs-highlights-and-status). |
 | `test_release_publish.py` | A release's own files and its publication (docs/project/packaging.md#releases). |
 | `test_report.py` | The report path `tvgw-analyze` runs: ISO week bounds, the weekly by-day table, `tvgw report` through the CLI, the TV line as power runs. |
 | `test_requests.py` | `tvgw requests`, design decision 75: the companies the TV reached against the ones it only tried to reach, and the drafts. |
+| `test_research2_hooks.py` | The places research pass 2's workstreams meet, wired at integration. |
+| `test_resolver.py` | Who answers the TV's lookups: the presets, `tvgw resolver list`, `show`, `set` and `test`, the change ledger's line, the brief's Coverage line and setup's one question. |
 | `test_rewrite_doc_paths.py` | tools/rewrite_doc_paths.py: first the repository, which must already be as the page map says (each page at its new path, every pointer at it, the stubs and the placeholders written). |
+| `test_rulestats.py` | Design decision 82: what each of the owner's rules and each list did for the TV, from the store. |
+| `test_schema9.py` | Schema 9, research pass 2's one bump: a populated schema 8 store migrates once, keeps every row. |
 | `test_screentest.py` | The screen test: the exact rank test against every choice of half counted one at a time, with ranks counted another way. |
 | `test_scrub.py` | The scrubber: what the gateway prints where others read it holds no address outside TV_NET, no MAC, no USB adapter name, no host, TV, Wi-Fi or user name. |
 | `test_seal.py` | VPN_DNS_SEAL: the gateway's own plain lookups held off the uplink while the VPN's tunnel is down, for a bounded time. |
@@ -216,11 +236,17 @@ ingest.run(
 | `test_supply_chain.py` | The repository's automation as a system: what no job can be trusted to check about itself. |
 | `test_sync_bench.py` | tools/sync_bench.py, the measure behind the store's synchronous=EXTRA. |
 | `test_threats.py` | Known-bad and newly registered names, counted: the lists' formats and what each entry covers, exceptions, public suffixes and punycode. |
+| `test_tizen.py` | The Samsung reader (src/tvgw/tizen.py): one GET to a fake TV on 127.0.0.1, never anything else; what a reading keeps and what it never keeps; the replies it refuses. |
 | `test_trials.py` | The trial record: a keyed coin for each viewing day, committed before the day begins, and what each app start showed, with nothing refused. |
 | `test_tshark.py` | tshark rows into TLS hellos (named, nameless, partial, QUIC, with JA4 from the fields), HTTP requests and SYNs; the sandbox's properties; repeats dropped; and `extract` against a scripted tshark. |
 | `test_tv_quiet.py` | `tvgw tv quiet` on a fake store, reading history and port counters. |
 | `test_tv_side.py` | The TV side templated (packaging, R&D §8.4.1): TV_IF, TV_NET and GW_IP come from the settings file everywhere, with the shipped values as defaults. |
+| `test_update_guard.py` | Design decision 120: the update guard. |
+| `test_updates.py` | What the gateway installs on its own, what it asks GitHub and what it tells the owner. |
+| `test_updates_owner.py` | What the owner reads about updates: the brief's New and Updates lines, verify's `updates` check and the doctor's words, `tvgw updates` and its refusals, and install.sh's timer block. |
+| `test_updates_safe.py` | Design decision 109: a restart only on proof, a new tvgw judged or put back whatever ends its check, and a store that goes back with the package. |
 | `test_uplink.py` | Is the gateway why the TV buffered? |
+| `test_uplink_router.py` | Does the home router answer the gateway? |
 | `test_upload_budget.py` | The upload budget: the net measure and why the gross bound cannot be it. |
 | `test_user_pages.py` | The user pages read as plain words: the front page, the landing page, what it stops, and the pages under docs/install/, docs/use/ and docs/tv/ (A13 of docs/project/writing-docs.md). |
 | `test_lg_depth.py` | LG depth across webOS generations: the key store's manifest and refusal records, the handshake that reads the TV's release and checks the stored key. |
@@ -239,6 +265,7 @@ ingest.run(
 | `test_vpn_boundary.py` | The VPN boundary in the brief: the Pi's own lookups that left by the uplink, counted by tvgw-apply's post_leaks chain, as a red line of their own. |
 | `test_virtual_dnsprobe.py` | The virtual suite's DNS probe (tests/virtual/dnsprobe.py) without root: the question it sends and how it reads the three answers the strip test judges, from hand-built messages. |
 | `test_virtual_harness.py` | The virtual gateway's own parts that need no root: the matrix file, the conf, the variants, the counter parser, and the probes and services of tests/virtual/agent.py over loopback. |
+| `test_walls.py` | What the firewall refused, in `tvgw refused`. |
 | `test_web.py` | The page on the home network: its server, its pages against a store built from the fake gateway, its headers, its limits, and its refusals. |
 | `test_webauth.py` | The page's sign-in, without a server: the password's hash, the sessions in memory, the limit on failed sign-ins and the sign-in form's token. |
 | `test_web_verify.py` | `tvgw verify`'s `web` check at each finding and level, the parser of `/proc/net/tcp` and `tcp6`, `cotenants_denied` reading `tvgw-web`'s filter and `IPAddressAllow`, and the doctor's notes. |

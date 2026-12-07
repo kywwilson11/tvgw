@@ -33,13 +33,15 @@ lookups away:
   whatever the reading does, the packet's verdict is given in a `finally`.
 - **The table or the set missing** (`DNSGATE=off` applied while this runs).
   The add fails, the answer is released and counted `failed`, and the filler tries again at the next
-  answer and re-asserts `inpath_live` every LIVE_EVERY seconds.
+  answer and every LIVE_EVERY seconds asks whether its port is in `inpath_live`, sending the create
+  when it is not.
 - **A re-apply.** The kernel drops every packet waiting in any queue the moment any netfilter hook is
-  removed, and every apply removes hooks (`delete table`). So tvgw-apply first takes the queue rules
-  and the set `inpath_live` away, in one transaction, so that this process cannot put its port back
-  in between; waits until this process has released what it held; and only then removes a hook. Its
-  last load makes the rules and the set anew, and the port goes back in within LIVE_EVERY seconds.
-  While an apply runs no answer is offered to the queue at all.
+  removed. An apply that changes its tables in place removes none, and the queue rules stay live
+  through it; one that removes a hook first takes the queue rules and the set `inpath_live` away, in
+  one transaction, so that this process cannot put its port back in between; waits until this process
+  has released what it held; and only then removes the hook. Its last load makes the rules and the set
+  anew, and the port goes back in within LIVE_EVERY seconds. While such an apply runs no answer is
+  offered to the queue at all.
 - **Hung.** The loop feeds systemd's watchdog; a loop that stops is killed with SIGKILL within
   WatchdogSec (2 s), the socket closes, and the kernel's bypass takes over.
 - **Stopping.** It empties `inpath_live`, sets the queue's length to 0, which makes the kernel accept
@@ -693,7 +695,7 @@ def _netlink() -> socket.socket:
 
 
 class NftSocket:
-    """One netlink socket for nf_tables transactions, used by one thread."""
+    """One netlink socket for nf_tables transactions and the get `is_live` sends, used by one thread."""
 
     def __init__(self, sock: socket.socket | None = None, wait: float = 0.25):
         self.sock = sock or _netlink()

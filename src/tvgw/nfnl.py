@@ -5,8 +5,8 @@ set elements (add with a lifetime, get, flush), encoded and decoded by hand on t
 design decision 70).
 
 Everything here is a pure function over bytes, so every message is tested against fixed bytes on any
-machine; the sockets that carry them are opened in `tvgw.gatefill`. The layouts are the kernel's
-(`include/uapi/linux/netlink.h`, `netfilter/nfnetlink.h`, `netfilter/nfnetlink_queue.h`,
+machine; the sockets that carry them are opened in `tvgw.inpath` and `tvgw.nametap`. The layouts are
+the kernel's (`include/uapi/linux/netlink.h`, `netfilter/nfnetlink.h`, `netfilter/nfnetlink_queue.h`,
 `netfilter/nf_tables.h`, read at v6.18): a netlink header in the machine's byte order, then `nfgenmsg`
 (family, version, a 16-bit resource id in network order), then attributes, each a 16-bit length and a
 16-bit type in the machine's order with its payload padded to four bytes. The values inside the

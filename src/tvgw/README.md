@@ -41,7 +41,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `flowlog.py` | The flow logger's event socket, found and read through /proc: how many events the kernel could not queue to it. | `verify`, `ingest`, `queries` |
 | `dnsmsg.py` | Decode the answer section of a raw DNS message (RFC 1035), as AdGuard stores it base64-encoded. | `adguard`, `adguardcfg`, `dnsgate`, `dnsq` |
 | `dnsq.py` | A plain UDP DNS question to a given server, decoded with `dnsmsg`. | `verify`, `adguardcfg`, the hardware tests |
-| `durable.py` | One file replaced whole, in an order a power cut cannot tear. | `autoblock` (the machine's rules file), `localrules` (its restore), `tvlive` (the give-up counts) |
+| `durable.py` | One file replaced whole, in an order a power cut cannot tear. | `adguardcfg` (AdGuard Home's YAML and binary, `sync_dir`), `aghinstall` (the admin file and the marker, `sync_dir`), `autoblock` (the machine's rules file), `backup` (each copy's folder, `sync_dir`), `discover` (the settings file, `sync_dir`), `localrules` (its rules file, `sync_dir`, and its restore), `tvlive` (the give-up counts), `updates` (the update guard's rename, `sync_dir`) |
 | `forget.py` | `tvgw forget`: delete the gateway's viewing record, keep the gateway. | `cli`, `ingest` |
 | `fwcheck.py` | The firewall, worked out for every packet the rules can tell apart. | `fwpolicy`, the unit tests |
 | `fwpolicy.py` | What the firewall promises, one promise at a time. | the unit tests |
