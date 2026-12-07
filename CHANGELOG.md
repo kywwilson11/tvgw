@@ -6,6 +6,21 @@
 
 ### Status
 
+## 0.7.0 (2026-12-06)
+
+### Highlights
+
+- An efficiency release: nothing is new to see or to set, and every report prints what it printed before. The gateway does the same work with less.
+- A DNS answer no longer waits behind a firewall request the gateway knew would be refused: one went every 2 seconds, each holding the firewall's lock 8 ms or more. A firewall reload no longer sends one either.
+- A packet of a connection already open leaves the attention count at its first rule: 295 ns a packet became 51 on the reference gateway.
+- Every `tvgw` command starts in about half the time, and the services that run all day hold about 6 MB less each.
+- A day's brief takes a third less time, the hourly report and the receipt a fifth less, and the 10-minute check runs 42 commands where it ran 47.
+- The longest pieces of code are shorter and plainer: the brief, `tvgw verify`, the DNS packet reader, copied helpers and the firewall's attention check. Each prints, keeps and loads the same bytes as before.
+
+### Status
+
+Tested on the reference gateway, a Raspberry Pi 5 with an LG CX. The first six changes were each deployed there alone as they landed, with their figures read there before and after; the last six were deployed there together, and the gateway's own checks passed after every deploy. Every report was compared byte for byte, old code against new, over a real store of 40 days: 148 of 148 the same, after the reports' change and again after the brief's. The firewall apply was compared old script against new over 1,490 settings and states, byte for byte, and its reading of the attention table against the reference gateway's own firewall tool. Not tested on hardware: a package install and an upgrade from 0.6.0's package. Not yet read: the in-path filler's median hold over a full day after its change. Looked at, measured and not built: a time-led index for the counter snapshots (the store would write 22 MB a day instead of 126, but every report's reads of a series would be 8 to 10 times slower), and reading the query log backwards in blocks (it already reads only its last 16 MiB, and no timed job reads it). The weekly mutation run has stopped at its first step since 16 November, before this release: tests that read the package's own source fail on the copies the mutation tool makes of it.
+
 ### The firewall apply reads the attention table's sets in one listing, and asks the kernel to delete no set that is not there (2026-12-06)
 
 - **What went wrong.** Nothing you could see. Each apply ran nft nine times to check the attention table's sets, once for each. And where the in-path filler's half stands and the clock port is not narrowed, every apply asked the kernel to delete a set (`ntp_ok4`) it did not hold; the kernel refused, and while it undoes a refused change it holds the firewall's lock for about 8 ms, which the filler waits out before it can add a DNS answer's addresses.
@@ -54,20 +69,6 @@
 - **Now.** The five are read out of the one listing, so a run starts five commands fewer: 46 became 41 with every count switched on. A recorded run reads neither the TV client nor the event loop. Every check says what it said, and the counters a recorded run stores are still listed at the end of the run, after everything the run itself sends.
 - **What you must do.** Nothing.
 - For developers: `verify.Listing` holds one `nft -j list ruleset` and gives a table's or a set's part of it; a table the listing does not hold is asked for by itself, as before. `verify.inpath_check()` takes the listing as `whole`. `verify.LIVE_STOOD_DOWN` names the live reading's stood-down file and `counting` takes the profile from `attention.PROFILE`; `tests/unit/test_counting.py` holds both equal to `tvlive`'s. The tests' scripted gateway (`test_verify.gateway()`) gives a whole listing that holds its tables (`whole_ruleset()`), as a gateway's does.
-
-## 0.7.0 (2026-12-06)
-
-### Highlights
-
-- An efficiency release: nothing is new to see or to set, and every report prints what it printed before. The gateway does the same work with less.
-- A DNS answer no longer waits behind a firewall request the gateway knew would be refused. It sent one every 2 seconds, and each held the firewall's lock for 8 ms or more.
-- A packet of a connection already open leaves the attention count at its first rule: 295 ns a packet became 51 on the reference gateway.
-- Every `tvgw` command starts in about half the time, and the services that run all day hold about 6 MB less each.
-- A day's brief takes a third less time, and the hourly report and the receipt a fifth less.
-
-### Status
-
-Tested on the reference gateway, a Raspberry Pi 5 with an LG CX: each change in this release was deployed there alone as it landed, its figure was read there before and after, and the gateway's own checks passed after each deploy. Every report was compared byte for byte, old code against new, over a real store of 40 days: 148 of 148 the same. Not tested on hardware: a package install and an upgrade from 0.6.0's package. Not yet read: the in-path filler's median hold over a full day after its change. Still not built: the rest of the efficiency list, which is tabled: the counter snapshots' index, verify's reads of the kernel, the services' idle turns and the query log's reader.
 
 ### The brief and the receipt ask what a name is once, not at every connection (2026-12-06)
 
