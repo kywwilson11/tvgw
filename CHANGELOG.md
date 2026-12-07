@@ -6,6 +6,13 @@
 
 ### Status
 
+### The decision log holds only what was decided since the last release again: decisions 96 to 125 move to their history page (2026-12-06)
+
+- **What went wrong.** Decision 125 has each release move the decisions it settled out of the log, but 0.6.0, 0.7.0 and 0.7.1 moved none: the log still held decisions 96 to 125 in full, about 40,000 words. And the table of moved decisions read "in force" for eleven that a later decision had changed or removed.
+- **Now.** Decisions 96 to 125 are on their own history page, word for word, and the 118 links to them in 23 files point there. The log's table lists all 125 with the state each one's own notes, or a later decision that names it, give. No decision's text changed.
+- **What you must do.** Nothing.
+- For developers: a decision made since the last release goes in `docs/design-decisions.md`, an older one is on its page in `docs/history/` (`docs/project/writing-docs.md` says how to link each); `tests/unit/test_fwcheck.py` reads all three pages.
+
 ## 0.7.1 (2026-12-06)
 
 ### Highlights
