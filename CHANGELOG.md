@@ -6,6 +6,18 @@
 
 ### Status
 
+## 0.7.1 (2026-12-06)
+
+### Highlights
+
+- A maintenance release for the people who work on tvgw: nothing that runs on the gateway changed since 0.7.0 but the version it reports.
+- The weekly check that the tests notice wrong code runs again. Since 16 November it had stopped before it tried anything, at a different test each week.
+- That check now lists every problem it meets before it starts, not only the first, and stops itself before its time runs out, keeping all it found.
+
+### Status
+
+Nothing that runs on a gateway changed since 0.7.0: the package's code differs only in its version, and the reference gateway, a Raspberry Pi 5 with an LG CX, has run that code since 0.7.0 with its own checks passing. The weekly mutation run was run by hand on CI's runner on the commit of the change: its runs before the mutants passed (the stats run in 12 minutes on every core, the clean run in 7), so did its check that the suite can fail, and it was trying its 113,414 mutants when this version was tagged; what it finds is in that run's log. Not tested on hardware: a package install and an upgrade from 0.7.0's package.
+
 ### The weekly mutation run gets past its checks before the mutants again, and stops itself before GitHub's limit (2026-12-06)
 
 - **What went wrong.** The weekly mutation run, which checks that the unit tests notice wrong code, had not tried a mutant since 16 November. Before the mutants mutmut runs the suite on a copy of the package with every mutant written into it, and a test that read the package's own source found them there and failed: a different test each week, as the run stopped at the first. Past that, its check that the suite can fail at all stopped at the tests' shared setup, which imports the package while it loads.

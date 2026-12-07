@@ -8,7 +8,7 @@ authors:
 repository-code: "https://github.com/kywwilson11/tvgw"
 url: "https://github.com/kywwilson11/tvgw"
 license: MIT
-version: "0.7.0"
+version: "0.7.1"
 date-released: "2026-12-06"
 keywords:
   - smart-tv
