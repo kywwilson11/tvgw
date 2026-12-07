@@ -12,6 +12,7 @@ import time
 
 import pytest
 from appfront_store import GW, HDMI, HOME, NF, YT, Store, app, down, evening, power, up
+from mutated import read_source
 from test_appeval import A, B, record, store  # noqa: F401 - `store` is the fixture
 
 from tvgw import appfront, cli, db, queries, receipt
@@ -754,15 +755,15 @@ def test_a_gap_whose_names_are_one_apps_is_probably_that_app_and_the_line_says_t
     assert receipt.gap_summary(rec, since=evening(4, 0.0))["by_picture"] == {}  # only what started since
 
 
-def test_an_inferred_label_never_reaches_the_picture_learner(store, tmp_path, monkeypatch, capsys):  # noqa: F811
+def test_an_inferred_label_never_reaches_the_picture_learner():
     """No feedback: a gap the pictures label never teaches a picture or a stack. The walk: every function
     of the package that calls the learner, and every one that asks for or holds an inferred label; none is
-    both, and only the two reports ask (never didit, the judge, the analyst or the autonomy). Then the
-    receipt and the evaluation run on a store whose gap they label, and every timeline the learner is
-    handed keeps that gap a gap."""
+    both, and only the two reports ask (never didit, the judge, the analyst or the autonomy). It reads the
+    modules' text, so it skips on mutmut's instrumented copy (design decision 113); the next test runs
+    there."""
     learners, inferring = set(), set()
     for path in pathlib.Path(appfront.__file__).parent.glob("*.py"):
-        for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        for fn in ast.walk(ast.parse(read_source(str(path)))):
             if isinstance(fn, ast.FunctionDef):
                 used = {getattr(n, "id", None) or getattr(n, "attr", None) for n in ast.walk(fn)}
                 where = {f"{path.stem}.{fn.name}"}
@@ -771,6 +772,11 @@ def test_an_inferred_label_never_reaches_the_picture_learner(store, tmp_path, mo
     assert {"receipt.gather", "didit.evidence", "appeval.evaluate", "appeval.stacks"} <= learners
     assert inferring == {"appfront.infer", "appeval.gap", "receipt.gap_summary"}
     assert not learners & inferring
+
+
+def test_a_labelled_gap_stays_a_gap_for_the_learner(store, tmp_path, monkeypatch, capsys):  # noqa: F811
+    """The receipt and the evaluation run on a store whose gap they label, and every timeline the learner
+    is handed keeps that gap a gap."""
     store.talk(IN_THE_GAP, "rr2b---sn-abc.googlevideo.com", down_=20_000_000)
     handed = []
     for name in ("learn", "learn_stacks"):
