@@ -6,6 +6,13 @@
 
 ### Status
 
+### The weekly mutation run gets past its checks before the mutants again, and stops itself before GitHub's limit (2026-12-06)
+
+- **What went wrong.** The weekly mutation run, which checks that the unit tests notice wrong code, had not tried a mutant since 16 November. Before the mutants mutmut runs the suite on a copy of the package with every mutant written into it, and a test that read the package's own source found them there and failed: a different test each week, as the run stopped at the first. Past that, its check that the suite can fail at all stopped at the tests' shared setup, which imports the package while it loads.
+- **Now.** The last such test reads through the helper that skips on that copy, and its half that runs the receipt is a test of its own. The runs before the mutants use every core and go to their end, listing every test that fails there. The shared setup imports the package with mutmut's forced failure held off, so that check fails in the tests, as it must. The run stops itself after 320 minutes and lists what it found.
+- **What you must do.** Nothing.
+- For developers: `[tool.mutmut]` uses `source_paths`, `pytest_add_cli_args_test_selection`, `pytest_add_cli_args_stats_run` and `pytest_add_cli_args_clean_run`, and the `dev` extra wants `mutmut>=3.10,<4`; `mutated.importable()` is new, and `conftest.capture_env()` makes `RING` and `CAPTURE_ENV` at first use; `test_receipt.py::test_a_labelled_gap_stays_a_gap_for_the_learner` is the walk's other half.
+
 ## 0.7.0 (2026-12-06)
 
 ### Highlights

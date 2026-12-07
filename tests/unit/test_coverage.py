@@ -7,13 +7,15 @@ import io
 import json
 import os
 import re
+import sys
 import time
+import types
 
 import pytest
 from appfront_store import GW, HOUR, YT, Store, evening, watched
 from conftest import NOW as GATEWAY_NOW
 from conftest import fake_extract, fake_oddport
-from mutated import read_source
+from mutated import importable, read_source
 
 from tvgw import (
     analyst,
@@ -896,3 +898,28 @@ def test_the_guard_reads_a_sentence_added_without_the_gate_as_new(tmp_path):
     assert absence_sentences(str(tmp_path), ("new",)) == {("new", "No lookup was refused while"): False}
     new.write_text('say = (  # gated\n    f"No lookup was refused while {x} ran."\n)\n')
     assert absence_sentences(str(tmp_path), ("new",)) == {("new", "No lookup was refused while"): True}
+
+
+def test_the_package_is_imported_with_mutmuts_forced_failure_held_off_and_only_then(monkeypatch):
+    """(design decision 113) mutmut's forced-fail run made every module conftest.py imports raise, and
+    pytest stopped at the conftest with a usage error; inside `importable()` the mode is off, after it on
+    again, and with any other mode nothing is touched."""
+    modes = []
+    trampoline = types.ModuleType("mutmut.mutation.trampoline")
+    trampoline.set_mutant_under_test = modes.append
+    for name in ("mutmut", "mutmut.mutation"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "mutmut.mutation.trampoline", trampoline)
+    for mode in (None, "", "stats", "tvgw.queries.x_ask__mutmut_3"):
+        if mode is None:
+            monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
+        else:
+            monkeypatch.setenv("MUTANT_UNDER_TEST", mode)
+        with importable():
+            pass
+    assert modes == []
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "fail")
+    with pytest.raises(RuntimeError), importable():
+        assert modes == [""]
+        raise RuntimeError("an import that fails anyway")
+    assert modes == ["", "fail"]

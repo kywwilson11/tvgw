@@ -24,8 +24,10 @@ def plant_checkout(folder: Path) -> Path:
 
 
 def copy_tests(into: Path) -> Path:
-    """tests/unit's conftest.py copied to <into>/tests/unit, as mutmut copies tests/: the copy's path."""
+    """tests/unit's conftest.py, and mutated.py it imports, copied to <into>/tests/unit, as mutmut copies
+    tests/: the conftest copy's path."""
     (into / "tests" / "unit").mkdir(parents=True)
+    shutil.copy(CONFTEST.parent / "mutated.py", into / "tests" / "unit" / "mutated.py")
     return Path(shutil.copy(CONFTEST, into / "tests" / "unit" / "conftest.py"))
 
 

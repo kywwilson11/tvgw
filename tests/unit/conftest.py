@@ -1,6 +1,7 @@
 """Shared fixtures: a fake gateway on disk (logs, pcaps, policy files), a fixed time zone, the
 deployed unit files as systemd reads them, and a stand-in for the LG LAN-API library."""
 
+import functools
 import importlib.util
 import os
 import pickle
@@ -16,10 +17,12 @@ import types
 from pathlib import Path
 
 import pytest
+from mutated import importable
 
-from tvgw import forget, ingest, lgwebos, pcaps, verify, walls
-from tvgw import profile as profile_mod
-from tvgw.config import Settings
+with importable():  # mutmut's check that the suite can fail must fail in the tests, not here
+    from tvgw import forget, ingest, lgwebos, pcaps, verify, walls
+    from tvgw import profile as profile_mod
+    from tvgw.config import Settings
 
 # hypothesis keeps a cache of what it read and found. In the working directory, which is the repository,
 # the tests that walk the tree would read it as part of the tree: it goes with the other temporary files
@@ -351,16 +354,27 @@ def exec_lines(unit: str) -> list[tuple[str, str]]:
     return [(key, value.strip()) for key, eq, value in parts if eq and key.startswith("Exec")]
 
 
-# (packaging) the TV side install.sh writes into tvgw-pcap's drop-in, with the shipped defaults, and (edges)
-# the ring it writes into both capture units' drop-ins
-RING = pcaps.ring(Settings().pcap_max_gb, Settings().pcap_days)
-CAPTURE_ENV = {
-    "TV_IF": Settings().tv_if,
-    "TV_NET": Settings().tv_net,
-    "GW_IP": Settings().gw_ip,
-    "PCAP_RING_FILES": str(RING.files),
-    "PCAP_RING_KB": str(RING.filesize_kb),
-}
+@functools.cache
+def capture_env() -> tuple[pcaps.Ring, dict[str, str]]:
+    """(packaging) What the TV side install.sh writes into tvgw-pcap's drop-in, with the shipped defaults,
+    and (edges) the ring it writes into both capture units' drop-ins: `RING` and `CAPTURE_ENV`. Made at
+    first use, not while this file loads: mutmut's check that the suite can fail makes every function of
+    the package raise, and a conftest that raises while it loads stops that check (design decision 113)."""
+    ring = pcaps.ring(Settings().pcap_max_gb, Settings().pcap_days)
+    return ring, {
+        "TV_IF": Settings().tv_if,
+        "TV_NET": Settings().tv_net,
+        "GW_IP": Settings().gw_ip,
+        "PCAP_RING_FILES": str(ring.files),
+        "PCAP_RING_KB": str(ring.filesize_kb),
+    }
+
+
+def __getattr__(name: str):
+    """`RING` and `CAPTURE_ENV`, for `from conftest import ...` (made by capture_env() at first use)."""
+    if name in ("RING", "CAPTURE_ENV"):
+        return capture_env()[name == "CAPTURE_ENV"]
+    raise AttributeError(f"module 'conftest' has no attribute {name!r}")
 
 
 def capture_argv(
@@ -371,7 +385,7 @@ def capture_argv(
     `env` says otherwise), specifiers and variables unescaped, words split as systemd splits them. A `+`
     (run as root) prefix is dropped."""
     (value,) = [v for k, v in exec_lines(unit) if k == directive]
-    for key, val in (env or CAPTURE_ENV).items():
+    for key, val in (env or capture_env()[1]).items():
         value = value.replace("${" + key + "}", val)
     return shlex.split(value.removeprefix("+").replace("%%", "%").replace("$$", "$"))
 
