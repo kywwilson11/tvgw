@@ -1,6 +1,6 @@
 """nfnetlink, the few messages the in-path gate filler speaks (design decision 64): the kernel's packet
 queue (nfnetlink_queue: bind, the packets it hands over, the verdicts that release them) and nf_tables
-set elements (add with a lifetime, flush), encoded and decoded by hand on the standard library; and
+set elements (add with a lifetime, get, flush), encoded and decoded by hand on the standard library; and
 (namebound) the log groups the live name count reads (nfnetlink_log: bind, the copies it hands over;
 design decision 70).
 

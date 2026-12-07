@@ -138,7 +138,7 @@ Data comes back in one place. `autoblock` writes the `auto_rules`, `judgments`, 
 ### Add a brief section
 
 1. Compute it in `window_report()` into a new key of `o`. The JSON output carries the key as it is.
-2. Render it in `cli.render_brief()` where it belongs in the reading order. Pass every string from the TV through `table()` or `clean()`, and print the section only when it has something to show, unless an empty value is itself news.
+2. Render it in the part of `cli.BRIEF_PARTS` where it belongs in the reading order, or in a part of its own placed there: each part yields its lines, and `cli.render_brief()` prints them. Pass every string from the TV through `table()` or `clean()`, and print the section only when it has something to show, unless an empty value is itself news.
 3. Put a line that must never be true in `red_lines()`, in the order to act on it, and give it an entry in [the red lines](../../docs/use/daily-brief.md#red-lines).
 4. Regenerate the golden brief and review the file it writes. On your workstation:
 
@@ -151,7 +151,7 @@ Data comes back in one place. `autoblock` writes the `auto_rules`, `judgments`, 
 
 ### Add a verify check
 
-1. Append a `Check(name, ok, detail)` in `verify.check()`, reading the system only through the injected `run`, `read`, `mtime` and `resolve`. Write the detail with the values as read: the `Check` scrubs it when it is made, and keeps what you wrote in `raw`. tests/unit/test_verify_scrub.py runs every check over a gateway with a router, an uplink, MACs and names to leak.
+1. Yield a `Check(name, ok, detail)` from the step of `verify._check()` where it belongs in the run order, or from a step of its own placed in its list, reading the system only through the injected `run`, `read`, `mtime` and `resolve`. Write the detail with the values as read: the `Check` scrubs it when it is made, and keeps what you wrote in `raw`. tests/unit/test_verify_scrub.py runs every check over a gateway with a router, an uplink, MACs and names to leak.
 2. Put a rule the check finds by its text in `verify.KEY_RULES`. tests/unit/test_deploy_lint.py checks each entry against `tvgw-apply`.
 3. Script the command output in tests/unit/test_verify.py, for a pass and for a fail.
 4. Describe the check in [what tvgw verify checks](../../docs/reference/verify-checks.md).
