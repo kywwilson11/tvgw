@@ -6,6 +6,13 @@
 
 ### Status
 
+### The pages say what the code does after the efficiency pass, and every unit test file has its row (2026-12-06)
+
+- **What went wrong.** Eight of the efficiency pass's changes touched no page, and some pages still described the code before them: the in-path filler putting its port back every 2 seconds, the attention holder reading the live reading's word four times a second, where to add a brief section or a `tvgw verify` check, and the weekly mutation job. Some were wrong from before: the in-path filler's set was said to go at every firewall reload (a reload in place keeps it), a sentence described a count removed in 0.6.0, a docstring named a module that never existed, and 27 unit test files had no row in the tests' index.
+- **Now.** Those sentences say what the code does, every unit test file has its row, and a constant nothing read is gone. Nothing the gateway does changed.
+- **What you must do.** Nothing.
+- For developers: `deploy/systemd/README.md`, `docs/how-it-works/app-in-front.md`, `deploy/README.md`, `src/tvgw/README.md` (adding a brief section or a verify check; who uses `durable.py`) and `tests/unit/README.md`; the docstrings of `nfnl` and `inpath`; `nametap.TCP_MESSAGES` is gone (the limit is `inpath.TCP_MESSAGES`).
+
 ### The decision log holds only what was decided since the last release again: decisions 96 to 125 move to their history page (2026-12-06)
 
 - **What went wrong.** Decision 125 has each release move the decisions it settled out of the log, but 0.6.0, 0.7.0 and 0.7.1 moved none: the log still held decisions 96 to 125 in full, about 40,000 words. And the table of moved decisions read "in force" for eleven that a later decision had changed or removed.
