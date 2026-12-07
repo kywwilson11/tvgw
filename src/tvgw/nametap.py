@@ -86,7 +86,6 @@ COPY_RANGE = 4096  # bytes of each copy this socket asks for; the rules' snaplen
 RCVBUF = 1 << 21  # the socket's receive buffer: a burst of a few hundred copies fits
 RECV_SIZE = 1 << 17
 MAX_DNS = 4096  # bytes of DNS message read; a longer one is counted unparsed, as the in-path filler counts it
-TCP_MESSAGES = 16  # DNS messages read from one TCP segment
 MAX_ADDRESSES = 65_536  # addresses remembered, the oldest answered first out: the gate's set holds as many
 # names remembered per address within their day; past it the soonest to expire goes, and while that name's
 # day lasts the address is crowded: a mismatch there may be the name let go

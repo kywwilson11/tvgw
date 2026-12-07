@@ -22,8 +22,8 @@ lookups away:
   that set, binds and configures the queue in one message, and only then puts the port in: no answer
   can reach a queue that is bound but not yet configured, which the kernel would drop. Every
   LIVE_EVERY seconds it asks whether the port is still there and, when it is not, puts it in again, as
-  a create: a port that has gone (an apply made the table anew) means the set the addresses went into
-  has gone too, so it forgets every address it knew.
+  a create: when the port has gone (an apply made the table anew), what it added may have gone with
+  it, so it forgets every address it knew.
 - **A full queue, or a full socket buffer.** The queue is configured fail-open: the kernel accepts
   what does not fit. At most MAXLEN answers wait at once.
 - **A slow add.** The add runs on a second thread. An answer waits at most HOLD_BOUND for it and is
