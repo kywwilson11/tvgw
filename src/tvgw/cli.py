@@ -17,7 +17,7 @@ from typing import NoReturn
 
 from tvgw import __version__, config, db, later, profile
 
-# (start) every command and every daemon starts by reading this module, and most use none of these nine:
+# (start) every command and every daemon starts by reading this module, and most use none of these ten:
 # each is read at its first use (later.py). config, db and profile are main()'s own.
 attention = later.module("tvgw.attention")
 budget = later.module("tvgw.budget")
@@ -27,6 +27,7 @@ ledger = later.module("tvgw.ledger")
 namebound = later.module("tvgw.namebound")
 pcaps = later.module("tvgw.pcaps")
 queries = later.module("tvgw.queries")
+review = later.module("tvgw.review")
 uplink = later.module("tvgw.uplink")
 
 
@@ -1878,6 +1879,42 @@ def cmd_size(a, s, prof) -> int:
     return 0
 
 
+def cmd_review(a, s, prof) -> int:
+    """(review) The counts of a period of the store, section by section, read where the record lives
+    (src/tvgw/review.py, design decision 128)."""
+    if a.days is not None and a.days < 1:
+        return _usage("--days takes a number from 1", "review")
+    conn = _ro(s)
+    conn.execute("PRAGMA query_only=1")
+    start, end = review.period_for(conn, time.time(), a.days, a.since, a.until)
+    if start >= end:
+        return _usage("--since must be a day before --until's end", "review")
+    period = review.Period(start, end, a.names, s.uplink, s.reports_dir, prof, s.upload_ceiling)
+    sections = review.run(conn, period, a.section)
+    first, last = period.days[0], period.days[-1]
+    says = review.PRIVATE if a.names else review.SAFE
+    if a.json:
+        print(
+            json.dumps(
+                {"says": says, "since": first, "until": last, "sections": [x.as_dict() for x in sections]},
+                indent=1,
+            )
+        )
+        return 0
+    print(says)
+    print(f"Period: {first} to {last}, local days.")
+    for sec in sections:
+        print(f"\n{sec.name}: {sec.title}")
+        if sec.empty:
+            print(f"  {review.NOTHING}")
+            continue
+        if sec.rows:
+            table([["-" if c is None else c for c in r] for r in sec.rows], sec.columns)
+        for note in sec.notes:
+            print(clean(note))
+    return 0
+
+
 def cmd_analyst(a, s, prof) -> int:
     from tvgw import analyst
 
@@ -2323,6 +2360,59 @@ def _when(text: str) -> float:
         raise argparse.ArgumentTypeError(f"{text!r}: use 2h, 1d, 7d or an ISO date/time") from None
 
 
+def _day(text: str) -> str:
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: use a day like 2026-12-01") from None
+
+
+# `tvgw review`'s sections, in the order it prints them; test_review.py holds this to review.NAMES, which the
+# parser may not read (it would load the module for every command)
+REVIEW_SECTIONS = (
+    "days",
+    "checks",
+    "ingest",
+    "ledger",
+    "walls",
+    "counts",
+    "budget",
+    "lookups",
+    "said",
+    "tv",
+    "host",
+)
+
+
+def _add_review_parser(sub) -> None:
+    """(review) `tvgw review`: the evaluation's counts, asked where the store lives."""
+    rv = sub.add_parser(
+        "review",
+        help="counts over a period of the store, section by section: how did the last month go?",
+    )
+    span = rv.add_mutually_exclusive_group()
+    span.add_argument(
+        "--days",
+        type=int,
+        help="the last N local days, the last of them the newest row's (default 30)",
+    )
+    span.add_argument("--since", type=_day, help="from the start of this day, YYYY-MM-DD")
+    rv.add_argument("--until", type=_day, help="to the end of this day, YYYY-MM-DD (default the newest row)")
+    rv.add_argument(
+        "--section",
+        action="append",
+        choices=REVIEW_SECTIONS,
+        help="only this section; repeat for more (default all)",
+    )
+    rv.add_argument(
+        "--names",
+        action="store_true",
+        help="add the names and viewing times: the output then stays on the gateway",
+    )
+    rv.add_argument("--json", action="store_true", help="the same data as JSON")
+    rv.set_defaults(fn=cmd_review)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tvgw", description=__doc__)
     p.add_argument("--version", action="version", version=f"tvgw {__version__}")
@@ -2381,6 +2471,7 @@ def build_parser() -> argparse.ArgumentParser:
     rl.add_argument("--json", action="store_true", help="with --local: every rule and count as JSON")
     rl.set_defaults(fn=cmd_rules)
     sub.add_parser("size", help="row counts and file size").set_defaults(fn=cmd_size)
+    _add_review_parser(sub)  # (review) design decision 128
     an = sub.add_parser(
         "analyst", help="one day's evidence read by Claude as proposals (never applied); needs the key file"
     )
