@@ -134,6 +134,10 @@ for f in /etc/tvgw/web-key.pem /etc/tvgw/web-password; do [ -f "$f" ] && chown r
 # umask 022 (world-readable under /var/lib/tvgw); a spool or rotated copy from an older deploy is closed up
 [ -e /var/lib/tvgw/changes.spool ] || install -m 640 -g adm /dev/null /var/lib/tvgw/changes.spool
 chmod 640 /var/lib/tvgw/changes.spool /var/lib/tvgw/changes.spool.1 2>/dev/null || true
+# (decision 130) what changed, which tvgw verify --record appends to, and the folder of each account's last
+# look at tvgw status: root and the admin group only, each made before any reader could create it otherwise
+[ -e /var/lib/tvgw/status-events.log ] || install -m 640 -g adm /dev/null /var/lib/tvgw/status-events.log
+install -d -m 2770 -g adm /var/lib/tvgw/looked
 install -d -m 2750 -o tvgw-pcap -g nogroup /var/lib/tvgw/pcap
 for f in /var/lib/tvgw/pcap/*.pcap; do [ -f "$f" ] && chown tvgw-pcap:nogroup "$f" && chmod 640 "$f"; done
 [ ! -f /var/lib/tvgw/tvgw.db ] || { chgrp adm /var/lib/tvgw/tvgw.db; chmod 640 /var/lib/tvgw/tvgw.db; }

@@ -182,6 +182,30 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 - A source install's clone is root's, so updating it takes `sudo git pull` ([upgrade tvgw](use/maintenance.md#upgrade-tvgw)).
 - Not built: a restart of any service that is not tvgw's; any change to `sudo`, to a login, to ssh's or the remote desktop's settings, to the record's group, to the home side of the firewall or to tvgw's own units; `ProtectHome`, `ProtectSystem` or a path allow-list for someone else's service, since tvgw cannot know where a torrent client keeps its downloads.
 
+## 130. `tvgw status` says what changed since you last looked, from a log the 10-minute check keeps
+
+*2026-12-09. Package ST. The owner looks every few days.*
+
+**Context.** `tvgw status` says how the gateway is now. What the owner wants first after a few days away is what happened in between: a night the checks failed and recovered, a restart, updates installed. That took `tvgw changes`, the briefs and the journal, and nobody reads a brief a day.
+
+**Decision.**
+
+- **A log of changes, kept by the 10-minute check.** `tvgw verify --record` appends to `/var/lib/tvgw/status-events.log` (`root:adm 640`, made by `install.sh`) one line for each change it sees against the run before, never one for what stayed the same: `<epoch>\t<kind>\t<subject>\t<words>`. The kinds are `check-failed`; `check-held`, a check that failed holding again; `boot`, a new boot id, at the time the gateway started; `version`, tvgw's; `update`, a run in `update_runs` that installed, put back, failed or restarted, in fixed words and never its own `why`, a run already two days old when first seen being history; `uplink`, the router note `tvgw status` reads appearing, at its own time, or clearing; and `ledger`, the change ledger's rows that the ingests finished since the run before added, one line per kind with its count, routine kinds and the kinds the log says itself left out (`ROUTINE` in `src/tvgw/since.py`). What the run before saw is read from the log's own lines, `notes.txt` and the store; no table and no schema change. Past 2,000 lines the log is rewritten whole with its newest 1,500, through `durable.replace`.
+- **Never the run's verdict.** Anything that goes wrong while keeping the log is one line on stderr. The exit status, the status file, the store and the run's other files are as they would have been.
+- **The log is about the gateway, never about the TV.** What follows the TV being on or off is written once per finished day, under that day's local midnight, with counts and no time of day. That is the checks `tv_paths` (read from the hourly reading, taken only while the TV is on), `tv_port_neighbours` (who answers on the TV's port) and `tv_side_others` (lookups by another device or address on the TV's cable), counted from the day's recorded runs, and the change ledger's `tv_` kinds (the TV's port coming up, going down, flapping). The first run after the first ingest past midnight writes them, and `tvgw status` says them as `<day>: ...`. No line holds a host name, an app or an address: a subject is a check name, a kind, a boot id, a version or a time.
+- **Whose look.** `/var/lib/tvgw/looked/` (`root:adm 2770`, made by `install.sh`). `tvgw status` on a terminal reads, then touches `looked/<login>`, the login being `SUDO_USER` when set, else the user's name. Off a terminal, or with `--no-mark`, it does not touch. `--since 36h|3d|2w` prints that period instead and marks nothing.
+- **The words.** After the three lines and the notes that follow them, before what is counting: `Since you last looked, 3 days ago:`, or `In the last 7 days:` for an account that never looked, then at most 12 lines oldest first, and `and N more: sudo tvgw changes` past them; or `Nothing has changed since you last looked, 3 days ago.` A failure and its holding again are one line; a check that failed more than twice in the period is one line with the count and the first and last time. A log the account cannot read leaves the output and the exit status as they were, without a word.
+- **`tvgw forget` deletes the log**, whose TV lines count the TV's port by day; the looks are kept.
+
+**Measured.** 21 new tests, each failing on the code before: 11 of `tvgw status`'s words and options, 9 of the recorded run (each kind once per change and never twice, the TV's day, a log that cannot be written, the rewrite, no site data over every kind) and 1 of the install. Eight mutants of the log and its words, each killed by one test file.
+
+**Consequences.**
+
+- The owner sees a night's failure and recovery, a restart and the night's updates at the next look, without the brief.
+- The first recorded run after the deploy writes the gateway's boot, at the time it started, and the version. An account's first look shows the last 7 days.
+- A line the log lost (a run that could not write it, a rewrite that dropped the last line of a kind) shows as a repeated line at the next change. A day the gateway was down across the following midnight has no TV line.
+- Not built: a line for a check that only warns, or is held back while new (the three lines say those now); the TV's days before yesterday; showing the newest 12 rather than the oldest when there are more.
+
 ## 131. `tvgw writes` says who writes to the system disk, and every tvgw service is counted for it
 
 *2026-12-09. Batch E12, package WR.*

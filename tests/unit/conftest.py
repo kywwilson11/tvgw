@@ -20,7 +20,7 @@ import pytest
 from mutated import importable
 
 with importable():  # mutmut's check that the suite can fail must fail in the tests, not here
-    from tvgw import forget, ingest, lgwebos, pcaps, verify, walls
+    from tvgw import forget, ingest, lgwebos, pcaps, since, verify, walls
     from tvgw import profile as profile_mod
     from tvgw.config import Settings
 
@@ -201,6 +201,27 @@ def status_file(monkeypatch, status_dir):
         (status_dir / name).unlink(missing_ok=True)
     monkeypatch.setattr(verify, "STATUS", str(path))
     return path
+
+
+@pytest.fixture(scope="session")
+def since_dir(tmp_path_factory):
+    return tmp_path_factory.mktemp("var-lib-tvgw")
+
+
+@pytest.fixture(autouse=True)
+def since_log(monkeypatch, since_dir):
+    """(decision 130) every recorded `tvgw verify` run appends to the log of what changed, and `tvgw status`
+    may mark a look in the folder beside it: tests keep both in the session's own directory, emptied before
+    each test, never a real gateway's. A test that reads the log asks for this fixture by name."""
+    log, looked = since_dir / "status-events.log", since_dir / "looked"
+    log.unlink(missing_ok=True)
+    looked.mkdir(exist_ok=True)
+    looked.chmod(0o700)
+    for f in looked.iterdir():
+        f.unlink()
+    monkeypatch.setattr(since, "LOG", str(log))
+    monkeypatch.setattr(since, "LOOKED", str(looked))
+    return log
 
 
 @pytest.fixture(autouse=True)

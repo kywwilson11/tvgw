@@ -1,6 +1,6 @@
 """`tvgw status`: is it working now, and do I need to do anything? Three lines, then what is counting.
 
-It reads two files and nothing else, not the settings file, not the store: `/run/tvgw/status.txt`, which
+It reads files and nothing else, not the settings file, not the store: `/run/tvgw/status.txt`, which
 every `tvgw verify` run replaces with its verdict by check name (verify.write_status), and (counting)
 `counting.txt` beside it, which every `tvgw verify --record` run replaces with the runs of the count-only
 mechanisms (design decision 72). So it needs no root and no `adm` group, and it works when the settings
@@ -12,7 +12,9 @@ for, then what has one: design decision 112), and none when nothing counts or th
 place: a router that has stopped answering the gateway, or has given it no address, is said in plain words,
 with what to do. (decision 120) The notes of the updates follow it, or take its place when it says
 nothing needs your attention: a put-back of the update guard, a restart held back, security updates that
-have waited too long.
+have waited too long. (decision 130) Before what is counting, when `/var/lib/tvgw/status-events.log` can be
+read: what changed since the account running it last looked, or in the last 7 days, or in `--since`'s
+period (tvgw.since); nothing at all, and the exit status as it was, when the log cannot be read.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -28,7 +30,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple
 
-from tvgw import counting, updates, uplink, verify
+from tvgw import counting, since, updates, uplink, verify
 
 STALE = 30 * 60  # tvgw-verify.timer runs every 10 minutes: three missed runs are a stopped check
 ACT_CHECKS = frozenset({"tv_paths"})  # failed checks whose fix is on the TV, not on the gateway
@@ -212,7 +214,15 @@ def update_lines(notes: dict[str, float]) -> tuple[list[str], int]:
     return said, DOCTOR_EXIT if NEEDS_A_LOOK & notes.keys() else FINE_EXIT
 
 
-def main(path: str | None = None, now: float | None = None, out: Callable[[str], None] = print) -> int:
+def main(
+    path: str | None = None,
+    now: float | None = None,
+    out: Callable[[str], None] = print,
+    period: since.Period | None = None,
+    mark: bool | None = None,
+) -> int:
+    """`period`: `--since`'s, instead of since the last look; `mark`: whether to mark this look (None: when
+    standard output is a terminal; `--no-mark` is False)."""
     path = path or verify.STATUS
     now = time.time() if now is None else now
     text = read_status(path)
@@ -227,6 +237,7 @@ def main(path: str | None = None, now: float | None = None, out: Callable[[str],
     said, needs = update_lines(notes) if got is not None else ([], FINE_EXIT)
     if said:  # (decision 120) after the third line, or in its place when that says nothing needs doing
         shown, code = [*(shown[:2] if shown[2:] == [FINE] else shown), *said], max(code, needs)
+    shown += since.status_lines(now, period, mark)  # (decision 130) what changed since you last looked
     # (counting) what counts and refuses nothing, from the file verify --record leaves beside the status
     beside = counting.file_beside(path)
     shown += counting.status_lines(read_status(beside), now, _file_age(beside, now))

@@ -5,6 +5,7 @@ import os
 import pwd
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -162,6 +163,32 @@ def test_install_takes_only_the_first_backup(tmp_path):
         subprocess.run([bash, "-euo", "pipefail", "-c", script], env=env, check=True)
         (tmp_path / "backup" / "tvgw-20261028T084004Z.db").write_bytes(b"")
     assert (tmp_path / "calls").read_text() == "start tvgw-backup.service\n"
+
+
+def test_install_makes_the_log_of_what_changed_and_the_folder_of_looks_for_root_and_adm(tmp_path):
+    """(decision 130) `tvgw verify --record` appends to the log and `tvgw status` marks a look in the folder:
+    both root's and the admin group's, made after the state directory and before the first apply or check
+    could make them, a log already there kept as it is. Run here with the state directory under tmp_path
+    and the group left to the test's account."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is not installed here")
+    log = "[ -e /var/lib/tvgw/status-events.log ] || install -m 640 -g adm /dev/null /var/lib/tvgw/status-events.log"
+    folder = "install -d -m 2770 -g adm /var/lib/tvgw/looked"
+    lines = INSTALL.splitlines()
+    assert log in lines and folder in lines
+    first_apply = INSTALL.index("\t/usr/local/sbin/tvgw-apply || rc=$?\n")
+    assert INSTALL.index("install -d -m 2751 -g adm /var/lib/tvgw") < INSTALL.index(log) < first_apply
+    assert INSTALL.index(folder) < first_apply
+    script = "\n".join((log, folder)).replace(" -g adm", "").replace("/var/lib/tvgw", str(tmp_path))
+    subprocess.run([bash, "-euo", "pipefail", "-c", script], check=True)
+    assert stat.S_IMODE(os.stat(tmp_path / "status-events.log").st_mode) == 0o640
+    assert stat.S_IMODE(os.stat(tmp_path / "looked").st_mode) & 0o777 == 0o770
+    (tmp_path / "status-events.log").write_text("1\tboot\tx\tthe gateway restarted\n", encoding="utf-8")
+    subprocess.run([bash, "-euo", "pipefail", "-c", script], check=True)
+    assert (tmp_path / "status-events.log").read_text(
+        encoding="utf-8"
+    ) == "1\tboot\tx\tthe gateway restarted\n"
 
 
 LONG_RUNNING = ("tvgw-pcap", "tvgw-flowlog", "tvgw-dnsgate")

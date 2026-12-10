@@ -2963,6 +2963,12 @@ def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: 
             print(f"tvgw verify: could not record the run: {e}", file=sys.stderr)
             ok = False
         keep_after(s, r)  # (decision 114)
+        try:  # (decision 130) what changed since the run before, for tvgw status: never the run's verdict
+            from tvgw import since
+
+            since.keep(s, r)
+        except Exception as e:
+            print(f"tvgw verify: could not keep what changed for tvgw status: {e}", file=sys.stderr)
     return 0 if ok else 1
 
 

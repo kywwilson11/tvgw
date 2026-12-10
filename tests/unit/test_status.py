@@ -258,3 +258,259 @@ def test_what_is_counting_follows_the_three_lines_and_changes_no_exit_tier(statu
     out = []
     status.main(str(status_file), now=NOW, out=out.append)
     assert len(out) == 3
+
+
+# ---- (decision 130) what changed since you last looked -------------------------------------------------------
+
+FRI = NOW + 4 * 86400  # Friday 30 October 2026, 10:00: four days after Monday's look at NOW
+TUE, WED, THU = NOW + 86400 - 10 * 3600, NOW + 2 * 86400 - 10 * 3600, NOW + 3 * 86400 - 10 * 3600  # midnights
+
+
+def log_text(*events) -> str:
+    """The log's lines for (time, kind, subject, words) tuples."""
+    return "".join(f"{int(t)}\t{kind}\t{subject}\t{words}\n" for t, kind, subject, words in events)
+
+
+def failed(t, name):
+    return (t, "check-failed", name, f'the check "{name}" failed')
+
+
+def held(t, name):
+    return (t, "check-held", name, f'the check "{name}" held again')
+
+
+def blocklists(t, n=1):  # since.ledger_words' words, written out: nothing of the package runs at import
+    return (
+        t,
+        "ledger",
+        "list_refresh",
+        "1 change to the blocklists" if n == 1 else f"{n} changes to the blocklists",
+    )
+
+
+WEEK_OF = (  # the brief's own example, Tuesday to Thursday
+    failed(TUE + 2 * 3600 + 600, "uplink_router"),
+    held(TUE + 2 * 3600 + 2400, "uplink_router"),
+    (WED + 4 * 3600 + 31 * 60, "boot", "0f0e0d0c-0b0a-4909-8807-060504030201", "the gateway restarted"),
+    (
+        WED + 4 * 3600 + 35 * 60,
+        "update",
+        str(int(WED + 4 * 3600 + 35 * 60)),
+        "12 system updates were installed",
+    ),
+    blocklists(THU + 3600, 2),
+    blocklists(THU + 5 * 3600),
+)
+
+
+def look(monkeypatch, status_file, since_log, events, now=FRI, looked=NOW, **kw):
+    """`tvgw status` at `now` with the log holding `events`, for the account `owner` that last looked at
+    `looked` (None: never); returns its lines after the three, and its exit status."""
+    from tvgw import since
+
+    monkeypatch.setenv("SUDO_USER", "owner")
+    status_file.write_text(f"ok {int(now) - 240} 34\n", encoding="utf-8")
+    since_log.write_text(log_text(*events), encoding="utf-8")
+    stamp = os.path.join(since.LOOKED, "owner")
+    if looked is not None:
+        open(stamp, "w").close()
+        os.utime(stamp, (looked, looked))
+    out = []
+    code = status.main(str(status_file), now=now, out=out.append, **{"mark": False, **kw})
+    assert out[:3] == [
+        f"tvgw: the protection held at {status._when(now - 240, now)} (34 checks passed).",
+        "The checks run every 10 minutes; this one is 4 minutes old.",
+        "Nothing needs your attention.",
+    ]
+    return out[3:], code
+
+
+def test_what_changed_since_the_last_look_comes_in_plain_words_after_the_three_lines(
+    monkeypatch, status_file, since_log
+):
+    """(decision 130) The owner looks every few days: what happened in between first, oldest first, a check's
+    failure and its recovery on one line, a ledger kind summed for its day, and the exit status as it was."""
+    said, code = look(monkeypatch, status_file, since_log, WEEK_OF)
+    assert code == 0
+    assert said == [
+        "Since you last looked, 4 days ago:",
+        '  Tuesday 02:10: the check "uplink_router" failed; it held again at 02:40',
+        "  Wednesday 04:31: the gateway restarted",
+        "  Wednesday 04:35: 12 system updates were installed",
+        "  Thursday: 3 changes to the blocklists",
+    ]
+
+
+def test_the_words_come_before_what_is_counting(monkeypatch, status_file, since_log):
+    counting_file = status_file.parent / "counting.txt"
+    counting_file.write_text("ntp counting 2026-10-23 2026-11-06\n", encoding="utf-8")
+    os.utime(counting_file, (FRI - 300, FRI - 300))
+    said, _ = look(monkeypatch, status_file, since_log, WEEK_OF[2:3])
+    assert said[:2] == ["Since you last looked, 4 days ago:", "  Wednesday 04:31: the gateway restarted"]
+    assert said[2] == "Counting, and refusing nothing until you decide:"
+
+
+def test_a_check_that_failed_more_than_twice_is_one_line_with_the_count_and_the_first_and_last_time(
+    monkeypatch, status_file, since_log
+):
+    twice = [failed(TUE + 3600, "disk"), held(TUE + 4200, "disk"), failed(WED + 3600, "disk")]
+    said, _ = look(monkeypatch, status_file, since_log, twice)
+    assert said[1:] == [  # two failures: a line each; the one that still fails says no more
+        '  Tuesday 01:00: the check "disk" failed; it held again at 01:10',
+        '  Wednesday 01:00: the check "disk" failed',
+    ]
+    thrice = [*twice, held(THU + 600, "disk"), failed(THU + 3600, "disk"), held(THU + 7200, "disk")]
+    said, _ = look(monkeypatch, status_file, since_log, thrice)
+    assert said[1:] == [
+        '  Tuesday 01:00: the check "disk" failed 3 times, the last at Thursday 01:00; it held again each time'
+    ]
+    still = [*thrice[:-1]]  # the third failure has not held again
+    said, _ = look(monkeypatch, status_file, since_log, still)
+    assert said[1:] == ['  Tuesday 01:00: the check "disk" failed 3 times, the last at Thursday 01:00']
+    # a failure before the look that held again after it
+    said, _ = look(monkeypatch, status_file, since_log, [failed(NOW - 600, "disk"), held(TUE + 600, "disk")])
+    assert said[1:] == ['  Tuesday 00:10: the check "disk" held again']
+
+
+def test_more_than_twelve_lines_end_with_how_many_more_and_where_to_see_them(
+    monkeypatch, status_file, since_log
+):
+    many = [
+        (TUE + 600 * i, "boot", f"0f0e0d0c-0b0a-4909-8807-0605040302{i:02d}", "the gateway restarted")
+        for i in range(19)
+    ]
+    said, _ = look(monkeypatch, status_file, since_log, many)
+    assert len(said) == 1 + 12 + 1
+    assert (
+        said[1] == "  Tuesday 00:00: the gateway restarted"
+        and said[12] == "  Tuesday 01:50: the gateway restarted"
+    )
+    assert said[-1] == "  and 7 more: sudo tvgw changes"
+    said, _ = look(monkeypatch, status_file, since_log, many[:12])
+    assert len(said) == 13 and "more" not in said[-1]
+
+
+def test_an_account_that_never_looked_is_shown_the_last_7_days(monkeypatch, status_file, since_log):
+    old = (FRI - 8 * 86400, "version", "0.7.1", "tvgw 0.7.1 was installed")
+    said, _ = look(monkeypatch, status_file, since_log, [old, *WEEK_OF[2:4]], looked=None)
+    assert said == [
+        "In the last 7 days:",
+        "  Wednesday 04:31: the gateway restarted",
+        "  Wednesday 04:35: 12 system updates were installed",
+    ]
+    said, _ = look(monkeypatch, status_file, since_log, [old], looked=None)
+    assert said == ["Nothing has changed in the last 7 days."]
+
+
+def test_a_look_newer_than_every_line_says_nothing_has_changed(monkeypatch, status_file, since_log):
+    said, code = look(monkeypatch, status_file, since_log, WEEK_OF, looked=FRI - 7200)
+    assert (said, code) == (["Nothing has changed since you last looked, 2 hours ago."], 0)
+    said, _ = look(monkeypatch, status_file, since_log, [])  # an empty log: installed, nothing yet
+    assert said == ["Nothing has changed since you last looked, 4 days ago."]
+
+
+def test_the_tvs_lines_are_whole_days_with_no_time_of_day(monkeypatch, status_file, since_log):
+    """The log is about the gateway, never about the TV: what follows the TV being on or off is counted per
+    day under the day's midnight, and said as `<day>: ...`; a day that ended before the look is not."""
+    from tvgw import since
+
+    tv = [
+        (WED, "check-failed", "tv_paths", 'the check "tv_paths" failed 2 times; it held again each time'),
+        (WED, "ledger", "tv_link_up", since.ledger_words("tv_link_up", 3)),
+        (NOW - 86400 - 10 * 3600, "ledger", "tv_link_down", since.ledger_words("tv_link_down", 1)),  # Sunday
+    ]
+    said, _ = look(monkeypatch, status_file, since_log, [*tv, WEEK_OF[2]])
+    assert said == [
+        "Since you last looked, 4 days ago:",
+        '  Wednesday: the check "tv_paths" failed 2 times; it held again each time; the TV\'s port came up 3 times',
+        "  Wednesday 04:31: the gateway restarted",
+    ]
+    assert status.ACT_CHECKS <= since.TV_CHECKS
+    # the TV's lines of the day of the look itself, written after midnight, are shown at the next look
+    said, _ = look(monkeypatch, status_file, since_log, tv[:1], now=THU + 9 * 3600, looked=WED + 23 * 3600)
+    assert said[1:] == ['  Wednesday: the check "tv_paths" failed 2 times; it held again each time']
+    said, _ = look(monkeypatch, status_file, since_log, tv[:1], now=THU + 9 * 3600, looked=THU + 8 * 3600)
+    assert said == ["Nothing has changed since you last looked, 60 minutes ago."]
+
+
+def test_a_log_that_cannot_be_read_and_a_folder_that_cannot_be_written_leave_todays_output(
+    monkeypatch, status_file, since_log, tmp_path
+):
+    """A user who can neither read the log nor write the folder gets today's output, without a word."""
+    from tvgw import since
+
+    status_file.write_text(f"ok {T} 34\n", encoding="utf-8")
+    today = []
+    assert status.main(str(status_file), now=NOW, out=today.append) == 0  # no log at all
+    assert len(today) == 3
+    since_log.mkdir()  # a log that cannot be read, even by root
+    (tmp_path / "file").write_text("")
+    monkeypatch.setattr(since, "LOOKED", str(tmp_path / "file" / "looked"))  # nor written
+    monkeypatch.setattr(since, "on_terminal", lambda: True)
+    out = []
+    assert status.main(str(status_file), now=NOW, out=out.append) == 0
+    assert out == today
+    since_log.rmdir()
+    since_log.write_text(log_text(WEEK_OF[2]), encoding="utf-8")  # read, and the look not kept
+    out = []
+    assert status.main(str(status_file), now=FRI, out=out.append) == 1  # four days old: stopped
+    assert out[3:] == ["In the last 7 days:", "  Wednesday 04:31: the gateway restarted"]
+
+
+def test_only_a_look_on_a_terminal_is_marked_and_never_with_since_or_no_mark(
+    monkeypatch, status_file, since_log
+):
+    from tvgw import since
+
+    stamp = os.path.join(since.LOOKED, "owner")
+    terminal = {"on": False}
+    monkeypatch.setattr(since, "on_terminal", lambda: terminal["on"])
+    look(monkeypatch, status_file, since_log, WEEK_OF, looked=None, mark=None)  # not a terminal
+    assert not os.path.exists(stamp)
+    terminal["on"] = True
+    look(monkeypatch, status_file, since_log, WEEK_OF, looked=None, mark=False)  # --no-mark
+    look(monkeypatch, status_file, since_log, WEEK_OF, looked=None, mark=None, period=since.period("3d"))
+    assert not os.path.exists(stamp)
+    said, _ = look(monkeypatch, status_file, since_log, WEEK_OF, looked=None, mark=None)
+    assert said[0] == "In the last 7 days:"  # read before it is marked
+    assert stat.S_IMODE(os.stat(stamp).st_mode) == 0o660
+    os.utime(stamp, (NOW, NOW))
+    said, _ = look(monkeypatch, status_file, since_log, WEEK_OF, looked=None, mark=None)
+    assert said[0] == "Since you last looked, 4 days ago:" and os.stat(stamp).st_mtime > NOW
+    monkeypatch.setenv("SUDO_USER", "../owner")  # never a path
+    assert since.login() is None
+
+
+def test_since_prints_that_period_instead_and_its_option_is_checked(monkeypatch, status_file, since_log):
+    from tvgw import since
+
+    said, _ = look(monkeypatch, status_file, since_log, WEEK_OF, looked=FRI - 60, period=since.period("36h"))
+    assert said == [
+        "In the last 36 hours:",
+        "  Thursday: 3 changes to the blocklists",
+    ]
+    said, _ = look(monkeypatch, status_file, since_log, WEEK_OF, period=since.period("1h"))
+    assert said == ["Nothing has changed in the last hour."]
+    assert since.period("2w") == (14 * 86400, "2 weeks") and since.period("1d") == (86400, "day")
+    for bad in ("0d", "3", "3m", "-1d", "12345h", "3 d"):
+        with pytest.raises(ValueError):
+            since.period(bad)
+    seen = {}
+    monkeypatch.setattr(status, "main", lambda **kw: seen.update(kw) or 0)
+    assert cli.main(["status", "--since", "3d", "--no-mark"]) == 0
+    assert seen == {"period": (3 * 86400, "3 days"), "mark": False}
+    assert cli.main(["status"]) == 0
+    assert seen == {"period": None, "mark": None}
+    with pytest.raises(SystemExit) as e:
+        cli.main(["status", "--since", "3m"])
+    assert e.value.code == 2
+
+
+def test_every_ledger_kind_has_words_that_hold_their_count():
+    from tvgw import ledger, since
+
+    for kind in ledger.KINDS:
+        for n in (1, 2, 17):
+            words = since.ledger_words(kind, n)
+            assert since.count_of(words) == n and "{" not in words, (kind, words)
+    assert since.ledger_words("a_kind_from_later", 4) == "a kind from later 4 times"

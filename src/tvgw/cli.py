@@ -2868,6 +2868,25 @@ def _add_status_parser(sub) -> None:
     settings file, so cli.main skips loading one (`needs_conf`)."""
     st = sub.add_parser("status", help="is it working now? three lines from the last check (no root needed)")
     st.set_defaults(fn=cmd_status, needs_conf=False)
+    # (decision 130) what changed since you last looked, from /var/lib/tvgw/status-events.log
+    st.add_argument(
+        "--since",
+        type=_status_period,
+        metavar="36h|3d|2w",
+        help="say what changed in that many hours, days or weeks instead, and mark nothing",
+    )
+    st.add_argument(
+        "--no-mark", action="store_true", help="do not count this as a look (only a terminal's look counts)"
+    )
+
+
+def _status_period(text: str):
+    from tvgw import since
+
+    try:
+        return since.period(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a period: give one as 36h, 3d or 2w") from None
 
 
 def cmd_doctor(a, s, prof) -> int:
@@ -2879,7 +2898,7 @@ def cmd_doctor(a, s, prof) -> int:
 def cmd_status(a, s, prof) -> int:
     from tvgw import status
 
-    return status.main()
+    return status.main(period=a.since, mark=False if a.no_mark else None)
 
 
 def cmd_tv_confirm(a, s, prof) -> int:
