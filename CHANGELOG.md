@@ -6,6 +6,13 @@
 
 ### Status
 
+### `tvgw status` says what changed since you last looked (2026-12-09)
+
+- **What went wrong.** `tvgw status` said only how the gateway is now. After a few days away, a night the checks failed and recovered, a restart or the night's updates took `tvgw changes`, the briefs and the journal to find.
+- **Now.** The 10-minute check keeps a log of what changed, one line per change, in `/var/lib/tvgw/status-events.log`. `tvgw status` then says what changed since you last looked, oldest first, at most 12 lines: a check that failed and held again, a restart, a new version, updates installed or put back, the router going silent, the day's changes to the blocklists. The TV's own checks and port are counted by the day, never with a time. Only a look at a terminal counts; `--no-mark` leaves it, and `--since 3d` shows a period instead. An account that cannot read the log sees what it saw before.
+- **What you must do.** Nothing. `install.sh` makes the log and `/var/lib/tvgw/looked/`, root's and the `adm` group's.
+- For developers: `src/tvgw/since.py` is new; `verify.main` calls `since.keep` after `keep_after`; `status.main` takes `period` and `mark`; `forget.STATE_ENTRIES` forgets the log and keeps `looked`; tests in `test_status.py`, `test_verify.py` and `test_deploy_files.py`, and `conftest.since_log` keeps both in the session's directory ([design decision 130](docs/design-decisions.md#130-tvgw-status-says-what-changed-since-you-last-looked-from-a-log-the-10-minute-check-keeps)).
+
 ### The pages say what the code does after the efficiency pass, and every unit test file has its row (2026-12-06)
 
 - **What went wrong.** Eight of the efficiency pass's changes touched no page, and some pages still described the code before them: the in-path filler putting its port back every 2 seconds, the attention holder reading the live reading's word four times a second, where to add a brief section or a `tvgw verify` check, and the weekly mutation job. Some were wrong from before: the in-path filler's set was said to go at every firewall reload (a reload in place keeps it), a sentence described a count removed in 0.6.0, a docstring named a module that never existed, and 27 unit test files had no row in the tests' index.

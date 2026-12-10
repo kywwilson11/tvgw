@@ -267,6 +267,12 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("apply-held*", KEEP, "(revert) the inputs of an apply the gateway undid: setting names and a hash"),
     ("changes.spool", FORGET, "(ledger) change lines not yet read: TV link edges among them"),
     ("changes.spool.1", FORGET, "(ledger) the spool's rotation"),
+    (
+        "status-events.log",
+        FORGET,
+        "(decision 130) what changed, for tvgw status: the TV's port and checks among it, counted by day",
+    ),
+    ("looked", KEEP, "(decision 130) when each account last looked at tvgw status"),
     ("probe", FORGET, "(ledger) tvgw tvprobe's record: power and app changes, a viewing record"),
     ("onscreen.log", KEEP, "(plain) the owner's dated word on TV settings the TV does not report"),
     (".adguard-installed-by-tvgw", KEEP, "(adguard) the AdGuard Home version tvgw adguard install installed"),

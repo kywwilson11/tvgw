@@ -1709,3 +1709,324 @@ def test_a_spool_that_cannot_be_written_is_a_line_on_stderr_never_a_failed_run(
     assert capsys.readouterr().err.startswith(
         "tvgw verify: could not note the second look in the change ledger: "
     )
+
+
+# ---- (decision 130) what a recorded run keeps for `tvgw status` ---------------------------------------------
+
+BOOT_ID, NEXT_BOOT = "0f0e0d0c-0b0a-4909-8807-060504030201", "1f2e3d4c-5b6a-4798-8877-665544332211"
+MIDNIGHT = NOW - 10 * 3600  # Monday 26 October 2026, 00:00 in the tests' zone
+SITE = (
+    "192.0.2.1",
+    "203.0.113.9",
+    "tracker.example.com",
+    "deb.example.org",
+    "eth0",
+    "00:00:5e:00:53:17",
+    "leanback",
+)
+
+
+def recording(tmp_path) -> Settings:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    return dataclasses.replace(S, db_path=str(tmp_path / "tvgw.db"), state_dir=str(tmp_path), ledger="off")
+
+
+def recorded(monkeypatch, s, lg, t, failed=(), boot=BOOT_ID, uptime=3600.0):
+    """One `tvgw verify --record` run at `t` whose checks `failed` fail (each with a detail the log may never
+    hold), on a gateway up `uptime` seconds since the boot `boot`; returns its exit status."""
+    from tvgw import since
+
+    names = (*CHECKS, "tv_paths")
+    result = verify.Result([verify.Check(n, n not in failed, f"via {SITE[0]} on {SITE[4]}" if n in failed else "") for n in names], t=t)  # fmt: skip
+    monkeypatch.setattr(verify, "check", lambda *a, **k: result)
+    files = {since.BOOT_ID: boot + "\n", "/proc/uptime": f"{uptime:.2f} 1.00\n"}
+    monkeypatch.setattr(verify, "read_file", lambda path: files.get(path, ""))
+    return verify.main(s, lg, record_to_store=True)
+
+
+def log_of(path) -> list[tuple[str, ...]]:
+    return [tuple(ln.split("\t")) for ln in path.read_text(encoding="utf-8").splitlines()]
+
+
+def change(conn, t, kind, subject="", detail=None, t_end=None):
+    conn.execute(
+        "INSERT INTO changes(t, t_end, t_precision, source, kind, subject, detail, controllable, effect_class)"
+        " VALUES (?,?,1,'test',?,?,?,0,'A')",
+        (t, t_end, kind, subject, detail),
+    )
+
+
+def test_a_recorded_run_writes_each_change_once_and_never_what_stayed_the_same(
+    monkeypatch, tmp_path, lg, since_log
+):
+    """(decision 130) One line per change against the run before, read from the log's own lines: a check that
+    fails, the same check holding again, a new boot at the time it started, a new version of tvgw."""
+    from tvgw import __version__, since
+
+    s = recording(tmp_path)
+    assert recorded(monkeypatch, s, lg, NOW) == 0
+    assert log_of(since_log) == [
+        (str(int(NOW - 3600)), "boot", BOOT_ID, "the gateway restarted"),
+        (str(int(NOW)), "version", __version__, f"tvgw {__version__} was installed"),
+    ]
+    assert recorded(monkeypatch, s, lg, NOW + 600, failed=("tv_route",)) == 1
+    assert recorded(monkeypatch, s, lg, NOW + 1200, failed=("tv_route",)) == 1  # the same: nothing
+    assert recorded(monkeypatch, s, lg, NOW + 1800) == 0
+    assert recorded(monkeypatch, s, lg, NOW + 2400) == 0
+    assert recorded(monkeypatch, s, lg, NOW + 3000, boot=NEXT_BOOT, uptime=60) == 0
+    monkeypatch.setattr(since, "__version__", "0.9.0")
+    assert recorded(monkeypatch, s, lg, NOW + 3600, boot=NEXT_BOOT, uptime=660) == 0
+    assert recorded(monkeypatch, s, lg, NOW + 4200, boot=NEXT_BOOT, uptime=1260) == 0
+    assert log_of(since_log)[2:] == [
+        (str(int(NOW + 600)), "check-failed", "tv_route", 'the check "tv_route" failed'),
+        (str(int(NOW + 1800)), "check-held", "tv_route", 'the check "tv_route" held again'),
+        (str(int(NOW + 2940)), "boot", NEXT_BOOT, "the gateway restarted"),
+        (str(int(NOW + 3600)), "version", "0.9.0", "tvgw 0.9.0 was installed"),
+    ]
+
+
+def test_the_router_note_is_written_when_it_appears_and_when_it_clears(
+    monkeypatch, tmp_path, lg, since_log, status_file
+):
+    """As `tvgw status` reads it, from the notes the run left: the silence at the time it began."""
+    s = recording(tmp_path)
+    notes, said = status_file.parent / verify.NOTES, {"text": ""}
+    monkeypatch.setattr(verify, "keep_after", lambda s, r: notes.write_text(said["text"], encoding="utf-8"))
+    for t, text in (
+        (NOW, ""),
+        (NOW + 600, f"uplink_router {int(NOW + 300)}\n"),
+        (NOW + 1200, f"uplink_router {int(NOW + 300)}\n"),
+        (NOW + 1800, f"uplink_router {int(NOW + 300)}\nuplink_no_address {int(NOW + 1500)}\n"),
+        (NOW + 2400, ""),
+        (NOW + 3000, ""),
+    ):
+        said["text"] = text
+        recorded(monkeypatch, s, lg, t)
+    assert [x for x in log_of(since_log) if x[1] == "uplink"] == [
+        (str(int(NOW + 300)), "uplink", "uplink_router", "your router stopped answering the gateway"),
+        (str(int(NOW + 1500)), "uplink", "uplink_no_address", "your router gave the gateway no address"),
+        (str(int(NOW + 2400)), "uplink", "none", "your router answers the gateway again"),
+    ]
+
+
+def test_an_update_run_is_written_once_when_it_installed_put_back_failed_or_restarted(
+    monkeypatch, tmp_path, lg, since_log
+):
+    from tvgw import updates
+
+    s = recording(tmp_path)
+    recorded(monkeypatch, s, lg, NOW)
+    conn = db.connect(s.db_path)
+    for run in (
+        {"t": NOW - 3 * 86400, "trigger": "night", "result": "installed", "system": {"outcome": "installed", "count": 4}},
+        {"t": NOW + 100, "trigger": "night", "result": "waited", "why": f"the TV was in use at {SITE[0]}"},
+        {"t": NOW + 200, "trigger": "night", "result": "installed", "reboot": "done",
+         "system": {"outcome": "installed", "count": 12, "security": 2},
+         "adguard": {"outcome": "installed", "after": "v0.107.80", "before": "v0.107.79"}},
+        {"t": NOW + 300, "trigger": "reboot", "result": "rolled_back", "guard": {"put_back": ["x"], "drill": False}},
+        {"t": NOW + 400, "trigger": "reboot", "verify": "held", "guard": {"answered": True}},
+        {"t": NOW + 500, "trigger": "night", "result": "failed", "why": f"could not resolve {SITE[3]}"},
+    ):  # fmt: skip
+        updates.remember(conn, run)
+    conn.commit()
+    conn.close()
+    recorded(monkeypatch, s, lg, NOW + 600)
+    recorded(monkeypatch, s, lg, NOW + 1200)
+    assert [x for x in log_of(since_log) if x[1] == "update"] == [
+        (
+            str(int(NOW + 200)),
+            "update",
+            str(int(NOW + 200)),
+            "12 system updates were installed; AdGuard Home v0.107.80 was installed;"
+            " the gateway restarted to finish them",
+        ),
+        (
+            str(int(NOW + 300)),
+            "update",
+            str(int(NOW + 300)),
+            "after an update the gateway could not reach your router, so it put back what came before and"
+            " restarted",
+        ),
+        (str(int(NOW + 500)), "update", str(int(NOW + 500)), "an update run stopped"),
+    ]
+
+
+def test_the_change_ledgers_rows_are_counted_by_kind_once_for_each_ingest(
+    monkeypatch, tmp_path, lg, since_log
+):
+    """The rows the ingests that finished since the run before added, by kind, routine kinds and the TV's
+    left out: a count and the kind, never a row's subject or detail."""
+    s = recording(tmp_path)
+    conn = db.connect(s.db_path)
+    conn.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 30)", (NOW - 3600,))
+    conn.commit()
+    conn.close()
+    recorded(monkeypatch, s, lg, NOW)
+    conn = db.connect(s.db_path)
+    for t in (NOW - 1000, NOW - 500, NOW + 50):
+        change(conn, t, "list_refresh", SITE[1], f'{{"host": "{SITE[2]}"}}')
+    change(conn, NOW - 900, "apply", "nm-dispatcher")
+    change(conn, NOW - 800, "check_level", "tv_route", '{"from": "ok", "to": "fail"}')
+    change(conn, NOW - 700, "tv_link_up", SITE[4])
+    change(conn, NOW - 600, "owner_pause", "start", t_end=NOW + 3000)
+    change(conn, NOW - 100, "owner_pause", "end")
+    change(conn, NOW - 7200, "pia_down", "Disconnected", t_end=NOW - 50)  # written when it ended
+    change(conn, NOW - 7000, "wan_flap", "wlan0")  # an earlier ingest's
+    conn.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 30)", (NOW + 100,))
+    conn.commit()
+    conn.close()
+    recorded(monkeypatch, s, lg, NOW + 600)
+    recorded(monkeypatch, s, lg, NOW + 1200)
+    assert [x for x in log_of(since_log) if x[1] == "ledger"] == [
+        (str(int(NOW + 600)), "ledger", "list_refresh", "3 changes to the blocklists"),
+        (str(int(NOW + 600)), "ledger", "owner_pause", "the shared lists were paused"),
+        (str(int(NOW + 600)), "ledger", "pia_down", "the VPN was not connected for a while"),
+    ]
+
+
+def tv_day(conn):
+    """Monday's recorded runs and the TV's port: tv_paths failed twice and held again twice, tv_side_others
+    held again after failing the night before, the port came up 3 times and went down twice."""
+    conn.executemany(
+        "INSERT INTO verify(t, ok, failures) VALUES (?, ?, ?)",
+        [
+            (MIDNIGHT - 600, 0, '["FAIL tv_side_others: 1 other device"]'),
+            (MIDNIGHT + 3600, 0, '["FAIL tv_paths: second path: Wi-Fi connected to leanback"]'),
+            (MIDNIGHT + 7200, 1, "[]"),
+            (MIDNIGHT + 10800, 0, f'["FAIL tv_paths: x", "FAIL tv_route: via {SITE[0]}"]'),
+            (MIDNIGHT + 20 * 3600, 1, "[]"),
+        ],
+    )
+    for t in (3600, 7200, 30000):
+        change(conn, MIDNIGHT + t, "tv_link_up", SITE[4])
+    for t in (5000, 80000):
+        change(conn, MIDNIGHT + t, "tv_link_down", SITE[4])
+    change(conn, MIDNIGHT + 86400 + 100, "tv_link_up", SITE[4])  # Tuesday's
+
+
+def test_the_tvs_checks_and_port_are_counted_for_a_whole_day_once_and_never_with_a_time(
+    monkeypatch, tmp_path, lg, since_log
+):
+    """The log is about the gateway, never about the TV: a TV check that fails in a run writes no line with
+    its time; the finished day's counts are written once, under its midnight, after the first ingest past it."""
+    from datetime import datetime
+    from datetime import time as clock
+
+    from tvgw import since
+
+    s = recording(tmp_path)
+    assert recorded(monkeypatch, s, lg, NOW, failed=("tv_paths",)) == 1
+    conn = db.connect(s.db_path)
+    tv_day(conn)
+    conn.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 30)", (MIDNIGHT + 86400 + 1200,))
+    conn.commit()
+    conn.close()
+    tuesday = MIDNIGHT + 86400
+    recorded(monkeypatch, s, lg, tuesday + 600, boot=NEXT_BOOT)  # before the ingest past midnight ended
+    assert not [x for x in log_of(since_log) if x[2].startswith("tv_")]
+    recorded(monkeypatch, s, lg, tuesday + 1800, boot=NEXT_BOOT)
+    recorded(monkeypatch, s, lg, tuesday + 2400, boot=NEXT_BOOT)
+    day = str(int(MIDNIGHT))
+    tv = [x for x in log_of(since_log) if since.is_tv(since.parse("\t".join(x)))]
+    assert tv == [
+        (day, "check-failed", "tv_paths", 'the check "tv_paths" failed 2 times; it held again each time'),
+        (day, "check-held", "tv_side_others", 'the check "tv_side_others" held again'),
+        (day, "ledger", "tv_link_down", "the TV's port went down 2 times"),
+        (day, "ledger", "tv_link_up", "the TV's port came up 3 times"),
+    ]
+    assert all(datetime.fromtimestamp(int(x[0])).time() == clock(0) for x in tv)
+
+
+@pytest.mark.parametrize("fault", ["a folder at its path", "a fault of its own"])
+def test_a_log_that_cannot_be_written_is_one_warning_and_the_run_is_as_it_was(
+    monkeypatch, tmp_path, lg, capsys, status_file, fault
+):
+    from tvgw import since
+
+    runs, errs = {}, {}
+    for name in ("kept", "lost"):
+        s = recording(tmp_path / name)
+        if name == "lost" and fault == "a folder at its path":
+            (tmp_path / "log").mkdir()
+            monkeypatch.setattr(since, "LOG", str(tmp_path / "log"))
+        elif name == "lost":
+            monkeypatch.setattr(since, "_uplink", lambda r, before: 1 / 0)
+        code = recorded(monkeypatch, s, lg, NOW, failed=("tv_route",))
+        out, errs[name] = capsys.readouterr()
+        conn = db.connect(s.db_path, readonly=True)
+        stored = conn.execute("SELECT t, ok, failures FROM verify").fetchall()
+        conn.close()
+        levels = (tmp_path / name / verify.LEVELS_FILE).read_text(encoding="utf-8")
+        runs[name] = (code, out, status_file.read_text(encoding="utf-8"), levels, stored)
+    assert runs["lost"] == runs["kept"] and runs["kept"][0] == 1
+    warning = errs["lost"].removeprefix(errs["kept"])
+    assert warning.startswith("tvgw verify: could not keep what changed for tvgw status: ")
+    assert warning.count("\n") == 1 and warning.endswith("\n")
+
+
+def test_past_2000_lines_the_log_is_rewritten_whole_with_its_newest_1500(
+    monkeypatch, tmp_path, lg, since_log
+):
+    import stat
+
+    from tvgw import durable, since
+
+    s = recording(tmp_path)
+    old = [f"{1700000000 + i}\tledger\tlist_refresh\t1 change to the blocklists\n" for i in range(1998)]
+    since_log.write_text("".join(old), encoding="utf-8")
+    since_log.chmod(0o640)
+    replaced = []
+    real = durable.replace
+    monkeypatch.setattr(since.durable, "replace", lambda *a, **k: replaced.append(a[0]) or real(*a, **k))
+    recorded(monkeypatch, s, lg, NOW)  # its boot and version: 2,000 lines, appended
+    lines = since_log.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert len(lines) == 2000 and lines[:1998] == old and replaced == []
+    recorded(monkeypatch, s, lg, NOW + 600, failed=("tv_route",))  # one more: rewritten
+    lines = since_log.read_text(encoding="utf-8").splitlines(keepends=True)
+    assert replaced == [since.LOG] and len(lines) == 1500
+    assert (
+        lines[0] == old[501]
+        and lines[-1] == f'{int(NOW + 600)}\tcheck-failed\ttv_route\tthe check "tv_route" failed\n'
+    )
+    assert stat.S_IMODE(os.stat(since_log).st_mode) == 0o640
+    recorded(monkeypatch, s, lg, NOW + 1200, failed=("tv_route",))  # what the run before saw survived it
+    assert since_log.read_text(encoding="utf-8").splitlines(keepends=True) == lines
+
+
+def test_no_line_of_any_kind_holds_a_host_name_an_app_or_an_address(
+    monkeypatch, tmp_path, lg, since_log, status_file
+):
+    """Every kind written from a store, a notes file and checks that all hold the site's names, apps and
+    addresses: none of them reaches the log."""
+    import re
+
+    from tvgw import since, updates
+
+    s = recording(tmp_path)
+    conn = db.connect(s.db_path)
+    conn.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 30)", (MIDNIGHT - 3600,))
+    conn.commit()
+    conn.close()
+    recorded(monkeypatch, s, lg, NOW, failed=("tv_route", "tv_paths"))
+    conn = db.connect(s.db_path)
+    tv_day(conn)
+    change(conn, NOW + 100, "admit", SITE[2], f'{{"lines": ["{SITE[1]} {SITE[5]}"]}}')
+    change(conn, NOW + 200, "a_kind_from_later", SITE[1], SITE[6])
+    conn.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 30)", (MIDNIGHT + 86400 + 1200,))
+    updates.remember(conn, {"t": NOW + 300, "trigger": "night", "result": "installed", "why": SITE[3],
+                            "tvgw": {"outcome": "installed", "after": SITE[1]}})  # fmt: skip
+    conn.commit()
+    conn.close()
+    (status_file.parent / verify.NOTES).write_text(f"uplink_router {int(NOW + 600)}\n", encoding="utf-8")
+    monkeypatch.setattr(verify, "keep_after", lambda s, r: None)
+    recorded(monkeypatch, s, lg, MIDNIGHT + 86400 + 1800, boot=NEXT_BOOT)
+    (status_file.parent / verify.NOTES).unlink()
+    recorded(monkeypatch, s, lg, MIDNIGHT + 86400 + 2400, boot=NEXT_BOOT)
+    text = since_log.read_text(encoding="utf-8")
+    assert {x[1] for x in log_of(since_log)} == since.KINDS
+    for planted in SITE:
+        assert planted not in text, planted
+    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text)  # an IPv4 address
+    assert not re.search(r"\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b", text)  # a MAC
+    assert not re.search(r"\b[a-z0-9-]+\.(com|org|net|example|test|lan|local|home|arpa)\b", text)  # a host
+    assert "a new version of tvgw was installed" in text  # a version that is not one is not said
