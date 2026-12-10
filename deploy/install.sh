@@ -152,6 +152,7 @@ chgrp adm /etc/tvgw/tvgw.conf; chmod 640 /etc/tvgw/tvgw.conf
 # repository data (shared CDN ranges), not a site setting: replaced on every install
 install -m 644 nftables/doh-exclude.txt /etc/tvgw/doh-exclude.txt
 . /etc/tvgw/tvgw.conf
+CAST_TV_IP=${TV_IP:-} # (cast) TV_IP as the conf gives it, before the default below: checked with CAST
 : "${TV_IP:=10.10.10.17}" "${TV_NAME:=tv}"
 : "${TV_IF:=eth0}" "${TV_NET:=10.10.10.0/24}" "${GW_IP:=10.10.10.1}" "${WAN_IF:=wlan0}" # (packaging) as tvgw-apply has them
 : "${URL_FILTER_RESOLVER:=1.1.1.1}" # what nginx resolves the vendor's file-service names with (not AdGuard: it rewrites them to us)
@@ -279,6 +280,24 @@ tv_ip_ok || die "$TV_SIDE_ERR"
 [[ $ADGUARD_LISTEN =~ ^(keep|gateway)$ ]] || die "ADGUARD_LISTEN must be keep or gateway"
 # (uplink) how tvgw-apply finds the router (wan_router); refused here before anything is written, as there
 [[ $WAN_GW_MODE =~ ^(literal|auto)$ ]] || die "WAN_GW_MODE must be literal or auto"
+# ---- (cast) begin: the cast door (design decision 126), refused here before anything is written, as
+# tvgw-apply refuses it; config.load checks the same. Where it is open, avahi announces the TV on the home
+# network, and this computer's port 7000 is the TV's, so nothing of the computer's own may listen there ----
+: "${CAST:=off}"
+[[ $CAST =~ ^(off|airplay)$ ]] || die "CAST must be off or airplay"
+if [ "$CAST" = airplay ]; then
+	[ "${UPLINK:-direct}" = direct ] ||
+		die "CAST=airplay needs UPLINK=direct: with the TV's traffic in the tunnel there is no way back to a home device"
+	[ -n "$CAST_TV_IP" ] || die "CAST=airplay needs TV_IP"
+	command -v avahi-daemon >/dev/null 2>&1 ||
+		die "CAST=airplay needs avahi-daemon to announce the TV on the home network: sudo apt install avahi-daemon"
+	cast_listener=$(ss -Hltnp 'sport = :7000' 2>/dev/null || true)
+	if [ -n "$cast_listener" ]; then
+		cast_holder=$(printf '%s\n' "$cast_listener" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n 1)
+		die "CAST=airplay hands this computer's port 7000 to the TV, and ${cast_holder:-a process} is listening on it"
+	fi
+fi
+# ---- (cast) end ----
 # (record) the journal's span, written into the journald drop-in below; config.load checks the same
 : "${JOURNAL_DAYS:=14}"
 if ! [[ $JOURNAL_DAYS =~ ^(off|[1-9][0-9]{0,3})$ ]] || { [ "$JOURNAL_DAYS" != off ] && ((JOURNAL_DAYS > 3650)); }; then
@@ -342,12 +361,25 @@ fi
 GUARD=/etc/tvgw/guard.nft
 GUARD_APPLIED=/run/tvgw/guard.applied # tvgw-guard.service's listing of what it loaded (verify reads it)
 REFUSED=/var/lib/tvgw/.unit-stamps
-render_guard() { # the guard with this gateway's TV side, by the placeholders render_dnsmasq uses
-	sed -e "s|__TV_IF__|$TV_IF|g; s|__TV_NET__|$TV_NET|g; s|__GW_IP__|$GW_IP|g" nftables/guard.nft.template
+render_guard() { # the guard with this gateway's TV side, by the placeholders render_dnsmasq uses. (cast)
+	# The lines marked `#@cast ` only with CAST=airplay, unmarked; otherwise none (design decision 126)
+	local cast='/^#@cast /d'
+	[ "${CAST:-off}" != airplay ] || cast='s|^#@cast ||'
+	sed -e "$cast" -e "s|__TV_IF__|$TV_IF|g; s|__TV_NET__|$TV_NET|g; s|__GW_IP__|$GW_IP|g" nftables/guard.nft.template
+}
+without_casts() { # (cast) a stateless listing without the elements of the cast door's set, the devices
+	# casting now, which come and go with the traffic; any other listing as it is (tvgw-apply's cast_listing)
+	awk '$1 == "set" && $2 == "cast_peers" && $3 == "{" { cast = 1 }
+		cast && $1 == "elements" { skip = 1 }
+		skip { if (index($0, "}")) skip = 0; next }
+		cast && $1 == "}" { cast = 0 }
+		{ print }'
 }
 guard_drifted() { # the live table differs from what the unit loaded: a hole a killed `tvgw discover` left,
-	# or a hand edit. No baseline (a boot that could not write /run) is not drift
-	[ -s "$GUARD_APPLIED" ] && ! cmp -s <(nft -s list table inet tvgw_guard 2>/dev/null || true) "$GUARD_APPLIED"
+	# or a hand edit. No baseline (a boot that could not write /run) is not drift. (cast) Nor a device
+	# that began or ended a cast since
+	[ -s "$GUARD_APPLIED" ] &&
+		! cmp -s <(nft -s list table inet tvgw_guard 2>/dev/null | without_casts || true) <(without_casts <"$GUARD_APPLIED")
 }
 guard_load() { # checked by nft first; loaded only when it changed, drifted or is missing, so a deploy keeps its counters
 	render_guard >"$GUARD.new"
@@ -578,6 +610,9 @@ printf '[Service]\nEnvironment=%s\n' "$RING" >/etc/systemd/system/tvgw-pcap-head
 # this is the one it is allowed (design decision 67)
 install -d /etc/systemd/system/tvgw-tvlive.service.d
 printf '[Service]\nIPAddressAllow=%s\n' "$TV_IP" >/etc/systemd/system/tvgw-tvlive.service.d/tv.conf
+# (cast) and so may the AirPlay record's reader, which asks the TV alone (design decision 126)
+install -d /etc/systemd/system/tvgw-cast.service.d
+printf '[Service]\nIPAddressAllow=%s\n' "$TV_IP" >/etc/systemd/system/tvgw-cast.service.d/tv.conf
 # (web) the page answers loopback and the home's private ranges, less TV_NET, whatever nftables holds
 install -d /etc/systemd/system/tvgw-web.service.d
 tvgw web dropin >/etc/systemd/system/tvgw-web.service.d/not-from-tv.conf.new
@@ -869,6 +904,19 @@ if [ "${NAME_BINDING:-off}" = count ]; then
 	fi
 else
 	systemctl disable --now tvgw-names.service >/dev/null 2>&1 || true
+fi
+# (cast) The TV's AirPlay record, read every hour and announced on the home network, only with
+# CAST=airplay (design decision 126): the timer enabled here, and the TV asked once now; with CAST=off the
+# timer is disabled and the announcement taken away, so nothing announces a door that is shut. Neither
+# fails the install: the door's rules stand without the announcement, and the TV is asked again each hour
+if [ "$CAST" = airplay ]; then
+	systemctl enable --now tvgw-cast.timer ||
+		echo "tvgw: WARNING: tvgw-cast.timer did not start (journalctl -u tvgw-cast); the TV's record is not read again" >&2
+	systemctl start tvgw-cast.service ||
+		echo "tvgw: WARNING: the TV's AirPlay record was not read (journalctl -u tvgw-cast); it is asked again within the hour" >&2
+else
+	systemctl disable --now tvgw-cast.timer >/dev/null 2>&1 || true
+	rm -f /etc/avahi/services/tvgw-cast.service
 fi
 # ---- (web) begin: the page on the home network (design decision 76), off unless WEB=on. Enabled only with
 # its password and its certificate in place, without which it would only exit; disabled again with WEB=off,

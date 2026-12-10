@@ -29,6 +29,7 @@ from tvgw import (
     attention,
     autoblock,
     backup,
+    cast,
     config,
     db,
     dnsq,
@@ -81,6 +82,9 @@ APPLY_KEYS = (
     # (attention) the attention count's table stands only where the live reading runs (design decision 69)
     *("LIVE_READING", "ATTENTION_WALL"),
 )
+# (cast) a key tvgw-apply records only where it is not its default: a gateway that never opened the cast door
+# records and compares as it did before the key existed, and one that did compares it as any other key
+APPLY_OPEN = ("CAST",)
 # what tvgw-apply records in settings.applied beside APPLY_KEYS: what it took or built from them, which no
 # edit of the settings file changes and so applied_current never compares. (uplink) the router the routes
 # use; (ports) what the profile's [firewall] ntp said and the clock port built (design decision 71). The
@@ -240,6 +244,10 @@ def apply_settings(conf_text: str) -> dict[str, str]:
     }
     if used["PROFILE"] != WALL_PROFILE:  # (profile)
         used["ADTECH_PORT_WALL"] = "no"
+    for key in APPLY_OPEN:  # (cast)
+        default = str(getattr(defaults, config.CONF_KEYS[key]))
+        if (conf.get(key) or default) != default:
+            used[key] = conf[key]
     return used
 
 
@@ -588,7 +596,8 @@ def _ruleset(c: _Run) -> Iterator[Check]:
         if not applied:  # the table is loaded, so an apply ran; its listing should be here
             yield Check("ruleset_unchanged", False, f"no baseline: {APPLIED} missing (run tvgw-apply)")
         else:
-            same = applied == ruleset.strip()
+            # (cast) neither with the devices casting now, which the apply's own record leaves out
+            same = cast.without_peers(applied).strip() == cast.without_peers(ruleset).strip()
             yield Check("ruleset_unchanged", same, "" if same else "differs from the last apply")
             # an input edited after the last successful apply is invisible to ruleset_unchanged: the
             # live rules still equal the baseline, and neither is what the files now say (a list nft
@@ -822,6 +831,8 @@ def _guard(c: _Run) -> Iterator[Check]:
     yield listeners_check(s, run, read)  # (decision 129)
     yield dnsmasq_caps_check(run, read)
     yield web_check(s, run, read, c.r.t)
+    if s.cast == "airplay":  # (cast) only where the door is open: a gateway without it reports as before
+        yield cast_check(run, c.r.t)
     events, c.drops = flowlog_check(run, read, c.ruleset, c.sockets)
     yield events
     yield Check("tv_side_others", *held("tv_side_others", *tv_side_level(c.record, c.r.t)))
@@ -1166,7 +1177,8 @@ def guard_present_check(run: Runner, read: Callable[[str], str]) -> Check:
     if missing:
         return Check("guard_present", False, "missing: " + ", ".join(missing))
     loaded = read(GUARD_APPLIED).strip()
-    if loaded and loaded != listing.strip():
+    # (cast) neither with the devices casting now, which come and go with the traffic (design decision 126)
+    if loaded and cast.without_peers(loaded).strip() != cast.without_peers(listing).strip():
         return Check("guard_present", False, "differs from what tvgw-guard loaded")
     return Check("guard_present", True, "" if loaded else f"no baseline in {GUARD_APPLIED} yet")
 
@@ -1378,6 +1390,31 @@ def _uplink_ipv4(run: Runner, wan_if: str) -> str | None:
             if isinstance(a, dict) and a.get("family") == "inet" and a.get("scope") == "global":
                 return str(a.get("local", "")) or None
     return None
+
+
+CAST_UNIT = "avahi-daemon.service"  # (cast) what announces the TV on the home network
+
+
+def cast_check(
+    run: Runner, now: float, record_path: str = cast.RECORD, announcement: str = cast.ANNOUNCEMENT
+) -> Check:
+    """(cast) With CAST=airplay (design decision 126): the TV has given its AirPlay record, avahi runs, and
+    the announcement is the record's. Each finding is of FAIL level, held at a warning while the check is
+    new: the door's rules stand without the announcement, but no phone finds the TV. The detail names the
+    TV's name on the home network, which the TV announces there itself, and never an address."""
+    last = cast.stored(record_path)
+    if last is None:
+        detail = "the TV has not given its AirPlay record yet (with the TV on: sudo tvgw cast --refresh)"
+        return Check("cast", *held("cast", FAIL, detail))
+    if run(["systemctl", "is-active", CAST_UNIT]).strip() != "active":
+        detail = "avahi-daemon is not running, so nothing announces the TV on the home network"
+        return Check("cast", *held("cast", FAIL, detail))
+    record, read_at = last
+    if cast.announced(announcement) != cast.service_file(record):
+        detail = "the announcement is not the TV's last record (sudo tvgw cast --refresh)"
+        return Check("cast", *held("cast", FAIL, detail))
+    ago = _ago(max(now - read_at, 0))
+    return Check("cast", True, f'announcing "{record.name}"; the TV\'s record read {ago} ago')
 
 
 def web_check(s: Settings, run: Runner, read: Callable[[str], str], now: float) -> Check:
@@ -1818,6 +1855,8 @@ FAIL_AFTER: dict[str, str] = {
     "iptables_legacy": WARN,
     "names_tap": WARN,  # (namebound) never more: the live name count copies and holds nothing
     "web": FAIL,  # (web) the page listens on every address, GW_IP or TV_NET; every other finding is a WARN
+    # (cast) with CAST=airplay, no record of the TV's, no avahi, or an announcement that is not the record
+    "cast": FAIL,
     "attention": WARN,  # (attention) never more: the attention count refuses nothing (design decision 69)
     "updates": WARN,  # (updates) never more (design decision 77): an update that waits is not an outage
     # (decision 92) the hourly judge's last run failed while the record holds rules it watches; any other
@@ -3522,6 +3561,14 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Run sudo tvgw web status, which says what is wrong. For the certificate, run sudo tvgw web cert. "
         "For the password, run sudo tvgw web password. Otherwise run sudo systemctl restart tvgw-web.",
     ),
+    "cast": (
+        "Casting from your phone is switched on in the settings, but the gateway is not announcing the TV "
+        "on your home network.",
+        "Nothing on the TV's own connections. Your phone may not list the TV as a place to cast to.",
+        "Switch the TV on, then run sudo tvgw cast --refresh. If it says the TV did not answer, check that "
+        "AirPlay is on in the TV's settings. If avahi-daemon is not running, run "
+        "sudo systemctl restart avahi-daemon.",
+    ),
     "flowlog_events": (
         "The gateway's log of the TV's connections is not recording, "
         "or it hears every connection on this computer instead of the TV's alone.",
@@ -3697,6 +3744,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "listeners",  # (decision 129)
         "dnsmasq_caps",
         "web",  # (web)
+        "cast",  # (cast)
         "forward_policy",  # (depth)
         "input_policy",
         "tv_port_neighbours",

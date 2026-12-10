@@ -159,6 +159,7 @@ wan_router() { # (uplink) sets WAN_GW_USED, the home router's address, and WAN_G
 }
 # ---- end tvgw-net ----
 tv_side || { echo "tvgw: $TV_SIDE_ERR" >&2; exit 1; }
+#@include cast settings
 # (guard) the TV's own address, once it is pinned: a usable TV_MAC is what puts the dhcp-host line in
 # dnsmasq's config (install.sh's have_tv), and `tvgw discover --write` records TV_MAC and TV_IP together,
 # from the lease the TV holds. Before that (a fresh install, the template's placeholder MAC) any address
@@ -290,6 +291,7 @@ fi
 # interface, and the kernel uses the larger of this and conf.all, so with all=2 this changes nothing
 # and the input chain's source rule below is the layer that holds (docs/design-decisions.md, 42)
 [ ! -e "/proc/sys/net/ipv4/conf/$TV_IF/rp_filter" ] || sysctl -q -w "net.ipv4.conf.$TV_IF.rp_filter=1"
+#@include cast rules
 # (events) the flow log's events come from the ruleset, not from every connection on the box (design
 # decision 43): ct_events below marks each new TV connection, and nf_conntrack_events=0, set
 # once the table holding that rule is in, gives no other connection an event. A kernel built without
@@ -299,7 +301,7 @@ fi
 # on a machine that never loaded conntrack).
 EVENTS_KEY=/proc/sys/net/netfilter/nf_conntrack_events
 if [ "$CHECK_ONLY" = yes ] || [ -e "$EVENTS_KEY" ]; then
-	CT_EVENTS="iifname \"$TV_IF\" ip saddr $TV_NET ct state new ct event set destroy comment \"flow log: TV connections only\""
+	CT_EVENTS="iifname \"$TV_IF\" ip saddr $TV_NET ct state new ${CAST_EVENTS}ct event set destroy comment \"flow log: TV connections only\""
 else
 	CT_EVENTS=""
 	echo "tvgw: this kernel has no conntrack events ($EVENTS_KEY missing); tvgw-flowlog records nothing" >&2
@@ -397,7 +399,7 @@ table inet tvgw {
 		elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
 	}
 	set doh4 { type ipv4_addr; flags interval; auto-merge; }
-	set block4 { type ipv4_addr; flags interval; auto-merge; }
+	set block4 { type ipv4_addr; flags interval; auto-merge; }$CAST_SET
 
 	chain pre_mangle {
 		type filter hook prerouting priority mangle + 10; policy accept;
@@ -418,7 +420,7 @@ table inet tvgw {
 	chain pre_nat {
 		type nat hook prerouting priority dstnat - 10; policy accept;
 		iifname "$TV_IF" ip daddr != $TV_ADDR udp dport 53 counter dnat ip to $TV_ADDR:53 comment "TV DNS aimed elsewhere -> AdGuard"
-		iifname "$TV_IF" ip daddr != $TV_ADDR tcp dport 53 counter dnat ip to $TV_ADDR:53 comment "TV DNS aimed elsewhere -> AdGuard"
+		iifname "$TV_IF" ip daddr != $TV_ADDR tcp dport 53 counter dnat ip to $TV_ADDR:53 comment "TV DNS aimed elsewhere -> AdGuard"$CAST_DNAT
 	}
 
 	chain input {
@@ -452,13 +454,13 @@ table inet tvgw {
 		iifname "$TV_IF" ip saddr != $TV_NET counter drop comment "TV source outside its subnet"
 		$PIN_RULE
 		$MSS_CLAMP
-		ct state established,related accept
+		${CAST_PEERS}ct state established,related accept$CAST_ACCEPT
 		iifname "$TV_IF" meta nfproto ipv4 jump tv_out
 		counter drop comment "nothing else into or out of the TV subnet"
 	}
 
 	chain tv_out {
-		oifname != "$OUT_IF" counter drop comment "only via the chosen uplink"
+		${CAST_TIMING}oifname != "$OUT_IF" counter drop comment "only via the chosen uplink"
 		ip daddr @lan4 counter drop comment "TV may not reach the home LAN"
 		# (fwcheck) before every accept below, the small ping's too: an address in block4.txt is refused
 		# whatever is sent to it (design decision 87)
@@ -555,7 +557,7 @@ add set inet tvgw_gate resolved4 { type ipv4_addr; flags timeout; size 65536; }
 add set inet tvgw_gate seen4 { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
 add chain inet tvgw_gate forward { type filter hook forward priority filter - 5; policy accept; }
 flush chain inet tvgw_gate forward
-add rule inet tvgw_gate forward iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ip daddr != @resolved4 ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4 add @seen4 { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-gate: " comment "TV to an address DNS never returned"
+add rule inet tvgw_gate forward iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @resolved4 ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4 add @seen4 { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-gate: " comment "TV to an address DNS never returned"
 EOF
 else
 	drop_table inet tvgw_gate # (inplace) the queue quieted first, where the table stands
@@ -606,7 +608,7 @@ case $applied_tv_if in
 "" | "$TV_IF" | "$OUT_IF" | "$WAN_IF") ;;
 *) [ ! -e "/proc/sys/net/ipv4/conf/$applied_tv_if" ] || sysctl -q -w "net.ipv4.conf.$applied_tv_if.forwarding=0" ;;
 esac
-nft -s list table inet tvgw >/run/tvgw/ruleset.applied # what `tvgw verify` compares against
+cast_listing inet tvgw >/run/tvgw/ruleset.applied # what `tvgw verify` compares against; (cast) without the door's devices
 # the settings this apply used: the conf also holds keys this script never reads (the TV's identity,
 # retention, the analyst), and verify must not call an edit to those an unapplied firewall change
 applied_settings >"$APPLIED" # (revert) the same lines the apply's inputs are taken from
@@ -615,6 +617,7 @@ printf '%s=%s\n' NAME_BINDING "$NAME_BINDING" >>"$APPLIED" # (namebound) a line 
 printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED" >>"$APPLIED"
 printf '%s=%s\n' LIVE_READING "$LIVE_READING" ATTENTION_WALL "$ATTENTION_WALL" >>"$APPLIED" # (attention) as the conf says them
 printf '%s=%s\n' DNSGATE_FILL "$DNSGATE_FILL" >>"$APPLIED" # (inpath) a line of its own, after the others
+[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" >>"$APPLIED" # (cast) only where the door is open: off records as before
 # (revert) what this apply was made of, for the next confirmed apply to say what it changes; root's alone
 (umask 077; printf '%s\n' "$INPUTS" >/run/tvgw/inputs.applied.tmp && mv -f /run/tvgw/inputs.applied.tmp /run/tvgw/inputs.applied) || true
 # (uplink) the router WAN_IF's own route named, kept for an apply that runs while that route is gone

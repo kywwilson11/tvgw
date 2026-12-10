@@ -210,4 +210,9 @@ def test_the_virtual_suites_variants_render_every_counted_rule_of_the_script(tmp
         )
         assert out.returncode == 0, (settings, out.stderr)
         rendered |= vnet.counted_comments(out.stdout)
+    # (cast) and the cast door's, which only CAST=airplay renders, from its variants
+    for n, settings in enumerate(vnet.CAST_VARIANTS):
+        out = run_check(tmp_path / f"cast{n}", conf=vnet.render_conf(settings))
+        assert out.returncode == 0, (settings, out.stderr)
+        rendered |= vnet.counted_comments(out.stdout)
     assert vnet.counted_comments(APPLY) == rendered

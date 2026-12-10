@@ -200,9 +200,43 @@ def test_each_clock_variant_passes_nft_check_and_renders_its_rule_where_it_belon
         assert "needs DNSGATE=count and DNSGATE_FILL=inpath" in done.stderr
 
 
-def test_every_counted_rule_of_the_script_is_rendered_by_some_variant(renders, clock_renders):
+@pytest.fixture(scope="module")
+def cast_renders(net) -> dict[str, tuple]:
+    """(cast) The cast door's variants (vnet.CAST_VARIANTS), kept as artifacts beside the others."""
+    out = {}
+    for settings in vnet.CAST_VARIANTS:
+        name = "cast-" + vnet.variant_name(settings)
+        run_dir = net.sandbox / f"check-{name}"
+        run_dir.mkdir()
+        done = net.apply(net.chk, vnet.render_conf(settings), ("--check",), run_dir=run_dir)
+        net.save(f"rulesets/{name}.nft", done.stdout)
+        out[name] = (settings, done, run_dir)
+    return out
+
+
+DOOR = (
+    "cast: AirPlay from the home network to the TV",
+    "cast: a casting device's other connections to the TV",
+    "cast: who holds an AirPlay connection",
+    "cast: connections the gateway handed to the TV",
+    "cast: the TV's timing to a device that is casting",
+)
+
+
+@pytest.mark.parametrize("name", ["cast-" + vnet.variant_name(v) for v in vnet.CAST_VARIANTS])
+def test_each_cast_variant_passes_nft_check_with_each_door_rule_once(cast_renders, net, name):
+    _settings, done, run_dir = cast_renders[name]
+    assert done.returncode == 0, done.stderr
+    assert list(run_dir.iterdir()) == [], "--check wrote under /run/tvgw"
+    assert net.ns(net.chk, "nft", "list", "ruleset").stdout.strip() == ""
+    assert [done.stdout.count(f'comment "{comment}"') for comment in DOOR] == [1] * len(DOOR)
+    assert done.stdout.count("add set inet tvgw cast_peers ") + done.stdout.count("set cast_peers {") == 1
+
+
+def test_every_counted_rule_of_the_script_is_rendered_by_some_variant(renders, clock_renders, cast_renders):
     """A rule no variant renders is a rule no check and no matrix row has ever seen. (ports) The clock
-    port's rules are rendered only by a narrowing, so its variants count here too."""
-    every = [*renders.values(), *clock_renders.values()]
+    port's rules are rendered only by a narrowing, so its variants count here too; (cast) and the door's
+    only by CAST=airplay."""
+    every = [*renders.values(), *clock_renders.values(), *cast_renders.values()]
     rendered = set().union(*(vnet.counted_comments(done.stdout) for _, done, _ in every))
     assert vnet.counted_comments(SCRIPT) == rendered

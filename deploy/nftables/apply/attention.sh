@@ -77,15 +77,15 @@ add chain inet tvgw_attn forward { type filter hook forward priority filter + 15
 flush chain inet tvgw_attn forward
 add rule inet tvgw_attn forward ct state established,related accept
 add rule inet tvgw_attn forward iifname "$TV_IF" ip daddr $LG_UPDATE_IP tcp dport 8080 accept
-add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @idle4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @idle_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, screen saver on"
+add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @idle4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @idle_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, screen saver on"
 EOF
 	[ "$1" != refuse ] || echo "add rule inet tvgw_attn forward iifname \"$TV_IF\" ip saddr @idle4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 reject with icmpx admin-prohibited"
 	cat <<EOF
-add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @input4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @input_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, an input in front"
+add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @input4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @input_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, an input in front"
 EOF
 	[ "$1" != refuse ] || echo "add rule inet tvgw_attn forward iifname \"$TV_IF\" ip saddr @input4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 reject with icmpx admin-prohibited"
 	cat <<EOF
-add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @livetv4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @livetv_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, live TV in front"
+add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @livetv4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @livetv_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, live TV in front"
 EOF
 }
 attn_set_ok() { # $1: a set's name, $2: its type, $3: its flags (a regex), $4: its size, $5: its timeout or ""

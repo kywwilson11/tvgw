@@ -122,6 +122,7 @@ def test_the_oneshot_list_is_what_the_tree_holds():
         "tvgw-analyze.service",
         "tvgw-autoblock.service",
         "tvgw-backup.service",
+        "tvgw-cast.service",  # (cast)
         "tvgw-doh-update.service",
         "tvgw-guard.service",  # (guard)
         "tvgw-prune.service",
@@ -219,6 +220,14 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
             "ProtectControlGroups": (None, EARLY),
             "MemoryMax": (None, "a cap that stopped the load would leave the computer open to the TV"),
             "UMask": (None, "guard.applied keeps the mode it had"),
+        },
+    ),
+    "tvgw-cast.service": (
+        MODEL,
+        {
+            "ReadWritePaths": ("-/etc/avahi/services", "the announcement it writes for avahi"),
+            "RestrictAddressFamilies": ("AF_UNIX AF_INET", "its one question to the TV, over IPv4"),
+            "IPAddressDeny": ("any", "it reaches the TV alone, which install.sh's IPAddressAllow= names"),
         },
     ),
     "tvgw.service": (BOUNDED, {}),

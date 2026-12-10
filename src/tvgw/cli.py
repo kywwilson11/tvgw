@@ -1785,6 +1785,28 @@ def _threat_match(day: str, s, prof) -> int:
 APPLIED = "/run/tvgw/settings.applied"  # (ports) what the last apply used and built
 
 
+def cmd_cast(a, s, prof) -> int:
+    """(cast) `tvgw cast`: whether the cast door is open and what the home network sees of the TV; with
+    --refresh, the TV asked for its AirPlay record now, as tvgw-cast.timer asks it every hour (design
+    decision 126). Root's: the record is kept 0600, and the announcement is avahi's."""
+    from tvgw import cast
+
+    if os.geteuid() != 0:
+        print("tvgw cast: the TV's record and its announcement are root's; run it with sudo")
+        return 2
+    on = s.cast == "airplay"
+    if a.refresh and on:
+        try:
+            done = cast.refresh(s.tv_ip)
+        except OSError as e:
+            print(clean(f"tvgw cast: the record could not be written ({e.strerror or e})"), file=sys.stderr)
+            return 1
+        print(clean(done.line()))
+        return 0
+    print(clean(cast.status_line(on)))
+    return 0
+
+
 def cmd_ports(a, s, prof) -> int:
     """(ports) The two port walls' readiness from the store, read-only: STRICT_PORTS's odd-port count and
     the clock port's NTP count over the last two weeks, each with its one-line verdict (ports.py)."""
@@ -2719,6 +2741,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="print only the TV's NTP requests the record holds for 14 days, as tvgw-apply reads them",
     )
     po.set_defaults(fn=cmd_ports)
+    # (cast) design decision 126
+    ca = sub.add_parser(
+        "cast", help="casting from the home network to the TV: whether it is on, and what is announced"
+    )
+    ca.add_argument("--refresh", action="store_true", help="ask the TV for its AirPlay record now (root)")
+    ca.set_defaults(fn=cmd_cast)
     _add_receipt_parser(sub)  # (app in front) design decision 67
     _add_tvlive_parser(sub)
     _add_experiment_parser(sub)  # (experiments) design decision 75

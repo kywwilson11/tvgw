@@ -36,6 +36,7 @@ NEW = (
     "iptables_legacy",  # (reliability) a legacy table: below
     "names_tap",  # (namebound) design decision 70: a WARN at most, always; its own tests are in test_nametap.py
     "web",  # (web) the page on the home network: its own tests are in test_web.py and test_web_verify.py
+    "cast",  # (cast) the cast door's announcement: its own tests are in test_cast.py
     "attention",  # (attention) design decision 69: its own tests are in test_attention.py
     "updates",  # (updates) design decision 77: its own tests are in test_updates.py
     "jobs",  # (decision 92) the timers' services: below
@@ -198,6 +199,7 @@ def test_whatever_they_find_the_new_checks_never_fail_a_run_and_carry_no_identif
         name_binding="count",
         live_reading="on",
         update_check="weekly",
+        cast="airplay",  # (cast) and the door open, so the cast check runs and finds no record
     )
     checks = run_checks(lg, s, **broken_host())
     for name in NEW:
@@ -1018,7 +1020,11 @@ def test_a_job_whose_last_run_failed_is_named_and_the_judge_failing_over_a_rule_
     show = ["systemctl", "show", "-p", "Id,LoadState,Result", "--"]
     assert asked == [show + [f"tvgw-{job}.service" for job in THE_NINE]]
     # and the nine are every service a timer of this repository runs, but the checks' own
-    assert {f"tvgw-{job}" for job in THE_NINE} == {t.stem for t in UNITS.glob("*.timer")} - {"tvgw-verify"}
+    # (cast) and not tvgw-cast, which runs only with CAST=airplay and whose work the cast check reads
+    assert {f"tvgw-{job}" for job in THE_NINE} == {t.stem for t in UNITS.glob("*.timer")} - {
+        "tvgw-verify",
+        "tvgw-cast",
+    }
 
 
 @pytest.mark.parametrize(

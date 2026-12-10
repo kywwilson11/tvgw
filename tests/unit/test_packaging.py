@@ -718,6 +718,9 @@ WRITTEN = [
     "etc/systemd/system/smbd.service.d/10-tvgw-not-from-tv.conf",
     "etc/systemd/system/ssh.socket.d/10-tvgw-not-from-tv.conf",
     "etc/systemd/system/smbd.service.d/20-tvgw-kept-out.conf",  # (decision 129)
+    # (cast) the cast unit's allowed address and the TV's announcement (design decision 126)
+    "etc/systemd/system/tvgw-cast.service.d/tv.conf",
+    "etc/avahi/services/tvgw-cast.service",
 ]
 KEPT_ON_REMOVE = ["etc/tvgw/tvgw.conf", "var/log/tvgw/flows.log", "var/lib/tvgw/tvgw.db"]
 NOT_OURS = [

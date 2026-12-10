@@ -38,7 +38,7 @@ def ip(address: str) -> int:
     "text",
     [
         "tcp dport 443 ct mark 7 accept",  # a match it has never seen
-        "fib daddr type local drop",
+        "fib daddr type unicast drop",  # (cast) `type local` is known; another type is not
         "accept counter",  # only a comment may follow a verdict
         'tcp dport 443 goto elsewhere comment "x"',
         'iifname "tun*" drop',  # every name that begins so, which the model would take for one name
@@ -341,8 +341,9 @@ def gateway(
         scripts = [s.read_text(encoding="utf-8") for s in scripts]
         recorded = (d / "run" / "tvgw" / "settings.applied").read_text(encoding="utf-8")
     applied = dict(line.split("=", 1) for line in recorded.splitlines())
-    if guard:
-        scripts.append(re.sub(r"__(\w+)__", lambda m: applied[m[1]], GUARD))
+    if guard:  # (cast) as install.sh renders it: the cast door's lines only where it is open
+        marked = r"^#@cast " if applied.get("CAST") == "airplay" else r"^#@cast .*\n"
+        scripts.append(re.sub(r"__(\w+)__", lambda m: applied[m[1]], re.sub(marked, "", GUARD, flags=re.M)))
     if edit is not None:
         assert any(edit[0] in s for s in scripts), edit[0]
         scripts = [s.replace(*edit) for s in scripts]
@@ -384,6 +385,13 @@ SETTINGS = {
         for i, v in enumerate(vnet.CLOCK_VARIANTS)
         if v["CLOCK_PORT"] == "none" or "DNSGATE_FILL" in v
     },
+}
+# (cast) every gateway above that the cast door can stand on, with it open (design decision 126): CAST=airplay
+# needs UPLINK=direct, and the apply refuses it otherwise
+SETTINGS |= {
+    f"{name}, casting": {**v, "CAST": "airplay"}
+    for name, v in list(SETTINGS.items())
+    if v.get("UPLINK", "direct") == "direct"
 }
 
 
@@ -438,7 +446,8 @@ def test_no_promise_is_kept_by_both_a_firewall_that_lets_everything_through_and_
     with two chains that only drop, nothing is, and no refusal has a counter."""
     sites = [
         gateway(*sorted(settings.items()))[1]
-        for settings in (WALLED["strict and pinned"], SCENARIOS["probe"].settings)
+        # (cast) and one with the cast door open, where its own promise speaks
+        for settings in (WALLED["strict and pinned"], SCENARIOS["probe"].settings, CASTING)
     ]
     broken = {
         promise.name
@@ -510,6 +519,62 @@ def test_a_rule_that_drifts_from_a_value_the_promises_restate_is_caught(drift):
     was, now, guard, promise = DRIFTS[drift]
     rules, site = gateway(*sorted(SCENARIOS["direct"].settings.items()), guard=guard, edit=(was, now))
     assert promise in {p.name for p, _known, _outcome in fwpolicy.broken(site, rules, {"iif": site.tv_if})}
+
+
+# ---- (cast) the cast door's rules, each one wrong (design decision 126) ---------------------------------------
+TIMING = 'oifname "wlan0" ip daddr @cast_peers meta l4proto udp counter accept comment "cast: the TV\'s timing to a device that is casting"'
+LAN_DROP = 'ip daddr @lan4 counter drop comment "TV may not reach the home LAN"'
+CAST_DRIFTS = {
+    # without the guard: its own LAN drop refuses the TCP as well, which the second assertion shows
+    "the door lets the TV's TCP out as well": (
+        TIMING,
+        TIMING.replace(" meta l4proto udp", ""),
+        False,
+        "a cast is never TCP from the TV",
+    ),
+    "the high ports from any address": (
+        '"wlan0" ip saddr @cast_peers fib daddr',
+        '"wlan0" fib daddr',
+        True,
+        "nothing in",
+    ),
+}
+
+
+@pytest.mark.parametrize("drift", CAST_DRIFTS)
+def test_a_cast_rule_that_lets_more_through_breaks_the_promise_that_names_it(drift):
+    was, now, guard, promise = CAST_DRIFTS[drift]
+    settings = sorted({**SCENARIOS["direct"].settings, "CAST": "airplay"}.items())
+    rules, site = gateway(*settings, guard=guard, edit=(was, now))
+    assert promise in {p.name for p, _known, _outcome in fwpolicy.broken(site, rules)}
+    if not guard:
+        rules, site = gateway(*settings, edit=(was, now))
+        assert promise not in {p.name for p, _known, _outcome in fwpolicy.broken(site, rules)}
+
+
+def door(rules, site) -> list[str]:
+    """The classes the door's exception keeps: the TV's UDP to a casting device, forwarded."""
+    return [
+        shown(known)
+        for promise, known, outcome, _kept in fwpolicy.judged(
+            site, rules, {"iif": site.tv_if, "proto": "udp"}
+        )
+        if promise.name == "the home network"
+        and known.get(("in", "cast_peers", "daddr")) is True
+        and fwpolicy.forwarded(outcome, known, site)
+    ]
+
+
+def test_the_door_moved_after_the_lan_drop_is_shut():
+    """Moved after the home network's drop, the TV's timing accept lets nothing through: every promise
+    still holds, each being held outside the door's exception, and the exception is never used."""
+    settings = sorted({**SCENARIOS["direct"].settings, "CAST": "airplay"}.items())
+    moved = (
+        f'{TIMING}\n\t\toifname != "wlan0" counter drop comment "only via the chosen uplink"\n\t\t{LAN_DROP}',
+        f'oifname != "wlan0" counter drop comment "only via the chosen uplink"\n\t\t{LAN_DROP}\n\t\t{TIMING}',
+    )
+    assert door(*gateway(*settings, guard=False)) != []
+    assert door(*gateway(*settings, guard=False, edit=moved)) == []
 
 
 # ---- the kernel's word: every row of the namespace tier's matrix ----------------------------------------------
@@ -619,13 +684,14 @@ WALLS = {
 }
 
 
-def differing(off: Ruleset, on: Ruleset, site, of, holds) -> list[str]:
-    """The classes of the TV's port that a description speaks of and that two rulesets end against `holds`."""
+def differing(off: Ruleset, on: Ruleset, site, of, holds, spared=lambda known: False) -> list[str]:
+    """The classes of the TV's port that a description speaks of and that two rulesets end against `holds`,
+    (cast) less those the relation spares."""
     found = fwcheck.merged(off.constants(), on.constants(), fwpolicy.restated(site))
     return [
         f"{shown(known)}: {a.verdict} at {a.hook}, then {b.verdict} at {b.hook}"
         for known, (a, b) in fwcheck.explore([off.walk, on.walk], found, {"iif": site.tv_if})
-        if fwpolicy.speaks_of(of, known) and not holds(a, b)
+        if fwpolicy.speaks_of(of, known) and not holds(a, b) and not spared(known)
     ]
 
 
@@ -633,7 +699,7 @@ def differing(off: Ruleset, on: Ruleset, site, of, holds) -> list[str]:
 def test_a_switch_keeps_its_promise(relation):
     values = (relation.off, relation.on)
     (off, _), (on, site) = (gateway(*sorted({**QUIET, relation.key: value}.items())) for value in values)
-    assert differing(off, on, site, relation.of(site), relation.holds)[:10] == []
+    assert differing(off, on, site, relation.of(site), relation.holds, relation.spared)[:10] == []
 
 
 def test_every_counter_switched_on_at_once_behind_every_wall_still_changes_no_packets_end():
@@ -642,7 +708,10 @@ def test_every_counter_switched_on_at_once_behind_every_wall_still_changes_no_pa
     (off, _), (on, site) = (gateway(*sorted({**WALLS, **values}.items())) for values in (SILENT, COUNTING))
     assert differing(off, on, site, {}, fwpolicy.same_end)[:10] == []
     counting = {
-        r.key: r.on for r in fwpolicy.RELATIONS if r.holds is fwpolicy.same_end and r.key != "TV_PROBE"
+        # (cast) the cast door changes the end of its own packets: not a counting switch
+        r.key: r.on
+        for r in fwpolicy.RELATIONS
+        if r.holds is fwpolicy.same_end and r.key not in ("TV_PROBE", "CAST")
     }
     assert counting == COUNTING  # a counting switch added to the promises is added here
 
@@ -683,6 +752,7 @@ WALLED = {
         "TV_MAC": "",
     },
 }
+CASTING = {**WALLED["strict and pinned"], "CAST": "airplay"}  # (cast) every wall, and the door open
 # the chains that decide what becomes of a packet of the TV's
 MUTATED = [(("inet", "tvgw"), name) for name in ("pre_nat", "input", "forward", "tv_out")] + [
     (("netdev", "tvgw_l2"), "in")

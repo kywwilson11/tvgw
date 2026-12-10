@@ -1,0 +1,10 @@
+[Unit]
+Description=LG TV gateway: read the TV's AirPlay record two minutes after boot and every hour (CAST=airplay)
+
+[Timer]
+# the TV may change its name or its record (a new firmware, a reset); a TV that was off is asked again
+OnBootSec=2min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target

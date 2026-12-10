@@ -72,7 +72,7 @@ These names are never blocked, whatever a blocklist says. None has been checked 
 
 Nothing has been measured on a Roku yet, so this is what to expect rather than what was seen.
 
-- **Casting from a phone and the Roku phone app do not work.** Nothing on your home network can reach the TV.
+- **Casting from a phone and the Roku phone app do not work.** Nothing on your home network can reach the TV. `CAST=airplay` ([casting from your phone](../use/casting.md)) is untested on a Roku: it was measured on an LG TV only.
 - **The brief's Coverage line always says the TV readings are not assessed.** The gateway does not read a Roku, so that part of the brief stays empty.
 - **An app may stop working** if a shared blocklist blocks something it needs. See [fix a problem](../use/troubleshooting.md).
 

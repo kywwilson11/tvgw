@@ -88,19 +88,35 @@ def test_install_renders_the_guard_with_render_dnsmasqs_convention(tmp_path):
         pytest.skip("bash is not installed here")
     start = INSTALL.index("render_guard() {")
     fn = INSTALL[start : INSTALL.index("\n}\n", start) + 3]
-    script = f"TV_IF=lan1 TV_NET=172.16.4.0/22 GW_IP=172.16.4.1\n{fn}\nrender_guard\n"
-    out = subprocess.run(
-        [bash, "-euo", "pipefail", "-c", script], cwd=DEPLOY, capture_output=True, text=True, encoding="utf-8"
-    )
-    assert out.returncode == 0, out.stderr
-    assert out.stdout == rendered("lan1", "172.16.4.0/22", "172.16.4.1")
+    full = rendered("lan1", "172.16.4.0/22", "172.16.4.1").splitlines(keepends=True)
+    # (cast) the lines marked `#@cast ` are kept, unmarked, only with CAST=airplay (design decision 126)
+    for cast, want in (
+        ("", "".join(line for line in full if not line.startswith("#@cast "))),
+        ("CAST=airplay ", "".join(line.removeprefix("#@cast ") for line in full)),
+    ):
+        script = f"{cast}TV_IF=lan1 TV_NET=172.16.4.0/22 GW_IP=172.16.4.1\n{fn}\nrender_guard\n"
+        out = subprocess.run(
+            [bash, "-euo", "pipefail", "-c", script],
+            cwd=DEPLOY,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        assert out.returncode == 0, out.stderr
+        assert out.stdout == want
 
 
 def test_the_guard_is_one_transaction_of_adds_and_flushes():
     """`add` keeps what exists and `flush chain` empties it in the same transaction: a reload never
     leaves a moment with no chain. No `delete table`, which would."""
-    statements = [ln for ln in TEMPLATE.splitlines() if ln.strip() and not ln.startswith("#")]
-    assert all(ln.startswith(("add table ", "add chain ", "flush chain ", "add rule ")) for ln in statements)
+    # (cast) with the door's lines unmarked, as CAST=airplay renders them: its set is added, never flushed,
+    # so a reload keeps the devices casting now
+    door = "add set inet tvgw_guard cast_peers "
+    unmarked = (ln.removeprefix("#@cast ") for ln in TEMPLATE.splitlines())
+    statements = [ln for ln in unmarked if ln.strip() and not ln.startswith("#")]
+    assert all(
+        ln.startswith(("add table ", "add chain ", "flush chain ", "add rule ", door)) for ln in statements
+    )
     assert "delete" not in "\n".join(statements)
     for chain in guard.CHAINS:
         assert (
@@ -109,7 +125,8 @@ def test_the_guard_is_one_transaction_of_adds_and_flushes():
         assert f"flush chain inet tvgw_guard {chain}" in TEMPLATE
     first_rule = next(i for i, ln in enumerate(statements) if ln.startswith("add rule"))
     assert all(not ln.startswith("add rule") for ln in statements[:first_rule])
-    assert all(ln.startswith("add rule") for ln in statements[first_rule:])
+    # (cast) but the door's set, which stands beside its rules, just before the LAN drop
+    assert all(ln.startswith(("add rule", door)) for ln in statements[first_rule:])
 
 
 def test_every_guard_counter_has_a_comment_of_its_own():

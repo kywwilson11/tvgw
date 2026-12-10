@@ -17,6 +17,7 @@ import struct
 from dataclasses import dataclass
 
 TYPE_A, TYPE_CNAME, TYPE_AAAA = 1, 5, 28
+TYPE_PTR, TYPE_TXT, TYPE_SRV = 12, 16, 33  # (cast) what a DNS-SD answer holds (RFC 6763)
 MAX_LABEL = 63  # a length byte above this is a label type never assigned (0x40, 0x80)
 MAX_NAME = 255  # octets on the wire, root label included (RFC 1035 section 2.3.4)
 _LDH = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
@@ -39,9 +40,18 @@ def _label(raw: bytes) -> str:
 
 def read_name(msg: bytes, off: int) -> tuple[str, int]:
     """Return (dotted name, offset after the name as it appears at `off`)."""
-    labels: list[str] = []
+    labels, end = read_labels(msg, off)
+    return ".".join(_label(raw) for raw in labels), end
+
+
+def read_labels(msg: bytes, off: int, hops: int = 64) -> tuple[tuple[bytes, ...], int]:
+    """(cast) The name at `off` as its labels, each the bytes the message holds, and the offset after the
+    name as it appears there: for a name whose labels are text (a DNS-SD instance name holds spaces, dots
+    and UTF-8), which `read_name` would escape. A compression pointer is followed `hops` times at most and
+    only backward, to bytes before it, so no message makes the reading loop."""
+    labels: list[bytes] = []
     end = None
-    hops = octets = 0
+    taken = octets = 0
     while True:
         if off >= len(msg):
             raise DnsFormatError("truncated name")
@@ -55,8 +65,8 @@ def read_name(msg: bytes, off: int) -> tuple[str, int]:
             ptr = struct.unpack(">H", msg[off : off + 2])[0] & 0x3FFF
             if end is None:
                 end = off + 2
-            hops += 1
-            if hops > 64 or ptr >= off:
+            taken += 1
+            if taken > hops or ptr >= off:
                 raise DnsFormatError("pointer loop")
             off = ptr
             continue
@@ -65,9 +75,47 @@ def read_name(msg: bytes, off: int) -> tuple[str, int]:
         octets += n + 1
         if octets >= MAX_NAME:  # the root label has to fit too
             raise DnsFormatError("name too long")
-        labels.append(_label(msg[off + 1 : off + 1 + n]))
+        labels.append(msg[off + 1 : off + 1 + n])
         off += 1 + n
-    return ".".join(labels), (end if end is not None else off)
+    return tuple(labels), (end if end is not None else off)
+
+
+@dataclass(frozen=True)
+class Record:
+    """(cast) One resource record as the message holds it: its owner's labels, its type, and where its data
+    sits in the message (a PTR's or an SRV's name may point anywhere before it)."""
+
+    owner: tuple[bytes, ...]
+    rtype: int
+    start: int
+    length: int
+
+
+def records(msg: bytes, limit: int, hops: int = 64) -> list[Record]:
+    """(cast) The answer, authority and additional records of a message, of any type, in order: at most
+    `limit` of them, and nothing after those. Raises DnsFormatError where a count, a name or a length
+    does not fit, as `decode_answers` does."""
+    if len(msg) < 12:
+        raise DnsFormatError("short header")
+    qd, an, ns, ar = struct.unpack_from(">HHHH", msg, 4)
+    off = 12
+    for _ in range(qd):
+        _, off = read_labels(msg, off, hops)
+        off += 4
+    if off > len(msg):
+        raise DnsFormatError("truncated question")
+    out: list[Record] = []
+    for _ in range(min(an + ns + ar, limit)):
+        owner, off = read_labels(msg, off, hops)
+        if off + 10 > len(msg):
+            raise DnsFormatError("truncated record")
+        rtype, _, _, rdlen = struct.unpack_from(">HHIH", msg, off)
+        off += 10
+        if off + rdlen > len(msg):
+            raise DnsFormatError("truncated rdata")
+        out.append(Record(owner, rtype, off, rdlen))
+        off += rdlen
+    return out
 
 
 def rcode(msg: bytes) -> int:

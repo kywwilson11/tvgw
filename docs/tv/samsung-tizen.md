@@ -141,7 +141,7 @@ These names are for US sets. Another region may use other names, and something m
 
 Nothing has been measured on a Samsung yet, so this is what to expect rather than what was seen.
 
-- **Casting does not work.** Casting from a phone, AirPlay, phone remote apps and, on 2024 and newer sets, Google Cast do not work. Nothing on your home network can reach the TV.
+- **Casting does not work.** Casting from a phone, AirPlay, phone remote apps and, on 2024 and newer sets, Google Cast do not work. Nothing on your home network can reach the TV. `CAST=airplay` ([casting from your phone](../use/casting.md)) is untested on a Samsung TV: it was measured on an LG TV only.
 - **The brief shows when the TV was on.** The hourly reading records on and asleep. A TV that is off does not answer, and the brief counts it as off.
 - **Typing 8.8.8.8 into the TV changes nothing.** When an app fails, Samsung's support sometimes suggests setting the TV's DNS to 8.8.8.8. The gateway answers those lookups all the same, so the filter still applies.
 - **YouTube's fault after the Tizen 9 update does not happen here.** That update broke YouTube on some home networks that use IPv6. The gateway gives the TV no IPv6, so a Samsung behind it is not affected.

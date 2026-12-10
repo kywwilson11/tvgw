@@ -227,6 +227,23 @@ CLOCK_VARIANTS = (
     {**CLOCK_BASE, "CLOCK_PORT": "any"},
 )
 RESOLVED_HELD = "\nCLOCK_RESOLVED_SUPPORTED=no\n"
+# (cast) the cast door's variants (design decision 126), rendered beside the switches' combinations as the
+# clock port's are: CAST=airplay refuses the tunnel, so crossed with every combination half would be
+# refusals. Each with the switches whose rules share a chain or a count with the door's: strict ports and the
+# probe's twin in tv_out, the gate's and the attention count's counting rules, the capture's headers table
+CAST_VARIANTS = (
+    {**CLOCK_BASE, "CAST": "airplay"},
+    {**CLOCK_BASE, "CAST": "airplay", "STRICT_PORTS": "yes", "TV_PROBE": "on"},
+    {
+        **CLOCK_BASE,
+        "CAST": "airplay",
+        "DNSGATE_FILL": "inpath",
+        "LIVE_READING": "on",
+        "NAME_BINDING": "count",
+        "CAPTURE_MODE": "headers",
+    },
+    {**CLOCK_BASE, "CAST": "airplay", "DNSGATE": "off", "BLOCK_QUIC": "no"},
+)
 
 
 def clock_script(text: str) -> str:

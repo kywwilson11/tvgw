@@ -55,6 +55,13 @@
 - **What you must do.** Restart each service the checks name, when it suits you; until then it is filtered but not yet kept out. On a source install, the clone in `/opt/tvgw/src` must be root's: if setup says so, run the two commands it names, and update with `sudo git pull` from then on.
 - For developers: `guard.ALWAYS`, `guard.SESSIONS`, `guard.kept_out()`, `guard.gets_no_root()` and `guard.users()`; `verify.listeners_check()` with `verify.ADDRESS_CLIENTS`, and the kept-out lines of `cotenants_denied`; `updates.TVGW_BY_HAND_SOURCE` and `get.sh` say `sudo git pull`; `setup.open_tree()`; `deploy/sync-install.sh`, the tree warning in `deploy/install.sh`, `deploy/sysctl/60-tvgw.conf` and `packaging/scripts/postrm` ([design decision 129](docs/design-decisions.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps)).
 
+### A phone on your home network can cast to the TV, once you switch it on (2026-12-09)
+
+- **What was missing.** Nothing on your home network could reach the TV, so a phone could not cast to it, and the pages said there was no fix.
+- **Now.** With `CAST=airplay` in `/etc/tvgw/tvgw.conf` and the installer run again, the gateway announces the TV on your home network under its own name, and a phone casts to it through the gateway's address: the phone's AirPlay connections are handed to the TV, and the TV may send the phone its timing over UDP while the phone holds a connection. The TV's code on the screen is the lock. Without the setting nothing changes: every rule, the second firewall and every report are as before ([design decision 126](docs/design-decisions.md#126-a-phone-on-the-home-network-may-cast-to-the-tv-through-the-gateways-own-address-with-castairplay)).
+- **What you must do.** Nothing; casting stays off until you set `CAST=airplay`. It needs `UPLINK=direct`, `TV_IP` and avahi-daemon (`sudo apt install avahi-daemon`); [casting from your phone](docs/use/casting.md) says what it costs.
+- For developers: `deploy/nftables/apply/cast.sh`, the guard's `#@cast ` lines, `src/tvgw/cast.py`, `tvgw cast`, `tvgw-cast.service` and `.timer`, the `cast` check, and the firewall model's new clauses, promise and relation.
+
 ## 0.7.1 (2026-12-06)
 
 ### Highlights

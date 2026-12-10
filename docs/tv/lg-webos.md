@@ -113,7 +113,7 @@ LG's file service also stays reachable, through a filter that looks at each requ
 
 ## What you may notice
 
-- **Casting from a phone and phone remote apps do not work.** Nothing on your home network can reach the TV.
+- **Casting from a phone and phone remote apps do not work.** Nothing on your home network can reach the TV. AirPlay from a phone works once you set `CAST=airplay` ([casting from your phone](../use/casting.md)); Google Cast and phone remote apps still do not.
 - **Voice assistants do not answer.** Their back-ends are blocked, so a declined voice agreement stays a wall rather than a checkbox.
 - **The LG ThinQ app cannot control the TV.** LG's ThinQ servers are blocked.
 - **The TV cannot set up other remotes or devices by itself**, and Philips Hue sync does not work. Both services are blocked by name, with that cost written down in the profile.

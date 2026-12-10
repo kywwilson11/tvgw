@@ -130,6 +130,8 @@ ingest.run(
 | `test_calibration.py` | The ledger's calibration of 2026-11-03: "Wi-Fi degraded" only where the link fell short of what the TV pulled, "connections cut early" with their cause. |
 | `test_capture.py` | Capture v2 (docs/how-it-works/capture.md): the two capture units, the switch between them, the firewall rule the headers mode reads from, `tvgw verify`'s view of both. |
 | `test_capture_filter.py` | The deployed capture filter, compiled and run by tcpdump on a synthetic hour; skipped without tcpdump. |
+| `test_cast.py` | The cast door's announcement: the TV's AirPlay record and its bounds, the avahi file, `tvgw cast`, verify's `cast` check. |
+| `test_cast_apply.py` | The cast door in the firewall: with `CAST=off` every apply and the guard as before, byte for byte; with `airplay` its rules where they belong. |
 | `test_check_commands.py` | docs/site/check_commands.py: the documentation site publishes `main` only while every command and option the user pages name is in the latest release (docs/site/README.md#when-it-publishes). |
 | `test_check_deploy_window.py` | tools/check_deploy_window.py: which commits change how the live gateway treats the TV, and whether each says so with `Deploy-window: tv-off`. |
 | `test_check_platform.py` | The platform check, packaging/check-platform.sh (docs/project/packaging.md#the-platform-check), run for real under sh. |

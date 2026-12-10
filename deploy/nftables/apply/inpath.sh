@@ -114,7 +114,7 @@ add rule inet tvgw_gate answers oifname "$TV_IF" ip daddr $TV_NET udp sport @inp
 add rule inet tvgw_gate answers oifname "$TV_IF" ip daddr $TV_NET tcp sport @inpath_live tcp flags & (syn | rst) == 0 counter queue flags bypass to $INPATH_QUEUE comment "in-path: TCP answers offered to the filler"
 add chain inet tvgw_gate forward_inpath { type filter hook forward priority filter - 4; policy accept; }
 flush chain inet tvgw_gate forward_inpath
-add rule inet tvgw_gate forward_inpath iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ip daddr != @resolved4_inpath ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4_inpath add @seen4_inpath { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-inpath: " comment "in-path: TV to an address the filler never added"
+add rule inet tvgw_gate forward_inpath iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @resolved4_inpath ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4_inpath add @seen4_inpath { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-inpath: " comment "in-path: TV to an address the filler never added"
 EOF
 fi
 # ---- (inpath) end ----

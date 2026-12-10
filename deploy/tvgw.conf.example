@@ -95,6 +95,12 @@ DNSGATE_FILL=passive
 #          admitting by name would do. Copies only: nothing waits for it, and if it stops the TV's
 #          traffic is as before.
 NAME_BINDING=off
+# CAST: casting from a phone on the home network to the TV (design decision 126).
+#   off      nothing on the home network can reach the TV (the default).
+#   airplay  a phone casts to the TV through this computer's address on the home network, and avahi
+#            announces the TV there under its own name. Needs UPLINK=direct, TV_IP and avahi-daemon;
+#            run the installer again after changing it.
+CAST=off
 
 # full:    tvgw-pcap captures the TV port with dumpcap, by byte patterns (connection flags, port 80,
 #          UDP, the start of a TLS or HTTP request).

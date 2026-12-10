@@ -77,7 +77,7 @@ These names are never blocked, whatever a blocklist says. None has been checked 
 
 Nothing has been measured on a Vizio yet, so this is what to expect rather than what was seen.
 
-- **Casting from a phone and the Vizio phone app do not work.** Nothing on your home network can reach the TV.
+- **Casting from a phone and the Vizio phone app do not work.** Nothing on your home network can reach the TV. `CAST=airplay` ([casting from your phone](../use/casting.md)) is untested on a Vizio: it was measured on an LG TV only.
 - **The brief's Coverage line always says the TV readings are not assessed.** The gateway does not read a Vizio, so that part of the brief stays empty.
 - **An app may stop working** if the general blocklist blocks something it needs. See [fix a problem](../use/troubleshooting.md).
 

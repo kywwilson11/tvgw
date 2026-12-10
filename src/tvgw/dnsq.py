@@ -18,9 +18,12 @@ import time
 from tvgw import dnsmsg
 
 
-def question(name: str, qtype: int = 1, qid: int | None = None) -> bytes:
+def question(name: str | tuple[bytes, ...], qtype: int = 1, qid: int | None = None) -> bytes:
+    """A question for `name`, of type `qtype`, class IN. (cast) A name given as its labels is sent as
+    they are, for a DNS-SD instance name whose labels hold spaces, dots or UTF-8."""
     qid = secrets.randbits(16) if qid is None else qid
-    labels = b"".join(bytes([len(x)]) + x.encode("idna") for x in name.rstrip(".").split("."))
+    raw = tuple(x.encode("idna") for x in name.rstrip(".").split(".")) if isinstance(name, str) else name
+    labels = b"".join(bytes([len(x)]) + x for x in raw)
     return struct.pack(">HHHHHH", qid, 0x0100, 1, 0, 0, 0) + labels + b"\x00" + struct.pack(">HH", qtype, 1)
 
 
@@ -38,10 +41,18 @@ def answers(asked: bytes, data: bytes) -> bool:
     )
 
 
-def query(name: str, server: str = "127.0.0.1", timeout: float = 4.0, port: int = 53) -> bytes | None:
-    """The server's raw response to a question for `name`, or None when none came within `timeout`
-    seconds or the network failed. Any other datagram is read past within the same `timeout`."""
-    asked = question(name)
+def query(
+    name: str | tuple[bytes, ...],
+    server: str = "127.0.0.1",
+    timeout: float = 4.0,
+    port: int = 53,
+    qtype: int = 1,
+    size: int = 4096,
+) -> bytes | None:
+    """The server's raw response to a question for `name` of type `qtype`, at most `size` bytes of it, or
+    None when none came within `timeout` seconds or the network failed. Any other datagram is read past
+    within the same `timeout`."""
+    asked = question(name, qtype)
     deadline = time.monotonic() + timeout
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -49,7 +60,7 @@ def query(name: str, server: str = "127.0.0.1", timeout: float = 4.0, port: int 
         sock.send(asked)
         while (left := deadline - time.monotonic()) > 0:
             sock.settimeout(left)
-            data = sock.recv(4096)
+            data = sock.recv(size)
             if answers(asked, data):
                 return data
         return None

@@ -389,6 +389,19 @@ def plan_for(
                 (Step(("systemctl", "reload-or-restart", "tvgw-guard.service")),),
             )
         )
+    elif name == "cast":
+        # (cast) the announcement, never the TV's own connections (design decision 126): avahi is
+        # restarted; otherwise the TV is asked again, which answers only while it is on
+        p.notes.append("The TV's own connections are not affected: this is how your phone finds the TV.")
+        if "avahi-daemon" in c.detail:
+            p.fixes.append(restart("avahi-daemon"))
+        else:
+            p.fixes.append(
+                Fix(
+                    "Ask the TV for its AirPlay record again (tvgw cast --refresh); the TV must be on.",
+                    (Step(("tvgw", "cast", "--refresh")),),
+                )
+            )
     elif name == "web":
         # (web) the page on the home network (design decision 76): never the TV's path
         p.notes.append("The TV is not affected: this is the page that shows the brief on your phone.")

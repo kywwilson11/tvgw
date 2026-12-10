@@ -1,0 +1,2090 @@
+#!/bin/bash
+# Assembled from deploy/nftables/apply/ by tools/assemble_apply.py: edit the files there, then run it.
+#
+# Load the tvgw nftables ruleset and policy routing from /etc/tvgw/tvgw.conf.
+# Idempotent: safe to run at boot, from the NM dispatcher, or by hand. Fail-closed: one apply at a
+# time (lock), the ruleset is loaded atomically first and forwarding is switched on last, and an apply
+# that ends with no filter loaded switches the TV's port off (fail closed, below), so neither a bad
+# rule file nor forwarding another program left on can leave the TV forwarded without a filter.
+set -euo pipefail
+# (virtual) `tvgw-apply --check`: render the rulesets this conf would load, print them, and have
+# `nft -c` check each one against the running kernel, changing nothing: no sysctl, no table, no
+# route, nothing under /run/tvgw. tests/virtual checks every variant this way (the virtual-gateway
+# design decision). Without the flag none of this is defined and the script behaves as before.
+CHECK_ONLY=no CHECK_RC=0
+if [ "${1:-}" = --check ]; then
+	CHECK_ONLY=yes
+	modprobe() { :; }
+	sysctl() { :; }
+	install() { :; }
+	nft() { # a load is printed and checked; every other call (a delete, a listing) is skipped
+		[ "$*" = "-f -" ] || return 0
+		local rules
+		rules=$(cat)
+		printf '%s\n' "$rules"
+		command nft -c -f - <<<"$rules" || { CHECK_RC=1; return 1; }
+	}
+fi
+# (virtual) end of the --check definitions
+# ---- (probe) begin: last-good, kept and put back (APPLY_CONFIRM; design decision 65) ----
+# save_state keeps the live state this script manages, before it changes any of it: the four tables that
+# can refuse or steer the TV's traffic, as nft lists them without counters; the kernel switches it sets;
+# rule 60 and table 100; and the two files `tvgw verify` compares the gateway with. restore_state puts
+# all of it back: the filter first, in one transaction, then the switches, then the routes, as an apply
+# orders them, and each switch and route only where it differs (the 2026-10-30 incident: a route
+# rewritten unchanged cut live connections). Two things are not kept on purpose, by one rule: a restore
+# touches nothing that counts only and can take nothing from the TV. The NTP count table (`inet
+# tvgw_ntp`, policy accept) is left out: no state of it can take the TV's internet away, and putting a
+# listing of it back would end the counts a re-apply is written to keep. The in-path filler's half
+# (design decision 64: the sets and the two queue chains inside `inet tvgw_gate`) is not kept or put back
+# on its own either: it comes and goes with the gate table it lives in, as that table was listed, its
+# queue rules carry `bypass` so an in-path half put back before or without its filler refuses nothing,
+# and its sets are the filler's to fill again. What a restore cannot avoid: deleting a table removes
+# hooks, and the kernel drops whatever waits in the filler's queue at that moment (an answer or two,
+# which the TV's resolver asks for again), as decision 64's table says; an apply quiets the queue before
+# its loads, a restore reads no settings and does not.
+# (revert) The gate's table is put back with the rest: where it stood before and stands now, its chains
+# go back as last-good listed them and its sets keep what they hold (restore_gate), so a rule of the gate
+# that an apply changed is undone like any other while the feeder's addresses stay.
+# It never goes through the stop path, which leaves the TV dark. `tvgw-apply --restore DIR TOKEN MODE` is
+# what the restore timer runs when an apply did not live to cancel it; it reads no settings.
+# REVERT_SUPPORTED=no is the shipped default: APPLY_CONFIRM=revert then says so and acts as report. The
+# settings file may set it to yes (design decision 65, its note of 2026-11-08, says what evidence should
+# come first: two weeks of report with no false fail). The namespace tier runs copies of this script with
+# the line set to yes, so what is built stays tested.
+REVERT_SUPPORTED=no
+PROBE_IF=tvgw-probe # the gateway end of the probe's veth pair (probe.GW_IF)
+MANAGED_TABLES=("inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_capture")
+# (revert) last-good lives on the disk, beside the store: an apply that a reboot or a power cut stops
+# half done leaves it, with its `armed` mark, for the boot's apply to find (design decision 65, its note
+# of 2026-11-08). Root's alone: it holds the TV's address and settings.applied
+LAST_GOOD=/var/lib/tvgw/last-good
+# (revert) the hold: an apply that was undone (reverted), or that did not finish and was put back
+# (interrupted), with the fingerprint of what it was made of. An apply made of the same is not applied
+# again: it puts last-good back instead, until the inputs change, `tvgw-apply --retry`, or (interrupted
+# only) a probe has passed on the state put back. One line, no address: verify reads it
+HELD=/var/lib/tvgw/apply-held
+BOOT_ID=/proc/sys/kernel/random/boot_id # (revert) which boot armed a restore: another boot's mark is a reboot's
+SAVED_FILES=(ruleset.applied settings.applied inputs.applied) # (revert) the /run/tvgw files a restore puts back
+durable() { sync -- "$@" 2>/dev/null || true; } # (revert) to the disk now: a power cut must find them whole
+routes100() { # stdin: `ip route show table 100`; the routes as `ip route replace` takes them back: no flags, and not the probe's own way back
+	{ grep -v " dev $PROBE_IF " || true; } |
+		sed -E -e 's/ (linkdown|dead|onlink|pervasive)( |$)/ /g' -e 's/[[:space:]]+$//' | { grep . || true; }
+}
+rule60() { { ip rule show priority 60 2>/dev/null || true; } | head -n 1 | sed 's/^60:[[:space:]]*//; s/[[:space:]]*$//'; }
+save_state() { # $1: an empty directory; the other arguments: the /proc/sys files this apply may write
+	# A listing that failed is no last-good: an empty file here would read, at a restore, as "there was no
+	# rule 60" or "the table was not there", and the restore would take away what it could not list.
+	local d=$1 t f key have
+	shift
+	have=$(nft list tables 2>/dev/null) || return 1
+	for t in "${MANAGED_TABLES[@]}"; do
+		f=$d/${t% *}-${t#* }.nft
+		printf 'table %s\ndelete table %s\n' "$t" "$t" >"$f" # put back whole, or taken away when it was not there
+		if grep -qxF "table $t" <<<"$have"; then
+			# (revert) The gate's sets hold the addresses DNS returned to the TV and the TV's connection
+			# tuples: its table is listed terse, without one element, so last-good, which is on the disk,
+			# keeps no record of the TV's lookups or connections. restore_gate keeps the live sets anyway;
+			# a gate table put back whole starts its sets empty, and the feeders fill them again
+			if [ "$t" = "inet tvgw_gate" ]; then
+				nft -s -t list table "${t% *}" "${t#* }" >>"$f" 2>/dev/null || return 1
+			else
+				nft -s list table "${t% *}" "${t#* }" >>"$f" 2>/dev/null || return 1
+			fi
+			: >"$f.was" # it was there
+		fi
+	done
+	[ -e "$d/inet-tvgw.nft.was" ] || return 1
+	nft -c -f "$d/inet-tvgw.nft" 2>/dev/null || return 1 # a listing nft itself would not load again is no way back
+	for key in "$@"; do
+		[ ! -e "$key" ] || printf '%s %s\n' "$key" "$(cat "$key")" || return 1
+	done >"$d/sysctl"
+	ip rule show priority 60 >"$d/rule60.raw" 2>/dev/null || return 1
+	head -n 1 "$d/rule60.raw" | sed 's/^60:[[:space:]]*//; s/[[:space:]]*$//' >"$d/rule60"
+	# table 100 may not exist at all (the tunnel as the uplink, and nothing ever written to it): ip says so
+	if ! ip route show table 100 >"$d/table100.raw" 2>"$d/table100.err"; then
+		grep -q 'does not exist' "$d/table100.err" || return 1
+	fi
+	routes100 <"$d/table100.raw" >"$d/table100"
+	rm -f "$d/rule60.raw" "$d/table100.raw" "$d/table100.err"
+	for f in "${SAVED_FILES[@]}"; do
+		[ ! -e "/run/tvgw/$f" ] || cp -f "/run/tvgw/$f" "$d/$f" || return 1
+	done
+	: >"$d/complete" # (revert) the last file: a last-good without it (a power cut while it was written) is none
+}
+restore_listing() { # every counter, as `counters` below lists them: a reload zeroes them, and verify stores both sides
+	local t
+	for t in "${MANAGED_TABLES[@]}" "inet tvgw_guard"; do
+		nft -j -t list table "${t% *}" "${t#* }" 2>/dev/null || true
+	done
+}
+restore_gate() { # $1: the gate table as save_state kept it, which stands now as it stood then
+	# Its chains go back as last-good listed them and its sets keep what they hold, in one transaction:
+	# every chain there now is emptied and deleted (emptied first, so no jump is left pointing at one), and
+	# the listing is loaded without the sets that stand now, which makes the chains again and adds only a
+	# set the apply took away. A transaction nft refuses changes nothing, and the caller then loads the
+	# whole listing, as a restore did before (losing only the addresses the feeder added since the save)
+	local f=$1 now chains sets c
+	now=$(nft -t list table inet tvgw_gate 2>/dev/null) || return 1
+	chains=$(sed -n 's/^\tchain \([^ ]*\) {$/\1/p' <<<"$now")
+	sets=$(sed -n 's/^\tset \([^ ]*\) {$/\1/p' <<<"$now")
+	{
+		for c in $chains; do echo "flush chain inet tvgw_gate $c"; done
+		for c in $chains; do echo "delete chain inet tvgw_gate $c"; done
+		# the listing after the two lines save_state put before it, without the blocks of the sets that stand
+		tail -n +3 "$f" | awk -v have=" $(tr '\n' ' ' <<<"$sets") " '
+			depth == 1 && !skip && $1 == "set" && $3 == "{" && index(have, " " $2 " ") { skip = 1 }
+			{ line = $0; opens = gsub(/\{/, "{", line); closes = gsub(/\}/, "}", line) }
+			!skip { print }
+			{ depth += opens - closes }
+			skip && depth == 1 { skip = 0 }'
+	} >"$f.rules" || return 1
+	nft -f "$f.rules"
+}
+restore_state() { # $1: what save_state kept; (revert) $2: the table 100 to put back, when not last-good's own
+	local d=$1 t f key want have line now tables t100=${2:-$1/table100}
+	[ -e "$d/complete" ] || return 1 # (revert) half written: no way back, and nothing is touched
+	[ -s "$d/inet-tvgw.nft" ] && [ -e "$d/inet-tvgw.nft.was" ] && [ -e "$d/sysctl" ] && [ -e "$d/table100" ] || return 1
+	install -d -m 755 /run/tvgw 2>/dev/null || true # (revert) at boot nothing has made it yet
+	restore_listing >/run/tvgw/counters.before-apply.tmp 2>/dev/null || true
+	nft -f "$d/inet-tvgw.nft" || return 1
+	tables=$(nft list tables 2>/dev/null || true)
+	for t in "${MANAGED_TABLES[@]:1}"; do # as in an apply, a side table that does not load only says so
+		f=$d/${t% *}-${t#* }.nft
+		# The gate's table holds the addresses its feeder collected: where it stood before and stands
+		# now, its rules go back and its sets stay (restore_gate). It is put back whole where the apply
+		# took it away, and taken away where the apply made it.
+		if [ "$t" = "inet tvgw_gate" ] && [ -e "$f.was" ] && grep -qxF "table $t" <<<"$tables"; then
+			restore_gate "$f" 2>/dev/null || nft -f "$f" 2>/dev/null || echo "tvgw: restore: table $t was not put back" >&2
+			continue
+		fi
+		[ ! -s "$f" ] || nft -f "$f" 2>/dev/null || echo "tvgw: restore: table $t was not put back" >&2
+	done
+	if restore_listing >/run/tvgw/counters.after-apply.tmp 2>/dev/null; then
+		mv -f /run/tvgw/counters.before-apply.tmp /run/tvgw/counters.before-apply 2>/dev/null || true
+		mv -f /run/tvgw/counters.after-apply.tmp /run/tvgw/counters.after-apply 2>/dev/null || true
+	fi
+	while read -r key want; do
+		[ -e "$key" ] || continue
+		have=$(cat "$key" 2>/dev/null || true)
+		[ "$have" = "$want" ] || printf '%s\n' "$want" >"$key" 2>/dev/null || echo "tvgw: restore: $key not set back" >&2
+	done <"$d/sysctl"
+	want=$(cat "$d/rule60" 2>/dev/null || true)
+	if [ "$(rule60)" != "$want" ]; then
+		ip rule del pref 60 2>/dev/null || true
+		# shellcheck disable=SC2086 # the rule's own words, as ip printed them
+		[ -z "$want" ] || ip rule add pref 60 $want || echo "tvgw: restore: rule 60 not put back" >&2
+	fi
+	# the routes: what is missing is written first, and only then what should not be there is removed, so
+	# table 100 is never without its default route in between (the 2026-10-30 mechanism)
+	now=$({ ip route show table 100 2>/dev/null || true; } | routes100)
+	# shellcheck disable=SC2086 # a route's own words, as ip printed them
+	while read -r line; do
+		[ -z "$line" ] || grep -qxF -- "$line" <<<"$now" || ip route replace $line table 100 ||
+			echo "tvgw: restore: a table 100 route was not put back" >&2
+	done <"$t100"
+	# shellcheck disable=SC2086
+	while read -r line; do
+		[ -z "$line" ] || grep -qxF -- "$line" "$t100" || ip route del $line table 100 2>/dev/null || true
+	done <<<"$now"
+	for f in "${SAVED_FILES[@]}"; do
+		[ ! -e "$d/$f" ] || { cp -f "$d/$f" "/run/tvgw/$f.tmp" && mv -f "/run/tvgw/$f.tmp" "/run/tvgw/$f"; } || true
+	done
+}
+confirm_note() { # $1: APPLY_CONFIRM, $2: the outcome, $3: the stage that decided it; one line in the change ledger's spool
+	{ (umask 027; printf '%s\tconfirm\t%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" "${3:--}" >>/var/lib/tvgw/changes.spool); } 2>/dev/null || true
+}
+boot_id() { head -n 1 "$BOOT_ID" 2>/dev/null || echo -; } # (revert)
+hold() { # (revert) $1: reverted or interrupted, $2: the stage that decided it, $3: the attempt's file (its
+	# fingerprint, then the inputs it changed). One line, written whole and to the disk: `<epoch> <kind>
+	# <stage> <fingerprint> <changed>`, with key names and a hash in it and never a value
+	local fp="" changed=""
+	{ read -r fp && read -r changed; } 2>/dev/null <"$3" || true
+	printf '%s %s %s %s %s\n' "$(date +%s)" "$1" "${2:--}" "${fp:--}" "${changed:--}" >"$HELD.tmp" &&
+		durable "$HELD.tmp" && mv -f "$HELD.tmp" "$HELD" && durable "${HELD%/*}"
+}
+if [ "${1:-}" = --restore ]; then
+	dir=${2:?} token=${3:-} mode=${4:-report}
+	exec 9>/run/lock/tvgw-apply.lock
+	# Never without the lock: an apply that holds it is alive, and a later apply than the one this timer
+	# was armed for defuses the timer first and may be in the middle of its own changes. (revert) Nor while
+	# the apply that armed it lives and waits for its verdict, which it waits for outside the lock: it
+	# acts on that verdict itself, so the timer waits until the time it gave (`waiting`), three times at
+	# most, and acts only if the apply is gone, or never acted, by then
+	rounds=0
+	while :; do
+		flock -w 30 9 || {
+			echo "tvgw: restore: an apply holds the lock; nothing was restored" >&2
+			exit 0
+		}
+		read -r armed _ 2>/dev/null <"$dir/armed" || armed=""
+		[ -n "$token" ] && [ "$armed" = "$token" ] || exit 0 # cancelled, or a later apply's
+		wpid="" wuntil=""
+		read -r wpid wuntil _ 2>/dev/null <"$dir/waiting" || true
+		now=$(date +%s)
+		if ((rounds < 3)) && [[ $wpid =~ ^[0-9]+$ && $wuntil =~ ^[0-9]+$ ]] && ((now < wuntil)) &&
+			kill -0 "$wpid" 2>/dev/null; then
+			flock -u 9 || true
+			sleep $((wuntil - now + 1))
+			rounds=$((rounds + 1))
+			continue
+		fi
+		break
+	done
+	rm -f "$dir/armed" "$dir/waiting"
+	if [ "$mode" != revert ]; then
+		say="the apply did not finish; APPLY_CONFIRM=report: nothing was changed (revert would have put last-good back)"
+		outcome=timer_would_restore
+	elif restore_state "$dir"; then
+		say="the apply did not finish; last-good was put back" outcome=timer_restored
+		# (revert) and the same inputs are held: the next apply of them puts last-good back too, until a
+		# probe has passed on it (the apply was never judged, so it is tried again then, confirmed)
+		hold interrupted timer "$dir/attempt" || true
+	else
+		say="the apply did not finish, and last-good could not be put back" outcome=restore_failed
+	fi
+	echo "tvgw: restore: $say" | tee -a "$dir/restore.log" >&2 || true
+	confirm_note "$mode" "$outcome" timer
+	exit 0
+fi
+# (revert) `tvgw-apply --retry`: an apply the gateway holds back (HELD) is applied once more, confirmed
+RETRY=no
+[ "${1:-}" != --retry ] || RETRY=yes
+# ---- (probe) end ----
+# ---- (fail closed) begin: an apply that ends with no filter loaded leaves the TV dark (design decision 5) ----
+# Forwarding is switched on last, so an apply that stops early forwards nothing where forwarding was off
+# before it. It is not always off: another program's sysctl.d file, or a router how-to, sets
+# net.ipv4.ip_forward=1 for the whole machine, and then a first apply that stopped early left the TV
+# forwarded with no `inet tvgw` at all. So an apply that ends before its own load looks: with no filter
+# loaded, forwarding on the TV's port goes off, and the apply has failed whatever status the shell had.
+# With an earlier apply's filter still loaded nothing changes: the old rules hold. The test is the table,
+# never `$?` alone: after a fatal error (settings that do not parse, an unset variable under `set -u`)
+# bash 3.2 hands an EXIT trap a `$?` of 0. For the same reason an apply that reaches none of its own ends
+# (`end`, or the script's last line) has failed, whatever `$?` says. This is the script's one EXIT trap,
+# since a second would replace it: (probe) the confirmation's abort mark is left here too.
+ENDED=no LOCK_HELD=no FILTER_LOADED=no
+end() { # a deliberate end, with its status: the only exits of an apply that has not failed
+	ENDED=yes
+	exit "$1"
+}
+filter_loaded() { # the listing is captured, then searched: `nft | grep -q` under pipefail can read as absent
+	local tables
+	tables=$(nft list tables 2>/dev/null) && grep -qxF 'table inet tvgw' <<<"$tables"
+}
+tv_if_line() { sed -n 's/^TV_IF=//p' "$1" 2>/dev/null | tail -n 1 | tr -d "\"'" || true; } # a file's TV_IF
+tv_port_dark() { # forwarding off on each port the TV may be on; a line only for a port this switched
+	local dev ports switch
+	# the port as the settings were read, as their file's own line names it (the read may have stopped
+	# before that line) and as the last apply used it; when none names one, the default this script and
+	# tvgw.service's stop both fall back to
+	ports="${TV_IF:-} $(tv_if_line /etc/tvgw/tvgw.conf) $(tv_if_line /run/tvgw/settings.applied)"
+	[ -n "${ports// /}" ] || ports=${TV_IF:-eth0}
+	for dev in $ports; do
+		[[ $dev =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || continue
+		switch=/proc/sys/net/ipv4/conf/$dev/forwarding
+		[ "$(cat "$switch" 2>/dev/null || echo 0)" != 0 ] || continue
+		# written to the file itself: sysctl reads a dot in a port's name (eth0.10) as a step of the path
+		{ echo 0 >"$switch"; } 2>/dev/null || continue
+		echo "tvgw: no filter is loaded, so forwarding from the TV's port $dev is off" >&2
+	done
+}
+on_exit() {
+	local rc=$?
+	[ -z "${CONFIRM_DIR:-}" ] || touch "$CONFIRM_DIR/abort" 2>/dev/null || true
+	if [ "$CHECK_ONLY" = no ] && [ "$FILTER_LOADED" = no ] && ! filter_loaded; then
+		# the second look is under the lock: another apply's first load may be on its way, and the TV
+		# goes dark only when no filter is there once that apply is done
+		[ "$LOCK_HELD" = yes ] || { exec 9>/run/lock/tvgw-apply.lock && flock -w 30 9; } 2>/dev/null || true
+		if ! filter_loaded; then
+			tv_port_dark
+			[ "$rc" -ne 0 ] || rc=1
+		fi
+	fi
+	[ "$ENDED" = yes ] || [ "$rc" -ne 0 ] || rc=1 # it reached no end of its own
+	exit "$rc"
+}
+trap on_exit EXIT
+# ---- (fail closed) end ----
+. /etc/tvgw/tvgw.conf
+# a conf written before a switch existed must not abort every apply (set -u), so the switches default
+# as config.Settings does (tests/unit/test_deploy_lint.py keeps the two in step) and must be exact:
+# `BLOCK_QUIC=Yes` used to drop the QUIC rule silently, and verify stopped looking for it
+: "${UPLINK:=direct}" "${WAN_IF:=wlan0}" "${BLOCK_QUIC:=yes}" "${STRICT_PORTS:=no}" "${DNSGATE:=count}"
+: "${ADTECH_PORT_WALL:=yes}" # (acr) the LG adtech port wall below; a conf from before it gets it on
+# (uplink) how the router's address is found: literal, the default and what a conf without the key
+# means, is WAN_GW as written; auto is WAN_IF's default route at each apply (wan_router, in tvgw-net)
+: "${WAN_GW_MODE:=literal}"
+for k in BLOCK_QUIC STRICT_PORTS ADTECH_PORT_WALL; do
+	case ${!k} in
+	yes | no) ;;
+	*) echo "tvgw: $k must be yes or no" >&2; exit 1 ;;
+	esac
+done
+case "$WAN_GW_MODE" in
+	literal | auto) ;;
+	*) echo "tvgw: WAN_GW_MODE must be literal or auto" >&2; exit 1 ;;
+esac
+case "$DNSGATE" in
+	off | count) ;;
+	*) echo "tvgw: DNSGATE must be off or count" >&2; exit 1 ;;
+esac
+# ---- (probe) begin: TV_PROBE, TV_PROBE_IP and APPLY_CONFIRM, defaulted as config.Settings does ----
+: "${TV_PROBE:=off}" "${TV_PROBE_IP:=10.10.10.30}" "${APPLY_CONFIRM:=off}"
+case "$TV_PROBE" in
+	off | on) ;;
+	*) echo "tvgw: TV_PROBE must be off or on" >&2; exit 1 ;;
+esac
+case "$APPLY_CONFIRM" in
+	off | report | revert) ;;
+	*) echo "tvgw: APPLY_CONFIRM must be off, report or revert" >&2; exit 1 ;;
+esac
+# (revert) the script's own line above is the shipped no; the settings file may say yes, the owner's
+# word that revert may act on this gateway (design decision 65, its note of 2026-11-08). Unlike the other
+# switches, a near miss (`Yes`) does not stop the apply, which at boot would leave the TV dark: it reads
+# as no, which only keeps undoing off, and says so
+: "${REVERT_SUPPORTED:=no}"
+case "$REVERT_SUPPORTED" in
+	no | yes) ;;
+	*)
+		echo "tvgw: REVERT_SUPPORTED=$REVERT_SUPPORTED is neither no nor yes: read as no, and nothing is undone" >&2
+		REVERT_SUPPORTED=no
+		;;
+esac
+# ---- (probe) end ----
+# (packaging) the TV side comes from the conf too, defaulted as config.Settings does: a second site
+# with other interfaces or another subnet edits the conf, not this script. A value the shared check
+# refuses stops the apply before anything is loaded.
+: "${TV_IF:=eth0}" "${TV_NET:=10.10.10.0/24}" "${GW_IP:=10.10.10.1}"
+# ---- (capture) begin: CAPTURE_MODE, checked before anything is loaded (docs/how-it-works/capture.md) ----
+: "${CAPTURE_MODE:=full}"
+case "$CAPTURE_MODE" in
+	full | headers) ;;
+	*) echo "tvgw: CAPTURE_MODE must be full or headers" >&2; exit 1 ;;
+esac
+# ---- (capture) end ----
+# ---- (inpath) begin: DNSGATE_FILL, checked before anything is loaded (design decision 64) ----
+# How the DNS gate's set is filled. passive, the default and what a conf without the key means: by
+# tvgw-dnsgate alone, from a capture, as before the key existed. inpath: also by tvgw-dnsgate-inpath,
+# which holds each DNS answer to the TV until its addresses are in a second set (the block below the
+# gate's table). Read only with DNSGATE=count; nothing is refused in either.
+: "${DNSGATE_FILL:=passive}"
+case "$DNSGATE_FILL" in
+	passive | inpath) ;;
+	*) echo "tvgw: DNSGATE_FILL must be passive or inpath" >&2; exit 1 ;;
+esac
+INPATH_QUEUE=53053 # the netfilter queue the filler binds; inpath.QUEUE in src/tvgw/inpath.py
+FILL_INPUT="DNSGATE_FILL=$DNSGATE_FILL" # (revert) one of the apply's inputs, beside settings.applied's lines
+# One transaction empties the queue rules' chain and deletes the set inpath_live: from then on no DNS
+# answer is offered to the queue, and the filler cannot put its port back, since the set is gone. Then
+# INPATH_DRAIN_S seconds, and up to one more since the shell counts whole seconds, for the filler to
+# release what it held, and the chain, the first hook to go, goes; answers still held then are dropped
+# with it, and the apply says how many. quiet_queue below runs it before the first hook an apply
+# removes, and (revert) a held apply before its restore, which deletes and makes tables too. Status 1
+# where there is no in-path half (or under --check).
+INPATH_DRAIN_S=2 # the filler's own verdict deadline is far under it; an empty queue costs no wait at all
+inpath_waiting() { # WAITING: the answers queue $INPATH_QUEUE still holds, the third field of its line
+	local queue _
+	WAITING=0
+	[ -r /proc/net/netfilter/nfnetlink_queue ] || return 0
+	while read -r queue _ WAITING _; do
+		[ "$queue" != "$INPATH_QUEUE" ] || return 0
+	done </proc/net/netfilter/nfnetlink_queue
+	WAITING=0 # the filler has not bound the queue: nothing is held
+}
+inpath_drain() {
+	local WAITING give_up
+	[ "$CHECK_ONLY" = no ] || return 1
+	nft list chain inet tvgw_gate forward_inpath >/dev/null 2>&1 || return 1 # no in-path half: nothing to quiet
+	nft 'flush chain inet tvgw_gate answers; delete set inet tvgw_gate inpath_live' 2>/dev/null || true
+	# bounded by the clock: a count of polls is no bound, since a poll takes as long as the machine is busy
+	give_up=$((SECONDS + INPATH_DRAIN_S))
+	while inpath_waiting && [ "${WAITING:-0}" -gt 0 ] 2>/dev/null && ((SECONDS <= give_up)); do
+		sleep 0.01
+	done
+	[ "${WAITING:-0}" -gt 0 ] 2>/dev/null &&
+		echo "tvgw: the in-path filler still held $WAITING answers after ${INPATH_DRAIN_S} s; they are dropped with its hook" >&2
+	nft delete chain inet tvgw_gate answers 2>/dev/null || true
+	return 0
+}
+# ---- (inpath) end ----
+# ---- (inplace) begin: only an apply that removes a hook quiets the queue, once (design decision 110) ----
+# An apply that loads every table in place removes no hook, and the filler's queue rules stay live through
+# it. quiet_queue is called before anything that removes one: a table remade or taken away, a chain of
+# the in-path half deleted.
+QUIET=no
+quiet_queue() {
+	[ "$QUIET" = no ] || return 0
+	QUIET=yes
+	# ---- (inpath) begin: the filler's queue, the one this script fills (design decision 64) ----
+	inpath_drain || true
+	# ---- (inpath) end ----
+}
+drop_table() { # $1 $2: a table this apply does not load. Where it stands it goes, the queue quieted first
+	local tables
+	if tables=$(nft list tables 2>/dev/null) && ! grep -qxF "table $1 $2" <<<"$tables"; then
+		return 0 # not there: nothing to remove, and no reason to quiet the queue
+	fi
+	quiet_queue
+	nft delete table "$1" "$2" 2>/dev/null || true
+}
+# ---- (inplace) end ----
+# ---- (namebound) begin: NAME_BINDING, checked before anything is loaded (design decision 70) ----
+# off, the default and what a conf without the key means: no table, as before the key existed. count:
+# the names table below copies the TV's DNS answers and the first packets of its TLS connections to
+# NFLOG group NAMES_GROUP, where tvgw-names counts each connection's server name against the answers.
+# Nothing is refused in either.
+: "${NAME_BINDING:=off}"
+case "$NAME_BINDING" in
+	off | count) ;;
+	*) echo "tvgw: NAME_BINDING must be off or count" >&2; exit 1 ;;
+esac
+NAMES_GROUP=8 # the NFLOG group tvgw-names binds; nametap.GROUP in src/tvgw/nametap.py
+# ---- (namebound) end ----
+# ---- (ports) begin: CLOCK_PORT, checked before anything is loaded (design decision 71) ----
+# Which clock servers the TV may send NTP (UDP 123) to. profile, the default and what a conf without the
+# key means: what the profile's [firewall] ntp says, which is any for every bundled profile; any: every
+# server, as before the key existed; resolved: only an address one of the TV's own lookups returned;
+# none: no server. The narrowings are held back below, on a live gateway, where they could cut the TV's
+# clock off.
+: "${CLOCK_PORT:=profile}"
+case "$CLOCK_PORT" in
+	profile | any | resolved | none) ;;
+	*) echo "tvgw: CLOCK_PORT must be profile, any, resolved or none" >&2; exit 1 ;;
+esac
+# CLOCK_RESOLVED_SUPPORTED=no: on a live gateway ntp=resolved says so and the clock port stays open to any
+# server. What it lacks is in design decision 71 (the in-path filler's own two weeks, an alive switch with
+# an expiry, and the gate's sets kept across a reboot); the namespace tier runs copies with the line set to
+# yes, so what is built stays tested.
+CLOCK_RESOLVED_SUPPORTED=no
+# ---- (ports) end ----
+# ---- (attention) begin: LIVE_READING and ATTENTION_WALL, checked before anything is loaded (design decision 69) ----
+# The attention count stands only where the live reading runs (LIVE_READING=on, for the LG profile): its
+# dead-man entries are renewed by tvgw-attention from the live reading's word, and by nothing else.
+# ATTENTION_WALL=count, the default and what a conf without the key means, loads the counting table
+# below; off loads none. refuse is the wall for later, which this script renders only while
+# ATTENTION_REFUSE_SUPPORTED says yes. It says no: on a live gateway refuse says so and counts, as with
+# count. What the wall still lacks is listed in design decision 69 (two weeks of this count, the undo of a
+# failed app start, the reboot list of the essentials, a probe that can see the table, an armable
+# revert). The namespace tier runs copies of this script with the line set to yes, so what is built stays
+# tested.
+: "${LIVE_READING:=off}" "${ATTENTION_WALL:=count}"
+case "$LIVE_READING" in
+	off | on) ;;
+	*) echo "tvgw: LIVE_READING must be off or on" >&2; exit 1 ;;
+esac
+case "$ATTENTION_WALL" in
+	count | off | refuse) ;;
+	*) echo "tvgw: ATTENTION_WALL must be count, off or refuse" >&2; exit 1 ;;
+esac
+ATTENTION_REFUSE_SUPPORTED=no
+# ---- (attention) end ----
+
+# ---- tvgw-net: the TV side from TV_IF, TV_NET and GW_IP. The same block is in install.sh and
+# tvgw-apply, and config.tv_side applies the same rules (tests/unit/test_packaging.py keeps all three
+# equal). A wrong subnet here would masquerade, or route by table 100, more than the TV. ----
+ip4_int() { # a dotted quad as a number, or status 1; no leading zeros, which Python refuses too
+	local o='(0|[1-9][0-9]{0,2})'
+	[[ $1 =~ ^$o\.$o\.$o\.$o$ ]] || return 1
+	local a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} c=${BASH_REMATCH[3]} d=${BASH_REMATCH[4]}
+	((a <= 255 && b <= 255 && c <= 255 && d <= 255)) || return 1
+	echo $(((a << 24) | (b << 16) | (c << 8) | d))
+}
+int_ip4() { echo "$(($1 >> 24 & 255)).$(($1 >> 16 & 255)).$(($1 >> 8 & 255)).$(($1 & 255))"; }
+in_tv_net() { # is $1 an address inside TV_NET? (after tv_side)
+	local n
+	n=$(ip4_int "$1") || return 1
+	(((n & TV_MASK_INT) == TV_NET_INT))
+}
+tv_side() { # checks TV_IF, TV_NET, GW_IP; sets TV_PREFIX TV_NETMASK TV_BCAST DHCP_FIRST DHCP_LAST, or TV_SIDE_ERR
+	local base gw first last
+	TV_SIDE_ERR=
+	# (events) not lo, nor either PIA tunnel name: the input chain drops new connections from both
+	if ! [[ $TV_IF =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || [ "$TV_IF" = lo ] || [ "$TV_IF" = tun0 ] ||
+		[ "$TV_IF" = wgpia0 ]; then
+		TV_SIDE_ERR="TV_IF=$TV_IF is not an interface name for the TV"
+		return 1
+	fi
+	if [ "$TV_IF" = "${WAN_IF:-}" ]; then
+		TV_SIDE_ERR="TV_IF=$TV_IF: the TV and the uplink need different interfaces"
+		return 1
+	fi
+	if [ "${WAN_IF:-}" = tun0 ] || [ "${WAN_IF:-}" = wgpia0 ]; then # (events) as for TV_IF
+		TV_SIDE_ERR="WAN_IF=$WAN_IF is a VPN tunnel's name: the uplink is the home network's interface"
+		return 1
+	fi
+	if ! [[ $TV_NET =~ ^([0-9.]+)/([1-9][0-9]?)$ ]] || ! base=$(ip4_int "${BASH_REMATCH[1]}"); then
+		TV_SIDE_ERR="TV_NET=$TV_NET is not an IPv4 network such as 10.10.10.0/24"
+		return 1
+	fi
+	TV_PREFIX=${TV_NET#*/}
+	if ((TV_PREFIX < 16 || TV_PREFIX > 27)); then
+		TV_SIDE_ERR="TV_NET=$TV_NET: the prefix must be /16 to /27"
+		return 1
+	fi
+	TV_MASK_INT=$(((0xFFFFFFFF << (32 - TV_PREFIX)) & 0xFFFFFFFF))
+	if (((base & TV_MASK_INT) != base)); then
+		TV_SIDE_ERR="TV_NET=$TV_NET is not an IPv4 network such as 10.10.10.0/24"
+		return 1
+	fi
+	if ! (((base >> 24) == 10 || (base >> 20) == (172 << 4 | 1) || (base >> 16) == (192 << 8 | 168))); then
+		TV_SIDE_ERR="TV_NET=$TV_NET: must be inside 10/8, 172.16/12 or 192.168/16"
+		return 1
+	fi
+	TV_NET_INT=$base
+	TV_NETMASK=$(int_ip4 "$TV_MASK_INT")
+	TV_BCAST=$(int_ip4 $((base | (~TV_MASK_INT & 0xFFFFFFFF))))
+	first=$((base + 10)) last=$((base + 20))
+	DHCP_FIRST=$(int_ip4 "$first") DHCP_LAST=$(int_ip4 "$last")
+	if ! gw=$(ip4_int "$GW_IP"); then
+		TV_SIDE_ERR="GW_IP=$GW_IP is not an IPv4 address"
+		return 1
+	fi
+	if ! in_tv_net "$GW_IP" || [ "$GW_IP" = "$(int_ip4 "$base")" ] || [ "$GW_IP" = "$TV_BCAST" ]; then
+		TV_SIDE_ERR="GW_IP=$GW_IP must be a host address in TV_NET $TV_NET"
+		return 1
+	fi
+	if ((gw >= first && gw <= last)); then
+		TV_SIDE_ERR="GW_IP=$GW_IP is inside the DHCP pool $DHCP_FIRST to $DHCP_LAST"
+		return 1
+	fi
+}
+tv_ip_ok() { # TV_IP is a host address in TV_NET other than GW_IP (after tv_side)
+	if ! in_tv_net "$TV_IP" || [ "$TV_IP" = "$(int_ip4 "$TV_NET_INT")" ] || [ "$TV_IP" = "$TV_BCAST" ] ||
+		[ "$TV_IP" = "$GW_IP" ]; then
+		TV_SIDE_ERR="TV_IP=$TV_IP must be a host address in TV_NET $TV_NET, not GW_IP"
+		return 1
+	fi
+}
+# (uplink) what wan_router sets is tvgw-apply's: install.sh shares the block and never routes the TV
+# shellcheck disable=SC2034
+wan_router() { # (uplink) sets WAN_GW_USED, the home router's address, and WAN_GW_FROM (literal, route or last)
+	# by WAN_GW_MODE: literal is WAN_GW as written; auto is the first `via` of WAN_IF's default route in the
+	# main table, else the address an apply last took from it (/run/tvgw/wan_gw.last, gone at reboot), else
+	# WAN_GW. WAN_GW_USED is empty when none of them holds an IPv4 address
+	local via
+	WAN_GW_USED=${WAN_GW:-} WAN_GW_FROM=literal
+	[ "${WAN_GW_MODE:-literal}" = auto ] || return 0
+	via=$({ ip -4 -o route show default dev "$WAN_IF" 2>/dev/null || true; } |
+		awk '{ for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit } }')
+	if ip4_int "$via" >/dev/null; then
+		WAN_GW_USED=$via WAN_GW_FROM=route
+		return 0
+	fi
+	via=$(head -n 1 /run/tvgw/wan_gw.last 2>/dev/null || true)
+	if ip4_int "$via" >/dev/null; then
+		WAN_GW_USED=$via WAN_GW_FROM=last
+	fi
+}
+# ---- end tvgw-net ----
+tv_side || { echo "tvgw: $TV_SIDE_ERR" >&2; exit 1; }
+# (guard) the TV's own address, once it is pinned: a usable TV_MAC is what puts the dhcp-host line in
+# dnsmasq's config (install.sh's have_tv), and `tvgw discover --write` records TV_MAC and TV_IP together,
+# from the lease the TV holds. Before that (a fresh install, the template's placeholder MAC) any address
+# in TV_NET may forward, as before. Defaulted as config.Settings defaults them.
+: "${TV_IP:=10.10.10.17}" "${TV_MAC:=}"
+TV_PIN=""
+if [[ $TV_MAC =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ && $TV_MAC != 00:00:00:00:00:00 ]] && tv_ip_ok; then
+	TV_PIN=$TV_IP
+	# TV_IP edited while the TV still holds its old lease: dnsmasq moves it at the next renewal (up to
+	# half the 12 h lease). Until then that lease's address forwards too, or the TV would go dark; the
+	# next apply after the lease moved drops it again
+	now=$(date +%s) tv_mac=$(tr 'A-F' 'a-f' <<<"$TV_MAC")
+	while read -r expiry mac addr _; do
+		[[ $expiry =~ ^[0-9]+$ && $(tr 'A-F' 'a-f' <<<"$mac") = "$tv_mac" && $addr != "$TV_IP" ]] || continue
+		((expiry == 0 || expiry > now)) && in_tv_net "$addr" || continue
+		TV_PIN+=", $addr"
+		echo "tvgw: the TV still holds $addr from an older lease; it forwards until the lease moves to $TV_IP" >&2
+	done < <(cat /var/lib/misc/dnsmasq.leases 2>/dev/null || true)
+fi
+# ---- (probe) begin: the probe's address (config.probe_side holds the same rules) ----
+# A host of TV_NET that is not the gateway, not the TV and not in the DHCP pool. An address that breaks a
+# rule turns the probe off for this apply and says so: a mistake in the probe's settings must never be
+# what keeps the TV's firewall from loading.
+PROBE=$TV_PROBE
+probe_ip_ok() {
+	local n
+	n=$(ip4_int "$TV_PROBE_IP") || return 1
+	in_tv_net "$TV_PROBE_IP" || return 1
+	((n != TV_NET_INT && n != (TV_NET_INT | (~TV_MASK_INT & 0xFFFFFFFF)))) || return 1
+	[ "$TV_PROBE_IP" != "$GW_IP" ] && [ "$TV_PROBE_IP" != "$TV_IP" ] || return 1
+	((n < $(ip4_int "$DHCP_FIRST") || n > $(ip4_int "$DHCP_LAST")))
+}
+if [ "$PROBE" = on ] && ! probe_ip_ok; then
+	echo "tvgw: TV_PROBE_IP=$TV_PROBE_IP must be a host address in TV_NET $TV_NET outside the DHCP pool, not GW_IP or TV_IP; the probe is off for this apply" >&2
+	PROBE=off
+fi
+if [ "$PROBE" = on ] && { [ "$TV_IF" = "$PROBE_IF" ] || [ "${WAN_IF:-}" = "$PROBE_IF" ]; }; then
+	echo "tvgw: $PROBE_IF is the probe's own interface name; the probe is off for this apply" >&2
+	PROBE=off
+fi
+# ---- (probe) end ----
+# ---- (events) VPN_IF: the VPN client's tunnel (design decision 44). auto takes tun0 (PIA's
+# OpenVPN), else wgpia0 (its WireGuard; per deep dive 12 F1, PIA 3.8.0 made it the default for new
+# installations; not checked here: the gateway runs OpenVPN), whichever
+# exists when the apply runs, so a client reinstalled with the other protocol is followed at the next
+# apply (the dispatcher runs one when either comes up); none says the Pi runs no VPN client. Checked as
+# config.Settings checks it. The input chain drops new connections from both PIA names whatever the
+# setting, as it dropped them from tun0 before the setting existed, and from VPN_IF when it names a
+# third: nothing here can open the Pi to the tunnel side.
+: "${VPN_IF:=auto}"
+VPN_DROP='"tun0", "wgpia0"'
+case "$VPN_IF" in
+	auto)
+		VPN_DEV=
+		for dev in tun0 wgpia0; do
+			if [ -e "/proc/sys/net/ipv4/conf/$dev" ]; then
+				VPN_DEV=$dev
+				break
+			fi
+		done
+		;;
+	none) VPN_DEV= ;;
+	*)
+		if ! [[ $VPN_IF =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || [ "$VPN_IF" = lo ] ||
+			[ "$VPN_IF" = "$TV_IF" ] || [ "$VPN_IF" = "$WAN_IF" ]; then
+			echo "tvgw: VPN_IF=$VPN_IF must be auto, none or the tunnel's interface name (not lo, TV_IF or WAN_IF)" >&2
+			exit 1
+		fi
+		VPN_DEV=$VPN_IF
+		[ "$VPN_IF" = tun0 ] || [ "$VPN_IF" = wgpia0 ] || VPN_DROP+=", \"$VPN_IF\""
+		;;
+esac
+# ---- (events) end VPN_IF ----
+TV_ADDR=$GW_IP # TV_BCAST: set by tv_side
+RT_TABLE=100
+STATE=/var/lib/tvgw
+LG_UPDATE_IP=156.147.69.32 # LG-NET; the firmware updater's plain-HTTP fallback (:8080) on webOS 25
+
+exec 9>/run/lock/tvgw-apply.lock
+flock 9
+LOCK_HELD=yes # (fail closed) on_exit takes the lock itself only when an apply ends before this line
+# ---- (probe) begin: an apply supersedes whatever an earlier one armed or left ----
+# A restore armed for an apply that died must never go over this apply's work: under the lock, the
+# earlier timer is defused before anything else. And a probe that was killed may have left its
+# namespace and its pair: with the probe off nothing else would ever remove them.
+# (revert) The mark says which apply armed it (`armed`: its token, its process, the boot and the mode). One
+# that still runs waits outside the lock for its verdict, and this apply supersedes it: the mark goes, and
+# that apply then changes nothing. One that is gone (killed, or stopped by a reboot or a power cut, which
+# took its timer too) never finished: where revert stands armed, last-good goes back, as its timer would
+# have done, and the inputs it was applying are held. That is done below, once this apply knows the router
+# it would write (the hold); the mark stays until then, so an apply that stops before finds it again.
+RESTORED=no GONE=""
+if [ "$CHECK_ONLY" = no ]; then
+	if [ -e /run/tvgw/last-good ]; then # where an earlier version kept it, which a reboot never finds
+		rm -f /run/tvgw/last-good/armed
+		systemctl stop tvgw-apply-restore.timer >/dev/null 2>&1 || true
+		rm -rf /run/tvgw/last-good
+	fi
+	if [ -e "$LAST_GOOD/armed" ]; then
+		a_pid="" a_boot="" a_mode=""
+		read -r _ a_pid a_boot a_mode 2>/dev/null <"$LAST_GOOD/armed" || true
+		systemctl stop tvgw-apply-restore.timer >/dev/null 2>&1 || true
+		rm -f "$LAST_GOOD/waiting"
+		if [ "$a_boot" != "$(boot_id)" ]; then
+			GONE=reboot
+		elif ! [[ $a_pid =~ ^[0-9]+$ ]] || ! kill -0 "$a_pid" 2>/dev/null; then
+			GONE=killed
+		else
+			rm -f "$LAST_GOOD/armed" # alive: superseded
+		fi
+	fi
+	if [ "$PROBE" != on ] && [ "$PROBE_IF" != "$TV_IF" ] && [ "$PROBE_IF" != "$WAN_IF" ] && [ "$PROBE_IF" != "${VPN_IF:-}" ]; then
+		[ ! -e "/sys/class/net/$PROBE_IF" ] || ip link del "$PROBE_IF" 2>/dev/null || true # the probe's own leftover, never a port
+		[ ! -e "/run/netns/$PROBE_IF" ] || ip netns del "$PROBE_IF" 2>/dev/null || true
+	fi
+fi
+# ---- (probe) end ----
+
+# (packaging) the settings may name a TV port that tv-lan is not on yet: TV_IF edited, install.sh not
+# run again. A ruleset built for the new port would let the TV's packets on the old one through the
+# non-TV accept, masqueraded. When GW_IP sits on another interface the apply stops, and that
+# interface's forwarding goes off unless the filter already loaded was built for it (a boot, with
+# nothing loaded, leaves the TV dark rather than unfiltered). GW_IP on no interface yet (tv-lan still
+# coming up at boot) is not a stop: the forward chain's off-port drop below covers that case.
+APPLIED=/run/tvgw/settings.applied
+applied_tv_if=$(sed -n 's/^TV_IF=//p' "$APPLIED" 2>/dev/null | head -n 1 || true)
+[[ $applied_tv_if =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$ ]] || applied_tv_if=
+for dev in $({ ip -4 -o addr show to "$GW_IP" 2>/dev/null || true; } | awk '{print $2}' | sort -u); do
+	[ "$dev" != "$TV_IF" ] || continue
+	if [ "$dev" != "$applied_tv_if" ] && [ -e "/proc/sys/net/ipv4/conf/$dev" ]; then
+		sysctl -q -w "net.ipv4.conf.$dev.forwarding=0" || true
+	fi
+	echo "tvgw: GW_IP $GW_IP is on $dev, not TV_IF=$TV_IF; run install.sh to move tv-lan, then apply again" >&2
+	exit 1
+done
+
+case "$UPLINK" in
+	direct)
+		OUT_IF=$WAN_IF
+		# without it the route step at the end would fail with the TV already forwarded and rule 60 in place;
+		# (uplink) with WAN_GW_MODE=auto and no router found yet, the dispatcher's apply adds the route
+		wan_router
+		[ -n "$WAN_GW_USED" ] || [ "$WAN_GW_MODE" = auto ] || {
+			echo "tvgw: WAN_GW must be set for UPLINK=direct" >&2
+			exit 1
+		}
+		;;
+	vpn)
+		# (events) the tunnel VPN_IF names or finds. Before it exists (the boot apply runs before the VPN
+		# connects) tun0, as before the setting: tv_out drops what cannot leave by it, and the dispatcher
+		# applies again when the tunnel comes up
+		[ "$VPN_IF" != none ] || { echo "tvgw: UPLINK=vpn needs a tunnel; VPN_IF is none" >&2; exit 1; }
+		OUT_IF=${VPN_DEV:-tun0}
+		;;
+	*) echo "tvgw: UPLINK must be direct or vpn" >&2; exit 1 ;;
+esac
+
+# ---- (ports) begin: the clock port, decided before anything is armed or changed (design decision 71) ----
+# CLOCK_WANT is what the settings and the profile ask; CLOCK_USED is what this apply builds, and
+# settings.applied records both (the probe and `tvgw ports` read them). Decided here, before the
+# confirmation below arms its restore timer, so the Python it may start costs the timer none of its margin.
+# The profile is read through `tvgw profile --firewall`, the one reader of its TOML, given 10 seconds (it
+# needs well under one on a Pi); a profile that cannot be read in that time leaves NTP open, as before the
+# key existed, and says so. Nothing here can stop an apply.
+# (probe), (ports) the tvgw command: the probe's, and the reader of the profile and of the record
+TVGW=/usr/local/bin/tvgw
+tvgw_says() { # $1: the KEY of the `KEY=value` line wanted; the rest: tvgw's arguments. Prints its value,
+	# and nothing when tvgw is missing, fails or does not finish: a tvgw that failed said nothing
+	local key=$1 said
+	shift
+	[ -x "$TVGW" ] || return 0
+	said=$({ if command -v timeout >/dev/null 2>&1; then timeout -k 2 10 "$TVGW" "$@"; else "$TVGW" "$@"; fi; } \
+		</dev/null 2>/dev/null 9>&-) || return 0
+	awk -v k="$key" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' <<<"$said" || true
+}
+CLOCK_PROFILE=""
+if [ "$CLOCK_PORT" = profile ]; then
+	CLOCK_PROFILE=unread
+	clock_said=$(tvgw_says ntp profile --firewall)
+	case $clock_said in any | resolved | none) CLOCK_PROFILE=$clock_said ;; esac
+	[ "$CLOCK_PROFILE" != unread ] ||
+		echo "tvgw: the profile's clock port rule could not be read ($TVGW profile --firewall); NTP stays open to any server" >&2
+fi
+CLOCK_WANT=$CLOCK_PORT
+[ "$CLOCK_PORT" != profile ] || CLOCK_WANT=${CLOCK_PROFILE/unread/any}
+CLOCK_USED=$CLOCK_WANT
+# none is held back while the evidence says the TV uses NTP, or when nothing can say: closing the port
+# would cut its clock off. Two readings, since neither is whole alone: the NTP count's set in the kernel
+# (inet tvgw_ntp: a server the TV asked in its last 10 days, up to this minute, but empty after every
+# reboot), and the gateway's record of that count in the store (`tvgw ports --ntp-seen`: the TV's NTP
+# requests over the last 14 days, which a reboot keeps). A record that cannot be read (no store yet, say)
+# holds it back too, and says so. Once the port is closed the count sees nothing (it sits after every
+# chain that can refuse), and the closing rule's own counter and samples are the evidence from then on.
+if [ "$CHECK_ONLY" = no ] && [ "$CLOCK_WANT" = none ]; then
+	clock_live=$({ nft list set inet tvgw_ntp ntp4 2>/dev/null || true; } | { grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}' || true; } | sort -u | grep -c . || true)
+	clock_stored=$(tvgw_says ntp_requests ports --ntp-seen)
+	if [ "${clock_live:-0}" -gt 0 ]; then
+		CLOCK_USED=any
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the TV sent NTP to $clock_live server(s) in the last 10 days (sudo nft list set inet tvgw_ntp ntp4), and closing the port would cut its clock off" >&2
+	elif ! [[ $clock_stored =~ ^[0-9]+$ ]]; then
+		CLOCK_USED=any
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the gateway's record of the TV's NTP could not be read (tvgw ports --ntp-seen), so nothing says the TV can do without it" >&2
+	elif [ "$clock_stored" -gt 0 ]; then
+		CLOCK_USED=any
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the gateway's record holds $clock_stored NTP request(s) of the TV's in the last 14 days (tvgw ports), and closing the port would cut its clock off" >&2
+	fi
+fi
+if [ "$CLOCK_WANT" = resolved ] && [ "$CLOCK_RESOLVED_SUPPORTED" != yes ]; then
+	CLOCK_USED=any
+	echo "tvgw: ntp=resolved is not supported on a live gateway yet (design decision 71 says what it lacks); NTP stays open to any server" >&2
+fi
+# ---- (inpath) begin: ntp=resolved reads the in-path filler's set (design decisions 64 and 71) ----
+if [ "$CLOCK_USED" = resolved ] && { [ "$DNSGATE" != count ] || [ "$DNSGATE_FILL" != inpath ]; }; then
+	CLOCK_USED=any
+	echo "tvgw: ntp=resolved needs DNSGATE=count and DNSGATE_FILL=inpath (the in-path filler's set); NTP stays open to any server" >&2
+fi
+# ---- (inpath) end ----
+# ---- (ports) end ----
+
+# ---- (revert) begin: what this apply is made of, and the hold (design decision 65, its note of 2026-11-08) ----
+# The apply's inputs, as lines a person can compare: the settings it applies with (settings.applied's
+# lines, but the router that WAN_GW_MODE=auto reads from the uplink's own route, which is the network's
+# doing and not an input), the tunnel it leaves by, the TV's pin, a hash of each address list it loads,
+# and a hash of this script itself. Their hash is the apply's fingerprint. A hold (HELD) names the
+# fingerprint of an apply that was undone, or that did not finish: an apply of the same fingerprint puts
+# last-good back instead of applying again (the next DHCP renewal, two hours on, would otherwise apply
+# the same settings, fail and be undone again, an outage each time), and says so. The hold goes when the
+# inputs change (an edit of the settings or a list, a new version of the script), with `--retry`, when
+# undoing is switched off, and, for an apply that never finished (never judged), once a probe has passed
+# on the state put back: that apply is then tried again, confirmed. A hold with no last-good to stand on
+# goes too: nothing here may keep the TV's firewall from loading.
+# "a.b.c.d[/n]" lines from a file, comments and junk dropped, comma-joined
+ip_elements() {
+	[ -s "$1" ] || return 0
+	{ grep -oE '^[[:space:]]*[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?' "$1" || true; } |
+		tr -d ' \t\r' | sort -u | paste -sd, -
+}
+DOH4=$(ip_elements "$STATE/doh4.txt")
+BLOCK4=$(ip_elements /etc/tvgw/block4.txt)
+# (profile) The adtech wall is LG's: it stands only in front of an LG TV, PROFILE=lg-webos or no PROFILE
+# (the default), never for another profile, the general one included, whatever ADTECH_PORT_WALL says
+# (design decision 62). settings.applied then records the wall as off.
+[ "${PROFILE:=lg-webos}" = lg-webos ] || ADTECH_PORT_WALL=no
+# (fwcheck) and so is the way past the port walls to LG's firmware fallback: a TV of another make has no
+# business there, and with STRICT_PORTS=yes it was the one address such a TV still reached (decision 87)
+LG_FALLBACK=""
+[ "$PROFILE" != lg-webos ] ||
+	LG_FALLBACK="ip daddr $LG_UPDATE_IP tcp dport 8080 counter log prefix \"tvgw-lg8080: \" accept comment \"LG firmware fallback path\""
+applied_settings() { # settings.applied's lines: the settings this apply uses, as verify compares them
+	printf '%s=%s\n' UPLINK "$UPLINK" WAN_IF "$WAN_IF" WAN_GW "${WAN_GW:-}" BLOCK_QUIC "$BLOCK_QUIC" \
+		STRICT_PORTS "$STRICT_PORTS" DNSGATE "$DNSGATE" TV_IF "$TV_IF" TV_NET "$TV_NET" GW_IP "$GW_IP" \
+		CAPTURE_MODE "$CAPTURE_MODE" TV_IP "$TV_IP" TV_MAC "$TV_MAC" VPN_IF "$VPN_IF" \
+		ADTECH_PORT_WALL "$ADTECH_PORT_WALL" PROFILE "$PROFILE" WAN_GW_MODE "$WAN_GW_MODE" \
+		WAN_GW_USED "${WAN_GW_USED:-}" TV_PROBE "$TV_PROBE" TV_PROBE_IP "$TV_PROBE_IP" # (capture), (guard) the pin, (events) VPN_IF, (acr), (profile), (uplink), (probe)
+}
+digest() { sha256sum | cut -d ' ' -f 1; }
+INPUTS=$(
+	applied_settings | grep -v '^WAN_GW_USED='
+	[ -z "${FILL_INPUT:-}" ] || printf '%s\n' "$FILL_INPUT"
+	printf '%s=%s\n' OUT_IF "$OUT_IF" TV_PIN "$TV_PIN" doh4 "$(digest <<<"$DOH4")" block4 "$(digest <<<"$BLOCK4")" \
+		script "$(digest <"$0")"
+)
+FINGERPRINT=$(digest <<<"$INPUTS")
+changed_inputs() { # $1: the inputs file of the apply before; the names of the inputs this apply changes, or -
+	local was=$1
+	[ -s "$was" ] || { echo -; return 0; }
+	{ { grep -vxF -f "$was" <<<"$INPUTS"; grep -vxF -f <(printf '%s\n' "$INPUTS") "$was"; } || true; } |
+		sed 's/=.*//' | sort -u | paste -sd, - | sed 's/^$/-/'
+}
+# ---- (probe) begin: APPLY_CONFIRM, before anything is changed (design decision 65) ----
+# The probe brackets the apply: `tvgw probe --across` judges the TV's path as it is now (DIR/pre), holds
+# one connection open, and judges again once the apply is done (DIR/post). Only an apply the probe saw
+# working before can be undone, so only then is last-good kept and the restore timer armed; the timer is
+# what puts last-good back when this script does not live to its end (killed, or stopped by an error).
+# In report mode every step runs and the restore itself only says what it would have done. Nothing here
+# may stop an apply: every failure of the probe, the copy or the timer ends in "not confirmed", and the
+# apply goes on as it would without the setting.
+# An apply whose job is to repair must not wait for a probe of what is broken (the uplink came back and
+# table 100 has no default route: every second of probing is a second more of outage). So the verdict
+# before is asked for only when what costs nothing says the path is whole: the last probe, at most 15
+# minutes old, passed; the TV's port forwards; and where rule 60 stands, table 100 has its default route,
+# (revert) that route names the router this apply would write where WAN_GW_MODE=auto read it from the
+# uplink's own route (after a dhcp4-change that moved the router the old route stands, and is stale), and
+# table 100 has the TV subnet's route, without which the TV's lookups go unanswered. Then the probe needs
+# about two seconds, and is given eight. Otherwise the verdict before is unknown, nothing is kept or
+# armed, and the apply starts at once. TVGW is set above, with the clock port.
+RESTORE_AFTER=75 # seconds an apply has to finish and confirm before the timer acts
+# (revert) seconds an apply waits for the verdict after, outside the lock: the probe's worst case is two
+# client runs (probe.CLIENT_TIMEOUT, 30 s each), its pause between them and the settle after the apply
+# (4.2 s), under 65 s; so 70, which with the 8 s before and the apply itself stays inside tvgw.service's
+# two-minute start in report mode (revert's look after the restore can take up to 90 s more)
+WAIT_AFTER=70
+CONFIRM=off CONFIRM_DIR="" CONFIRM_PRE="" CONFIRM_ARMED="" CONFIRM_UNIT="" CONFIRM_PID=""
+confirm_wait() { # $1: the file, $2: tenths of a second to wait for it while the probe lives
+	local n=0
+	while [ ! -e "$1" ] && ((n++ < $2)) && kill -0 "$CONFIRM_PID" 2>/dev/null; do sleep 0.1; done
+	[ -e "$1" ]
+}
+confirm_until() { # (revert) $1: the file, $2: the second (epoch) to wait for it until, while the probe lives
+	while [ ! -e "$1" ] && (($(date +%s) < $2)) && kill -0 "$CONFIRM_PID" 2>/dev/null; do sleep 0.1; done
+	[ -e "$1" ]
+}
+confirm_mine() { # (revert) is the mark still this apply's? A later apply removes it when it supersedes this one
+	local token=""
+	[ -n "$CONFIRM_ARMED" ] || return 1
+	read -r token _ 2>/dev/null <"$LAST_GOOD/armed" || true
+	[ "$token" = "$CONFIRM_ARMED" ]
+}
+confirm_cancel() { # only this apply's own mark and timer: a later apply's are not this one's to stop
+	if confirm_mine; then
+		rm -f "$LAST_GOOD/armed" "$LAST_GOOD/waiting"
+		[ -z "$CONFIRM_UNIT" ] || systemctl stop "$CONFIRM_UNIT.timer" >/dev/null 2>&1 || true
+	fi
+	CONFIRM_ARMED=""
+}
+confirm_whole() { # at no cost: does the TV's path look whole enough to spend two seconds probing it?
+	local at verdict have
+	read -r at verdict _ 2>/dev/null </run/tvgw/probe.last || return 1
+	[[ $at =~ ^[0-9]+$ ]] && [ "$verdict" = pass ] && (($(date +%s) - at <= 900)) || return 1
+	[ "$(cat "/proc/sys/net/ipv4/conf/$TV_IF/forwarding" 2>/dev/null || true)" = 1 ] || return 1
+	[ -n "$(rule60)" ] || return 0 # no rule 60: the TV leaves by the main table, which no apply repairs
+	have=$({ ip route show table 100 default 2>/dev/null || true; } | head -n 1 | sed 's/[[:space:]]*$//')
+	[ -n "$have" ] || return 1
+	if [ "${WAN_GW_FROM:-}" = route ] && [ -n "${WAN_GW_USED:-}" ]; then
+		case "$have" in
+			"default via $WAN_GW_USED dev $WAN_IF" | "default via $WAN_GW_USED dev $WAN_IF "*) ;;
+			*) return 1 ;;
+		esac
+	fi
+	[ -n "$({ ip route show table 100 "$TV_NET" 2>/dev/null || true; } | head -n 1)" ]
+}
+confirm_arm() { # the restore, RESTORE_AFTER seconds from now unless confirm_cancel comes first
+	local self token
+	self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+	token="$(date +%s)-$$"
+	# (revert) the token, this process, the boot and the mode: a later apply tells from them whether this
+	# one still runs, or was stopped by a reboot or a kill (the supersede block above). On the disk at once
+	printf '%s %s %s %s\n' "$token" "$$" "$(boot_id)" "$CONFIRM" >"$LAST_GOOD/armed" || return 1
+	durable "$LAST_GOOD/armed"
+	CONFIRM_ARMED=$token
+	# a transient timer of systemd's own, which outlives this script and the unit that ran it; inside a
+	# network namespace (a test's, a container's) systemd would run the restore outside it, so a detached
+	# process waits there instead
+	if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 &&
+		[ -z "$(ip netns identify $$ 2>/dev/null || true)" ]; then
+		systemctl stop tvgw-apply-restore.timer tvgw-apply-restore.service >/dev/null 2>&1 || true
+		systemctl reset-failed tvgw-apply-restore.timer tvgw-apply-restore.service >/dev/null 2>&1 || true
+		if systemd-run --quiet --collect --unit=tvgw-apply-restore --on-active="$RESTORE_AFTER" \
+			--timer-property=AccuracySec=1s /bin/bash "$self" --restore "$LAST_GOOD" "$token" "$CONFIRM" \
+			>/dev/null 2>&1; then
+			CONFIRM_UNIT=tvgw-apply-restore
+			return 0
+		fi
+	fi
+	(
+		exec 9>&- </dev/null >/dev/null 2>&1
+		exec setsid /bin/bash -c 'sleep "$1"; exec /bin/bash "$2" --restore "$3" "$4" "$5"' _ \
+			"$RESTORE_AFTER" "$self" "$LAST_GOOD" "$token" "$CONFIRM"
+	) &
+}
+# ---- (probe) end ----
+# ---- (revert) the hold, read before anything is changed ----
+# (ntp) the NTP count's table, as the (ntp) block below says; a function so that (revert) a held apply,
+# whose restore leaves that table alone, loads it too
+NTP_SIZE=1024 NTP_TIMEOUT=10d
+# what nft may print after a set's size and is no property of the set: from 1.1.6 it lists how many
+# elements the set holds (`size 1024	# count 3`). Read as another size, it would have every apply
+# delete the table and start its counts again
+NFT_COUNT='([[:space:]]+# count [0-9]+)?'
+ntp_load() {
+	local ntp_have
+	ntp_have=$(nft -t list set inet tvgw_ntp ntp4 2>/dev/null || true)
+	if [ -n "$ntp_have" ] && ! { grep -Eq '^[[:space:]]*type ipv4_addr$' <<<"$ntp_have" &&
+		grep -Eq "^[[:space:]]*size $NTP_SIZE$NFT_COUNT\$" <<<"$ntp_have" &&
+		grep -Eq "^[[:space:]]*timeout $NTP_TIMEOUT\$" <<<"$ntp_have" &&
+		grep -Eq '^[[:space:]]*flags (dynamic,timeout|timeout,dynamic)$' <<<"$ntp_have"; }; then
+		quiet_queue # (inplace) its chain's hook goes with it
+		nft delete table inet tvgw_ntp 2>/dev/null || true
+		echo "tvgw: inet tvgw_ntp held a set of other properties; it is made again, and its counts start at zero" >&2
+	fi
+	nft -f - <<EOF || echo "tvgw: NTP count table not loaded" >&2
+add table inet tvgw_ntp
+add set inet tvgw_ntp ntp4 { type ipv4_addr; flags dynamic, timeout; timeout $NTP_TIMEOUT; size $NTP_SIZE; }
+add chain inet tvgw_ntp forward { type filter hook forward priority filter + 20; policy accept; }
+flush chain inet tvgw_ntp forward
+add rule inet tvgw_ntp forward iifname "$TV_IF" ip saddr $TV_NET udp dport 123 counter update @ntp4 { ip daddr counter } comment "NTP from the TV, by server"
+EOF
+}
+held_table100() { # last-good's table 100, with its default route moved to the router WAN_GW_MODE=auto reads
+	# from the uplink's own route now, where last-good was kept with auto on the same uplink: the router
+	# moving is the network's doing, not the change held back. restore_state then writes the default route
+	# only where it differs from that, once, and never puts the old router back over the new one
+	local was
+	was=$(cat "$LAST_GOOD/settings.applied" 2>/dev/null || true)
+	if grep -qxF "UPLINK=direct" <<<"$was" && grep -qxF "WAN_GW_MODE=auto" <<<"$was" &&
+		grep -qxF "WAN_IF=$WAN_IF" <<<"$was" && [ "${WAN_GW_FROM:-}" = route ] && [ -n "${WAN_GW_USED:-}" ]; then
+		sed -E "s|^default via [^ ]+ dev $WAN_IF( .*)?$|default via $WAN_GW_USED dev $WAN_IF|" "$LAST_GOOD/table100"
+	else
+		cat "$LAST_GOOD/table100"
+	fi
+}
+held_restore() { # last-good again, for a held apply or one that found an apply that did not finish: the
+	# in-path queue quieted first (the restore deletes tables, which drops what waits in it), table 100 as
+	# held_table100 says, and the NTP count's table, which the restore leaves alone, loaded as an apply does
+	# ---- (inpath) begin: (revert) the filler's queue, quieted before the restore deletes a table ----
+	inpath_drain || true
+	# ---- (inpath) end ----
+	held_table100 >"$LAST_GOOD/table100.now" 2>/dev/null || return 1
+	restore_state "$LAST_GOOD" "$LAST_GOOD/table100.now" || return 1
+	ntp_load
+}
+if [ -n "$GONE" ]; then # an earlier apply that did not finish, found above: what its timer would have done
+	rm -f "$LAST_GOOD/armed"
+	if [ "$a_mode" != revert ] || [ "$APPLY_CONFIRM" != revert ] || [ "$REVERT_SUPPORTED" != yes ]; then
+		echo "tvgw: confirm: an earlier apply did not finish ($GONE); APPLY_CONFIRM=report: nothing was changed (revert would have put last-good back)" >&2
+		confirm_note "${a_mode:-report}" timer_would_restore "$GONE"
+	elif held_restore; then
+		hold interrupted "$GONE" "$LAST_GOOD/attempt" || true
+		RESTORED=yes
+		echo "tvgw: confirm: an earlier apply did not finish ($GONE); last-good was put back" >&2
+		confirm_note revert timer_restored "$GONE"
+	else
+		echo "tvgw: confirm: an earlier apply did not finish ($GONE), and last-good could not be put back" >&2
+		confirm_note revert restore_failed "$GONE"
+	fi
+fi
+HOLD=no h_at="" h_kind="" h_stage="" h_fp=""
+if [ "$CHECK_ONLY" = no ] && [ -s "$HELD" ]; then
+	read -r h_at h_kind h_stage h_fp _ 2>/dev/null <"$HELD" || true
+	p_at="" p_verdict=""
+	read -r p_at p_verdict _ 2>/dev/null </run/tvgw/probe.last || true
+	if [ "$APPLY_CONFIRM" != revert ] || [ "$REVERT_SUPPORTED" != yes ]; then
+		echo "tvgw: hold: undoing is off now (APPLY_CONFIRM=$APPLY_CONFIRM, REVERT_SUPPORTED=$REVERT_SUPPORTED): the settings held back are applied" >&2
+		rm -f "$HELD"
+	elif [ "$h_fp" != "$FINGERPRINT" ]; then
+		echo "tvgw: hold: the settings, a list or this script changed since an apply was held back: they are applied" >&2
+		rm -f "$HELD"
+	elif [ "$RETRY" = yes ]; then
+		echo "tvgw: hold: --retry: the settings held back are applied once more" >&2
+		rm -f "$HELD"
+	elif [ "$h_kind" = interrupted ] && [ "$p_verdict" = pass ] && [[ $p_at =~ ^[0-9]+$ && $h_at =~ ^[0-9]+$ ]] &&
+		((p_at > h_at)) && confirm_whole; then
+		echo "tvgw: hold: the test has passed since an apply that did not finish was put back: it is tried again, confirmed" >&2
+		rm -f "$HELD"
+	else
+		HOLD=yes
+	fi
+fi
+if [ "$HOLD" = yes ]; then
+	if [ "$RESTORED" = yes ] || held_restore; then
+		if [ "$h_kind" = reverted ]; then
+			echo "tvgw: held: these settings were undone (the test failed at $h_stage after them); the gateway keeps the rules from before. Change them, or run sudo tvgw-apply --retry"
+		else
+			echo "tvgw: held: an apply of these settings did not finish ($h_stage); the gateway keeps the rules from before, and tries them again once its test passes"
+		fi
+		confirm_note revert held "$h_stage"
+		end 0
+	fi
+	echo "tvgw: hold: last-good could not be put back; the hold is dropped and these settings are applied" >&2
+	rm -f "$HELD"
+fi
+# ---- (revert) end ----
+# ---- (probe) begin: APPLY_CONFIRM, the verdict before ----
+if [ "$CHECK_ONLY" = no ] && [ "$APPLY_CONFIRM" != off ]; then
+	if [ "$PROBE" != on ]; then
+		echo "tvgw: confirm: APPLY_CONFIRM=$APPLY_CONFIRM needs TV_PROBE=on; this apply is not confirmed" >&2
+	elif [ ! -x "$TVGW" ]; then
+		echo "tvgw: confirm: $TVGW is not there; this apply is not confirmed" >&2
+	elif ! confirm_whole; then
+		echo "tvgw: confirm: no probe passed in the last 15 minutes, or the TV's route is not whole: this apply starts at once and is not confirmed" >&2
+	elif install -d -m 755 /run/tvgw && CONFIRM_DIR=$(mktemp -d /run/tvgw/confirm.XXXXXX); then
+		CONFIRM=$APPLY_CONFIRM
+		if [ "$CONFIRM" = revert ] && [ "$REVERT_SUPPORTED" != yes ]; then
+			echo "tvgw: confirm: APPLY_CONFIRM=revert is not supported on a live gateway yet (REVERT_SUPPORTED=no; design decision 65 says what should come first); this apply is confirmed as with report, and nothing will be undone" >&2
+			CONFIRM=report
+		fi
+		# (fail closed) on_exit, the script's one EXIT trap, leaves $CONFIRM_DIR/abort when this apply ends
+		echo "$$" >"$CONFIRM_DIR/pid" || true # the probe stops waiting when this script is gone
+		(
+			exec 9>&- </dev/null >/dev/null 2>&1
+			exec timeout -k 5 200 "$TVGW" probe --across "$CONFIRM_DIR"
+		) &
+		CONFIRM_PID=$!
+		if confirm_wait "$CONFIRM_DIR/pre" 80; then
+			read -r CONFIRM_PRE _ <"$CONFIRM_DIR/pre" || true
+		else # eight seconds are all an apply waits before it changes anything
+			kill "$CONFIRM_PID" 2>/dev/null || true
+		fi
+		: "${CONFIRM_PRE:=unknown}"
+		if [ "$CONFIRM_PRE" = pass ]; then
+			# (revert) kept on the disk, root's alone, each file synced before the rename and the rename
+			# after: a power cut leaves the old last-good or the new one, and one without `complete` is
+			# none. Beside it, what this apply is made of and what it changes (`attempt`), for the hold
+			rm -rf "$LAST_GOOD.new"
+			if mkdir -m 700 "$LAST_GOOD.new" && save_state "$LAST_GOOD.new" \
+				/proc/sys/net/netfilter/nf_conntrack_acct /proc/sys/net/netfilter/nf_conntrack_timestamp \
+				/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_established /proc/sys/net/netfilter/nf_conntrack_events \
+				"/proc/sys/net/ipv6/conf/$TV_IF/disable_ipv6" "/proc/sys/net/ipv4/conf/$TV_IF/rp_filter" \
+				/proc/sys/net/ipv4/ip_forward "/proc/sys/net/ipv4/conf/$TV_IF/forwarding" \
+				"/proc/sys/net/ipv4/conf/$OUT_IF/forwarding" \
+				${applied_tv_if:+"/proc/sys/net/ipv4/conf/$applied_tv_if/forwarding"} &&
+				printf '%s\n%s\n' "$FINGERPRINT" "$(changed_inputs "$LAST_GOOD.new/inputs.applied")" >"$LAST_GOOD.new/attempt" &&
+				durable "$LAST_GOOD.new"/* && rm -rf "$LAST_GOOD" && mv "$LAST_GOOD.new" "$LAST_GOOD"; then
+				durable "${LAST_GOOD%/*}"
+				confirm_arm || echo "tvgw: confirm: the restore timer could not be armed" >&2
+			else
+				echo "tvgw: confirm: the live state could not be kept as last-good; nothing can be undone" >&2
+			fi
+		fi
+	fi
+fi
+# ---- (probe) end ----
+modprobe nf_conntrack
+sysctl -q -w net.netfilter.nf_conntrack_acct=1 net.netfilter.nf_conntrack_timestamp=1
+# idle TCP flows are reported after 2h04m (RFC 5382) rather than five days, so dead connections
+# stop appearing in the flow log days late
+sysctl -q -w net.netfilter.nf_conntrack_tcp_timeout_established=7440
+# (tv port) The TV's port may not be there: its cable unplugged at boot, a USB adapter absent. Writing
+# its switches stopped this script before any table was loaded, and tvgw.service failed until the port
+# came back: the Pi's own walls, which are in those tables (the input chain's drop of the VPN side, the
+# count of its lookups that leave by the uplink), stood nowhere meanwhile. Now the tables load, and
+# nothing is switched on for a port that is not there: not its own switches, and not forwarding, which a
+# port that appears later would take up (an interface takes the global value when it is made) before
+# its own apply ran. The dispatcher applies again when the port comes up, and sets them then.
+TV_PORT=yes
+if [ "$CHECK_ONLY" = no ] && [ ! -e "/proc/sys/net/ipv4/conf/$TV_IF" ]; then
+	TV_PORT=no
+	echo "tvgw: the TV's port $TV_IF is not there: the firewall is loaded, and forwarding and the port's own switches wait until it comes up (the dispatcher applies again then)" >&2
+fi
+# a kernel started with ipv6.disable=1 has no /proc/sys/net/ipv6: nothing to switch off, and procps'
+# sysctl fails on a key it cannot stat, which stopped every apply there before the filter was loaded
+[ "$TV_PORT" = no ] || [ ! -e "/proc/sys/net/ipv6/conf/$TV_IF/disable_ipv6" ] ||
+	sysctl -q -w "net.ipv6.conf.$TV_IF.disable_ipv6=1"
+# (guard) strict reverse-path filtering on the TV port: a source the TV could only have forged (a home
+# LAN host's address, routable by WAN_IF) is dropped by the kernel. systemd ships 2 (loose) for every
+# interface, and the kernel uses the larger of this and conf.all, so with all=2 this changes nothing
+# and the input chain's source rule below is the layer that holds (docs/design-decisions.md, 42)
+[ ! -e "/proc/sys/net/ipv4/conf/$TV_IF/rp_filter" ] || sysctl -q -w "net.ipv4.conf.$TV_IF.rp_filter=1"
+# (events) the flow log's events come from the ruleset, not from every connection on the box (design
+# decision 43): ct_events below marks each new TV connection, and nf_conntrack_events=0, set
+# once the table holding that rule is in, gives no other connection an event. A kernel built without
+# conntrack events has neither the sysctl nor the statement, and nft would refuse the whole table for
+# it: the TV would stay dark for a flow log that cannot work there anyway, so the rule is left out and
+# the apply says so. --check always renders it (nft -c is the judge there; the key may not exist yet
+# on a machine that never loaded conntrack).
+EVENTS_KEY=/proc/sys/net/netfilter/nf_conntrack_events
+if [ "$CHECK_ONLY" = yes ] || [ -e "$EVENTS_KEY" ]; then
+	CT_EVENTS="iifname \"$TV_IF\" ip saddr $TV_NET ct state new ct event set destroy comment \"flow log: TV connections only\""
+else
+	CT_EVENTS=""
+	echo "tvgw: this kernel has no conntrack events ($EVENTS_KEY missing); tvgw-flowlog records nothing" >&2
+fi
+# (events) the Pi's own lookups that leave by the uplink instead of the tunnel, counted and never
+# dropped (design decision 44); a gateway with no VPN client (VPN_IF=none) has nothing to leak
+if [ "$VPN_IF" != none ]; then
+	LEAK_DOH="oifname \"$WAN_IF\" ip saddr != $TV_NET ct state new tcp dport 443 ip daddr @doh4 counter comment \"pi leak: DoH left by the uplink\""
+	LEAK_DNS="oifname \"$WAN_IF\" ip saddr != $TV_NET ct state new meta l4proto { tcp, udp } th dport 53 counter comment \"pi leak: DNS left by the uplink\""
+else
+	LEAK_DOH="" LEAK_DNS=""
+fi
+
+ELEMENTS=""
+[ -z "$DOH4" ] || ELEMENTS+="add element inet tvgw doh4 { $DOH4 }"$'\n'
+[ -z "$BLOCK4" ] || ELEMENTS+="add element inet tvgw block4 { $BLOCK4 }"$'\n'
+
+if [ "$UPLINK" = direct ]; then
+	# PIA (routedPacketsOnVPN) tags every forwarded packet to send it into the VPN
+	ZERO_MARK="iifname \"$TV_IF\" meta mark set 0 counter comment \"undo PIA routed-packet tag\""
+	MSS_CLAMP=""
+else
+	ZERO_MARK=""
+	MSS_CLAMP="oifname \"$OUT_IF\" tcp flags syn tcp option maxseg size set rt mtu comment \"tunnel MTU\""
+fi
+# (guard) a second address in the TV subnet (a rooted TV's alias) escapes the flow log and the HTTPS
+# strip, which key on TV_IP: once the TV is pinned only its own address forwards
+PIN_RULE=""
+[ -z "$TV_PIN" ] || PIN_RULE="iifname \"$TV_IF\" ip saddr != { $TV_PIN } counter drop comment \"TV source is not the TV\""
+if [ "$BLOCK_QUIC" = yes ]; then
+	QUIC="udp dport 443 counter reject comment \"QUIC: force TCP+TLS so SNI is visible\""
+else
+	QUIC=""
+fi
+# (acr) LG's ad-tech ports: ACR fingerprints (4431, 4445, 4447), Alphonso provisioning (4001), LG ads
+# (8180) and a QuickSet/Nevo MQTT hub (8883), every non-web port a newer LG used in a published 16-day
+# lab trace (docs/research/deep-dive-2026-11/13, section 1.6). The CX has never used one. DNS already
+# blocks the hosts behind them, so the wall's value is the evidence: a SYN that DNS missed (a hardcoded
+# address, a new host on an old port) is reset, counted under its own comment and sampled to the log
+# (journalctl -k -g tvgw-adport), before the odd-port rules, so "Unexpected ports" counts only unknown
+# ports. A reset, not a drop: the client fails at once instead of retrying into a timeout. The log is a
+# rule of its own, as for tvgw-proto: a limit on the reject would let the packets over the rate through.
+# (profile) The wall is LG's alone: for any other profile ADTECH_PORT_WALL was set to no above (design
+# decision 62), before the apply's inputs were taken.
+if [ "$ADTECH_PORT_WALL" = yes ]; then
+	ADTECH_PORTS="tcp dport { 4001, 4431, 4445, 4447, 8180, 8883 }"
+	ADTECH_LOG="$ADTECH_PORTS limit rate 6/minute log prefix \"tvgw-adport: \""
+	ADTECH_REJECT="$ADTECH_PORTS counter reject with tcp reset comment \"LG adtech port\""
+else
+	ADTECH_LOG="" ADTECH_REJECT=""
+fi
+# ---- (ports) begin: the clock port's rules, as decided before the confirmation (design decision 71) ----
+# none: in tv_out, ahead of the odd-port rules, so the probe's twin carries it; a sample in the log (prefix
+# tvgw-ntp, `tvgw refused` reads it), every packet in the counter. Rendered on the line of the odd-port log
+# rule, so that a ruleset without it is byte for byte what it was before the key existed. resolved: in the
+# gate's table, beside the sets it reads (the in-path block below)
+CLOCK_RULES=""
+if [ "$CLOCK_USED" = none ]; then
+	CLOCK_RULES="udp dport 123 limit rate 6/minute log prefix \"tvgw-ntp: \""$'\n\t\t'
+	CLOCK_RULES+="udp dport 123 counter reject comment \"clock port: closed, NTP to no server\""$'\n\t\t'
+fi
+# ---- (ports) end ----
+# Observed TV traffic is only tcp/80, tcp/443 and DNS. webOS takes its clock from LG's SDP reply
+# (X-Server-Time over 443), not NTP, but NTP stays open in case a firmware ever uses it.
+# Anything else is logged (journalctl -k -g tvgw-oddport); STRICT_PORTS=yes also rejects it.
+# What is expected is per protocol: the web is TCP 80 and 443, and UDP has NTP (123) and QUIC (443), so
+# TCP 123 and UDP 80 are as odd as any other port. As one rule over both protocols they passed with no
+# log and no count, under STRICT_PORTS=yes too. The two rules of a pair carry one comment: verify sums
+# the rules that share one, so each counter stays one series in the store.
+odd_ports() { # $1: what an odd port meets, statements and comment; one rule for each protocol
+	printf '%s %s\n\t\t%s %s' 'tcp dport != { 80, 443 }' "$1" 'udp dport != { 123, 443 }' "$1"
+}
+ODDPORT_LOG=$CLOCK_RULES$(odd_ports 'limit rate 6/minute log prefix "tvgw-oddport: " comment "unexpected port"')
+if [ "$STRICT_PORTS" = yes ]; then
+	# reject, not drop: apps fail fast and fall back instead of hanging until a timeout
+	ODDPORT_DROP=$(odd_ports 'counter reject with icmpx admin-prohibited comment "STRICT_PORTS: only web, NTP and DNS"')
+else
+	ODDPORT_DROP=$(odd_ports 'counter accept comment "STRICT_PORTS=no: count only"')
+fi
+
+# Every reload below zeroes every counter. The listings either side of it go to /run/tvgw, published
+# only once the inet table has loaded, and the next `tvgw verify --record` stores both as snapshots,
+# so the brief sees the reset itself instead of losing what the counters gained since the last one.
+counters() {
+	local t
+	for t in "inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_ntp" "inet tvgw_attn" "inet tvgw_capture" "inet tvgw_guard"; do # (capture), (guard), (ntp), (attention)
+		nft -j -t list table "${t% *}" "${t#* }" 2>/dev/null || true # -t: rules and counters, no set elements
+	done
+}
+install -d -m 755 /run/tvgw
+[ "$CHECK_ONLY" = yes ] || counters >/run/tvgw/counters.before-apply.tmp # (virtual) --check writes nothing
+
+# ---- (inpath) begin: what of the in-path filler's half a setting took away (design decisions 64 and 110) ----
+# The kernel drops every packet waiting in any netfilter queue the moment any hook is removed
+# (nf_queue_nf_hook_drop). (inplace) The loads below remove none where they load in place, so the
+# filler's queue rules stay live through an apply. What a setting took away goes here, before them, each
+# hook only after quiet_queue has quieted the queue: with DNSGATE_FILL=passive, or the gate off, the
+# second count's sets and chain, the chain last, since it is what the next apply looks for; with the
+# clock port no longer narrowed, its chain and the set of the servers it admitted. Plain commands, never
+# a load, and none of it under --check: a passive conf renders what it always rendered, and a gateway
+# that never had the in-path half pays one listing.
+inpath_quiet() {
+	[ "$CHECK_ONLY" = no ] && nft list chain inet tvgw_gate forward_inpath >/dev/null 2>&1 || return 0
+	if [ "$CLOCK_USED" != resolved ]; then
+		# (ports) the clock port's resolved chain and its set live beside the in-path sets; with CLOCK_USED=resolved
+		# the clock load replaces its rules in place. Each goes where it stands: a refused delete holds the lock
+		if nft list chain inet tvgw_gate clock >/dev/null 2>&1; then
+			quiet_queue
+			nft 'flush chain inet tvgw_gate clock; delete chain inet tvgw_gate clock' 2>/dev/null || true
+		fi
+		! nft -t list set inet tvgw_gate ntp_ok4 >/dev/null 2>&1 || nft delete set inet tvgw_gate ntp_ok4 2>/dev/null || true # its addresses go with it
+	fi
+	if [ "$DNSGATE" != count ] || [ "$DNSGATE_FILL" != inpath ]; then
+		quiet_queue # the queue rules' chain and inpath_live go first
+		nft delete set inet tvgw_gate inpath_live 2>/dev/null || true # where the drain found no chain
+		nft flush chain inet tvgw_gate forward_inpath 2>/dev/null || true
+		nft delete set inet tvgw_gate resolved4_inpath 2>/dev/null || true
+		nft delete set inet tvgw_gate seen4_inpath 2>/dev/null || true
+		nft delete chain inet tvgw_gate forward_inpath 2>/dev/null || true
+	fi
+}
+inpath_quiet
+# ---- (inpath) end ----
+# ---- (inplace) begin: a table that stands is changed in place, and no hook goes (design decision 110) ----
+# Four tables are each loaded by one text that begins `table T` and `delete table T`: the filter, its IPv6
+# drop at the wire, and, where their settings ask for them, the tables of the headers capture and the
+# name count. Deleting a table removes every hook it holds, and the kernel then drops
+# what waits in every netfilter queue. So load_table changes a table that stands in place wherever that
+# ends where a fresh load ends, object for object: one transaction empties each of its chains and
+# declares them again with their rules, and no hook goes. That holds only when the table holds exactly
+# what the load defines: the same chains, with their hooks, priorities and policies, and the same sets,
+# with their properties and the addresses the apply puts in them. So each load leaves a record,
+# LOADED.<family>-<table>: a hash of what the load defined (its text without its rules) and a hash of nft's listing of
+# the table right after it, counters left out. A table is changed in place only when its record holds
+# what this load defines and nft lists it as it listed it then: nothing was added to it, taken from it or
+# changed in it since. Its sets then hold what the load would put in them, and the change in place does
+# not touch them: it rests neither on how nft merges the intervals it adds with those it has read nor on
+# how the kernel compares a set declared again. Otherwise the table is remade as before, the queue
+# quieted first, and the apply says why. A table that is not there is made as rendered, which removes
+# nothing. These four tables hold no set a daemon fills, only sets the apply fills: an address list that
+# changed (the daily DoH list) changes what the load defines, and that apply remakes the table. The sets
+# the daemons fill live in the gate's, the attention's and the NTP count's tables, which load with `add`
+# statements and keep them, as before.
+LOADED=/run/tvgw/loaded # files beside the apply's other records, root's alone
+REMADE="" # (ledger) "; <table> (<why>)" for each table this apply remade
+load_text() { # $1: shape, body or flushes; $2 $3: the table; stdin: its load as rendered. Read by nesting:
+	# the table's block holds chains and sets, a chain its `type` line and its rules, a set its properties
+	# and its elements. shape: all but the rules, which is what the load defines; body: all but the sets
+	# and the first two lines, which is the change in place; flushes: a flush of each chain
+	awk -v want="$1" -v table="$2 $3" '
+		{ line = $0; opens = gsub(/\{/, "{", line); closes = gsub(/\}/, "}", line); at = depth; depth += opens - closes }
+		at == 1 && opens > closes { kind = $1 }
+		{ command = $1 " " $2 }
+		at == 0 { rule = ($1 == "insert" || command == "add rule"); ofset = (command == "add element" || command == "add set") }
+		at == 1 { rule = 0; ofset = ($1 == "set") }
+		at > 1 { rule = (kind == "chain" && $1 != "type"); ofset = (kind == "set") }
+		want == "shape" && !rule && $0 !~ /^[ \t]*(#|$)/ { print }
+		want == "body" && NR > 2 && !ofset { print }
+		want == "flushes" && at == 1 && $1 == "chain" { print "flush chain " table " " $2 }
+		want == "flushes" && at == 0 && command == "add chain" { print "flush chain " table " " $5 }'
+}
+loaded() { # $1 $2: the table just loaded; $3: the hash of what its load defined. The record the next load
+	# reads. A load nft refused changed nothing, so the record before it still says what the table holds
+	local listed
+	listed=$(nft -s list table "$1" "$2" 2>/dev/null | digest) || return 0
+	{ (umask 077; printf '%s\n%s\n' "$3" "$listed" >"$LOADED.$1-$2.tmp" && mv -f "$LOADED.$1-$2.tmp" "$LOADED.$1-$2"); } \
+		2>/dev/null || true
+}
+load_table() { # $1 $2: the table; stdin: its load as rendered, `table T` and `delete table T` first. Status
+	# 1 when nft refused it. Under --check the load as rendered is what nft -c judges, whatever stands
+	local family=$1 table=$2 text shape tables listed was_shape="" was_listed="" why=""
+	text=$(cat && echo .)
+	text=${text%.}
+	if [ "$CHECK_ONLY" = yes ]; then
+		nft -f - < <(printf '%s' "$text")
+		return
+	fi
+	shape=$(load_text shape "$family" "$table" <<<"$text" | digest)
+	{ read -r was_shape && read -r was_listed; } 2>/dev/null <"$LOADED.$family-$table" || true
+	if ! tables=$(nft list tables 2>/dev/null); then
+		why="the tables could not be listed"
+	elif ! grep -qxF "table $family $table" <<<"$tables"; then
+		: # not there: made as rendered, which removes nothing
+	elif [ -z "$was_shape" ]; then
+		why="no record of its last load"
+	elif [ "$was_shape" != "$shape" ]; then
+		why="this load defines other chains, sets or addresses"
+	elif ! listed=$(nft -s list table "$family" "$table" 2>/dev/null | digest); then
+		why="it could not be listed"
+	elif [ "$listed" != "$was_listed" ]; then
+		why="it was changed after its last load"
+	elif nft -f - < <(load_text flushes "$family" "$table" <<<"$text"; load_text body "$family" "$table" <<<"$text"); then
+		loaded "$family" "$table" "$shape"
+		return 0
+	else
+		why="nft refused the change in place"
+	fi
+	if [ -n "$why" ]; then
+		REMADE+="; $family $table ($why)"
+		quiet_queue # the remake deletes the table, and every hook in it
+	fi
+	nft -f - < <(printf '%s' "$text") || return 1
+	loaded "$family" "$table" "$shape"
+}
+# ---- (inplace) end ----
+
+# (probe) the table's text, rendered before it is loaded, so that the probe's rules can be made from it.
+# What it prints is byte for byte what the here-document handed nft before the probe existed
+inet_ruleset() {
+cat <<EOF
+table inet tvgw
+delete table inet tvgw
+table inet tvgw {
+	set lan4 {
+		type ipv4_addr; flags interval
+		elements = { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 }
+	}
+	set doh4 { type ipv4_addr; flags interval; auto-merge; }
+	set block4 { type ipv4_addr; flags interval; auto-merge; }
+
+	chain pre_mangle {
+		type filter hook prerouting priority mangle + 10; policy accept;
+		$ZERO_MARK
+	}
+
+	# (events) after conntrack (-200) and before the connection is confirmed, which is when the kernel
+	# takes the event mask. Prerouting holds both of the TV's paths: the connections it forwards and
+	# the ones it opens to the Pi (DNS, nginx), which the flow log has always kept.
+	chain ct_events {
+		type filter hook prerouting priority -150; policy accept;
+		$CT_EVENTS
+	}
+
+	# Runs before PIA's nat chain, which would otherwise DNAT TV DNS to PIA's resolver. A nat chain
+	# sees only the first packet of each connection, so these counters count redirected flows, not
+	# packets; the TV's own DNS to the gateway is counted per packet in the input chain below.
+	chain pre_nat {
+		type nat hook prerouting priority dstnat - 10; policy accept;
+		iifname "$TV_IF" ip daddr != $TV_ADDR udp dport 53 counter dnat ip to $TV_ADDR:53 comment "TV DNS aimed elsewhere -> AdGuard"
+		iifname "$TV_IF" ip daddr != $TV_ADDR tcp dport 53 counter dnat ip to $TV_ADDR:53 comment "TV DNS aimed elsewhere -> AdGuard"
+	}
+
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+		iifname { $VPN_DROP } ct state new counter drop comment "nothing unsolicited from the VPN side"
+		iifname != "$TV_IF" accept
+		# (guard) before anything answers: a source outside the TV subnet can only be forged (a home-LAN
+		# host's address, to make the resolver answer that host); 0.0.0.0 is a DHCPDISCOVER
+		ip saddr != { 0.0.0.0, $TV_NET } counter drop comment "TV source outside its subnet (input)"
+		# counted before the established shortcut: webOS keeps one UDP source port for its resolver
+		# all day, so every query after the first belongs to an established flow
+		meta l4proto { tcp, udp } th dport 53 counter comment "TV DNS to the gateway"
+		ct state established,related accept
+		udp sport 68 udp dport 67 accept comment "DHCP"
+		ip daddr != $TV_ADDR counter drop comment "TV talks to the gateway address only"
+		meta l4proto { tcp, udp } th dport 53 accept comment "DNS -> AdGuard"
+		tcp dport { 80, 443 } accept comment "GFTS URL filter / TLS passthrough (nginx)"
+		icmp type echo-request limit rate 5/second accept
+		counter drop comment "TV may not reach other Pi services"
+	}
+
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		# (packaging) before the accept of everything not on the TV port: the TV's subnet arriving on
+		# another port (TV_IF changed, tv-lan not moved yet) is the TV unfiltered
+		ip saddr $TV_NET iifname != "$TV_IF" counter drop comment "TV subnet off the TV port"
+		iifname != "$TV_IF" oifname != "$TV_IF" accept
+		ct state invalid counter drop comment "invalid: would leave un-NATed"
+		# masquerade covers only the TV subnet, and the capture, the flow log and the gate all key on
+		# its addresses: any other source would leave un-NATed and unrecorded
+		iifname "$TV_IF" ip saddr != $TV_NET counter drop comment "TV source outside its subnet"
+		$PIN_RULE
+		$MSS_CLAMP
+		ct state established,related accept
+		iifname "$TV_IF" meta nfproto ipv4 jump tv_out
+		counter drop comment "nothing else into or out of the TV subnet"
+	}
+
+	chain tv_out {
+		oifname != "$OUT_IF" counter drop comment "only via the chosen uplink"
+		ip daddr @lan4 counter drop comment "TV may not reach the home LAN"
+		# (fwcheck) before every accept below, the small ping's too: an address in block4.txt is refused
+		# whatever is sent to it (design decision 87)
+		ip daddr @block4 counter reject comment "manual IP blocks"
+		# a sample in the log, every packet in the counter: a dropped packet never confirms its conntrack
+		# entry, so each one gets here, and the kernel log is the journal ingest reads its samples from.
+		# The limit is a rule of its own: on the drop it would let the packets over the rate through
+		meta l4proto != { tcp, udp, icmp } limit rate 6/minute log prefix "tvgw-proto: "
+		meta l4proto != { tcp, udp, icmp } counter drop comment "no GRE/ESP/6in4 tunnels"
+		icmp type echo-request ip length <= 128 limit rate 2/second counter accept comment "small pings only"
+		meta l4proto icmp counter drop comment "no ICMP tunnels"
+		meta l4proto { tcp, udp } th dport { 784, 853, 8853 } counter reject comment "DoT/DoQ"
+		$QUIC
+		tcp dport 443 ip daddr @doh4 counter reject with tcp reset comment "DoH resolvers"
+		$ADTECH_LOG
+		$ADTECH_REJECT
+		$LG_FALLBACK
+		$ODDPORT_LOG
+		$ODDPORT_DROP
+		accept
+	}
+
+	chain output {
+		type filter hook output priority filter - 10; policy accept;
+		oifname "$TV_IF" ip daddr { $TV_BCAST, 255.255.255.255, 224.0.0.0/4 } udp dport != { 67, 68 } counter drop comment "no NetBIOS/SSDP chatter from the Pi into the TV subnet"
+	}
+
+	chain post_nat {
+		type nat hook postrouting priority srcnat - 10; policy accept;
+		iifname "$TV_IF" oifname "$OUT_IF" ip saddr $TV_NET masquerade
+	}
+
+	# (events) postrouting sees a packet after every output-hook verdict, the VPN client's kill switch
+	# included, so these count what really left; before the masquerade, so the TV's packets still carry
+	# its subnet and are not counted. A connection counts once, at its first packet.
+	chain post_leaks {
+		type filter hook postrouting priority srcnat - 20; policy accept;
+		$LEAK_DOH
+		$LEAK_DNS
+	}
+}
+$ELEMENTS
+EOF
+}
+# Rendered first and loaded second: an error while the text is made (an unset variable in it) must stop
+# the apply, as it did when the text was a here-document of the load itself. Fed through a process
+# substitution, such an error would hand nft an empty input, which loads, and the script would go on
+# to switch forwarding on with no filter.
+INET_RULES=$(inet_ruleset && echo .) || {
+	echo "tvgw: the ruleset could not be rendered; nothing was loaded" >&2
+	exit 1
+}
+INET_RULES=${INET_RULES%.}
+case $INET_RULES in
+"table inet tvgw"*"chain tv_out {"*"chain post_leaks {"*) ;;
+*)
+	echo "tvgw: the rendered ruleset is not whole; nothing was loaded" >&2
+	exit 1
+	;;
+esac
+# ---- (probe) begin: the probe's port gets a twin of the TV's rules (design decision 65) ----
+# The twin is made from the text of the TV's own chains as this apply renders them, so it cannot drift
+# from them: the rules after the "not the TV's port" accept of input and forward, all of tv_out, and the
+# TV-port rules of the mark, redirect and masquerade chains, each with the probe's interface in place of
+# TV_IF and without its counter, its log and its comment. So the probe moves no counter the brief reads,
+# writes no sample the ingest reads, and (no twin of ct_events, of the gate or of the capture) is in no
+# record. Its own pin stands where the TV's does: only TV_PROBE_IP is taken from that port. Nothing else
+# on that port gains anything: every chain ends in the drop the TV's ends in.
+# A copy is made only of what can be copied faithfully. A rule this cannot derive (one that names the
+# TV's port as the way out, one with a verdict it does not know, a jump to a chain that has no twin, a
+# rule of the TV's standing before "not the TV's port") stops the derivation with a line naming it: no
+# probe rules are loaded for this apply, and the probe says it has none. Never a twin that differs.
+# The twin is made from `inet tvgw` alone: the in-path filler's queue rules (design decision 64) live in
+# `inet tvgw_gate` and match the TV's port by name, so the probe's answers are never offered to the
+# filler's queue and its connections never enter the second count; a `queue` verdict inside `inet tvgw`
+# itself is one this derivation does not know, and would stop it.
+probe_chain() { # $1: the rendered table, $2: a chain's name; prints the chain's lines
+	awk -v c="$2" '$1 == "chain" && $2 == c && $3 == "{" { on = 1; next } on && $1 == "}" { exit } on' <<<"$1"
+}
+probe_cannot() { # $1: why, $2: the rule
+	echo "tvgw: the probe's rules: $1: $2" >&2
+	return 1
+}
+probe_twin() { # stdin: rule lines of a chain of the TV's; stdout: the same rules for the probe's port
+	local line rule
+	while IFS= read -r line; do
+		line="${line#"${line%%[![:space:]]*}"}"
+		line="${line%"${line##*[![:space:]]}"}"
+		case $line in
+		"" | "#"* | "type "*) continue ;;
+		esac
+		[ -z "$PIN_RULE" ] || [ "$line" != "$PIN_RULE" ] || continue # the TV's own pin; the probe has its own
+		case $line in
+		*"oifname \"$TV_IF\""* | *"oifname != \"$TV_IF\""* | *"oifname { "*"\"$TV_IF\""*)
+			probe_cannot "a rule that names the TV's port as the way out has no copy" "$line" || return 1
+			;;
+		esac
+		rule=${line//iifname \"$TV_IF\"/iifname \"$PROBE_IF\"}
+		if [[ $rule == *"\"$TV_IF\""* ]]; then
+			probe_cannot "a rule that names the TV's port in a way this cannot rename" "$line" || return 1
+		fi
+		[[ $rule =~ ^(.*)\ comment\ \"[^\"]*\"(.*)$ ]] && rule=${BASH_REMATCH[1]}${BASH_REMATCH[2]}
+		[[ $rule =~ ^(.*)\ log\ prefix\ \"[^\"]*\"(.*)$ ]] && rule=${BASH_REMATCH[1]}${BASH_REMATCH[2]}
+		rule=" $rule "
+		rule=${rule// counter / }
+		rule="${rule#"${rule%%[![:space:]]*}"}"
+		rule="${rule%"${rule##*[![:space:]]}"}"
+		if [[ " $rule " =~ \ (jump|goto)\ ([a-z_0-9]+)\  ]] && [ "${BASH_REMATCH[2]}" != tv_out ]; then
+			probe_cannot "a jump to a chain that has no twin" "$line" || return 1
+		elif [[ " $rule " =~ \ (return|queue|redirect|continue|snat|tproxy|notrack|dup|fwd|synproxy|add|update|delete|flow|meter|quota)\  ]]; then
+			probe_cannot "a rule with a statement this does not copy (${BASH_REMATCH[1]})" "$line" || return 1
+		elif [[ " $rule " =~ \ (accept|drop|reject|jump|dnat|masquerade|set)\  ]]; then
+			printf '%s\n' "$rule"
+		elif [[ $line != *" counter"* && $line != *" log "* ]]; then
+			probe_cannot "a rule that neither decides, counts nor logs" "$line" || return 1
+		fi # else: it only counted or logged, which the probe's port must not do
+	done
+}
+probe_after() { # stdin: a chain's lines; $1: the "not the TV's port" accept; $2: the one rule that may stand before it
+	local line seen=no
+	while IFS= read -r line; do
+		line="${line#"${line%%[![:space:]]*}"}"
+		line="${line%"${line##*[![:space:]]}"}"
+		if [ "$seen" = yes ]; then
+			printf '%s\n' "$line"
+		elif [ "$line" = "$1" ]; then
+			seen=yes
+		else
+			case $line in
+			"" | "#"* | "type "* | "$2") ;;
+			*) probe_cannot "a rule stands before \"$1\", where no copy is made" "$line" || return 1 ;;
+			esac
+		fi
+	done
+	[ "$seen" = yes ] || probe_cannot "the chain has no rule" "$1"
+}
+probe_rules() { # $1: the rendered table; prints the commands, or fails when a twin is not whole
+	local text=$1 input forward out chain line lines
+	input=$(probe_chain "$text" input |
+		probe_after "iifname != \"$TV_IF\" accept" \
+			"iifname { $VPN_DROP } ct state new counter drop comment \"nothing unsolicited from the VPN side\"") || return 1
+	input=$(probe_twin <<<"$input") || return 1
+	forward=$(probe_chain "$text" forward |
+		probe_after "iifname != \"$TV_IF\" oifname != \"$TV_IF\" accept" \
+			"ip saddr $TV_NET iifname != \"$TV_IF\" counter drop comment \"TV subnet off the TV port\"") || return 1
+	forward=$(probe_twin <<<"$forward") || return 1
+	out=$(probe_chain "$text" tv_out | probe_twin) || return 1
+	# a chain that did not end in a verdict would hand the probe's packets back to a chain that accepts them
+	[ "$(tail -n 1 <<<"$input")" = drop ] || probe_cannot "the twin of input does not end in its drop" "$(tail -n 1 <<<"$input")" || return 1
+	[ "$(tail -n 1 <<<"$forward")" = drop ] || probe_cannot "the twin of forward does not end in its drop" "$(tail -n 1 <<<"$forward")" || return 1
+	[ -n "$out" ] || probe_cannot "tv_out has no rule to copy" "" || return 1
+	grep -q '^iifname "'"$PROBE_IF"'" meta nfproto ipv4 jump tv_out$' <<<"$forward" ||
+		probe_cannot "forward does not hand the TV's packets to tv_out as expected" "" || return 1
+	printf 'add chain inet tvgw %s\n' probe_input probe_fwd probe_out
+	for chain in probe_input probe_fwd; do
+		echo "add rule inet tvgw $chain iifname \"$PROBE_IF\" ip saddr != $TV_PROBE_IP drop"
+	done
+	sed 's/^/add rule inet tvgw probe_input /' <<<"$input"
+	sed -e 's/ jump tv_out$/ jump probe_out/' -e 's/^/add rule inet tvgw probe_fwd /' <<<"$forward"
+	sed 's/^/add rule inet tvgw probe_out /' <<<"$out"
+	echo "insert rule inet tvgw input iifname \"$PROBE_IF\" jump probe_input"
+	# (fwcheck) not the TV's own packets: one of those routed to the probe's port stays in the TV's chains,
+	# which count what they refuse (design decision 87)
+	echo "insert rule inet tvgw forward iifname != \"$TV_IF\" oifname \"$PROBE_IF\" jump probe_fwd"
+	echo "insert rule inet tvgw forward iifname \"$PROBE_IF\" jump probe_fwd"
+	# (revert) nothing addressed to the probe ever leaves by the TV's port: an answer to one of its packets
+	# that comes after its pair is gone (a far end's reset, an ICMP error from a router that took its time)
+	# would otherwise take the TV subnet's route, and the gateway would look for the probe on the TV's cable
+	echo "insert rule inet tvgw forward oifname \"$TV_IF\" ip daddr $TV_PROBE_IP drop"
+	# (fwcheck) a packet of the TV's own for the probe's address goes to tv_out ahead of that drop, which
+	# has no counter, and ahead of the accept of connections already open: it is in the TV's subnet, so
+	# tv_out refuses it by the uplink's rule or the home network's, and counts it (design decision 87)
+	echo "insert rule inet tvgw forward iifname \"$TV_IF\" ip daddr $TV_PROBE_IP jump tv_out"
+	echo "insert rule inet tvgw output oifname \"$TV_IF\" ip daddr $TV_PROBE_IP drop"
+	for chain in pre_mangle pre_nat post_nat; do
+		lines=$(probe_chain "$text" "$chain" | { grep "\"$TV_IF\"" || true; } | probe_twin) || return 1
+		# each goes to the head of its chain, so the last is written first and their order stays the TV's
+		[ -z "$lines" ] || awk '{ a[NR] = $0 } END { for (i = NR; i > 0; i--) print a[i] }' <<<"$lines" |
+			while IFS= read -r line; do echo "insert rule inet tvgw $chain $line"; done
+	done
+}
+PROBE_RULES=""
+if [ "$PROBE" = on ]; then
+	PROBE_RULES=$(probe_rules "$INET_RULES") || {
+		echo "tvgw: the probe's rules could not be made from the TV's; the probe is off for this apply" >&2
+		PROBE_RULES="" PROBE=off
+	}
+fi
+# The TV's table never waits on the probe's rules: when nft refuses the transaction that carries them,
+# the table is loaded as it was before the probe existed (a refused transaction changes nothing).
+# (inplace) load_table changes it in place where it can (design decision 110).
+if [ -n "$PROBE_RULES" ]; then
+	load_table inet tvgw < <(printf '%s%s\n' "$INET_RULES" "$PROBE_RULES") || {
+		echo "tvgw: nft refused the probe's rules; the probe is off for this apply" >&2
+		PROBE=off
+		load_table inet tvgw < <(printf '%s' "$INET_RULES")
+	}
+else
+	load_table inet tvgw < <(printf '%s' "$INET_RULES")
+fi
+# ---- (probe) end ----
+FILTER_LOADED=yes # (fail closed) this apply's own load went in: on_exit need not look for the table
+# (events) only now, with ct_events loaded: set first, the TV's connections opened between the two
+# commands would carry no event extension and never reach the flow log
+[ -z "$CT_EVENTS" ] || sysctl -q -w net.netfilter.nf_conntrack_events=0 ||
+	echo "tvgw: nf_conntrack_events not set; tvgw-flowlog still hears every connection on the box" >&2
+
+# IPv6 is disabled on the TV side; drop it at the wire too (this counter ticking is ND/MLD noise, not a breach).
+# (inplace) load_table changes it in place where it can (design decision 110)
+load_table netdev tvgw_l2 <<EOF || echo "tvgw: netdev IPv6 guard not loaded ($TV_IF down?)" >&2
+table netdev tvgw_l2
+delete table netdev tvgw_l2
+table netdev tvgw_l2 {
+	chain in {
+		type filter hook ingress device "$TV_IF" priority -500; policy accept;
+		ether type ip6 counter drop comment "no IPv6 from the TV"
+	}
+}
+EOF
+
+# DNS-gated egress, count-only (design decision 18): its own table, so the dynamic set does not
+# disturb the baseline `tvgw verify` compares, and `add` statements, so a re-apply keeps the
+# addresses tvgw-dnsgate has collected. The chain runs after tvgw's forward chain, so it sees only
+# what the filter accepted; it counts the first packet of each new connection to an address the set
+# does not hold and logs a sample. It never drops. A failure here must not keep the TV dark.
+# conntrack calls every packet of a flow new until a reply is seen, so a retransmitted SYN to a
+# server that is down, or each datagram of an unanswered UDP flow, would count again: seen4 holds
+# each flow's tuple for two minutes (a SYN's retries take about that long) and the rule counts a
+# tuple only when it is not there yet.
+if [ "$DNSGATE" = count ]; then
+	nft -f - <<EOF || echo "tvgw: DNS gate table not loaded" >&2
+add table inet tvgw_gate
+add set inet tvgw_gate resolved4 { type ipv4_addr; flags timeout; size 65536; }
+add set inet tvgw_gate seen4 { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+add chain inet tvgw_gate forward { type filter hook forward priority filter - 5; policy accept; }
+flush chain inet tvgw_gate forward
+add rule inet tvgw_gate forward iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ip daddr != @resolved4 ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4 add @seen4 { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-gate: " comment "TV to an address DNS never returned"
+EOF
+else
+	drop_table inet tvgw_gate # (inplace) the queue quieted first, where the table stands
+fi
+
+# ---- (ntp) begin: the clock servers the TV sends NTP to, counted by address (design decision 17, its
+# note of 2026-11-05). UDP 123 is open to any address by design; this table counts each address the TV
+# sends a request to and refuses nothing. Its own table, after every forward chain that can refuse
+# (inet tvgw at filter - 10, the guard at filter + 10), so it counts what left. Written with `add`
+# statements, as the gate is, so a re-apply keeps the addresses and their counts; only the chain is
+# flushed and its rule written again, which zeroes the rule's own total, and counters() lists the table
+# either side of the reload so that costs nothing. The set is dynamic with a counter per element:
+# `update` adds an address at its first request and starts its NTP_TIMEOUT again at each one, so an
+# address leaves 10 days after its last request, longer than any poll period a TV is known to use (a
+# day's timeout made a TV that syncs once a day a new element every day), and the set never holds more
+# than NTP_SIZE. On a full set the update adds nothing and the rule ends there; the packet goes on, as
+# it does when the table is missing. The kernel never changes an existing set's size or timeout, and an
+# `add set` that differs from the set there fails the whole batch at every apply: so a set this script
+# did not write as it writes it now (an older build's, or one made by hand) is found by its terse
+# listing first, and the table is deleted and made again, its counts starting from zero. `tvgw verify
+# --record` stores the rule's total and what the set holds (queries.NTP_RULE, NTP_SET_ROW, NTP_SERIES);
+# a failure to load the table only warns.
+ntp_load
+# ---- (ntp) end ----
+
+# ---- (attention) begin: the attention count, inet tvgw_attn (design decision 69) ----
+# Where the live reading runs, the TV's own account of where its viewer's attention is becomes four
+# one-element sets: idle4 (the screen saver is on), input4 (an HDMI or other external input in front),
+# livetv4 (live TV in front) and app4 (an app or the home screen in front). tvgw-attention puts the TV's
+# address in the set of the state the live reading names, in one transaction, and renews it every 2
+# seconds with an 8-second lifetime: a holder or a live reading that dies or goes quiet lets the address
+# expire by the kernel's own clock, and the rules below then match nothing. They can fail to count,
+# never hold the TV. platform4 holds the TV's essentials (its must-allow hosts, its clock hosts and the
+# vendor's own expected category), filled from the TV's own DNS answers by the in-path filler where it
+# runs and by the passive feeder otherwise, with a day's lifetime each.
+# In the screen-saver, input and live-TV states each rule counts the TV's new TCP and UDP connections to an
+# address outside platform4, once per connection (conn4 holds each one's tuple for two minutes, as the
+# gate's seen4 does), and keeps the connection in that state's sample set for 3 hours, where the hourly
+# ingest copies it into the store; a full sample set loses samples, never the count. The clock's port 123
+# and LG's firmware fallback are essentials by port. The first rule accepts a packet of a connection
+# already open: every rule after it that counts or refuses asks for a connection's first packet, so none
+# could match such a packet, and it is spared their set lookups. The second accepts the firmware fallback.
+# An accept only ends this chain: no table's accept skips another table's chains. Nothing else here has a
+# verdict but the chain's policy, accept, unless refuse is supported, when a rule after each count refuses
+# the same connections in the screen-saver and input states, never in live TV (LG Channels plays there),
+# with no counter of its own and no tuple test: the count before it counts each connection once, and a
+# retransmission is refused again. app4 has no rule yet: the rule by app is design decision 67's road.
+# Written with `add` statements, as the gate is, so an apply keeps the essentials, the samples and the
+# entries; only the chain is flushed and its rules written again. The kernel never changes an existing
+# set's properties, and an `add set` that differs fails the whole batch, so before the load each set the
+# table already holds is read from one terse listing of the table (attn_set_ok), as the NTP count reads its
+# set: only a set of other properties (an older build's, or one made by hand) has the table deleted and
+# made again, empty, with a line saying so. Any other failure to load only warns and leaves the table as
+# it was, its essentials and samples kept. Not in MANAGED_TABLES above, nor in a confirmed apply's
+# last-good: on a live gateway it counts only, as the NTP count does.
+ATTN=off # the wall the settings ask for where the live reading runs for the LG profile (off: no table)
+[ "$LIVE_READING" != on ] || [ "$PROFILE" != lg-webos ] || ATTN=$ATTENTION_WALL
+if [ "$ATTN" = refuse ] && [ "$ATTENTION_REFUSE_SUPPORTED" != yes ]; then
+	echo "tvgw: ATTENTION_WALL=refuse is not supported on a live gateway yet (design decision 69 says what it lacks); the attention rules count, as with count, and refuse nothing" >&2
+	ATTN=count
+fi
+attn_rules() { # the table's statements for $1, count or refuse
+	cat <<EOF
+add table inet tvgw_attn
+add set inet tvgw_attn platform4 { type ipv4_addr; flags timeout; size 65536; }
+add set inet tvgw_attn idle4 { type ipv4_addr; flags timeout; size 8; }
+add set inet tvgw_attn input4 { type ipv4_addr; flags timeout; size 8; }
+add set inet tvgw_attn livetv4 { type ipv4_addr; flags timeout; size 8; }
+add set inet tvgw_attn app4 { type ipv4_addr; flags timeout; size 8; }
+add set inet tvgw_attn conn4 { type ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+add set inet tvgw_attn idle_seen4 { type ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 3h; size 4096; }
+add set inet tvgw_attn input_seen4 { type ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 3h; size 4096; }
+add set inet tvgw_attn livetv_seen4 { type ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 3h; size 4096; }
+add chain inet tvgw_attn forward { type filter hook forward priority filter + 15; policy accept; }
+flush chain inet tvgw_attn forward
+add rule inet tvgw_attn forward ct state established,related accept
+add rule inet tvgw_attn forward iifname "$TV_IF" ip daddr $LG_UPDATE_IP tcp dport 8080 accept
+add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @idle4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @idle_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, screen saver on"
+EOF
+	[ "$1" != refuse ] || echo "add rule inet tvgw_attn forward iifname \"$TV_IF\" ip saddr @idle4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 reject with icmpx admin-prohibited"
+	cat <<EOF
+add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @input4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @input_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, an input in front"
+EOF
+	[ "$1" != refuse ] || echo "add rule inet tvgw_attn forward iifname \"$TV_IF\" ip saddr @input4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 reject with icmpx admin-prohibited"
+	cat <<EOF
+add rule inet tvgw_attn forward iifname "$TV_IF" ip saddr @livetv4 ct state new meta l4proto { tcp, udp } th dport != 123 ip daddr != $TV_ADDR ip daddr != @platform4 ip daddr . meta l4proto . th sport . th dport != @conn4 add @conn4 { ip daddr . meta l4proto . th sport . th dport } counter add @livetv_seen4 { ip daddr . meta l4proto . th sport . th dport } comment "attention: outside the essentials, live TV in front"
+EOF
+}
+attn_set_ok() { # $1: a set's name, $2: its type, $3: its flags (a regex), $4: its size, $5: its timeout or ""
+	local end=$'\n\t}' have=${listing#*$'\n\tset '"$1 {"} # its block in attn_sets_ok's listing, as its own prints it
+	[ "$have" != "$listing" ] || return 0 # not there (or the table is not): the load makes it as written
+	have=${have%%"$end"*} # to the block's end, so that no line of another set is read as its own
+	grep -Eq "^[[:space:]]*type $2\$" <<<"$have" && grep -Eq "^[[:space:]]*size $4$NFT_COUNT\$" <<<"$have" &&
+		grep -Eq "^[[:space:]]*flags ($3)\$" <<<"$have" &&
+		{ [ -z "$5" ] || grep -Eq "^[[:space:]]*timeout $5\$" <<<"$have"; }
+}
+attn_sets_ok() { # every set of the table as attn_rules writes it, or the table is not there
+	local tuple='ipv4_addr \. inet_proto \. inet_service \. inet_service' set listing
+	listing=$(nft -t list table inet tvgw_attn 2>/dev/null || true) # one for the nine sets; -t: no elements
+	attn_set_ok platform4 ipv4_addr timeout 65536 "" || return 1
+	for set in idle4 input4 livetv4 app4; do
+		attn_set_ok "$set" ipv4_addr timeout 8 "" || return 1
+	done
+	attn_set_ok conn4 "$tuple" 'dynamic,timeout|timeout,dynamic' 65536 2m || return 1
+	for set in idle_seen4 input_seen4 livetv_seen4; do
+		attn_set_ok "$set" "$tuple" 'dynamic,timeout|timeout,dynamic' 4096 3h || return 1
+	done
+}
+if [ "$ATTN" != off ]; then
+	ATTN_RULES=$(attn_rules "$ATTN")
+	if [ "$CHECK_ONLY" = no ] && ! attn_sets_ok; then
+		quiet_queue # (inplace) its chain's hook goes with it
+		nft delete table inet tvgw_attn 2>/dev/null || true
+		echo "tvgw: inet tvgw_attn held a set of other properties; it is made again, and its essentials and samples start empty" >&2
+	fi
+	nft -f - <<<"$ATTN_RULES" || echo "tvgw: attention count table not loaded; it stays as it was, and the next apply tries again" >&2
+else
+	drop_table inet tvgw_attn # (inplace) the queue quieted first, where the table stands
+fi
+# ---- (attention) end ----
+
+# ---- (capture) begin: position-based capture, CAPTURE_MODE=headers (docs/how-it-works/capture.md) ----
+# The first CAPTURE_PACKETS packets the TV sends on each connection go to NFLOG group CAPTURE_GROUP,
+# where tvgw-pcap-headers.service (dumpcap -i nflog:7) writes them to the hourly pcaps; so does every
+# packet to TCP port 80 after them, which the full capture keeps whole too. A handshake is kept
+# whole however it is segmented, and the bytes kept per connection are bounded by the rule, not by a
+# byte pattern. Its own table, loaded after the filter, like the gate: it holds one base chain with
+# policy accept and no verdict, so it can never drop, accept or redirect a packet for the filter,
+# and a failure to load it (nfnetlink_log missing, say) leaves the TV online and only warns. The
+# chain hooks prerouting after conntrack (-200) has counted the packet and before the DNAT
+# (dstnat - 10) and the rejects, so it sees what the TV sent, to where it sent it, attempts the
+# filter refuses included: what tcpdump on eth0 saw. `ct original packets != 0` keeps a connection
+# conntrack had no counters for (one older than nf_conntrack_acct=1) from matching every packet,
+# since a missing counter reads 0. SNAPLEN covers a ClientHello that the NIC's receive offload
+# merged from two or three segments into one packet; CAPTURE_GROUP must equal the unit's nflog:7.
+# queue-threshold 1: nfnetlink_log otherwise batches up to 100 packets or 1 s before it sends them,
+# and a SYN or a hello the reader stamps on receipt could then carry a time up to a second late,
+# which moves it against the flow the ingest joins it to. Sent one at a time, each arrives at once.
+CAPTURE_GROUP=7
+CAPTURE_PACKETS=8
+CAPTURE_SNAPLEN=4096
+if [ "$CAPTURE_MODE" = headers ]; then
+	load_table inet tvgw_capture <<EOF || echo "tvgw: capture table not loaded; tvgw-pcap-headers records nothing" >&2
+table inet tvgw_capture
+delete table inet tvgw_capture
+table inet tvgw_capture {
+	chain pre {
+		type filter hook prerouting priority mangle - 5; policy accept;
+		iifname "$TV_IF" ip saddr $TV_NET ip saddr != $TV_ADDR ct original packets != 0 ct original packets <= $CAPTURE_PACKETS counter log group $CAPTURE_GROUP snaplen $CAPTURE_SNAPLEN queue-threshold 1 comment "capture: the first packets of each TV connection"
+		iifname "$TV_IF" ip saddr $TV_NET ip saddr != $TV_ADDR tcp dport 80 ct original packets > $CAPTURE_PACKETS counter log group $CAPTURE_GROUP queue-threshold 1 comment "capture: plain HTTP after them"
+	}
+}
+EOF
+else
+	drop_table inet tvgw_capture # (inplace) the queue quieted first, where the table stands
+fi
+# ---- (capture) end ----
+# ---- (namebound) begin: the live name count's copies, NAME_BINDING=count (design decision 70) ----
+# Copies, never verdicts: `log group` hands the kernel's copy of a packet to NFLOG group NAMES_GROUP and
+# the packet goes on at once, whoever reads the group, or nobody. Its own table of two base chains with
+# policy accept and no verdict, like the capture's, so it can never drop, accept or redirect a packet
+# for the filter, and a failure to load it (nfnetlink_log missing, say) leaves the TV online and only
+# warns. The chain `answers` hooks output, where the resolver's answers to the TV pass with the
+# gateway's own address on them, one priority after the in-path filler's queue: every UDP datagram from
+# port 53, and the TCP segments from it that neither open nor reset a connection. The chain `hellos`
+# hooks forward after every chain that can refuse (inet tvgw at filter - 10, the guard at filter + 10,
+# the NTP count at filter + 20), so it sees only connections the filter let through: the first
+# NAMES_PACKETS packets the TV sends on each TCP connection to port 443 that neither open nor reset it,
+# among them the hello, however it is segmented. Both copy to one group, so the reader meets an answer
+# before any hello that follows it. SNAPLEN covers a hello the NIC's receive offload merged from two or
+# three segments, and an answer up to the 4,096 bytes the reader reads; queue-threshold 1 sends each
+# copy at once. A table made anew at every apply: its rules' counters count copies since the last
+# apply, which the store reads as a reload. It is loaded before the in-path block, the last load: its
+# `delete table` removes hooks, which may only happen before the filler switches its queue on again.
+NAMES_PACKETS=8
+NAMES_SNAPLEN=4096
+if [ "$NAME_BINDING" = count ]; then
+	modprobe -a nfnetlink_log nft_log 2>/dev/null || true # both load on demand too; this says so early
+	load_table inet tvgw_names <<EOF || echo "tvgw: names table not loaded; the live name count reads nothing" >&2
+table inet tvgw_names
+delete table inet tvgw_names
+table inet tvgw_names {
+	chain answers {
+		type filter hook output priority filter + 6; policy accept;
+		oifname "$TV_IF" ip daddr $TV_NET udp sport 53 counter log group $NAMES_GROUP snaplen $NAMES_SNAPLEN queue-threshold 1 comment "names: DNS answers to the TV, copied"
+		oifname "$TV_IF" ip daddr $TV_NET tcp sport 53 tcp flags & (syn | rst) == 0 counter log group $NAMES_GROUP snaplen $NAMES_SNAPLEN queue-threshold 1 comment "names: DNS answers to the TV over TCP, copied"
+	}
+	chain hellos {
+		type filter hook forward priority filter + 25; policy accept;
+		iifname "$TV_IF" ip saddr $TV_NET ip saddr != $TV_ADDR tcp dport 443 tcp flags & (syn | rst) == 0 ct original packets != 0 ct original packets <= $NAMES_PACKETS counter log group $NAMES_GROUP snaplen $NAMES_SNAPLEN queue-threshold 1 comment "names: first packets of the TV's TLS connections, copied"
+	}
+}
+EOF
+elif [ "$(sed -n 's/^NAME_BINDING=//p' "$APPLIED" 2>/dev/null | head -n 1 || true)" = count ]; then
+	# only where the last apply loaded it: a gateway that never asked for the count runs no nft command
+	# more than before the setting existed (the table, like /run, is gone after a reboot)
+	drop_table inet tvgw_names
+fi
+# ---- (namebound) end ----
+# (mint) retired by design decision 123: the made-up-address shadow is gone and nothing loads its table.
+# Where the last apply, an older version's, was asked for it (its settings.applied says MINT=shadow), the
+# table goes here, the queue quieted first as for every table an apply takes away. This line may go a
+# release after 0.6.0.
+[ "$(sed -n 's/^MINT=//p' "$APPLIED" 2>/dev/null | head -n 1 || true)" != shadow ] || drop_table inet tvgw_mint
+# ---- (inpath) begin: the gate's set filled in the path of the answer, DNSGATE_FILL=inpath (design decision 64) ----
+# A second set, resolved4_inpath, filled by tvgw-dnsgate-inpath before each DNS answer leaves for the TV,
+# and a second count beside the gate's own, so the two fillers can be compared. In the gate's table, in
+# a load of its own and in chains of its own: a failure here (a kernel without nft_queue) leaves the
+# passive gate as it was and the TV online, and the gate's own load is what it always was. Nothing here
+# drops, rejects or changes a packet.
+# It is the last load of the script, after every one that deletes a table: from here on the filler
+# may switch its queue rules on again (inpath_quiet above says why it may not before).
+# The chain `answers` hooks output, where the resolver's answers to the TV pass with the gateway's
+# own address still on them (the reverse of the DNS redirect is written in postrouting). Its two rules
+# hand the answers to netfilter queue INPATH_QUEUE: every UDP datagram from the port, and the TCP
+# segments from it that neither open nor reset the connection (an answer's last segment can carry
+# FIN; a segment without data is read as nothing and released).
+# `bypass`: with no process bound to the queue the kernel accepts the packet itself. `sport
+# @inpath_live`: the filler puts port 53 into that set once its queue is bound and configured and
+# takes it out before it lets go, so the rules match only while a configured filler is there; a
+# bound queue that is not yet configured would drop what reaches it. The set is made empty here. The
+# chain `forward_inpath` is the second count: the gate's rule again, one priority later, against
+# resolved4_inpath, with its own tuple set, counter and log prefix; `add` keeps what the two sets hold.
+if [ "$DNSGATE" = count ] && [ "$DNSGATE_FILL" = inpath ]; then
+	modprobe -a nfnetlink_queue nft_queue 2>/dev/null || true # both load on demand too; this says so early
+	nft -f - <<EOF || echo "tvgw: in-path gate rules not loaded; DNS answers pass unheld and the passive gate counts as before" >&2
+add table inet tvgw_gate
+add set inet tvgw_gate resolved4_inpath { type ipv4_addr; flags timeout; size 65536; }
+add set inet tvgw_gate seen4_inpath { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+add set inet tvgw_gate inpath_live { type inet_service; }
+add chain inet tvgw_gate answers { type filter hook output priority filter + 5; policy accept; }
+flush chain inet tvgw_gate answers
+add rule inet tvgw_gate answers oifname "$TV_IF" ip daddr $TV_NET udp sport @inpath_live counter queue flags bypass to $INPATH_QUEUE comment "in-path: UDP answers offered to the filler"
+add rule inet tvgw_gate answers oifname "$TV_IF" ip daddr $TV_NET tcp sport @inpath_live tcp flags & (syn | rst) == 0 counter queue flags bypass to $INPATH_QUEUE comment "in-path: TCP answers offered to the filler"
+add chain inet tvgw_gate forward_inpath { type filter hook forward priority filter - 4; policy accept; }
+flush chain inet tvgw_gate forward_inpath
+add rule inet tvgw_gate forward_inpath iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ip daddr != @resolved4_inpath ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4_inpath add @seen4_inpath { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-inpath: " comment "in-path: TV to an address the filler never added"
+EOF
+fi
+# ---- (inpath) end ----
+# ---- (inpath) begin: (ports) the clock port narrowed to the addresses lookups returned, CLOCK_USED=resolved ----
+# In the gate's table, beside the two sets it reads, in a load of its own after the in-path block that makes
+# resolved4_inpath, and a chain of its own one priority after the in-path count (design decision 71). An
+# address is admitted when either set holds it (the passive feeder's set too, so a filler that died costs
+# the first request to a new server, never the clock), and an address admitted once stays admitted while
+# the TV keeps asking it, ten days after its last request (ntp_ok4, as the NTP count keeps its servers),
+# though the gate forgets an address a day after its lookup. A full ntp_ok4 admits nothing new by itself,
+# and the two sets still admit what they hold. Only CLOCK_USED=resolved gets here, which a live gateway
+# never has while CLOCK_RESOLVED_SUPPORTED=no. The probe's port crosses none of the gate's table. The load
+# names the table and the two sets again, as the loads that make them write them (an `add` of what is
+# there changes nothing), so that it stands on its own, as `--check` hands each load to `nft -c` alone.
+if [ "$CLOCK_USED" = resolved ]; then
+	nft -f - <<EOF || echo "tvgw: the clock port's resolved rule not loaded; NTP stays open to any server" >&2
+add table inet tvgw_gate
+add set inet tvgw_gate resolved4 { type ipv4_addr; flags timeout; size 65536; }
+add set inet tvgw_gate resolved4_inpath { type ipv4_addr; flags timeout; size 65536; }
+add set inet tvgw_gate ntp_ok4 { type ipv4_addr; flags dynamic, timeout; timeout 10d; size 1024; }
+add chain inet tvgw_gate clock { type filter hook forward priority filter - 3; policy accept; }
+flush chain inet tvgw_gate clock
+add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr @resolved4 update @ntp_ok4 { ip daddr }
+add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr @resolved4_inpath update @ntp_ok4 { ip daddr }
+add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr @ntp_ok4 update @ntp_ok4 { ip daddr }
+add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr != @ntp_ok4 ip daddr != @resolved4 ip daddr != @resolved4_inpath limit rate 6/minute log prefix "tvgw-ntp: "
+add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr != @ntp_ok4 ip daddr != @resolved4 ip daddr != @resolved4_inpath counter reject comment "clock port: only to an address a lookup returned"
+EOF
+fi
+# ---- (inpath) end ----
+[ "$CHECK_ONLY" = no ] || end "$CHECK_RC" # (virtual) --check stops here, before anything is published
+# (inplace) how the tables went in, in one line and in the change ledger's: in place, or which were remade and why
+LOAD="in place"
+[ -z "$REMADE" ] || LOAD="remade: ${REMADE#; }"
+echo "tvgw: load: $LOAD"
+counters >/run/tvgw/counters.after-apply.tmp
+mv -f /run/tvgw/counters.before-apply.tmp /run/tvgw/counters.before-apply
+mv -f /run/tvgw/counters.after-apply.tmp /run/tvgw/counters.after-apply
+
+# Only now, with the filter in place, may the TV's packets be forwarded. The per-interface switch
+# is set explicitly: writing ip_forward=1 only propagates to interfaces when the global value
+# changes, so after a stop (which turns $TV_IF off) a plain ip_forward=1 leaves the TV dark.
+# The uplink's switch only once the uplink exists: the tunnel appears when the VPN connects, after the boot
+# apply, and procps' sysctl fails on a key it cannot stat, which stopped this script half done. Until
+# then tv_out drops what cannot leave by it, and the dispatcher re-runs this when it comes up.
+# (tv port) none of it without the TV's port, said above
+if [ "$TV_PORT" = yes ]; then
+	FORWARD=(net.ipv4.ip_forward=1 "net.ipv4.conf.$TV_IF.forwarding=1")
+	if [ -e "/proc/sys/net/ipv4/conf/$OUT_IF" ]; then
+		FORWARD+=("net.ipv4.conf.$OUT_IF.forwarding=1")
+	else
+		echo "tvgw: $OUT_IF not there yet; the dispatcher switches it on when it comes up" >&2
+	fi
+	sysctl -q -w "${FORWARD[@]}"
+fi
+# (packaging) a TV port this apply no longer filters stops forwarding: the previous apply's TV_IF,
+# when the settings moved the TV to another port (and ip_forward going 0 to 1 just switched it on),
+# unless that port is now the uplink
+case $applied_tv_if in
+"" | "$TV_IF" | "$OUT_IF" | "$WAN_IF") ;;
+*) [ ! -e "/proc/sys/net/ipv4/conf/$applied_tv_if" ] || sysctl -q -w "net.ipv4.conf.$applied_tv_if.forwarding=0" ;;
+esac
+nft -s list table inet tvgw >/run/tvgw/ruleset.applied # what `tvgw verify` compares against
+# the settings this apply used: the conf also holds keys this script never reads (the TV's identity,
+# retention, the analyst), and verify must not call an edit to those an unapplied firewall change
+applied_settings >"$APPLIED" # (revert) the same lines the apply's inputs are taken from
+printf '%s=%s\n' NAME_BINDING "$NAME_BINDING" >>"$APPLIED" # (namebound) a line of its own, after the others
+# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
+printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED" >>"$APPLIED"
+printf '%s=%s\n' LIVE_READING "$LIVE_READING" ATTENTION_WALL "$ATTENTION_WALL" >>"$APPLIED" # (attention) as the conf says them
+printf '%s=%s\n' DNSGATE_FILL "$DNSGATE_FILL" >>"$APPLIED" # (inpath) a line of its own, after the others
+# (revert) what this apply was made of, for the next confirmed apply to say what it changes; root's alone
+(umask 077; printf '%s\n' "$INPUTS" >/run/tvgw/inputs.applied.tmp && mv -f /run/tvgw/inputs.applied.tmp /run/tvgw/inputs.applied) || true
+# (uplink) the router WAN_IF's own route named, kept for an apply that runs while that route is gone
+if [ "${WAN_GW_FROM:-}" = route ] && [ "$(head -n 1 /run/tvgw/wan_gw.last 2>/dev/null || true)" != "$WAN_GW_USED" ]; then
+	printf '%s\n' "$WAN_GW_USED" >/run/tvgw/wan_gw.last.tmp && mv -f /run/tvgw/wan_gw.last.tmp /run/tvgw/wan_gw.last
+fi
+
+# Policy routing: in direct mode, TV traffic skips PIA's 0/1 + 128/1 routes. Routes in table
+# $RT_TABLE vanish when WAN_IF drops; the NM dispatcher re-runs this. The rule and the route are
+# touched only when they differ from what they should be: deleting and re-adding the rule, even for
+# the milliseconds between the two commands, destroyed the conntrack entry of a connection with data
+# in flight, and so did replacing an unchanged route (reproduced 2026-10-30 with a client namespace;
+# on the TV it was the video connection, dropped and picked up again at every DHCP renewal and DoH
+# refresh: an ESTABLISHED entry destroyed with 300 s left, a continuation seconds later).
+want_rule="from $TV_NET lookup $RT_TABLE"
+ROUTING=unchanged # (ledger) whether this apply touched the policy route: the change ledger's class
+have_rule=$({ ip rule show priority 60 2>/dev/null || true; } | sed 's/^60:[[:space:]]*//; s/[[:space:]]*$//')
+if [ "$UPLINK" = direct ]; then
+	case "$have_rule" in
+	"$want_rule" | "$want_rule "*) ;;
+	*)
+		ROUTING=changed # (ledger)
+		ip rule del priority 60 2>/dev/null || true
+		ip rule add priority 60 from "$TV_NET" lookup "$RT_TABLE"
+		;;
+	esac
+	want_route="default via $WAN_GW_USED dev $WAN_IF"
+	have_route=$({ ip route show table "$RT_TABLE" default 2>/dev/null || true; } | head -n 1 | sed 's/[[:space:]]*$//')
+	if [ -z "$WAN_GW_USED" ]; then # (uplink) WAN_GW_MODE=auto with no router found and no WAN_GW
+		echo "tvgw: no router on $WAN_IF yet; dispatcher will add the route" >&2
+	else
+		case "$have_route" in
+		"$want_route" | "$want_route "*) ;;
+		*)
+			ROUTING=changed # (ledger)
+			ip route replace default via "$WAN_GW_USED" dev "$WAN_IF" table "$RT_TABLE" ||
+				echo "tvgw: $WAN_IF not up yet; dispatcher will add the route" >&2
+			;;
+		esac
+	fi
+	# The TV subnet on the TV port, in table $RT_TABLE too (design decision 49): rule 60 also matches
+	# what the gateway itself sends to the TV from GW_IP (the resolver's answers, nginx's replies, the
+	# ICMP of a reject), and with only the default route here those left by the uplink and were lost.
+	# A VPN client's own rule ahead of rule 60 hid that on the reference gateway. Compared like the
+	# default route, since a route on a port without carrier prints a trailing "linkdown". `src GW_IP`
+	# fails while tv-lan has not put GW_IP on the port yet (at boot), and the kernel removes the route
+	# with that address (tv-lan re-activated): the dispatcher's apply when TV_IF comes up adds it again.
+	want_net="$TV_NET dev $TV_IF scope link src $GW_IP"
+	have_net=$({ ip route show table "$RT_TABLE" "$TV_NET" 2>/dev/null || true; } | head -n 1 | sed 's/[[:space:]]*$//')
+	case "$have_net" in
+	"$want_net" | "$want_net "*) ;;
+	*)
+		ROUTING=changed # (ledger)
+		ip route replace "$TV_NET" dev "$TV_IF" scope link src "$GW_IP" table "$RT_TABLE" ||
+			echo "tvgw: $TV_IF not up yet; the dispatcher adds the TV subnet to table $RT_TABLE" >&2
+		;;
+	esac
+elif [ -n "$have_rule" ]; then
+	ROUTING=changed # (ledger)
+	ip rule del priority 60 2>/dev/null || true
+fi
+echo "tvgw: applied (uplink=$UPLINK via $OUT_IF, quic_block=$BLOCK_QUIC, strict_ports=$STRICT_PORTS, adtech_wall=$ADTECH_PORT_WALL, dnsgate=$DNSGATE, doh4=$(tr ',' '\n' <<<"$DOH4" | grep -c . || true) entries, tv_pin=${TV_PIN:-none})"
+# (ledger) one line in the change ledger's spool: who ran the apply, whether it touched routing (design
+# decision 48) and (inplace) how its tables went in. It is the last step and may fail without failing the apply.
+{ (umask 027; printf '%s\tapply\t%s\t%s\tload: %s\n' "$(date +%s)" "$(ps -o comm= -p "$PPID" 2>/dev/null | tr -c 'A-Za-z0-9_.:+\n-' _ || echo unknown)" "$ROUTING" "$LOAD" >>"$STATE/changes.spool"); } 2>/dev/null || true
+# ---- (probe) begin: APPLY_CONFIRM, after everything is applied (design decision 65) ----
+# pass, or unknown (the uplink is down, the probe could not run): the timer is cancelled and the apply
+# stands; an unknown never undoes anything. A failure counts only when the probe passed before this apply
+# and failed after it, twice (the probe takes a failed verdict again itself): then report says what it
+# would have done, and revert puts last-good back, once, holds these inputs, probes again and says what
+# it found.
+# (revert) The wait for the verdict after runs outside the lock: a repair the dispatcher starts meanwhile
+# (the uplink back, a renewal) runs at once instead of a minute later, and supersedes this apply, whose
+# verdict then changes nothing. `waiting` tells the restore timer that this apply lives and acts on its
+# own verdict, and until when. The lock is taken again before anything is acted on, and only this
+# apply's own mark is acted on.
+if [ "$CONFIRM" != off ]; then
+	post=unknown why=-
+	if [ -e "$CONFIRM_DIR/pre" ] && kill -0 "$CONFIRM_PID" 2>/dev/null; then
+		touch "$CONFIRM_DIR/go" 2>/dev/null || true
+		deadline=$(($(date +%s) + WAIT_AFTER))
+		if confirm_mine; then
+			printf '%s %s\n' "$$" "$((deadline + 35))" >"$LAST_GOOD/waiting" || true
+		fi
+		flock -u 9 || true
+		if confirm_until "$CONFIRM_DIR/post" "$deadline"; then
+			read -r post why _ <"$CONFIRM_DIR/post" || true
+		else
+			kill "$CONFIRM_PID" 2>/dev/null || true
+		fi
+		if ! flock -w 30 9; then
+			echo "tvgw: confirm: ${post:-unknown} (before the apply: $CONFIRM_PRE); another apply holds the lock and supersedes this one: nothing more is done" >&2
+			confirm_note "$CONFIRM" superseded "${why:--}"
+			rm -rf "$CONFIRM_DIR"
+			CONFIRM_DIR=""
+			end 0
+		fi
+	fi
+	: "${post:=unknown}" "${why:=-}"
+	rc=0
+	if [ -n "$CONFIRM_ARMED" ] && ! confirm_mine; then
+		echo "tvgw: confirm: $post (before the apply: $CONFIRM_PRE); a later apply superseded this one while it waited: nothing is undone" >&2
+		confirm_note "$CONFIRM" superseded "$why"
+	elif [ "$post" != fail ]; then
+		confirm_cancel
+		echo "tvgw: confirm: $post (before the apply: $CONFIRM_PRE)"
+		confirm_note "$CONFIRM" "$post" "$why"
+	elif [ "$CONFIRM_PRE" != pass ] || [ -z "$CONFIRM_ARMED" ]; then
+		confirm_cancel
+		echo "tvgw: confirm: the probe fails ($why) and did not pass before this apply either ($CONFIRM_PRE), or nothing was kept to go back to: nothing is undone" >&2
+		confirm_note "$CONFIRM" failing_before "$why"
+	elif [ "$CONFIRM" = report ]; then
+		confirm_cancel
+		echo "tvgw: confirm: the probe passed before this apply and fails after it ($why); APPLY_CONFIRM=report: nothing was changed (revert would have put last-good back)" >&2
+		confirm_note report would_revert "$why"
+	else
+		# (revert) last-good first and the mark after: killed in between, the timer puts it back again
+		if restore_state "$LAST_GOOD"; then
+			hold reverted "$why" "$LAST_GOOD/attempt" ||
+				echo "tvgw: confirm: the hold could not be written; the next apply of these settings is tried again" >&2
+			confirm_cancel
+			flock -u 9 || true # the look after changes nothing: a repair need not wait for it
+			again=$(timeout -k 5 90 "$TVGW" probe 9>&- >/dev/null 2>&1 && echo pass || { [ $? -eq 3 ] && echo fail || echo unknown; })
+			echo "tvgw: confirm: the probe passed before this apply and fails after it ($why); last-good was put back, and the probe now says: $again. This apply is undone, and its settings are held until they change (sudo tvgw-apply --retry applies them again)" >&2
+			confirm_note revert "reverted_$again" "$why"
+		else
+			confirm_cancel
+			echo "tvgw: confirm: the probe fails after this apply ($why), and last-good could not be put back" >&2
+			confirm_note revert restore_failed "$why"
+		fi
+		rc=3
+	fi
+	rm -rf "$CONFIRM_DIR"
+	CONFIRM_DIR=""
+	end "$rc"
+fi
+# ---- (probe) end ----
+ENDED=yes # (fail closed) the script's last line: an apply that got here has not failed

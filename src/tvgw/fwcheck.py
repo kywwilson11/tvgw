@@ -117,8 +117,17 @@ class Outcome:
 class Walk:
     """One packet's way through the rules: what is fixed of it, and what the rules it met did."""
 
-    def __init__(self, fixed: Mapping, static: Mapping[str, list[tuple[int, int]]]):
+    def __init__(
+        self,
+        fixed: Mapping,
+        static: Mapping[str, list[tuple[int, int]]],
+        local: Sequence[tuple[int, int]] = (),
+        bound: Callable[[str, int], bool] = lambda name, address: True,
+    ):
         self.fixed, self.static = fixed, static  # `fixed` is replaced, never changed, when a dnat rewrites
+        self.local = local  # (cast) the gateway's own addresses, which `fib daddr type local` asks for
+        self.bound = bound  # (cast) whether a set a rule fills can hold an address (Ruleset.fillable)
+        self.dnatted = False  # (cast) a dnat rule rewrote this packet's destination
         self.rule: Rule | None = None
         self.hook = INGRESS
         self.met: list[Rule] = []
@@ -149,9 +158,12 @@ class Walk:
 
     def member(self, name: str, asked: str, address: int, wanted: bool) -> bool:
         """Whether an address is in a set, or out of it, as a clause wants: known for the sets the apply
-        fills, open for a daemon's."""
+        fills, open for a daemon's. (cast) And for a set a rule fills, open only for an address that rule
+        can put there, and out of it for any other."""
         if name in self.static:
             return within(address, self.static[name]) == wanted
+        if not self.bound(name, address):
+            return not wanted
         return self.open(("in", name, asked), wanted)
 
 
@@ -192,11 +204,12 @@ def _port(m: re.Match) -> Callable[[Walk], bool]:
     if m[6] is not None:  # a set a daemon fills
         question = ("in", m[6], key)
         return lambda w: (of == "th" or w.get("proto") == of) and w.open(question, not negated)
-    wanted = {int(x) for x in _list(m[4] if m[4] is not None else m[5])}
+    spans = _ports(m[4] if m[4] is not None else m[5])
+    named = lambda port: any(lo <= port <= hi for lo, hi in spans)  # noqa: E731
     if of != "th":
-        return lambda w: w.get("proto") == of and (w.get(key) in wanted) != negated
+        return lambda w: w.get("proto") == of and named(w.get(key)) != negated
     raw = ("th", m[0])
-    return lambda w: (w.get(key) in wanted) != negated if w.get("proto") in ("tcp", "udp") else w.open(raw)
+    return lambda w: named(w.get(key)) != negated if w.get("proto") in ("tcp", "udp") else w.open(raw)
 
 
 def _state(m: re.Match) -> Callable[[Walk], bool]:
@@ -206,6 +219,35 @@ def _state(m: re.Match) -> Callable[[Walk], bool]:
             f"a connection state this model does not follow: {sorted(set(wanted) - set(STATES))}"
         )
     return lambda w: w.get("ct") in wanted
+
+
+def _ports(text: str) -> list[tuple[int, int]]:
+    """The ports a clause names, each as (low, high): `443`, `32768-65535`, `{ 80, 443 }`."""
+    pairs = (re.fullmatch(r"(\d+)(?:-(\d+))?", x).groups() for x in _list(text))
+    return [(int(lo), int(hi or lo)) for lo, hi in pairs]
+
+
+def _local(w: Walk) -> bool:
+    """(cast) `fib daddr type local`: the destination, before any dnat, is one of the gateway's own
+    addresses. An IPv6 packet's route is not this model's to work out, as the walk itself says."""
+    return within(w.get("daddr"), w.local) if w.get("family") == 4 else w.get("delivered6")
+
+
+def _dnat_status(w: Walk) -> bool:
+    """(cast) `ct status dnat`: the connection's first packet had its destination rewritten. Known for that
+    first packet, which this walk follows through prerouting; none for an invalid packet, which has no
+    connection; open for a later packet, whose first this walk did not see."""
+    state = w.get("ct")
+    if state == "new":
+        return w.dnatted
+    return state != "invalid" and w.open(("ct", "status dnat"))
+
+
+def _reply(w: Walk) -> bool:
+    """(cast) `ct direction reply`: a packet the far end of a connection sent. Never the first packet, nor
+    an invalid one; open for a later one."""
+    state = w.get("ct")
+    return state not in ("new", "invalid") and w.open(("ct", "direction reply"))
 
 
 def _open(kind: str, proto: str | None = None) -> Callable[[re.Match], Callable[[Walk], bool]]:
@@ -248,7 +290,11 @@ MATCHES: tuple[tuple[str, Callable[[re.Match], Callable[[Walk], bool]]], ...] = 
     (r"ct original packets \S+ \d+", _open("carried")),
     (r"meta nfproto ipv([46])", lambda m: lambda w: w.get("family") == int(m[1])),
     (r"meta l4proto (!= )?(?:\{ ([^}]*) \}|(\w+))", _l4proto),
-    (rf"(tcp|udp|th) (sport|dport) (!= )?(?:\{{ ([^}}]*) \}}|(\d+)|{_SET})", _port),
+    (rf"(tcp|udp|th) (sport|dport) (!= )?(?:\{{ ([^}}]*) \}}|(\d+(?:-\d+)?)|{_SET})", _port),
+    # (cast) the gateway's own address, before any dnat; a connection the gateway handed on; an answer
+    (r"fib daddr type local\b", lambda m: _local),
+    (r"ct status dnat\b", lambda m: _dnat_status),
+    (r"ct direction reply\b", lambda m: _reply),
     (
         r"icmp type echo-request",
         lambda m: lambda w: w.get("family") == 4 and w.get("proto") == "icmp" and w.get("echo"),
@@ -270,7 +316,8 @@ VERDICTS: tuple[tuple[str, Callable[[re.Match], tuple]], ...] = (
     (r"reject(?: with (tcp reset|icmpx admin-prohibited))?", lambda m: (REJECT, m[1] or "")),
     (r"jump (\w+)", lambda m: ("jump", m[1])),
     (r"return\b", lambda m: ("return",)),
-    (r"dnat ip to ([\d.]+):(\d+)", lambda m: ("dnat", prefix(m[1])[0], int(m[2]))),
+    # (cast) without a port, the packet keeps its own
+    (r"dnat ip to ([\d.]+)(?::(\d+))?", lambda m: ("dnat", prefix(m[1])[0], int(m[2]) if m[2] else None)),
     (r"masquerade\b", lambda m: (ACCEPT,)),
     (r"queue flags bypass to \d+", lambda m: ("queue",)),
 )
@@ -324,6 +371,7 @@ class Ruleset:
         self.local = [prefix(x) for x in local]
         self._found: dict[str, set] | None = None  # constants(), once the scripts are read
         self._bases: dict[str, list[Chain]] = {}  # bases(), by hook, once asked
+        self._fill: dict[str, tuple | None] = {}  # (cast) fillable(), by set, once asked
         for script in scripts:
             self._read(script)
 
@@ -423,8 +471,41 @@ class Ruleset:
             key: replace(chain, rules=[r for r in chain.rules if r is not gone])
             for key, chain in self.chains.items()
         }
-        other._bases = {}
+        other._bases, other._fill = {}, {}
         return other
+
+    # ---- (cast) the sets a rule fills --------------------------------------------------------------------
+    def fillable(self, name: str, address: int) -> bool:
+        """Whether a set that a rule fills (`update @set { ip saddr ... }`) can hold `address`. Each address
+        it holds is the source of a packet that met a filling rule; when every filling rule asks only what a
+        connection's first packet shares with its later ones in the same direction (interfaces, addresses,
+        ports, protocol, `ct status dnat`), that first packet met it too. So the set can hold just the
+        sources of the first packets that meet a filling rule: worked out once, by walking every first
+        packet, with the set's own membership open meanwhile. Any other set, and a set whose filling rules
+        ask anything else, can hold any address."""
+        if name not in self._fill:
+            self._fill[name] = None  # open while the walks below ask it
+            self._fill[name] = self._fillers(name)
+        bound = self._fill[name]
+        if bound is None:
+            return True
+        nets, regions = bound
+        return frozenset(p for p in nets if within(address, [p])) in regions
+
+    def _fillers(self, name: str) -> tuple | None:
+        fills = f"update @{name} {{ ip saddr "
+        fillers = [r for c in self.chains.values() for r in c.rules if fills in r.text]
+        steady = re.compile(r"ct (?:state|direction|original)|limit|length|flags|\bsport\b")
+        if not fillers or any(steady.search(COMMENT.sub("", r.text)) for r in fillers):
+            return None
+        nets = sorted(self.constants()["net"])
+        regions = set()
+        for known, outcome in self.classes({"ct": "new", "family": 4}):
+            if any(r in outcome.met for r in fillers):
+                if "saddr" not in known:
+                    return None  # a filling rule met whatever the source: it can hold any address
+                regions.add(frozenset(p for p in nets if within(known["saddr"], [p])))
+        return nets, regions
 
     # ---- walking ---------------------------------------------------------------------------------------
     def bases(self, hook: str) -> list[Chain]:
@@ -453,7 +534,8 @@ class Ruleset:
                 elif kind == "return":
                     return None
                 elif kind == "dnat":
-                    walk.fixed = {**walk.fixed, "daddr": r.verdict[1], "dport": r.verdict[2]}
+                    to = {"daddr": r.verdict[1], **({} if r.verdict[2] is None else {"dport": r.verdict[2]})}
+                    walk.fixed, walk.dnatted = {**walk.fixed, **to}, True
                     return (ACCEPT, r)
                 elif kind == "queue":  # whoever reads the queue decides; with nobody there it passes
                     return (ACCEPT if walk.open(("queue", r.text)) else DROP, r)
@@ -478,7 +560,7 @@ class Ruleset:
 
     def walk(self, fixed: Mapping) -> Outcome:
         """One packet through every hook it meets. Raises Need for the first thing it must know."""
-        walk = Walk(fixed, self.static)
+        walk = Walk(fixed, self.static, self.local, self.fillable)
         refusal, hook = None, INGRESS
         for hook in (INGRESS, PREROUTING):
             if (refusal := self._through(hook, walk)) is not None:
@@ -518,8 +600,12 @@ class Ruleset:
                     found["if"] |= set(_list(names[0] or names[1]))
                 for what in re.findall(r"ip [sd]addr (?:!= )?(\{ [^}]* \}|\d[\d./]*)", text):
                     found["net"] |= {prefix(x) for x in _list(what.strip("{} "))}
-                for key, what in re.findall(r"(?:tcp|udp|th) ([sd]port) (?:!= )?(\{ [^}]* \}|\d+)", text):
-                    found[key] |= {int(x) for x in _list(what.strip("{} "))}
+                ports = r"(?:tcp|udp|th) ([sd]port) (?:!= )?(\{ [^}]* \}|\d+(?:-\d+)?)"
+                for key, what in re.findall(ports, text):
+                    # (cast) a range's two ends and the ports either side of it
+                    for lo, hi in _ports(what.strip("{} ")):
+                        ends = (lo,) if lo == hi else (lo - 1, lo, hi, hi + 1)
+                        found[key] |= {port for port in ends if 0 <= port <= 65535}
                 for what in re.findall(r"meta l4proto (?:!= )?(\{ [^}]* \}|\w+)", text):
                     found["proto"] |= set(_list(what.strip("{} ")))
                 found["net"] |= {prefix(to) for to in re.findall(r"dnat ip to ([\d.]+)", text)}

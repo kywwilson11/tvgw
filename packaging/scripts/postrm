@@ -22,6 +22,10 @@ remove | purge)
 	rm -rf /etc/systemd/system/tvgw-pcap.service.d /etc/systemd/system/tvgw-tvlive.service.d
 	rm -rf /etc/systemd/system/tvgw-pcap-headers.service.d # (edges) the capture's ring
 	rm -rf /etc/systemd/system/tvgw-web.service.d # (web)
+	# (cast) the cast unit's one allowed address, and the announcement, which would go on naming the TV on
+	# the home network with nothing behind it
+	rm -rf /etc/systemd/system/tvgw-cast.service.d
+	rm -f /etc/avahi/services/tvgw-cast.service
 	# (updates) the update timer's window, and apt's configuration, so the system's own unattended-upgrades
 	# configuration applies again rather than tvgw's, which left the installs to a timer now gone
 	rm -rf /etc/systemd/system/tvgw-update.timer.d

@@ -512,7 +512,11 @@ def test_an_address_list_that_changed_remakes_its_table_alone(tmp_path):
     ("was", "now"),
     [
         ("priority mangle + 10;", "priority mangle + 11;"),
-        ("172.16.0.0/12, ", "172.16.0.0/12, 198.18.0.0/15, "),
+        # (cast) the set's own line: the door's counting rules name the same ranges inline
+        (
+            "elements = { 10.0.0.0/8, 100.64.0.0/10, ",
+            "elements = { 10.0.0.0/8, 198.18.0.0/15, 100.64.0.0/10, ",
+        ),
     ],
     ids=["a chain moved", "the home network's set widened"],
 )
@@ -624,5 +628,11 @@ def test_the_tables_changed_in_place_hold_only_sets_the_apply_fills(fresh, name)
     tables = fresh(*sorted(SETTINGS[name].items())).tables
     for key in set(LOADED) & tables.keys():
         for set_name, (props, _) in tables[key].sets.items():
+            # (cast) but the cast door's set, which a rule of its own table fills (design decision 126):
+            # the change in place keeps the devices casting now, and a remade table would only lose them
+            # until their next packet
+            if (key, set_name) == (("inet", "tvgw"), "cast_peers"):
+                assert "dynamic" in " ".join(props), props
+                continue
             flags = " ".join(p for p in props if p.startswith(("flags", "timeout")))
             assert "timeout" not in flags and "dynamic" not in flags, (key, set_name)

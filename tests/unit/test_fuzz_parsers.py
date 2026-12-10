@@ -21,12 +21,14 @@ from unittest import mock
 import pytest
 
 pytest.importorskip("hypothesis")  # the dev extras carry it
+import test_cast
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from test_tshark import printed_whole
 
 from tvgw import (
     adguard,
+    cast,
     clienthello,
     conntrack,
     db,
@@ -139,6 +141,70 @@ def test_a_limited_decode_reads_a_prefix_of_the_answers_and_fails_only_where_a_w
     assert whole[: len(cut)] == cut and len(cut) <= limit
     if struct.unpack_from(">H", msg, 6)[0] <= limit:  # a decoded message has its 12-byte header
         assert cut == whole
+
+
+# ---- (cast) the TV's AirPlay record --------------------------------------------------------------------------
+@st.composite
+def dnssd_answers(draw) -> bytes:
+    """An answer to the AirPlay question: a PTR, SRV and TXT records owned by names that point anywhere,
+    lying lengths and counts, names and strings of any bytes, and a few flipped bytes."""
+    question = name_bytes(list(cast.SERVICE)) + struct.pack(">HH", 12, 1)
+    msg = struct.pack(">HHHHHH", 0, 0x8400, 1, 0, 0, 0) + question
+    n = draw(st.integers(0, 6))
+    for _ in range(n):
+        owner = draw(st.builds(name_bytes, st.lists(label, max_size=3), st.none() | st.integers(0, 120)))
+        rtype = draw(st.sampled_from([dnsmsg.TYPE_PTR, dnsmsg.TYPE_SRV, dnsmsg.TYPE_TXT, 1]))
+        rd = draw(
+            st.builds(
+                name_bytes,
+                st.lists(st.binary(min_size=1, max_size=70), max_size=4),
+                st.none() | st.integers(0, 120),
+            )
+            | st.builds(
+                lambda port, host: struct.pack(">HHH", 0, 0, port) + host,
+                st.integers(0, 65535),
+                st.binary(max_size=12),
+            )
+            | st.lists(st.binary(max_size=300), max_size=40).map(
+                lambda xs: b"".join(bytes([len(x)]) + x for x in xs)
+            )
+            | st.binary(max_size=60)
+        )
+        rdlen = draw(st.just(len(rd)) | st.integers(0, 400))
+        msg += owner + struct.pack(">HHIH", rtype, 0x8001, 120, rdlen) + rd
+    msg = bytearray(msg)
+    struct.pack_into(">HHH", msg, 6, *(draw(st.just(k) | st.integers(0, 70)) for k in (1, 0, max(n - 1, 0))))
+    for _ in range(draw(st.integers(0, 3))):
+        msg[draw(st.integers(0, len(msg) - 1))] = draw(st.integers(0, 255))
+    return bytes(msg)
+
+
+@GATE
+@given(st.lists(st.binary(max_size=600) | dnssd_answers(), min_size=1, max_size=3))
+@example([test_cast.answer()])  # the shape of a TV's answer: a record within every bound
+@example([test_cast.answer(port=None, txt=None)] * 3)  # each follow-up answered with the first answer again
+def test_the_tvs_airplay_answer_never_raises_and_any_record_it_yields_is_within_the_bounds(answers):
+    """(cast) Whatever the TV sends, the reader asks three questions at most, raises nothing, and a record it
+    yields has a name of 1 to 63 bytes, at most 32 strings of at most 1,300 bytes in all, a port, and no
+    control character anywhere (design decision 126)."""
+    left, asked = list(answers), []
+
+    def query(*a):
+        asked.append(a)
+        return left.pop(0) if left else None
+
+    found = cast.ask(TV, query)
+    assert len(asked) <= 1 + cast.FOLLOW_UPS
+    if found is not None:
+        assert 1 <= len(found.name.encode("utf-8")) <= cast.NAME_MAX
+        assert (
+            len(found.txt) <= cast.TXT_MAX
+            and sum(len(s.encode("utf-8")) for s in found.txt) <= cast.TXT_BYTES
+        )
+        assert 0 < found.port <= 65535
+        for text in (found.name, *found.txt):
+            assert not any(ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 for c in text)
+        assert cast.service_file(found).count("<txt-record>") == len(found.txt)
 
 
 # ---- clienthello --------------------------------------------------------------------------------------------

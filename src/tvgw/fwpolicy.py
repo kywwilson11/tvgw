@@ -21,7 +21,7 @@ when off.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 from tvgw.fwcheck import (
@@ -54,6 +54,9 @@ VPN_PORTS = ("tun0", "wgpia0")  # the tunnel's two names; a third comes from VPN
 LG = "lg-webos"
 LG_FALLBACK = (prefix("156.147.69.32")[0], 8080)  # the firmware updater's plain-HTTP fallback
 LG_ADTECH = (4001, 4431, 4445, 4447, 8180, 8883)  # ACR fingerprints, Alphonso, LG ads (decision 45)
+# (cast) the cast door (decision 126): AirPlay's first port, and the ports a TV names for the rest of a
+# session
+CAST_PORT, CAST_HIGH = 7000, (32768, 65535)
 
 
 @dataclass(frozen=True)
@@ -109,6 +112,11 @@ class Site:
 
     def on(self, key: str, value: str = "yes") -> bool:
         return self.settings.get(key) == value
+
+    @property
+    def casting(self) -> bool:
+        """(cast) The cast door is open: settings.applied names CAST only where it is (decision 126)."""
+        return self.on("CAST", "airplay")
 
     @property
     def tv_if(self) -> str:
@@ -174,6 +182,10 @@ class Promise:
         [Site], Sequence[Mapping[str, FieldTest]]
     ]  # the packets it speaks of; none where it does not apply
     holds: Callable[[Outcome, Mapping, Site], bool]
+    casting: str = ""  # (cast) what it says instead where the cast door is open, when it says otherwise
+
+    def words(self, site: Site) -> str:
+        return self.casting if self.casting and site.casting else self.says
 
 
 def refused(outcome: Outcome, known: Mapping, site: Site) -> bool:
@@ -226,6 +238,43 @@ def only_its_own_services(outcome: Outcome, known: Mapping, site: Site) -> bool:
     web = proto == "tcp" and dport in (80, 443)
     dns = proto in ("tcp", "udp") and dport == 53
     return at_gateway and (web or dns or (proto == "icmp" and known.get("echo") is True))
+
+
+# ---- (cast) the cast door (decision 126) ------------------------------------------------------------------
+def _private(site: Site) -> FieldTest:
+    return where(lambda a: within(a, PRIVATE) and not within(a, site.local), *PRIVATE, *site.local)
+
+
+def home_kept(outcome: Outcome, known: Mapping, site: Site) -> bool:
+    """Not forwarded; where the cast door is open, UDP to a device that holds an AirPlay connection may be."""
+    door = site.casting and known.get("proto") == "udp" and known.get(("in", "cast_peers", "daddr")) is True
+    return door or not_forwarded(outcome, known, site)
+
+
+def _at_the_door(site: Site) -> tuple[Mapping[str, FieldTest], ...]:
+    """The first packets from outside for one of the gateway's own addresses, which the door may hand on."""
+    if not site.casting:
+        return ()
+    return (
+        {"iif": not_(site.tv_if, PROBE_IF), "family": is_(4), "ct": is_("new"), "daddr": inside(site.local)},
+    )
+
+
+def nothing_in_kept(outcome: Outcome, known: Mapping, site: Site) -> bool:
+    """Not forwarded, or, where the cast door is open, handed on as the door hands on: from a private
+    address on the uplink's port to the gateway's own address, TCP 7000 from any, and ports 32768 to 65535
+    from a device that holds an AirPlay connection."""
+    if not forwarded(outcome, known, site):
+        return True
+    if not site.casting or known.get("iif") != site.uplink_if or not within(known.get("saddr", 0), PRIVATE):
+        return False
+    if not within(known.get("daddr", 0), site.local):
+        return False
+    proto, port = known.get("proto"), known.get("dport")
+    if proto == "tcp" and port == CAST_PORT:
+        return True
+    holds = known.get(("in", "cast_peers", "saddr")) is True
+    return proto in ("tcp", "udp") and port is not None and CAST_HIGH[0] <= port <= CAST_HIGH[1] and holds
 
 
 def _strict(site: Site) -> Sequence[Mapping[str, FieldTest]]:
@@ -330,19 +379,17 @@ PROMISES: tuple[Promise, ...] = (
         "the home network",
         2,
         "The TV opens no connection to a private, link-local or shared address.",
-        _always(
-            lambda s: s.leaving(
-                daddr=where(lambda a: within(a, PRIVATE) and not within(a, s.local), *PRIVATE, *s.local)
-            )
-        ),
-        not_forwarded,
+        _always(lambda s: s.leaving(daddr=_private(s))),
+        home_kept,
+        "The TV opens no connection to a private, link-local or shared address, except UDP to a device that"
+        " holds an AirPlay connection it opened.",
     ),
     Promise(
         "nothing in",
         2,
         "Nothing from outside opens a connection to the TV's subnet, the probe's own port aside.",
-        _always(
-            lambda s: {
+        lambda s: (
+            {
                 "iif": not_(s.tv_if, PROBE_IF),
                 "oif": is_(s.tv_if),
                 "family": is_(4),
@@ -350,8 +397,20 @@ PROMISES: tuple[Promise, ...] = (
                 "daddr": where(
                     lambda a: within(a, [s.tv_net]) and not within(a, s.local), s.tv_net, *s.local
                 ),
-            }
+            },
+            *_at_the_door(s),
         ),
+        nothing_in_kept,
+        "Nothing from outside opens a connection to the TV's subnet, except from a private address on the"
+        " uplink's port to the gateway's own address: TCP 7000 from any, and ports 32768 to 65535 from a"
+        " device that holds an AirPlay connection.",
+    ),
+    Promise(
+        "a cast is never TCP from the TV",
+        126,
+        "Where the cast door is open, the TV opens no TCP connection to a private address, whatever the"
+        " door's set holds.",
+        _when(lambda s: s.casting, lambda s: s.leaving(proto=is_("tcp"), daddr=_private(s))),
         not_forwarded,
     ),
     Promise(
@@ -578,6 +637,51 @@ PROMISES: tuple[Promise, ...] = (
 )
 
 
+def _the_door(known: Mapping, site: Site) -> bool:
+    """(cast) A packet the cast door lets out whatever its port: UDP from the TV to a private address that
+    holds an AirPlay connection, where the door is open."""
+    to_a_device = within(known.get("daddr", 0), PRIVATE) and known.get(("in", "cast_peers", "daddr")) is True
+    return site.casting and known.get("proto") == "udp" and to_a_device
+
+
+Holds = Callable[[Outcome, Mapping, Site], bool]
+
+
+def _or_the_door(holds: Holds) -> Holds:
+    return lambda outcome, known, site: _the_door(known, site) or holds(outcome, known, site)
+
+
+# (cast) The walls whose packets the door's accept meets first, in tv_out (design decision 126): the TV's
+# UDP to a casting device on the home network leaves on any port, so where the door is open each of them
+# says so, as "the home network" does
+DOOR_FIRST = ("no encrypted DNS", "no QUIC", "strict ports", "the clock closed")
+EXCEPT_THE_DOOR = ", except UDP to a device on the home network that holds an AirPlay connection."
+
+
+def _or_handed_on(holds: Holds) -> Holds:
+    """Kept, or, where the door is open, handed on to an address not the gateway's: what then becomes of
+    it is what "nothing in" says of it."""
+    return lambda outcome, known, site: (
+        (site.casting and outcome.daddr is not None and not within(outcome.daddr, site.local))
+        or holds(outcome, known, site)
+    )
+
+
+# (cast) and what the door hands on to the TV no longer reaches the gateway itself
+HANDED_ON = (
+    "What reaches the gateway itself by a port that is neither the TV's nor a tunnel's is not this firewall's"
+    " to refuse, but what the cast door hands on to the TV."
+)
+PROMISES = tuple(
+    replace(p, holds=_or_the_door(p.holds), casting=p.says.removesuffix(".") + EXCEPT_THE_DOOR)
+    if p.name in DOOR_FIRST
+    else replace(p, holds=_or_handed_on(p.holds), casting=HANDED_ON)
+    if p.name == "the gateway's other ports"
+    else p
+    for p in PROMISES
+)
+
+
 def speaks_of(description: Mapping[str, FieldTest], known: Mapping) -> bool:
     """Whether a class may hold a packet a description fits: every field the walk read fits it."""
     return all(test(known[name]) for name, test in description.items() if name in known)
@@ -652,6 +756,8 @@ class Relation:
     on: str
     holds: Callable[[Outcome, Outcome], bool]  # (with `off`, with `on`)
     of: Callable[[Site], Mapping[str, FieldTest]] = lambda site: {"iif": is_(site.tv_if)}  # the TV's port
+    # (cast) the packets whose end it may change, by what the walk read: none but the cast door's
+    spared: Callable[[Mapping], bool] = lambda known: False
 
 
 def same_end(off: Outcome, on: Outcome) -> bool:
@@ -718,6 +824,17 @@ RELATIONS: tuple[Relation, ...] = (
         "on",
         same_end,
         lambda site: {"iif": is_(site.tv_if), "oif": not_(PROBE_IF), "daddr": not_(site.probe_ip)},
+    ),
+    Relation(
+        "the cast door opens only its own way",
+        126,
+        "CAST=airplay changes the end of no connection the TV opens, unless it is UDP to a private address.",
+        "CAST",
+        "off",
+        "airplay",
+        same_end,
+        lambda site: {"iif": is_(site.tv_if), "ct": not_("established", "related")},
+        lambda known: known.get("proto") == "udp" and within(known.get("daddr", 0), PRIVATE),
     ),
     Relation(
         "strict ports only close",

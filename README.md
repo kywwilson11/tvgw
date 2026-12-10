@@ -45,7 +45,7 @@ tvgw controls only the traffic that passes through the gateway, so it rests on o
 
 - **It stops** the TV's known advertising, tracking and screen-recognition services, the known ways around the filter, and every connection from the TV to your other devices.
 - **It cannot stop** a TV that turns its Wi-Fi back on, or radios such as Bluetooth: the LG CX advertises itself over Bluetooth, and webOS 5 has no switch to stop it. It cannot remove ads inside the video stream, and your internet provider still sees which services the TV connects to.
-- **It costs** casting from a phone and phone remote apps, because nothing on your home network can reach the TV.
+- **It costs** casting from a phone and phone remote apps, because nothing on your home network can reach the TV. AirPlay from a phone works once you switch it on ([casting from your phone](docs/use/casting.md)).
 
 tvgw installs nothing on the TV. It does not root the TV or change its software, so it avoids the warranty risk that rooting carries.
 

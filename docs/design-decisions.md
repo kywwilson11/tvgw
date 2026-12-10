@@ -11,7 +11,7 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | Decision | Title | State |
 | --- | --- | --- |
 | 1 | [The TV uses the direct uplink, not the VPN](history/design-decisions-1-95.md#1-the-tv-uses-the-direct-uplink-not-the-vpn) | changed by 49 |
-| 2 | [Isolate first, then filter](history/design-decisions-1-95.md#2-isolate-first-then-filter) | in force |
+| 2 | [Isolate first, then filter](history/design-decisions-1-95.md#2-isolate-first-then-filter) | changed by 126 |
 | 3 | [No TLS interception](history/design-decisions-1-95.md#3-no-tls-interception) | in force |
 | 4 | [No rooting of the TV](history/design-decisions-1-95.md#4-no-rooting-of-the-tv) | in force |
 | 5 | [Fail closed](history/design-decisions-1-95.md#5-fail-closed) | changed by 84 |
@@ -51,7 +51,7 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | 39 | [The first packets of each connection, behind a switch](history/design-decisions-1-95.md#39-the-first-packets-of-each-connection-behind-a-switch) | in force |
 | 40 | [The TV's radios are checked, not assumed](history/design-decisions-1-95.md#40-the-tvs-radios-are-checked-not-assumed) | changed by 57 |
 | 41 | [The autonomy refuses what it cannot see and keeps what it decided](history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided) | in force |
-| 42 | [The Pi is closed to the TV whatever nftables holds](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds) | extended by 129 |
+| 42 | [The Pi is closed to the TV whatever nftables holds](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds) | changed by 126, extended by 129 |
 | 43 | [The flow log hears the TV alone, and the gate's day starts at each answer](history/design-decisions-1-95.md#43-the-flow-log-hears-the-tv-alone-and-the-gates-day-starts-at-each-answer) | in force |
 | 44 | [The tunnel is a setting, and the Pi's own leaks are counted](history/design-decisions-1-95.md#44-the-tunnel-is-a-setting-and-the-pis-own-leaks-are-counted) | in force |
 | 45 | [The ACR red line is an upload test and a port wall](history/design-decisions-1-95.md#45-the-acr-red-line-is-an-upload-test-and-a-port-wall) | in force |
@@ -248,6 +248,38 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 - The owner has one place that says which switches exist for the apps in use, where each is, and how old the reading is.
 - A wrong row would be worse than a missing one, so the list is short and every row names its page: the next reading of a page may remove or reword a row, and a row 180 days old says it may have moved.
 - Not built: reading a service's page from the gateway, any check that a switch is really off, a switch for an app the TV does not report an id for, and a daily brief line. A service renaming a menu is found by a person reading its page again, not by the gateway.
+
+## 126. A phone on the home network may cast to the TV through the gateway's own address, with CAST=airplay
+
+*2026-12-09. Package CD. The owner asked for casting to work "just like I was casting to the TV": pick the TV in the phone's list, nothing else to do. It changes [design decision 2](history/design-decisions-1-95.md#2-isolate-first-then-filter), whose isolation listed casting as a cost with no fix, and [design decision 42](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds), whose guard refused every packet from the TV to the home network.*
+
+**Context.** The TV is on its own subnet, and nothing on the home network can reach it, so a phone cannot AirPlay to it.
+
+**Decision.**
+
+- **One setting, `CAST`, off by default.** `off`, or a settings file without the key, loads every rule, the guard and every report as before, byte for byte; tests compare each with the scripts before this decision. `airplay` needs `UPLINK=direct` and `TV_IP`, and `tvgw-apply`, `install.sh` and `config.load` refuse it otherwise.
+- **The kernel hands the cast on; no process stands in its path.** In `inet tvgw` (`deploy/nftables/apply/cast.sh`): a connection from a private address on the uplink's port to the gateway's own address on TCP 7000 is handed to the TV (`dnat`); while that device holds the connection (the set `cast_peers`, 60 seconds after its last packet), its connections to ports 32768 to 65535 are handed on too; the forward chain accepts what was handed on; and the TV may send UDP, and only UDP, to such a device, ahead of every other rule of `tv_out`. The flow log leaves those connections out, and the gate's and the attention count's counting rules leave out private addresses.
+- **The guard lets the door's packets past its own drop and nothing else.** Three rules and a set, in the template behind a `#@cast ` mark that `install.sh` keeps only with `CAST=airplay`. An accept in the guard ends only the guard's chain, and without `inet tvgw` nothing is handed on, so no connection carries `ct status dnat`.
+- **The TV's own AirPlay record is announced from the gateway.** `tvgw cast --refresh` (`tvgw-cast.timer`, two minutes after boot and every hour) asks the TV one DNS-SD question, reads the answer within fixed bounds, and writes it as one of avahi's static services: the TV's name, port 7000 and its TXT strings, with the gateway as the host. Only `_airplay._tcp` is announced. `tvgw verify` has a check, `cast`, only where the door is open.
+- **The firewall model says what the door opens.** `fwcheck` reads `fib daddr type local`, `ct status dnat`, `ct direction reply`, a `dnat` that keeps the port and a port range, and bounds a set a rule fills by the sources of the first packets that meet that rule. With `CAST=airplay`, "the home network", "nothing in", "the gateway's other ports" and the four walls the door's accept stands ahead of in `tv_out` ("no encrypted DNS", "no QUIC", "strict ports", "the clock closed") say what the door lets through; a new promise says a cast is never TCP from the TV, and a new relation that the door changes the end of no connection the TV opens but UDP to a private address.
+
+**Measured.** On the reference gateway, with the rules put in by hand for 35 minutes and then removed:
+
+- The TV announces `_airplay._tcp` on port 7000 on its own side, and answers a DNS-SD question sent straight to its port 5353 from the gateway: 533 bytes, the instance with its SRV, TXT and A records, 16 TXT strings.
+- With that record announced on the home side by avahi, under the TV's own instance name and with the gateway as its host, a phone listed the TV at once. The phone tried the gateway's IPv6 address first each time, was reset, and came by IPv4 within a second.
+- With only the way in open, the phone opened TCP 7000 and a second TCP connection to a port the TV named, in its own ephemeral range. The TV then sent UDP to the phone twice a second for 30 seconds, every packet refused by "TV may not reach the home LAN", and the phone could not connect.
+- With the TV allowed to send UDP to a device that holds a connection to its port 7000, mirroring worked at once. A photo and a video from the phone's library worked too: there the TV sent to the phone's UDP 319 and 320 (PTP), about 1,220 packets a minute. Nothing the TV started was TCP, and every port the phone used beyond 7000 was in 32768 to 65535.
+- The guard's rule "guard: TV never to the LAN" refused the TV's answers on the phone's own connections until a rule ahead of it let them by.
+
+**Consequences.**
+
+- Any device on the home network can start a cast. The TV's own on-screen code is the lock.
+- A home device can reach the TV's port 7000 at any time, and its ports 32768 and up while it holds that connection. While a device casts, its own connections to the gateway's ports 32768 and up go to the TV.
+- The TV can send UDP, and only UDP, to a device while that device holds its connection and for 60 seconds after. That UDP goes out ahead of the QUIC block, the port walls, the clock port and the DoT wall, so those walls do not hold for it; the firewall model's promises say so where the door is open. The TV learns the device's address and whatever the device tells it.
+- The gateway's record holds no connection to a casting device, but the capture ring's files hold the TV's timing packets, with the device's address, until they age out.
+- A phone tries the gateway's IPv6 address first and falls back to IPv4 in about a second.
+- Turning `CAST` back to `off` takes the rules, the announcement and the guard's rules away; the guard's empty set stays until the next restart.
+- Not built: Google Cast, Miracast, DIAL, HomeKit control, a list of allowed devices, IPv6, `UPLINK=vpn`, a count of casts in the brief, keeping the capture from the timing packets.
 
 ## Owner decisions pending (2026-11-01)
 

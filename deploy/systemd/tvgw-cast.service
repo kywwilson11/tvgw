@@ -1,0 +1,47 @@
+[Unit]
+Description=LG TV gateway: read the TV's AirPlay record and announce it on the home network (CAST=airplay)
+After=network-online.target tvgw.service
+Wants=network-online.target
+
+[Service]
+IOAccounting=yes
+# Python reads, writes and prints UTF-8 whatever the system locale says
+Environment=PYTHONUTF8=1
+Type=oneshot
+# one question to the TV, two seconds, and two more at most (cast.ask); a oneshot has no start timeout
+# unless given one
+TimeoutStartSec=1min
+# with CAST=off it asks nothing and writes nothing; a TV that does not answer keeps what is there
+ExecStart=/usr/local/bin/tvgw cast --refresh
+# It asks the TV one question and writes two files: the record it read, in /var/lib/tvgw/cast
+# (StateDirectory: the one path it may write beside the announcement; never the store, the rules or the
+# pairing key), and the announcement, in avahi's directory of static services (design decision 126)
+StateDirectory=tvgw/cast
+StateDirectoryMode=0700
+ReadWritePaths=-/etc/avahi/services
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+# whatever the TV answers, this process can reach nothing but the TV: install.sh writes
+# IPAddressAllow=<TV_IP> into tvgw-cast.service.d/tv.conf, and without that file it reaches nothing
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=128M
+UMask=0027

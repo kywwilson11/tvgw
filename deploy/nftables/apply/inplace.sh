@@ -45,6 +45,8 @@ drop_table() { # $1 $2: a table this apply does not load. Where it stands it goe
 # changed (the daily DoH list) changes what the load defines, and that apply remakes the table. The sets
 # the daemons fill live in the gate's, the attention's and the NTP count's tables, which load with `add`
 # statements and keep them, as before.
+# (cast) The one set a rule fills, the cast door's cast_peers in inet tvgw, is listed without its
+# elements (cast_listing): its devices come and go with the traffic, and a change in place keeps them.
 LOADED=/run/tvgw/loaded # files beside the apply's other records, root's alone
 REMADE="" # (ledger) "; <table> (<why>)" for each table this apply remade
 load_text() { # $1: shape, body or flushes; $2 $3: the table; stdin: its load as rendered. Read by nesting:
@@ -66,7 +68,7 @@ load_text() { # $1: shape, body or flushes; $2 $3: the table; stdin: its load as
 loaded() { # $1 $2: the table just loaded; $3: the hash of what its load defined. The record the next load
 	# reads. A load nft refused changed nothing, so the record before it still says what the table holds
 	local listed
-	listed=$(nft -s list table "$1" "$2" 2>/dev/null | digest) || return 0
+	listed=$(cast_listing "$1" "$2" 2>/dev/null | digest) || return 0
 	{ (umask 077; printf '%s\n%s\n' "$3" "$listed" >"$LOADED.$1-$2.tmp" && mv -f "$LOADED.$1-$2.tmp" "$LOADED.$1-$2"); } \
 		2>/dev/null || true
 }
@@ -89,7 +91,7 @@ load_table() { # $1 $2: the table; stdin: its load as rendered, `table T` and `d
 		why="no record of its last load"
 	elif [ "$was_shape" != "$shape" ]; then
 		why="this load defines other chains, sets or addresses"
-	elif ! listed=$(nft -s list table "$family" "$table" 2>/dev/null | digest); then
+	elif ! listed=$(cast_listing "$family" "$table" 2>/dev/null | digest); then
 		why="it could not be listed"
 	elif [ "$listed" != "$was_listed" ]; then
 		why="it was changed after its last load"

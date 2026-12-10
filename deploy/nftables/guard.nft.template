@@ -39,6 +39,15 @@ add rule inet tvgw_guard input counter drop comment "guard: TV may not reach oth
 # it is deleted some other way (a flush, a process with CAP_NET_ADMIN) while forwarding is still on:
 # without inet tvgw there is no masquerade, and the TV's packets would leave toward the home LAN
 add rule inet tvgw_guard forward iifname "__TV_IF__" ip saddr != __TV_NET__ counter drop comment "guard: TV source outside its subnet"
+#@cast # (cast) CAST=airplay only (design decision 126): install.sh keeps the lines marked so, unmarked,
+#@cast # where the conf opens the cast door, and leaves them out otherwise. The table still only narrows what
+#@cast # inet tvgw lets through: an accept here ends only this chain, and these three rules keep the guard's
+#@cast # own LAN drop below from refusing what inet tvgw let through for a cast. Without inet tvgw nothing is
+#@cast # handed to the TV, so no connection carries `ct status dnat` and the set stays empty
+#@cast add set inet tvgw_guard cast_peers { type ipv4_addr; flags dynamic,timeout; timeout 60s; size 64; }
+#@cast add rule inet tvgw_guard forward iifname != "__TV_IF__" oifname "__TV_IF__" ip daddr __TV_NET__ tcp dport 7000 ct status dnat update @cast_peers { ip saddr timeout 60s } comment "guard: who holds a cast connection"
+#@cast add rule inet tvgw_guard forward iifname "__TV_IF__" ct direction reply ct status dnat counter accept comment "guard: the TV's answers on a cast connection"
+#@cast add rule inet tvgw_guard forward iifname "__TV_IF__" ip daddr @cast_peers meta l4proto udp counter accept comment "guard: the TV's timing to a device that is casting"
 add rule inet tvgw_guard forward iifname "__TV_IF__" ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } counter drop comment "guard: TV never to the LAN"
 add rule inet tvgw_guard forward iifname "__TV_IF__" meta nfproto ipv6 counter drop comment "guard: no IPv6 forwarded from the TV"
 

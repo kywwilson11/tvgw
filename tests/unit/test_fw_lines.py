@@ -42,6 +42,12 @@ ACCEPT_COUNTERS = {
     "attention: outside the essentials, screen saver on",
     "attention: outside the essentials, an input in front",
     "attention: outside the essentials, live TV in front",
+    # (cast) the cast door's handovers and the TV's timing to a casting device (design decision 126):
+    # what the door let through by design, not something the filter held; the brief counts no cast
+    "cast: AirPlay from the home network to the TV",
+    "cast: a casting device's other connections to the TV",
+    "cast: connections the gateway handed to the TV",
+    "cast: the TV's timing to a device that is casting",
 }
 
 

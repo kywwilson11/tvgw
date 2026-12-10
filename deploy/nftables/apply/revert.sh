@@ -42,6 +42,7 @@ digest() { sha256sum | cut -d ' ' -f 1; }
 INPUTS=$(
 	applied_settings | grep -v '^WAN_GW_USED='
 	[ -z "${FILL_INPUT:-}" ] || printf '%s\n' "$FILL_INPUT"
+	[ -z "${CAST_INPUT:-}" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open
 	printf '%s=%s\n' OUT_IF "$OUT_IF" TV_PIN "$TV_PIN" doh4 "$(digest <<<"$DOH4")" block4 "$(digest <<<"$BLOCK4")" \
 		script "$(digest <"$0")"
 )

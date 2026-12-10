@@ -12,7 +12,7 @@ This folder holds `tvgw-apply`, the one script that decides what the TV can reac
 | `doh-exclude.txt` | AWS CloudFront and Cloudflare CIDRs that are never put in the DoH block set, because they also serve ordinary sites. | `/etc/tvgw/doh-exclude.txt`, replaced on every install; read by [`tvgw-doh-update`](../bin/README.md), with (dohguard) the owner's own `/etc/tvgw/doh-exclude.local.txt` in the same format, which no install writes |
 | `guard.nft.template` | The guard table `inet tvgw_guard`, with `__TV_IF__`, `__TV_NET__` and `__GW_IP__` for the TV side ([the guard](#the-guard)). | `/etc/tvgw/guard.nft`, rendered by `install.sh` on every run; loaded by `tvgw-guard.service` |
 
-`tvgw-apply` reads three inputs: the settings `UPLINK`, `WAN_IF`, `WAN_GW`, `BLOCK_QUIC`, `STRICT_PORTS`, `ADTECH_PORT_WALL`, (ports) `CLOCK_PORT`, `PROFILE`, `DNSGATE`, `DNSGATE_FILL`, `NAME_BINDING`, `TV_IF`, `TV_NET`, `GW_IP`, `CAPTURE_MODE`, `VPN_IF`, `TV_IP` and `TV_MAC` from `/etc/tvgw/tvgw.conf` ([the settings file](../../docs/reference/settings.md)); `/etc/tvgw/block4.txt`; and `/var/lib/tvgw/doh4.txt`, the DoH resolver list `tvgw-doh-update` writes. The TV side comes from the settings, defaulted to `TV_IF=eth0`, `TV_NET=10.10.10.0/24` and `GW_IP=10.10.10.1` (the script's `TV_ADDR`), with `TV_BCAST` derived from `TV_NET` ([the TV side](../../docs/reference/settings.md#the-tv-side)). Fixed in the script are `RT_TABLE=100` and `LG_UPDATE_IP=156.147.69.32`. The rules on this page are shown with the default TV side.
+`tvgw-apply` reads three inputs: the settings `UPLINK`, `WAN_IF`, `WAN_GW`, `BLOCK_QUIC`, `STRICT_PORTS`, `ADTECH_PORT_WALL`, (ports) `CLOCK_PORT`, `PROFILE`, `DNSGATE`, `DNSGATE_FILL`, `NAME_BINDING`, (cast) `CAST`, `TV_IF`, `TV_NET`, `GW_IP`, `CAPTURE_MODE`, `VPN_IF`, `TV_IP` and `TV_MAC` from `/etc/tvgw/tvgw.conf` ([the settings file](../../docs/reference/settings.md)); `/etc/tvgw/block4.txt`; and `/var/lib/tvgw/doh4.txt`, the DoH resolver list `tvgw-doh-update` writes. The TV side comes from the settings, defaulted to `TV_IF=eth0`, `TV_NET=10.10.10.0/24` and `GW_IP=10.10.10.1` (the script's `TV_ADDR`), with `TV_BCAST` derived from `TV_NET` ([the TV side](../../docs/reference/settings.md#the-tv-side)). Fixed in the script are `RT_TABLE=100` and `LG_UPDATE_IP=156.147.69.32`. The rules on this page are shown with the default TV side.
 
 ## Where the script's text lives
 
@@ -26,6 +26,7 @@ This folder holds `tvgw-apply`, the one script that decides what the TV can reac
 |---|---|---|
 | `attention.sh` | The attention count, `inet tvgw_attn` (`LIVE_READING`, `ATTENTION_WALL`). | `settings`, `load` |
 | `capture.sh` | Position-based capture of the TV's headers (`CAPTURE_MODE=headers`). | `settings`, `load` |
+| `cast.sh` | The cast door: a home device's AirPlay handed to the TV, and the TV's UDP back to it (`CAST=airplay`). | `settings`, `rules` |
 | `fail-closed.sh` | An apply that ends with no filter loaded leaves the TV dark. | `dark` |
 | `inpath.sh` | The gate's set filled in the path of the answer (`DNSGATE_FILL=inpath`). | `settings`, `quiet`, `load`, `resolved-clock` |
 | `inplace.sh` | A table that stands is changed in place, and no hook goes. | `quiet`, `load` |
@@ -393,6 +394,24 @@ Neither rule has a verdict, so the table can lose evidence but never let a packe
 | Its one rule | `iifname "eth0" ip saddr 10.10.10.0/24 ip saddr != 10.10.10.1 tcp dport 443 tcp flags & (syn \| rst) == 0 ct original packets != 0 ct original packets <= 8 counter log group 8 snaplen 4096 queue-threshold 1`, comment `names: first packets of the TV's TLS connections, copied` | The first 8 packets the TV sends on each TCP connection to port 443, the hello among them however it is segmented. |
 
 No rule has a verdict, so the table can lose a copy but never let a packet through or stop one: `log group` copies a packet and the packet goes on at once, whoever reads the group, or nobody. Both chains copy to one group, so `tvgw-names` reads an answer before any hello that follows it. `queue-threshold 1` sends each copy at once. Made again, or taken away, it loses its hooks, so it is loaded before the in-path filler's half, the last load. A failure to load it prints `tvgw: names table not loaded; the live name count reads nothing`. With `NAME_BINDING=off` the script renders none of it and runs no command it did not run before the setting existed; only when `/run/tvgw/settings.applied` says the last apply loaded the table (`NAME_BINDING=count`) does it delete it, where `nft list tables` names it, with a plain `nft delete table` after `quiet_queue`. The table, like `/run`, is gone after a reboot. A restore of last-good leaves it alone, as it leaves the NTP count: it counts only. The three counters measure the copies, not the filter, so the brief shows them in its server names section, not in Firewall held.
+
+## The cast door
+
+(cast) With `CAST=airplay` ([design decision 126](../../docs/design-decisions.md#126-a-phone-on-the-home-network-may-cast-to-the-tv-through-the-gateways-own-address-with-castairplay)), a phone on the home network casts to the TV through the gateway's own address, and no process stands in the cast's path. `cast.sh` puts one variable in each place of `inet tvgw`, empty with `CAST=off`, so a table without the door is byte for byte what it was before the key existed:
+
+| Chain | Rule | Comment |
+|---|---|---|
+| (set) | `cast_peers`, `flags dynamic,timeout`, 60 s, 64 entries | the devices that hold a connection to the TV's port 7000 |
+| `ct_events` | `ip daddr != @cast_peers` in the TV's rule | the flow log holds no connection to a casting device |
+| `pre_nat`, after the DNS rules | from `@lan4` on `WAN_IF` to a local address, TCP 7000: `dnat` to `TV_IP:7000` | `cast: AirPlay from the home network to the TV` |
+| `pre_nat` | from `@cast_peers` on `WAN_IF` to a local address, TCP or UDP 32768 to 65535: `dnat` to `TV_IP`, the port kept | `cast: a casting device's other connections to the TV` |
+| `forward`, before the established accept | `ct status dnat` to `TV_IP:7000`: `update @cast_peers` | `cast: who holds an AirPlay connection` |
+| `forward`, after it | `ct status dnat` from `WAN_IF` to `TV_IP`: accept | `cast: connections the gateway handed to the TV` |
+| `tv_out`, first | UDP to `@cast_peers` by `WAN_IF`: accept | `cast: the TV's timing to a device that is casting` |
+
+The gate's two counting rules and the attention count's three leave out the private ranges, so the TV's timing to a casting device is not counted as an address the TV never looked up. The apply refuses `CAST=airplay` with `UPLINK=vpn` or without `TV_IP`, before anything is loaded. The listing the apply keeps (`ruleset.applied`), compares for its change in place, and keeps in last-good leaves out the set's elements (`cast_listing`): a cast changes no record, and none holds a home device's address. The probe's twin leaves out the two forward rules, which are for what the uplink hands the TV; its port has no door.
+
+The guard carries three rules and a set of its own behind the `#@cast ` mark (`install.sh` keeps those lines, unmarked, only with `CAST=airplay`): the set filled as `inet tvgw`'s is, the TV's answers on a connection the gateway handed it (`ct direction reply ct status dnat`), and the TV's UDP to a casting device, each before "guard: TV never to the LAN". After `CAST=airplay` goes back to `off`, the guard's empty set stays until the next restart.
 
 ## The retired mint table
 

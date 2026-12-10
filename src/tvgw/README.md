@@ -23,6 +23,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `backup.py` | A daily, checked copy of the store beside it. | `cli` |
 | `budget.py` | The upload budget: a fixed ceiling on what the TV sends one destination in one clock hour beyond what came back, for the destinations outside the profile's expected categories. | `queries`, `ingest`, `cli` |
 | `clienthello.py` | A TLS ClientHello read from raw bytes (never raises; a cut hello comes back incomplete), and `ja4()`/`ja4_r()`, the JA4 fingerprint of a hello however it was read ([the extractor](../../docs/how-it-works/extractor.md#ja4)). | `tshark` |
+| `cast.py` | The cast door's announcement: the TV's AirPlay record read within bounds, written as avahi's static service (design decision 126). | `cli`, `verify` |
 | `cli.py` | The `argparse` wiring (`build_parser()`), one `cmd_*` function per command, `table()`, `render_brief()`, (plain) `plain_lines()` for the plain brief, and `clean()` for text from the TV. | the `tvgw` entry point in pyproject.toml |
 | `companies.py` | The company behind a name, from tvgw's snapshot of AdGuard's companies database. | `namecheck`, `refused`, `plain`, `rulestats`, `adbreaks` |
 | `config.py` | Gateway settings: `/etc/tvgw/tvgw.conf` (KEY=VALUE, shell-style) plus the paths everything uses. | every command, through `cli.main()`; `setup` writes through it |

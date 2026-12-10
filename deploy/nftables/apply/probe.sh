@@ -64,8 +64,8 @@ save_state() { # $1: an empty directory; the other arguments: the /proc/sys file
 			# a gate table put back whole starts its sets empty, and the feeders fill them again
 			if [ "$t" = "inet tvgw_gate" ]; then
 				nft -s -t list table "${t% *}" "${t#* }" >>"$f" 2>/dev/null || return 1
-			else
-				nft -s list table "${t% *}" "${t#* }" >>"$f" 2>/dev/null || return 1
+			else # (cast) and inet tvgw without the devices casting now: the disk keeps no home device's address
+				cast_listing "${t% *}" "${t#* }" >>"$f" 2>/dev/null || return 1
 			fi
 			: >"$f.was" # it was there
 		fi
@@ -400,6 +400,8 @@ probe_twin() { # stdin: rule lines of a chain of the TV's; stdout: the same rule
 		"" | "#"* | "type "*) continue ;;
 		esac
 		[ -z "$PIN_RULE" ] || [ "$line" != "$PIN_RULE" ] || continue # the TV's own pin; the probe has its own
+		# (cast) the door's own rules are for what the uplink hands the TV: the probe's port has no door
+		case $line in "iifname \"$WAN_IF\" oifname \"$TV_IF\" "*) continue ;; esac
 		case $line in
 		*"oifname \"$TV_IF\""* | *"oifname != \"$TV_IF\""* | *"oifname { "*"\"$TV_IF\""*)
 			probe_cannot "a rule that names the TV's port as the way out has no copy" "$line" || return 1

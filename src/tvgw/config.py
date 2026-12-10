@@ -41,6 +41,9 @@ class Settings:
     # (namebound) off | count: tvgw-apply copies the TV's DNS answers and the first packets of its TLS
     # connections to tvgw-names, which counts each connection's name against the answers (decision 70)
     name_binding: str = "off"
+    # (cast) off | airplay: a phone on the home network may cast to the TV through the gateway's own
+    # address, and avahi announces the TV there (design decision 126)
+    cast: str = "off"
     # (capture) full: tvgw-pcap filters eth0 by byte patterns; headers: the first packets of each
     # connection from NFLOG (docs/how-it-works/capture.md)
     capture_mode: str = "full"
@@ -239,6 +242,7 @@ CONF_KEYS = {
     "DNSGATE": "dnsgate",
     "DNSGATE_FILL": "dnsgate_fill",  # (inpath)
     "NAME_BINDING": "name_binding",  # (namebound)
+    "CAST": "cast",  # (cast)
     "CAPTURE_MODE": "capture_mode",  # (capture)
     "CO_TENANT_UNITS": "co_tenant_units",  # (guard)
     "ADTECH_PORT_WALL": "adtech_port_wall",  # (acr)
@@ -321,6 +325,11 @@ URI_MODES = ("keep", "lengths")
 HMAC_MODES = ("off", "on")
 JOURNAL_MAX_DAYS = 3650
 TV_EVENTS_MAX_DAYS = 365  # (app in front) the finer record of the app in front is never kept past a year
+# (cast) the one sentence tvgw-apply, install.sh and load refuse CAST=airplay over the tunnel with
+CAST_NEEDS_DIRECT = (
+    "CAST=airplay needs UPLINK=direct: with the TV's traffic in the tunnel there is no way back"
+    " to a home device"
+)
 CHOICES = {
     "UPLINK": ("direct", "vpn"),
     "BLOCK_QUIC": ("yes", "no"),
@@ -328,6 +337,7 @@ CHOICES = {
     "DNSGATE": ("off", "count"),
     "DNSGATE_FILL": ("passive", "inpath"),  # (inpath) the default first; read with DNSGATE=count only
     "NAME_BINDING": ("off", "count"),  # (namebound) the default first; tvgw-apply and tvgw-names read it
+    "CAST": ("off", "airplay"),  # (cast) the default first; tvgw-apply, install.sh and tvgw cast read it
     "CAPTURE_MODE": ("full", "headers"),  # (capture) tvgw-apply and both capture units read it
     "ADTECH_PORT_WALL": ("yes", "no"),  # (acr)
     "CLOCK_PORT": ("profile", "any", "resolved", "none"),  # (ports) the default first
@@ -435,6 +445,8 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
         value = getattr(s, CONF_KEYS[key])
         if value not in allowed:
             raise ValueError(f"{key}={value!r} in tvgw.conf: expected one of {', '.join(allowed)}")
+    if s.cast == "airplay" and s.uplink != "direct":  # (cast) as tvgw-apply and install.sh refuse it
+        raise ValueError(CAST_NEEDS_DIRECT)
     for key, effort in (
         ("ANALYST_EFFORT", s.analyst_effort),
         ("ANALYST_WEEKLY_EFFORT", s.analyst_weekly_effort),

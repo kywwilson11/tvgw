@@ -17,6 +17,7 @@ from tvgw.verify import Check, Result
 SOURCE = (ROOT / "src" / "tvgw" / "verify.py").read_text(encoding="utf-8")
 UNITS = {p.name for p in (ROOT / "deploy" / "systemd").iterdir()}
 OTHER_UNITS = {"AdGuardHome", "dnsmasq", "nginx"}  # installed by their own packages, run by tvgw's install
+OTHER_UNITS |= {"avahi-daemon"}  # (cast) its own package too, which CAST=airplay needs (design decision 126)
 docgen = load_tool("docgen")
 # a command in a plain text, as docs/reference/verify-checks.md shows it in a code span: `sudo` and a
 # program, then words of letters, digits and - < > / _, with a dot only inside a word
@@ -47,7 +48,8 @@ def test_every_check_verify_can_run_has_a_plain_entry_in_run_order(lg):
     # (probe) and a probe is handed in, as the recorded run of a gateway with TV_PROBE=on hands one in
     passed = lambda: probe.Verdict(probe.PASS)  # noqa: E731
     # (revert) and APPLY_CONFIRM set, which is when apply_held says whether an apply is held back
-    confirming = dataclasses.replace(S, apply_confirm="report")
+    # (cast) and the cast door open, which is when the cast check runs
+    confirming = dataclasses.replace(S, apply_confirm="report", cast="airplay")
     run = [c.name for c in verify.check(confirming, lg, **gateway(), resolve=resolver(), probe=passed).checks]
     assert run == list(verify.PLAIN)  # the scan found what a run makes, and PLAIN is in run order
 
@@ -226,9 +228,10 @@ def test_the_status_line_is_the_verdict_by_check_name():
 def test_every_run_writes_the_status_file_whole_and_readable_by_all(lg, monkeypatch, status_file, capsys):
     patch_gateway(monkeypatch, gateway())
     assert verify.main(S, lg) == 0
-    # every check but tv_probe, which only a recorded run of a gateway with TV_PROBE=on makes, and (revert)
-    # apply_held, which a gateway with APPLY_CONFIRM off and no hold has no line for
-    assert status_file.read_text(encoding="utf-8") == f"ok {int(NOW)} {len(verify.PLAIN) - 2}\n"
+    # every check but tv_probe, which only a recorded run of a gateway with TV_PROBE=on makes, (revert)
+    # apply_held, which a gateway with APPLY_CONFIRM off and no hold has no line for, and (cast) cast, which
+    # only CAST=airplay runs: the count a gateway with the door shut writes is the one it wrote before it
+    assert status_file.read_text(encoding="utf-8") == f"ok {int(NOW)} {len(verify.PLAIN) - 3}\n"
     assert stat.S_IMODE(os.stat(status_file).st_mode) == 0o644
     assert os.listdir(status_file.parent) == ["status.txt"]  # no temporary file left beside it
     capsys.readouterr()
