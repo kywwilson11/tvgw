@@ -6,7 +6,7 @@ You can look after a gateway that is already running here: see what it updates b
 
 A new gateway does not install its own updates, and the system it runs on keeps its own schedule. Once a week it asks GitHub whether a newer tvgw exists, and the daily brief tells you.
 
-You can let it install updates for you. It then does so at night, in the hours set aside for changes, and only while nobody is watching the TV. With the security setting it installs:
+You can let it install updates for you. It then does so at night, in the hours set aside for changes, while nobody is watching the TV. With the security setting it installs:
 
 - the security updates of its own system, and of the Raspberry Pi's own software where it runs on one;
 - newer fixes of AdGuard Home, the filter, for the version it runs.
@@ -16,6 +16,8 @@ With the all setting it also installs the system's other updates and, when tvgw 
 After each install the gateway runs the checks of `tvgw verify`. When the filter or tvgw fails them, or the check itself cannot finish, it puts the version from before back. A new tvgw that changed the format of the record goes back with the record as it was, and the changed one is kept beside it. The system's own updates cannot be taken back.
 
 When an update needs a restart, the gateway restarts itself in the same hours and checks itself again once it is back. It restarts only when every install finished and its checks held. Otherwise it waits, and `tvgw updates` says why.
+
+A security update waits at most three days for a night when nobody is watching. After that, the gateway installs its system's updates in those hours even while the TV is on, and the TV may lose its connection for a few seconds. The filter, tvgw and any restart still wait for a quiet night.
 
 Before a night's updates that bring firmware, the gateway saves the firmware's files. After the restart it asks your router for up to 8 minutes. If the router never answers, it puts the firmware from before back and restarts once more, then says so in `tvgw status`. A new kernel is never taken back: if the gateway cannot reach your router after one, it stays so until someone starts it on another kernel by hand.
 

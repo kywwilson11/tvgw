@@ -289,6 +289,16 @@ def test_the_owners_install_now_is_not_guarded(tmp_path):
     assert not kept_files(s, env) and "dpkg -L" not in env.order
 
 
+def test_an_owed_run_saves_the_firmware_as_a_night_does_and_leaves_the_restart_for_a_quiet_night(tmp_path):
+    """(decision 127) The TV is in use, but the packages are a night's: the first boot after them is guarded."""
+    s = on(tmp_path)
+    flag = {updates.REBOOT_FLAG: "", f"/boot/vmlinuz-{NEW}": ""}
+    env = Box(INSTALLED, UPGRADED).env(tmp_path, files=flag)
+    run = updates.install(s, env, "owed", owed_since=NOW - 4 * DAY)
+    assert json.loads(env.files[at(s, updates.GUARD_JSON)]) == {**KEPT, "boot": THIS}
+    assert run["reboot"] == "waiting" and "reboot" not in env.order
+
+
 # ---- 3. after the restart: the router answers, or what came before is put back once ------------------------------
 def boot(tmp_path, answers=(), box=None, drill=False, marker="{}", **kw):
     """The boot after a night's restart with KEPT armed: the router answers each ask from `answers`, then

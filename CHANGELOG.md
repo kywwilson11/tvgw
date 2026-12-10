@@ -6,6 +6,13 @@
 
 ### Status
 
+### A security update waits three days at most for a quiet TV, then installs in the night window with the TV in use (2026-12-17)
+
+- **What went wrong.** With automatic installs on, the gateway installed only in its night window while the TV was quiet, and nothing bounded the wait. On the reference gateway the TV was on through the window four nights running, and 19 security updates waited the whole time; each night's record said "the gateway waited: the TV was in use, or the night window had passed". A household that sleeps with the TV on never got a security update.
+- **Now.** A security update waits at most three days for a quiet night. After that, the night's run inside the window installs the system's updates although the TV is in use, and a service they restart can interrupt the TV's lookups for a few seconds. It never restarts the gateway while the TV is in use, never runs outside the window, and leaves AdGuard Home's and tvgw's own updates for a quiet night. `tvgw updates` and the brief say such a night as "the gateway installed 3 system updates while the TV was in use: security updates had waited since <day>". With `UPDATE_INSTALL=off` nothing changes.
+- **What you must do.** Nothing.
+- For developers: design decision 127; `updates.OWED_AFTER`, `owed()`, `window_open()` and the `Env.in_window` seam; `install()` takes the trigger `owed` with `owed_since`, and such a run is stored with both.
+
 ### The pages say what the December changes do, read together (2026-12-10)
 
 - **What went wrong.** Seven changes landed on 2026-12-09 and 2026-12-10, each with its own page edits. Read together, the pages still said `tvgw status` answers in three lines, the casting page named an installer only a package install has, `tvgw cast` had no row in the commands reference, the units and the store's tables were miscounted, and the entries below were in no one order.
