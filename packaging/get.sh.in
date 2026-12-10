@@ -94,7 +94,7 @@ check_computer() {
 	# a tvgw that dpkg does not know came from a checkout's install.sh; the package would replace its
 	# Python package and scripts, and the next deploy from the checkout would replace them back
 	if absent tvgw && { [ -e "$ROOT/usr/local/bin/tvgw" ] || [ -L "$ROOT/usr/local/bin/tvgw" ]; }; then
-		stop "tvgw is installed here from a source checkout, and a gateway runs from one or the other: update it from that checkout (git pull, then sudo ./install.sh in its deploy folder)"
+		stop "tvgw is installed here from a source checkout, and a gateway runs from one or the other: update it from that checkout (sudo git pull, then sudo ./install.sh in its deploy folder)"
 	fi
 	# the package's preinst refuses a computer without AdGuard Home (design decision 25), and apt would
 	# say so last, after the download, under twenty lines of its own: said first instead, with the way

@@ -934,7 +934,7 @@ def test_the_report_names_each_command_the_owner_needs():
     assert all("next quiet night window" in line for line in auto.lines[:1] + auto.lines[2:])
     assert auto.lines[-1].startswith("Restart:")
     src = updates.report(S, NOW, check, sys_, [], "source", "0.3.2", (0, 107, 80), None)
-    assert "git pull" in src.lines[0]
+    assert "sudo git pull in its checkout, then sudo ./install.sh" in src.lines[0]  # (decision 129)
     assert rep.data["tvgw"]["installed"] == "0.3.2" and rep.data["adguard"]["tested"] == "1.0.1"
 
 
