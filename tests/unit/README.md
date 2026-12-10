@@ -241,6 +241,7 @@ ingest.run(
 | `test_research2_hooks.py` | The places research pass 2's workstreams meet, wired at integration. |
 | `test_resolver.py` | Who answers the TV's lookups: the presets, `tvgw resolver list`, `show`, `set` and `test`, the change ledger's line, the brief's Coverage line and setup's one question. |
 | `test_rewrite_doc_paths.py` | tools/rewrite_doc_paths.py: first the repository, which must already be as the page map says (each page at its new path, every pointer at it, the stubs and the placeholders written). |
+| `test_review.py` | `tvgw review`, design decision 128: every section's numbers from a made-up store, the period's edges, an empty store, a store without a table, `--json` and `--names`, and a store that is not touched. |
 | `test_rulestats.py` | Design decision 82: what each of the owner's rules and each list did for the TV, from the store. |
 | `test_schema9.py` | Schema 9, research pass 2's one bump: a populated schema 8 store migrates once, keeps every row. |
 | `test_screentest.py` | The screen test: the exact rank test against every choice of half counted one at a time, with ranks counted another way. |

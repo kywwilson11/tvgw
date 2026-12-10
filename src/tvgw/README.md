@@ -79,6 +79,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `quiet.py` | `tvgw tv quiet`: may a deploy that changes the network run now? | `cli` |
 | `resolver.py` | Who answers the TV's lookups: a short list of checked operators, and a change that is all or nothing. | `cli`, `setup`, `ledger` |
 | `refused.py` | `tvgw refused`: what the filter refused the TV in the last minutes, the likeliest cause first. | `cli` |
+| `review.py` | `tvgw review`: the counts an evaluation of the gateway needs, section by section, read from the store where it lives. | `cli` (`tvgw review`) |
 | `rulestats.py` | What the owner's own rules and each list did for the TV, from the store. | `cli` (`tvgw rules --local`, `tvgw lists`, `tvgw report --week`) |
 | `screentest.py` | The screen test's kernel: does anything the TV sends follow what is on its screen? | `cli` |
 | `scrub.py` | What the gateway may print where others read it: text with the home's identifiers replaced. | `verify`; by hand, before output is shared |

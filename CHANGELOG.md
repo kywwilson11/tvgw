@@ -34,6 +34,13 @@
 - **What you must do.** Nothing; the switches are yours to turn off in each account, and the gateway never signs in or changes one for you.
 - For developers: `src/tvgw/privacy.py`, `src/tvgw/profiles/services.toml` (not a profile: no `.rules` file), the `account_privacy` key of the weekly report's JSON and `tests/unit/test_privacy.py`; design decision 133.
 
+### `tvgw review` answers "how did the last month go?" on the gateway, with counts only (2026-12-09)
+
+- **What went wrong.** The December evaluation needed a copy of the gateway's whole store on another computer, which holds the household's viewing history, and ten workers writing the same kinds of query by hand. Almost every table of it was a count that needs no name.
+- **Now.** `tvgw review` runs those queries where the record lives and prints a small table for each of eleven sections: the days, the checks that failed, the hourly ingest, the change ledger, the firewall's counters, the counts that run beside it, the upload budget, the lookups, what the brief said, the live reading and the gateway's own health. The last 30 days by default; `--days`, `--since` and `--until` choose another period, `--section` some sections, `--json` the same data as JSON. Without `--names` it holds counts, days and the gateway's own rule and check names, and says on its first line that it is safe to share. With `--names` it adds host names, destinations and the hours the TV was on, and says to keep it on the gateway. The TV's own port rows and the live reading's per-day rows and silent minutes, which would tell when the TV was on, appear only with `--names`. A section with nothing recorded says so and the rest still print. It writes, runs and sends nothing.
+- **What you must do.** Nothing. Run `tvgw review` when you want to look back ([looking back over a month](docs/use/daily-brief.md#looking-back-over-a-month)).
+- For developers: `src/tvgw/review.py`, one function `(conn, period) -> Section` for each section, and `docs/design-decisions.md` decision 128. No schema change, no setting, no unit.
+
 ## 0.7.1 (2026-12-06)
 
 ### Highlights
