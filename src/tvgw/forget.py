@@ -274,6 +274,11 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ),
     ("looked", KEEP, "(decision 130) when each account last looked at tvgw status"),
     ("probe", FORGET, "(ledger) tvgw tvprobe's record: power and app changes, a viewing record"),
+    (
+        "privacy.json",
+        KEEP,
+        "(account privacy) which of a service's privacy switches the owner marked done: policy, not viewing",
+    ),
     ("onscreen.log", KEEP, "(plain) the owner's dated word on TV settings the TV does not report"),
     (".adguard-installed-by-tvgw", KEEP, "(adguard) the AdGuard Home version tvgw adguard install installed"),
     (".adguard-install.lock", KEEP, "(adguard) tvgw adguard install's lock"),

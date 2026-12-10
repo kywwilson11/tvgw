@@ -35,6 +35,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `discover.py` | Find the TV on the gateway's TV-side network and learn its identity, so the operator never has to look up a MAC address. | `cli`, `setup` |
 | `doctor.py` | `tvgw doctor`: what is wrong with the gateway, in plain words, and the fix for it. | `cli` |
 | `dnsgate.py` | DNS-gated egress, the count-only phase: feed `inet tvgw_gate resolved4` with every IPv4 address the resolver hands the TV. | `cli` |
+| `privacy.py` | `tvgw privacy`: the privacy switches in each service's own account, for the apps the TV used, and which the owner marked done. | `cli` |
 | `drafts.py` | `tvgw requests`: the companies the TV reached, against the ones it only tried to reach. | `cli` |
 | `evidencekit.py` | The arithmetic every judgement needs: how much a count rules out. | `counting`, `activity`, `judge2` |
 | `experiments.py` | `tvgw experiment`: the cheapest experiment of five of research pass 4's inventions and one of pass 6's, each a report over the store that changes nothing. | `cli` |

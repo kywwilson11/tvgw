@@ -1164,6 +1164,10 @@ def _brief_rules(o: dict):
             ],
             ["kind", "rule", "added", "removed"],
         )
+    if o.get("account_privacy"):  # (account privacy) weekly reports only, and only when it says something
+        from tvgw import privacy
+
+        yield "\n" + privacy.NOT_DONE.format(n=o["account_privacy"])
     if o.get("rule_use"):  # (rule use) weekly reports only (design decision 82)
         from tvgw import rulestats
 
@@ -2720,6 +2724,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_experiment_parser(sub)  # (experiments) design decision 75
     _add_tap_parser(sub)  # (msgtap) design decision 101
     _add_requests_parser(sub)
+    _add_privacy_parser(sub)
     _add_screen_parser(sub)  # (screentest) design decision 88
     _add_web_parser(sub)  # (web) design decision 76
     _add_updates_parser(sub)  # (updates) design decision 77
@@ -3725,6 +3730,49 @@ def cmd_requests(a, s, prof) -> int:
     return 0
 
 
+def _add_privacy_parser(sub) -> None:
+    pv = sub.add_parser(
+        "privacy",
+        help="the privacy switches in each streaming service's own account, for the apps the TV used",
+    )
+    pv.add_argument("--all", action="store_true", help="every service in the list, not only the apps used")
+    pv.add_argument("--json", action="store_true")
+    pv.add_argument("--done", nargs=2, metavar=("SERVICE", "N"), help="mark switch N of SERVICE as done")
+    pv.add_argument("--undone", nargs=2, metavar=("SERVICE", "N"), help="take the mark off switch N")
+    pv.set_defaults(fn=cmd_privacy)
+
+
+def cmd_privacy(a, s, prof) -> int:
+    from tvgw import privacy
+
+    path = privacy.done_path(s.state_dir)
+    marked = a.done or a.undone
+    if a.done and a.undone:
+        return _usage("--done and --undone exclude each other", "privacy")
+    if marked:
+        service, n = marked
+        found = privacy.find(privacy.services(), service, int(n) if n.isdigit() else 0)
+        if isinstance(found, str):
+            return _usage(found, "privacy")
+        if os.geteuid() != 0:
+            print(f"tvgw privacy: it writes {clean(path)}; run it with sudo", file=sys.stderr)
+            return 1
+        try:
+            privacy.mark(path, service, int(n), bool(a.done))
+        except OSError as e:
+            print(f"tvgw privacy: cannot write {clean(path)}: {e.strerror or e}", file=sys.stderr)
+            return 1
+        print(f"tvgw privacy: {clean(service)} {n} marked {'done' if a.done else 'not done'}.")
+        return 0
+    rep = privacy.report(_ro(s), privacy.read_done(path), time.time(), a.all)
+    if a.json:
+        print(json.dumps(rep, indent=1))
+    else:
+        for line in privacy.render(rep):
+            print(clean(line))
+    return 0
+
+
 def _print_outcome(done) -> int:
     for line in done.lines:
         print(line)
@@ -4215,6 +4263,20 @@ def _rule_use(conn, prof, s, since: float, until: float, o: dict) -> dict | None
         return None
 
 
+def _account_privacy(conn, s, o: dict) -> int:
+    """(account privacy) The weekly report's count of switches not marked done (design decision 133); 0 with
+    a report warning when it could not be counted: a line nothing else needs must not cost the report."""
+    from tvgw import privacy
+
+    try:
+        return privacy.not_done(conn, privacy.read_done(privacy.done_path(s.state_dir)), time.time())
+    except (OSError, sqlite3.Error, ValueError) as e:
+        o.setdefault("warnings", []).append(
+            f"Account privacy switches could not be counted ({type(e).__name__}: {e})"
+        )
+        return 0
+
+
 def cmd_report(a, s, prof) -> int:
     if a.until is not None and (a.day or a.week):
         return _usage("--until goes with --since")
@@ -4230,6 +4292,7 @@ def cmd_report(a, s, prof) -> int:
     kw["uplink_if"] = s.wan_if  # (uplink quality)
     if a.week:
         o = queries.weekly(conn, a.week, prof, **kw)
+        o["account_privacy"] = _account_privacy(conn, s, o)
         o["rule_use"] = _rule_use(conn, prof, s, *queries.week_bounds(a.week), o)  # (rule use)
     elif a.day:
         o = queries.brief(conn, a.day, prof, **kw)

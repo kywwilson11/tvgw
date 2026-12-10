@@ -69,7 +69,7 @@ On a store younger than a day (`STORE_DAY = 86400` seconds after its first inges
 |---|---|---|
 | `tvgw brief [DAY]` | One local calendar day, yesterday by default (`queries.brief()`). | `=== 2026-10-26: ...` |
 | `tvgw report --day DAY` | The same day, with the same output. `--with-plain` prints the plain brief first, then a blank line. | `=== 2026-10-26: ...` |
-| `tvgw report --week WEEK` | One ISO week, Monday 00:00 to Monday 00:00 (`queries.weekly()`), with a By day table and (rule use) [Rule use](#rule-use) at the end. | `=== week 2026-W44 (2026-10-26 .. 2026-11-01): ...` |
+| `tvgw report --week WEEK` | One ISO week, Monday 00:00 to Monday 00:00 (`queries.weekly()`), with a By day table, (account privacy) [Account privacy](#account-privacy) when it has a line, and (rule use) [Rule use](#rule-use) at the end. | `=== week 2026-W44 (2026-10-26 .. 2026-11-01): ...` |
 | `tvgw report` | The last 24 h up to now (`queries.latest()`). | `=== last 24 h to 2026-10-26 10:00: ...` |
 | `tvgw report --since SINCE [--until UNTIL]` | Any window. | `=== 2026-10-26 00:00 .. 2026-10-27 00:00: ...` |
 
@@ -611,6 +611,10 @@ When any. Each setting first read or changed in the window, with the time of the
 
 When any. The rules added or removed in the window: the kind (`adguard`, `gfts-block` or `block4`), the rule, when it was added and when it was removed. Ingest reads the rule history each run from AdGuard's `user_rules`, the nginx regex and `block4.txt`, so a rule appears here in the hour ingest first or last saw it. (pause) Each pause of the shared tracker lists that began or ended in the window is a row of kind `pause`, from the change ledger's `owner_pause` lines: `shared blocklists paused (10 min, ended by its timer)`, with its start and end, or `(10 min asked; no end recorded yet)` before the ledger holds its end ([pausing the shared lists](../how-it-works/adguard.md#pausing-the-shared-lists)). A lookup answered while a pause had the lists off is left out of [List changes](#list-changes): the list blocking it again afterwards is no update of the list.
 
+### Account privacy
+
+(account privacy) Weekly reports only, before Rule use ([design decision 133](../design-decisions.md#133-the-switches-in-each-services-own-account-are-a-list-the-owner-acts-on-read-from-the-services-own-pages-and-marked-done-by-hand)). Only when it would say something: `<n> account privacy switches for apps this TV uses are not marked done: sudo tvgw privacy`, where n counts the recorded switches of the services whose apps were in front in the last 30 days that `tvgw privacy` does not show as done. No app or service is named. Computed by `cli.cmd_report` from the store and `privacy.json`; when it cannot be, a `report warning:` line takes its place. The daily brief has no such line.
+
 ### Rule use
 
 (rule use) Weekly reports only, last ([design decision 82](../history/design-decisions-1-95.md#82-each-rule-and-list-is-counted-from-the-store-an-allow-unused-for-30-days-is-named-with-the-command-that-removes-it-never-removed)). `Rule use (what each list and rule refused this week; tvgw lists and tvgw rules --local say more; nothing is removed on its own):`, then:
@@ -695,5 +699,6 @@ The keys, in the order `window_report()` adds them:
 | `updates` | (updates) From the store's meta alone: `runs`, the runs of the installs in the window as `meta.update_runs` holds them ([the data model](data-model.md)); `previous`, the last run before the window, or `null`; `running`, the version of the tvgw that wrote the report; `latest` and `latest_seen_t`, what the weekly check found and when it first saw it; `security` and `security_since`, the system's security updates waiting and since when the oldest of them has waited ([design decision 109](../history/design-decisions-96-125.md#109-a-restart-after-an-automatic-update-comes-only-on-proof-a-new-tvgw-is-put-back-whatever-ends-its-check-and-the-store-goes-back-with-it)). `null` when it could not be read, with a report warning. Not in the analyst's pack. |
 | `red_lines` | The red lines, as strings. |
 | `week`, `by_day` | Weekly reports only: the week and the By day rows. |
+| `account_privacy` | (account privacy) Weekly reports only, added by `cli.cmd_report` before `rule_use`: the number of recorded switches not marked done, `0` when none or when it could not be counted (a report warning says so). |
 | `rule_use` | (rule use) Weekly reports only, as the last key, added by `cli.cmd_report`: `allows`, `allows_used`, `stale_allows` (each `name`, `line`, `remove`), `stale_not_judged` (why no allow is judged, or `null`) and `lists`, the JSON of `tvgw lists` over the week (`since`, `until`, `lookups`, `refused`, `named`, `rows`, each with `source`, `label`, `refused`, `names` and `top`, and for a list `id` and `sentinel`, and `notes`). `null`, with a report warning, when it could not be computed. Not in the analyst's pack. |
 | `plain` | (plain) `tvgw report --day` only, as the last key: [the plain brief](#the-plain-brief), one string per line. |
