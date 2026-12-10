@@ -8,8 +8,8 @@ Casting needs three things. The settings file must name the TV's address, which 
 
 ```sh
 sudo apt install avahi-daemon
-sudoedit /etc/tvgw/tvgw.conf        # set CAST=airplay
-sudo /usr/lib/tvgw/deploy/install.sh
+sudoedit /etc/tvgw/tvgw.conf              # set CAST=airplay
+sudo /opt/tvgw/src/deploy/install.sh      # from the package: sudo /usr/lib/tvgw/deploy/install.sh
 ```
 
 The installer says why when it refuses. It refuses when one of the three is missing. It also refuses when another program on the gateway already uses port 7000.
@@ -38,8 +38,8 @@ Google Cast, Miracast and phone remote apps still do not work.
 Remove the line, or set it to off, and run the installer again:
 
 ```sh
-sudoedit /etc/tvgw/tvgw.conf        # set CAST=off
-sudo /usr/lib/tvgw/deploy/install.sh
+sudoedit /etc/tvgw/tvgw.conf              # set CAST=off
+sudo /opt/tvgw/src/deploy/install.sh      # from the package: sudo /usr/lib/tvgw/deploy/install.sh
 ```
 
 The rules and the announcement go at once. One empty list stays in the gateway's firewall until the next restart, and it holds nothing.

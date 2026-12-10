@@ -147,7 +147,7 @@ tvgw has a profile for each TV brand it knows: what to block and what to keep wo
 | `... has no MAC address in the lease or neighbour table yet` | The TV answered, but has not finished getting its address. | Wait a minute and run setup again. |
 | `the installer ran but eth0 still does not carry 10.10.10.1` | The installer could not set up the TV's port. | Read the installer's output above the message. |
 | `install.sh not found` | Setup ran from another folder. | Run it from `/opt/tvgw/src`, as above. |
-| `/opt/tvgw/src can be changed by a user who is not root` | The copy was made without `sudo`, so the installer setup runs as root is not root's alone ([design decision 129](../design-decisions.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps)). | Run the two commands the message names, then setup again. |
+| `/opt/tvgw/src can be changed by a user who is not root` | The copy was made without `sudo`, so a user who is not root could change the installer that setup runs as root. | Run the two commands the message names, then setup again. |
 | `another install is running` | Another install held the lock for ten minutes. | Wait for it to finish and run setup again. |
 | `the installer stopped (exit N)` | The installer stopped; its output above says why. | Fix the cause and run setup again. |
 | `this AdGuard Home serves other devices, so tvgw leaves it as it is` | You said something else in the house uses the filter on this computer. tvgw would cut it off. | Put tvgw on a computer of its own. If nothing else uses the filter after all, run setup again and answer `n`. |
@@ -165,13 +165,15 @@ At any time, on the gateway:
 tvgw status
 ```
 
-It answers in three lines: whether the protection held at the last check, how long ago that was, and what to do. It needs no `sudo`. On a working gateway it prints:
+Its first three lines say whether the protection held at the last check, how long ago that was, and what to do. It needs no `sudo`. On a working gateway they read:
 
 ```text
 tvgw: the protection held at 21:40 (<N> checks passed).
 The checks run every 10 minutes; this one is 4 minutes old.
 Nothing needs your attention.
 ```
+
+Below them it says what changed since you last looked, such as a restart or updates installed ([your daily check](../use/daily-brief.md#your-daily-check) says more).
 
 If it says no check has run yet, wait 10 minutes and run it again. Then check the TV itself: open a streaming app and play something. It plays as it did before.
 

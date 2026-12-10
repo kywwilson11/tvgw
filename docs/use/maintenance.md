@@ -41,7 +41,7 @@ To change what the gateway installs, edit the settings file, then run the instal
 
 ```sh
 sudoedit /etc/tvgw/tvgw.conf    # UPDATE_INSTALL=off, security or all; UPDATE_CHECK=weekly or off
-sudo /usr/lib/tvgw/deploy/install.sh    # from a source checkout: cd deploy && sudo ./install.sh
+sudo /opt/tvgw/src/deploy/install.sh    # from the package: sudo /usr/lib/tvgw/deploy/install.sh
 ```
 
 The gateway also asks GitHub once a week for tvgw's newest release, on new installs. What it sends, and to whom, is in [what leaves the gateway](../how-it-works/privacy-and-retention.md#updates).

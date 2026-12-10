@@ -4,7 +4,7 @@ You can go from a symptom, such as "the TV has no internet", to its fix here. St
 
 ## Start here
 
-Run the doctor first. It runs every check the gateway has, says what each problem means in plain words, and offers to fix it. To see only whether the gateway is working, run `tvgw status`. It answers in three lines and needs no `sudo`.
+Run the doctor first. It runs every check the gateway has, says what each problem means in plain words, and offers to fix it. To see only whether the gateway is working, run `tvgw status`. Its first three lines answer that, and it needs no `sudo`. Then it says what changed since you last looked, such as a check that failed and held again.
 
 On the gateway:
 
@@ -14,7 +14,7 @@ On the gateway:
 4. If all of that is clean, start from the symptom in [the TV](#the-tv).
 
 ```sh
-tvgw status           # three lines: did it hold, how old is that, what to do
+tvgw status           # did it hold, how old is that, what to do, then what changed
 sudo tvgw doctor      # every problem in plain words, and the fix for each
 systemctl --failed    # must list nothing
 tvgw brief --full     # read Coverage first

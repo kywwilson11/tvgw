@@ -41,6 +41,8 @@ Between briefs, `tvgw status` says in three lines whether the last check held. T
 
 Then it says what changed since you last looked. That is a check that failed and held again, a restart, or updates installed. It lists the newest 12 in time order, each with its day and time. The TV's own comings and goings are counted by the day, never with a time. Only a look at a terminal counts as a look. An account outside the `adm` group sees the three lines alone.
 
+To see a set period instead, give its length: `tvgw status --since 3d` says what changed in the last three days, and does not count as a look.
+
 When the New line names a service, it also names the company behind it where the gateway knows it, as in `alphonso.tv (LG Group)`. The names come from a copy of AdGuard's companies database that ships with tvgw. Most names have no company in the copy, and are named alone. The gateway never guesses a company from a name, and never names a hosting company for a site it only hosts.
 
 The New line also says when someone paused the shared blocklists that day, for how long and at what time, as in "the shared blocklists were paused for 10 minutes at 20:14". The TV could reach the trackers only those lists block for those minutes ([pause the blocklists](troubleshooting.md#pause-the-blocklists-for-a-few-minutes)).
@@ -112,7 +114,7 @@ tvgw retries 7d                       # blocked names the TV keeps asking for
 sudo tvgw analyst --show              # the analyst's newest proposals
 ```
 
-The gateway also writes a report for each finished week to `/var/lib/tvgw/reports/weekly/`, named like `2026-W43.txt`.
+The gateway also writes a report for each finished week to `/var/lib/tvgw/reports/weekly/`, named like `2026-W43.txt`. Near its end it says how many privacy switches in the services' own accounts are not marked done yet, when there are any ([the services' own accounts](privacy.md#the-services-own-accounts)).
 
 ## Looking back over a month
 
@@ -131,9 +133,9 @@ Each section is a small table under a heading that says what it counts. The sect
 
 A section with nothing recorded says so, and the rest still print. The command only counts: it gives no verdicts and no advice.
 
-Without `--names`, the output holds counts, days and the gateway's own rule and check names, and its first line says it is safe to share.
+Without `--names`, the output holds counts, days and the gateway's own rule and check names. It lists no time when the TV was switched on or off, and the live reading is one count for the whole period. Its first line says it is safe to share. With `--names` it adds host names, destinations, and when and for how long the TV was on, and its first line says to keep it on the gateway.
 
-Without `--names` it lists no time when the TV was switched on or off, and the live reading is one count for the whole period. With `--names` it adds host names, destinations, and when and for how long the TV was on, and its first line says to keep it on the gateway. `--json` prints the same data as JSON. [The commands reference](../reference/commands.md) lists the options.
+`--json` prints the same data as JSON. [The commands reference](../reference/commands.md) lists the options.
 
 ## Red lines
 

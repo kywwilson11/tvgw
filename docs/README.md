@@ -20,14 +20,14 @@ These pages show how to install tvgw, use it day to day and set up your TV, then
 
 | Page | Read it to |
 |---|---|
-| [Read your daily brief](use/daily-brief.md) | understand the one-screen summary, and what to do when it says RED LINE |
+| [Read your daily brief](use/daily-brief.md) | understand the one-screen summary and what to do when it says RED LINE, see what changed since you last looked, and look back over a month |
 | [Block or unblock something](use/blocking.md) | block a name the TV uses, or get an app working again |
 | [Fix a problem](use/troubleshooting.md) | go from a symptom, such as "the TV has no internet", to its fix |
 | [Turn on the analyst](use/analyst.md) | add the optional Claude analyst, and decide whether it may block on its own |
-| [Your household's privacy](use/privacy.md) | keep less of the record, delete it, and tell your household what it holds |
+| [Your household's privacy](use/privacy.md) | keep less of the record, delete it, find the privacy switches in each service's own account, and tell your household what it holds |
 | [Casting from your phone](use/casting.md) | switch on AirPlay from a phone to the TV, and see what it costs |
 | [See what the TV reached while each app was in front](use/receipt.md) | read an evening's receipt: which app was in front, and what the TV reached meanwhile |
-| [Keep it running](use/maintenance.md) | upgrade, back up, restore, or remove tvgw |
+| [Keep it running](use/maintenance.md) | upgrade, back up, restore, see what wears the SD card, or remove tvgw |
 
 ## Your TV
 

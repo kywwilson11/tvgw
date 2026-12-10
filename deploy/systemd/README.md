@@ -1,6 +1,6 @@
 # The systemd units
 
-This folder holds the twenty-three services and ten timers that run the gateway; `install.sh` copies every `*.service` and `*.timer` here to `/etc/systemd/system/`, enables them and starts them. This page owns each unit's schedule, user, sandbox and timeout. What each job means for the system as a whole is in [the architecture page](../../docs/how-it-works/architecture.md).
+This folder holds the twenty-four services and eleven timers that run the gateway; `install.sh` copies every `*.service` and `*.timer` here to `/etc/systemd/system/`, enables them and starts them. This page owns each unit's schedule, user, sandbox and timeout. What each job means for the system as a whole is in [the architecture page](../../docs/how-it-works/architecture.md).
 
 ## Units
 

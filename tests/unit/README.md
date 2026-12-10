@@ -251,7 +251,7 @@ ingest.run(
 | `test_seal.py` | VPN_DNS_SEAL: the gateway's own plain lookups held off the uplink while the VPN's tunnel is down, for a bounded time. |
 | `test_setup.py` | `tvgw setup` and the settings-file writer behind it. |
 | `test_site_prebuild.py` | The documentation site's build (docs/site/README.md): docs/site/prebuild.py on throwaway trees, the built-HTML check docs/site/check_site.py on throwaway sites, and mkdocs.yml against the landing page. |
-| `test_status.py` | `tvgw status`: three lines about now from /run/tvgw/status.txt alone, and its exit tiers. |
+| `test_status.py` | `tvgw status`: three lines about now from /run/tvgw/status.txt alone, and its exit tiers; (decision 130) what changed since the account last looked, from the 10-minute check's log: the newest 12 lines, the TV's lines by whole days, a look marked only on a terminal, `--since`, and a log that cannot be read. |
 | `test_store_version.py` | The store's version is never lowered: a writer refuses a store a newer tvgw wrote, having written nothing to it, and says so in one line. |
 | `test_supply_chain.py` | The repository's automation as a system: what no job can be trusted to check about itself. |
 | `test_sync_bench.py` | tools/sync_bench.py, the measure behind the store's synchronous=EXTRA. |
