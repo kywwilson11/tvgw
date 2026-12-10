@@ -129,6 +129,27 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | 124 | [The firewall script's text is kept in one file per feature, and the installed script does not change](history/design-decisions-96-125.md#124-the-firewall-scripts-text-is-kept-in-one-file-per-feature-and-the-installed-script-does-not-change) | in force |
 | 125 | [The decision log keeps the decisions in force since the last release, and three READMEs are indexes](history/design-decisions-96-125.md#125-the-decision-log-keeps-the-decisions-in-force-since-the-last-release-and-three-readmes-are-indexes) | in force |
 
+## 131. `tvgw writes` says who writes to the system disk, and every tvgw service is counted for it
+
+*2026-12-09. Batch E12, package WR.*
+
+**Context.** A gateway on an SD card wears the card with every write. The reference takes about 1.65 GB a day. The always-running services account for under 100 MB of 6 GB since the last start; the rest is timed jobs and the system, and nothing recorded which. The health samples hold the disk's total (`gw_samples.disk_sectors_written`, [decision 73](history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box)), and nothing held who wrote it. On the reference, systemd 257 on cgroup v2, the root cgroup lists the `io` controller but it is not switched on below it, so no service has an `io.stat`, and a finished job's journal line says only its CPU time.
+
+**Decision.**
+
+- **Every tvgw service unit has `IOAccounting=yes` in `[Service]`.** With one unit in `system.slice` asking, systemd switches the `io` controller on for the slice, and every service in it, tvgw's or not, gets an `io.stat`. The numbers start at the next start of a tvgw service after the install; nothing else changes about a unit.
+- **`tvgw writes [--days N] [--json]` (root, read-only) reads four things about the one disk under `/`.** The disk is what `findmnt` names for `/`, taken to its whole disk and its `MAJ:MIN`; only that device's numbers are read or printed. (1) Since this start: the disk's own total from `/sys/block/<disk>/stat`, then the bytes written to that device by each slice and by each running service in `system.slice`, the 15 largest and the rest as `others`, and the share of the total that the services explain. (2) Finished jobs over `--days` (7 by default): systemd's journal record of a unit's consumed resources, summed per unit with the number of runs. (3) Per day from the health samples of that disk. (4) The last line: `The per-service numbers explain N% of what the disk took since this start; the rest was written by jobs that have ended, or before accounting was on.` Where a file is missing it says `no per-service numbers yet` and prints what it has.
+- **The journal record is systemd's own.** Message id `ae8f7b866b0347b9af31fe1c80b127c0` (`SD_MESSAGE_UNIT_RESOURCES` in systemd's `sd-messages.h`, "Resources consumed by unit runtime" in its message catalog), with `UNIT=` and `IO_METRIC_WRITE_BYTES=`, read from systemd v257's source (`src/core/unit.c`) and catalog on 2026-12-09: the field names are in no man page of 257. A record without the field is not a run. Only records from process 1 are read, and only a name shaped like a unit's is printed.
+- **It prints sizes and unit names and nothing else.** No file name, no path beyond the device, nothing from a process's command line.
+
+**Measured.** Nothing on this machine; the numbers above are the reference's, read on 2026-12-09 before the change.
+
+**Consequences.**
+
+- The journal's record sums every disk a unit wrote to, so a job that also wrote to a second disk counts in full under finished jobs; the other parts read the system disk alone.
+- The write accounting of a service in `system.slice` is on from the first start of any tvgw service after the install, so the per-service part shows `no per-service numbers yet` until then, and what ended before is in the journal only from then on.
+- Not built: a sampler or a timer that keeps the per-service numbers, a store table, a setting, a verify check, and any change to a unit that is not tvgw's. A running total across restarts, and a threshold that says "too much", wait for what the first weeks of numbers show.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

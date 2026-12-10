@@ -5,6 +5,7 @@ After=tvgw.service
 Wants=tvgw.service
 
 [Service]
+IOAccounting=yes
 # Python reads, writes and prints UTF-8 whatever the system locale says
 Environment=PYTHONUTF8=1
 # root, as the hourly reading runs: the pairing key is root's alone (0600). No capability at all: the

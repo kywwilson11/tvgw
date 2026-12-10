@@ -269,6 +269,7 @@ ingest.run(
 | `test_web.py` | The page on the home network: its server, its pages against a store built from the fake gateway, its headers, its limits, and its refusals. |
 | `test_webauth.py` | The page's sign-in, without a server: the password's hash, the sessions in memory, the limit on failed sign-ins and the sign-in form's token. |
 | `test_web_verify.py` | `tvgw verify`'s `web` check at each finding and level, the parser of `/proc/net/tcp` and `tcp6`, `cotenants_denied` reading `tvgw-web`'s filter and `IPAddressAllow`, and the doctor's notes. |
+| `test_writes.py` | `tvgw writes`: the `io.stat`, block-stat and journal parsers, the report on a made-up /sys tree, and the line every tvgw service carries. |
 
 The `*_gaps.py` files pin behaviors the first suite missed.
 

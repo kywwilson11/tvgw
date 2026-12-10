@@ -12,6 +12,7 @@ Conflicts=shutdown.target
 RefuseManualStop=yes
 
 [Service]
+IOAccounting=yes
 Type=oneshot
 RemainAfterExit=yes
 StandardInput=null

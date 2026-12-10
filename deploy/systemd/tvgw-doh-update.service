@@ -4,6 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+IOAccounting=yes
 Type=oneshot
 # curl is capped at 60 s inside; a oneshot has no start timeout unless given one
 TimeoutStartSec=5min

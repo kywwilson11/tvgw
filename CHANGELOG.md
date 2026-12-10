@@ -20,6 +20,13 @@
 - **What you must do.** Nothing.
 - For developers: a decision made since the last release goes in `docs/design-decisions.md`, an older one is on its page in `docs/history/` (`docs/project/writing-docs.md` says how to link each); `tests/unit/test_fwcheck.py` reads all three pages.
 
+### `tvgw writes` says who writes to the system disk (2026-12-09)
+
+- **What went wrong.** A gateway on an SD card wears the card with every write, and the gateway took about 1.65 GB a day on the reference. The record held the disk's total and nothing held who wrote it: the always-running services account for under 100 MB of 6 GB, and nothing said which timed job or part of the system wrote the rest.
+- **Now.** Every tvgw service asks systemd to count its writes. `sudo tvgw writes` prints the disk's total since the last start, what each slice and each running service wrote of it, what the jobs that have ended wrote over the last 7 days (`--days` sets them) and the disk's total for each day, with how much of the total the per-service numbers explain. Sizes are in MB; it prints unit names and sizes and nothing else. It reads only the disk under `/` and changes nothing.
+- **What you must do.** Nothing. The per-service numbers start when a tvgw service starts after the update; before then `tvgw writes` says `no per-service numbers yet`.
+- For developers: `src/tvgw/writes.py` and `tests/unit/test_writes.py`; every unit under `deploy/systemd` has `IOAccounting=yes` as the first line of `[Service]`, which turns the `io` controller on for `system.slice` ([design decision 131](docs/design-decisions.md#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it)).
+
 ## 0.7.1 (2026-12-06)
 
 ### Highlights

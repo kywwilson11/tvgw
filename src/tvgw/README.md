@@ -93,6 +93,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `uplink.py` | Is the gateway why the TV buffered? | `queries` (the brief's `uplink`), `plain` (`uplink_items()`, (decision 114) `uplink_dead()`), `verify` (`uplink_quality`), `cli` (`tvgw uplink`), (decision 114) `status` (its plain words for a silent router) |
 | `updates.py` | What the gateway keeps current on its own, and what it tells the owner. | `cli`, `verify`, `queries`, `plain` |
 | `verify.py` | `tvgw verify`: does the gateway still hold? | `cli` |
+| `writes.py` | `tvgw writes`: who writes to the system disk, from the kernel's per-service write counts, the journal's records of finished jobs and the health samples. | `cli` |
 | `profiles/` | The bundled profiles, shipped as package data: [profiles/README.md](profiles/README.md). | `profile` |
 | `data/` | Data shipped as package data, under its own licence: the companies snapshot and its advertising rows, data/README.md. | `companies` |
 
