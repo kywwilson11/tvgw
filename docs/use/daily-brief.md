@@ -129,7 +129,9 @@ Each section is a small table under a heading that says what it counts. The sect
 
 A section with nothing recorded says so, and the rest still print. The command only counts: it gives no verdicts and no advice.
 
-Without `--names`, the output holds counts, days and the gateway's own rule and check names, and its first line says it is safe to share. With `--names` it adds host names, destinations and when the TV was on, and its first line says to keep it on the gateway. `--json` prints the same data as JSON. [The commands reference](../reference/commands.md) lists the options.
+Without `--names`, the output holds counts, days and the gateway's own rule and check names, and its first line says it is safe to share.
+
+Without `--names` it lists no time when the TV was switched on or off, and the live reading is one count for the whole period. With `--names` it adds host names, destinations, and when and for how long the TV was on, and its first line says to keep it on the gateway. `--json` prints the same data as JSON. [The commands reference](../reference/commands.md) lists the options.
 
 ## Red lines
 
