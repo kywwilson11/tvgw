@@ -1618,6 +1618,21 @@ def cmd_budget(a, s, prof) -> int:
     return 0
 
 
+def cmd_writes(a, s, prof) -> int:
+    """(writes) Who writes to the system disk: since this start, by slice and service; the jobs that
+    ended; each day (design decision 131). Reads only; root, for the journal and the cgroup files."""
+    from tvgw import writes
+
+    if os.geteuid() != 0:
+        print(
+            "tvgw writes: reads the journal and the kernel's accounting; run it with sudo: sudo tvgw writes"
+        )
+        return 2
+    if a.days < 1:
+        return _usage("--days must be at least 1", "writes")
+    return writes.main(s, a.days, a.json)
+
+
 def cmd_lists(a, s, prof) -> int:
     """(listguard) What the subscribed lists say about the TV's own rules, from the last scan, and the
     previews of their updates in the last 14 days; with --scan (root), scan now under the ingest's lock
@@ -2581,6 +2596,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--rederive", action="store_true", help="set the ceiling again from the 14 days before today (root)"
     )
     bu.set_defaults(fn=cmd_budget)
+    wr = sub.add_parser(
+        "writes", help="who writes to the system disk, by service and by job (root)"
+    )  # (writes)
+    wr.add_argument("--days", type=int, default=7, help="how many days of finished jobs and of daily totals")
+    wr.add_argument("--json", action="store_true")
+    wr.set_defaults(fn=cmd_writes)
     # (listguard) the subscribed lists against the TV's own rules (design decision 68)
     li = sub.add_parser(
         "lists", help="what the subscribed blocklists say about the TV's own rules, and what each refused"

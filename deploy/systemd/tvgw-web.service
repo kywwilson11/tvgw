@@ -6,6 +6,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+IOAccounting=yes
 # Python reads, writes and prints UTF-8 whatever the system locale says
 Environment=PYTHONUTF8=1
 # its own user, never root (it refuses to serve as root), in adm to read the settings and the store as

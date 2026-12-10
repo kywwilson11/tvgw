@@ -10,6 +10,7 @@ After=tvgw.service network-online.target
 Wants=network-online.target
 
 [Service]
+IOAccounting=yes
 # Python reads, writes and prints UTF-8 whatever the system locale says
 Environment=PYTHONUTF8=1
 Type=oneshot

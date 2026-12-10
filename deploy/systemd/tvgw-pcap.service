@@ -10,6 +10,7 @@ Wants=tvgw.service
 Wants=tvgw-pcap-headers.service
 
 [Service]
+IOAccounting=yes
 # the capture runs as the system user tvgw-pcap from the start, holding the two capabilities a packet
 # capture needs and nothing else: never root, a read-only system, only its own directory writable.
 # dumpcap's -g and this umask make the pcaps 640 tvgw-pcap:nogroup (without -g dumpcap creates them

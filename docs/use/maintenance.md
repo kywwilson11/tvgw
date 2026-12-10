@@ -1,6 +1,6 @@
 # Keep it running
 
-You can look after a gateway that is already running here: see what it updates by itself, update tvgw, and back up and restore its record. You can also upgrade its system and its filter, look at the filter's own page, and remove tvgw. Each task says where its commands run.
+You can look after a gateway that is already running here: see what it updates by itself, update tvgw, and back up and restore its record. You can also see what is wearing its SD card, upgrade its system and its filter, look at the filter's own page, and remove tvgw. Each task says where its commands run.
 
 ## Updates
 
@@ -213,6 +213,20 @@ sudo cat /etc/tvgw/adguard-admin
 If the filter was set up through its own first-run page, they are the ones you chose there.
 
 Use it to read the log of lookups and the statistics. Do not change filters, allowed names, custom rules, upstream servers or settings there. tvgw owns those, writes them back at its next apply, and reports the difference until then. Make the change in the profile instead ([block or unblock something](blocking.md)).
+
+## What is wearing the card
+
+A gateway that keeps its record on an SD card wears the card with every write, so it helps to know who writes. On the gateway:
+
+```sh
+sudo tvgw writes
+```
+
+It prints what the disk holding `/` took since the gateway last started, and how much of that each slice and each running service wrote: the 15 largest, and the rest together. Then it prints what each job that has ended wrote over the last 7 days (`--days 30` for a month) and how many times it ran, and the disk's total for each day. Sizes are in MB.
+
+The last line says how much of the first number the per-service numbers explain. The rest was written by jobs that have ended, or before the counting was on. Before the first start of a tvgw service after an update it says `no per-service numbers yet`, because the counting begins with that start.
+
+The finished jobs add up every disk a job wrote to, not only this one. The command prints sizes and unit names, no file names, and changes nothing ([the command](../reference/commands.md)).
 
 ## Remove tvgw
 

@@ -7,6 +7,7 @@ Wants=tvgw.service
 PartOf=tvgw-pcap.service
 
 [Service]
+IOAccounting=yes
 # the same user, capabilities and sandbox as tvgw-pcap: binding an NFLOG group takes CAP_NET_ADMIN,
 # and the files are 640 tvgw-pcap:nogroup in the same directory, for the same extractor
 User=tvgw-pcap

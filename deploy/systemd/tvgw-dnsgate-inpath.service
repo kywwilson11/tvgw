@@ -6,6 +6,7 @@ After=tvgw.service
 Wants=tvgw.service
 
 [Service]
+IOAccounting=yes
 # Python reads, writes and prints UTF-8 whatever the system locale says, as in tvgw-dnsgate
 Environment=PYTHONUTF8=1
 # READY=1 once the queue is bound and configured; from then on the loop pings every 0.4 s
