@@ -47,7 +47,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `fwcheck.py` | The firewall, worked out for every packet the rules can tell apart. | `fwpolicy`, the unit tests |
 | `fwpolicy.py` | What the firewall promises, one promise at a time. | the unit tests |
 | `gfts.py` | Parses the nginx URL-filter log and extracts `biz_code`. | `ingest`, `queries` |
-| `guard.py` | The guard's Python half: the co-tenant drop-ins, avahi's interface deny, and the reads `tvgw verify` makes of the guard and of dnsmasq. | `cli`, `verify` |
+| `guard.py` | The guard's Python half: the co-tenant drop-ins (the filter against the TV, and the one that keeps a co-tenant out of tvgw's files), avahi's interface deny, and the reads `tvgw verify` makes of the guard and of dnsmasq. | `cli`, `verify` |
 | `ingest.py` | Incremental ingest of every source into the store. | `cli` |
 | `health.py` | The gateway's own health, sampled every 10 minutes beside the change ledger's counters, and the findings that need the owner. | `verify`, `queries` |
 | `inpath.py` | DNS-gated egress, the in-path filler: hold each DNS answer the Pi sends the TV until its addresses are in `inet tvgw_gate resolved4_inpath`, then let it go. | `tvgw dnsgate-inpath` |

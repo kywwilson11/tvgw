@@ -27,9 +27,17 @@ Runner = Callable[[list[str]], str]
 
 UNIT_DIR = "/etc/systemd/system"
 DROPIN = "10-tvgw-not-from-tv.conf"
-# templates matched whenever they are installed, whatever CO_TENANT_UNITS says: qBittorrent's WebUI
-# listens on every address by default, and its instances are named after the user who runs them
-TEMPLATES = ("qbittorrent-nox@",)
+# units matched whenever they are installed, whatever CO_TENANT_UNITS says: a torrent client's web page
+# listens on every address by default. qBittorrent comes in both forms, the template whose instances are
+# named after the user who runs them and a plain service, and Transmission as a plain service
+ALWAYS = ("qbittorrent-nox@", "qbittorrent-nox", "transmission-daemon")
+# (decision 129) the second drop-in, beside the first: the co-tenant cannot see what tvgw keeps
+KEPT_OUT = "20-tvgw-kept-out.conf"
+KEPT_OUT_PATHS = ("/var/lib/tvgw", "/etc/tvgw", "/var/log/tvgw", "/opt/AdGuardHome")
+# services that start people's sessions pass their view of the files on to them, and the owner must
+# still read the record from a login: they keep the first drop-in and never get the second
+SESSIONS = ("ssh", "sshd", "xrdp", "xrdp-sesman", "jupyterhub", "lightdm", "gdm", "sddm")
+ROOT = ("", "root", "0")  # a User= that leaves the service root: unset, or root by name or number
 AVAHI_CONF = "/etc/avahi/avahi-daemon.conf"
 AVAHI_BACKUP_SUFFIX = ".tvgw-backup"
 AVAHI_MARK = "# tvgw: avahi neither answers nor announces on the TV port (deploy/install.sh)"
@@ -117,9 +125,42 @@ def dropin(tv_net: str, gw_ip: str, section: str = "Service") -> str:
     )
 
 
+def kept_out(ordinary: bool) -> str:
+    """(decision 129) The second drop-in for one service: tvgw's record, settings, logs and filter are
+    not there for it. A leading `-` makes a path that does not exist harmless (systemd.exec(5)), and
+    both lines take effect only when the service next starts. An `ordinary` service, one that runs as a
+    user other than root, also loses every way to root: sudo and a setuid program gain it nothing."""
+    text = (
+        "# tvgw (design decision 129): this service has no business with the gateway's record, settings or\n"
+        "# keys, so it cannot see them. Written by deploy/install.sh; edits here are replaced on the next\n"
+        "# install. It takes effect when the service next starts.\n"
+        "[Service]\n"
+        f"InaccessiblePaths={' '.join(f'-{p}' for p in KEPT_OUT_PATHS)}\n"
+    )
+    if ordinary:
+        text += (
+            "# it runs as an ordinary user: it may never become root (sudo, a setuid program)\n"
+            "NoNewPrivileges=yes\n"
+        )
+    return text
+
+
+def ordinary_user(name: str, user: str) -> bool:
+    """(decision 129) Does the unit run as a user other than root? A template has no User= to ask, and
+    each instance runs as the user it is named for."""
+    return name.endswith("@") or user not in ROOT
+
+
+def unit_name(unit: str) -> str:
+    """The name CO_TENANT_UNITS gives a service unit: `smbd.service` is `smbd`, and an instance such as
+    `qbittorrent-nox@<user>.service` is its template, `qbittorrent-nox@`."""
+    name = unit.removesuffix(".service")
+    return name.split("@", 1)[0] + "@" if "@" in name else name
+
+
 def wanted_units(units: Iterable[str]) -> tuple[str, ...]:
-    """CO_TENANT_UNITS plus the templates always matched, in order and once each."""
-    return tuple(dict.fromkeys((*units, *TEMPLATES)))
+    """CO_TENANT_UNITS plus the units always matched, in order and once each."""
+    return tuple(dict.fromkeys((*units, *ALWAYS)))
 
 
 def parse_unit_files(listing: str) -> set[str]:
@@ -163,15 +204,24 @@ def plan(
     tv_net: str,
     gw_ip: str,
     unit_dir: str = UNIT_DIR,
+    users: dict[str, str] | None = None,
 ) -> Plan:
     """The drop-ins the settings ask for against the ones on disk. A unit that is not installed is
     skipped without a word (the default list names software a given Pi may not run). A listed unit
     whose socket unit is active gets the [Socket] variant too: a socket unit's filter does not cover
-    the sockets its service opens, and the service's does not cover the socket systemd listens on."""
+    the sockets its service opens, and the service's does not cover the socket systemd listens on.
+    (decision 129) Each service but the SESSIONS gets kept_out() beside its first drop-in, with
+    NoNewPrivileges when `users` (each plain unit's User=, from users()) says it runs as an ordinary
+    user; a socket never does, since what it starts is the service."""
     want: dict[str, str] = {}
     for name in wanted_units(units):
         if f"{name}.service" in unit_files:
             want[os.path.join(unit_dir, f"{name}.service.d", DROPIN)] = dropin(tv_net, gw_ip)
+            if name not in SESSIONS:
+                user = (users or {}).get(name, "")
+                want[os.path.join(unit_dir, f"{name}.service.d", KEPT_OUT)] = kept_out(
+                    ordinary_user(name, user)
+                )
         if not name.endswith("@") and f"{name}.socket" in active_sockets:
             want[os.path.join(unit_dir, f"{name}.socket.d", DROPIN)] = dropin(tv_net, gw_ip, "Socket")
     return Plan(
@@ -181,17 +231,17 @@ def plan(
 
 
 def present_dropins(unit_dir: str = UNIT_DIR) -> dict[str, str]:
-    """Every drop-in of ours on disk, by path."""
+    """Every drop-in of ours on disk, of both kinds, by path."""
     out = {}
     try:
         entries = sorted(os.listdir(unit_dir))
     except OSError:
         return out
-    for entry in entries:
-        path = os.path.join(unit_dir, entry, DROPIN)
-        if entry.endswith((".service.d", ".socket.d")) and os.path.isfile(path):
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                out[path] = fh.read()
+    for entry in (e for e in entries if e.endswith((".service.d", ".socket.d"))):
+        for path in (os.path.join(unit_dir, entry, name) for name in (DROPIN, KEPT_OUT)):
+            if os.path.isfile(path):
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    out[path] = fh.read()
     return out
 
 
@@ -218,6 +268,17 @@ def gather(units: Iterable[str], run: Runner | None = None) -> tuple[set[str], s
     cmd = ["systemctl", "list-units", "--no-legend", "--plain", "--full", "--state=active", *patterns]
     sockets = parse_active_units(run(cmd)) if patterns else set()
     return files, sockets
+
+
+def users(units: Iterable[str], unit_files: set[str], run: Runner | None = None) -> dict[str, str]:
+    """(decision 129) The User= of each installed plain service that gets kept_out(), one question a
+    unit: with `--value`, the answers for several units cannot be told apart when one is empty."""
+    run = run or run_cmd  # looked up now, as in gather()
+    return {
+        name: run(["systemctl", "show", "-p", "User", "--value", f"{name}.service"]).strip()
+        for name in wanted_units(units)
+        if not name.endswith("@") and name not in SESSIONS and f"{name}.service" in unit_files
+    }
 
 
 def write_atomic(path: str, text: str, mode: int = 0o644) -> None:

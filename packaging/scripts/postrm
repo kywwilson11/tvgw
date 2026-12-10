@@ -33,6 +33,7 @@ remove | purge)
 	# the guard table stays in the kernel until the next boot
 	rm -f /etc/systemd/system/dnsmasq.service.d/20-tvgw-hardening.conf
 	rm -f /etc/systemd/system/*.service.d/10-tvgw-not-from-tv.conf /etc/systemd/system/*.socket.d/10-tvgw-not-from-tv.conf
+	rm -f /etc/systemd/system/*.service.d/20-tvgw-kept-out.conf # (decision 129) lifts at each one's next start
 	rm -f /etc/dnsmasq.d/tvgw.conf /etc/logrotate.d/tvgw
 	rm -f /etc/sysctl.d/60-tvgw.conf # (events)
 	# (events) the running kernel kept tvgw-apply's 0 (events only for connections a rule marks), and

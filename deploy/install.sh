@@ -41,6 +41,11 @@ MODE=source AGAIN="sudo ./install.sh"
 if [ -f "$REPO/requirements.lock" ] && [ -d "$REPO/wheels" ]; then
 	MODE=package AGAIN="sudo $REPO/deploy/install.sh"
 fi
+# (decision 129) root runs this tree: a user other than root who may change it (its owner, or anyone
+# through a group or world write bit on its top or deploy/), or a service running as that user, could
+# change what root runs next. Said, not refused: the owner may run an installer from anywhere by hand
+writable=$(find "$REPO" "$REPO/deploy" -maxdepth 0 \( ! -user root -o -perm -020 -o -perm -002 \) 2>/dev/null || true)
+[ -z "$writable" ] || echo "tvgw: WARNING: $REPO can be changed by a user who is not root; tvgw setup runs its installer as root" >&2
 # one install at a time: two deploys must never interleave. `make deploy` goes through
 # sync-install.sh, which takes the lock before it replaces the tree and hands it down open on
 # descriptor 8 (flock on the open file that holds the lock returns at once); run by hand, this opens it

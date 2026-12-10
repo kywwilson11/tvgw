@@ -75,11 +75,10 @@ Finish the wizard and close the browser tab and the tunnel. tvgw takes over the 
 
 ## Install from source
 
-On the gateway:
+On the gateway, as root, since setup runs the installer from this copy as root and refuses one that another user could change:
 
 ```sh
-sudo install -d -o "$USER" /opt/tvgw
-git clone https://github.com/kywwilson11/tvgw.git /opt/tvgw/src
+sudo git clone https://github.com/kywwilson11/tvgw.git /opt/tvgw/src
 ```
 
 ## Connect the TV
@@ -148,6 +147,7 @@ tvgw has a profile for each TV brand it knows: what to block and what to keep wo
 | `... has no MAC address in the lease or neighbour table yet` | The TV answered, but has not finished getting its address. | Wait a minute and run setup again. |
 | `the installer ran but eth0 still does not carry 10.10.10.1` | The installer could not set up the TV's port. | Read the installer's output above the message. |
 | `install.sh not found` | Setup ran from another folder. | Run it from `/opt/tvgw/src`, as above. |
+| `/opt/tvgw/src can be changed by a user who is not root` | The copy was made without `sudo`, so the installer setup runs as root is not root's alone ([design decision 129](../design-decisions.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps)). | Run the two commands the message names, then setup again. |
 | `another install is running` | Another install held the lock for ten minutes. | Wait for it to finish and run setup again. |
 | `the installer stopped (exit N)` | The installer stopped; its output above says why. | Fix the cause and run setup again. |
 | `this AdGuard Home serves other devices, so tvgw leaves it as it is` | You said something else in the house uses the filter on this computer. tvgw would cut it off. | Put tvgw on a computer of its own. If nothing else uses the filter after all, run setup again and answer `n`. |

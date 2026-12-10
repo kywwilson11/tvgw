@@ -100,9 +100,14 @@ def apply_sysctls() -> dict[str, str]:
     return dict(re.findall(r"\b(net\.netfilter\.[a-z_]+)=(\d+)\b", APPLY))
 
 
+def conntrack() -> dict[str, str]:
+    """The file's conntrack switches, the ones tvgw-apply sets too."""
+    return {k: v for k, v in sysctl_d().items() if k.startswith("net.netfilter.")}
+
+
 def test_the_sysctl_file_says_what_the_apply_sets():
     """One truth in two places: the file holds at boot what every apply writes."""
-    file = sysctl_d()
+    file = conntrack()
     assert file == {
         "net.netfilter.nf_conntrack_acct": "1",
         "net.netfilter.nf_conntrack_timestamp": "1",
@@ -112,12 +117,25 @@ def test_the_sysctl_file_says_what_the_apply_sets():
     assert {k: script[k] for k in file} == file
 
 
+def test_the_sysctl_file_keeps_the_kernel_from_other_users_and_refuses_ipv6_redirects():
+    """(decision 129) The rest of the file, which only the next boot applies and no apply touches: the
+    kernel's addresses and log are root's, packet filters are compiled hardened, and no IPv6 redirect is
+    taken. One key a line, as systemd-sysctl reads it."""
+    assert {k: v for k, v in sysctl_d().items() if k not in conntrack()} == {
+        "kernel.kptr_restrict": "1",
+        "kernel.dmesg_restrict": "1",
+        "net.core.bpf_jit_harden": "2",
+        "net.ipv6.conf.all.accept_redirects": "0",
+        "net.ipv6.conf.default.accept_redirects": "0",
+    }
+
+
 def test_the_sysctl_values_the_file_names_are_the_ones_an_apply_writes(tmp_path):
-    keys = [k.replace(".", "/") for k in sysctl_d()]
+    keys = [k.replace(".", "/") for k in conntrack()]
     for key in keys:  # start each from the opposite of what is wanted
         assert key in (*PROC, EVENTS)
     assert run_apply(tmp_path, proc=(*PROC, EVENTS)).returncode == 0
-    assert {k: read_proc(tmp_path, k.replace(".", "/")).strip() for k in sysctl_d()} == sysctl_d()
+    assert {k: read_proc(tmp_path, k.replace(".", "/")).strip() for k in conntrack()} == conntrack()
 
 
 def test_install_ships_the_file_and_the_package_removes_it():
