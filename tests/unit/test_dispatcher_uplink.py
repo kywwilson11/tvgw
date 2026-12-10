@@ -239,10 +239,20 @@ def test_the_dispatcher_hashes_the_main_tables_listing_as_tvgw_apply_records_it(
     script = (ROOT / "deploy" / "networkmanager" / "90-tvgw-dispatcher").read_text(encoding="utf-8")
     (digest,) = re.findall(r"^digest\(\) \{ (.+); \}$", apply, re.M)
     (loaded,) = re.findall(r"^LOADED=(\S+)", apply, re.M)
-    assert 'listed=$(nft -s list table "$1" "$2" 2>/dev/null | digest)' in apply
+    assert 'listed=$(cast_listing "$1" "$2" 2>/dev/null | digest)' in apply
     assert 'printf \'%s\\n%s\\n\' "$3" "$listed" >"$LOADED.$1-$2.tmp"' in apply  # the listing's: line 2
     assert f"was=$(sed -n 2p {loaded}.inet-tvgw 2>/dev/null)" in script
-    assert f'{{ nft -s list table inet tvgw || echo "tvgw: no listing"; }} | {digest}; }}' in script
+    # (cast) both leave out the cast door's devices with the same awk program (design decision 126)
+    (listing,) = re.findall(
+        r"^cast_listing\(\) \{\n\tnft -s list table \"\$1\" \"\$2\" \|\n\t\t(awk '[^']*')\n\}$", apply, re.M
+    )
+    without = "\n".join(line.strip() for line in listing.splitlines())
+    piped = re.search(
+        r'\{ nft -s list table inet tvgw \|\| echo "tvgw: no listing"; \} \|\n\t\t(awk \'[^\']*\') \| (.+); \} 2>/dev/null\)',
+        script,
+    )
+    assert piped and "\n".join(line.strip() for line in piped.group(1).splitlines()) == without
+    assert piped.group(2) == digest
 
 
 def test_the_route_the_dispatcher_reads_is_in_the_table_tvgw_apply_routes_the_tv_by():

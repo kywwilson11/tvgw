@@ -51,7 +51,8 @@ SETTINGS = {
     "TV_PROBE_TARGET": vnet.PROBE_TARGET,  # the neutral server the one connection out goes to
 }
 INJECTED = '\t\ttcp dport 443 counter drop comment "an injected fault"\n'
-TV_OUT = '\tchain tv_out {\n\t\toifname != "$OUT_IF" counter drop comment "only via the chosen uplink"\n'
+# (cast) the cast door's variable stands at the head of the chain, empty unless CAST=airplay
+TV_OUT = '\tchain tv_out {\n\t\t${CAST_TIMING}oifname != "$OUT_IF" counter drop comment "only via the chosen uplink"\n'
 
 
 def conf(**more: str) -> str:

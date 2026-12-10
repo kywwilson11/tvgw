@@ -237,6 +237,7 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
         " until its next refresh a comparison with the public list shows which networks those are",
     ),
     ("threat", KEEP, "(threats) the public threat and newly-registered-domain lists and their manifest"),
+    ("cast", KEEP, "(cast) the TV's own AirPlay record, which it announces itself: no viewing in it"),
     (".doh4.*", KEEP, "the DoH list being written"),
     ("doh4.held", KEEP, "(listguard) a DoH list refresh held back: counts of public addresses, and when"),
     (

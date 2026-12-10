@@ -61,6 +61,8 @@ TIMER_LANES = {
     # (updates) off unless a setting asks, and then inside the deploy window only (design decision 77); the
     # figure has no room for a ninth lane without moving its axis
     "tvgw-update": None,
+    # (cast) enabled only with CAST=airplay (design decision 126), and off the axis's room as tvgw-update is
+    "tvgw-cast": None,
 }
 DAY_REPORT = ("Writes yesterday's report", "once the day has settled")  # tvgw-analyze, after SETTLE
 LANE_LEFT, LANE_TOP, LANE_PITCH = 32, 80, 48  # the first generated lane, under the static one at 32
