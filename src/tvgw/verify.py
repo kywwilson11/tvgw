@@ -1284,7 +1284,7 @@ def not_yet_kept_out(
     paths = {p.lstrip("-+") for p in block.get("InaccessiblePaths", "").split()}
     if not set(guard.KEPT_OUT_PATHS) <= paths:
         return True
-    if guard.ordinary_user(name, block.get("User", "")) and block.get("NoNewPrivileges") != "yes":
+    if guard.gets_no_root(name, block.get("User", "")) and block.get("NoNewPrivileges") != "yes":
         return True
     written = mtime(os.path.join(guard.UNIT_DIR, f"{name}.service.d", guard.KEPT_OUT))
     started = _number(block.get("ExecMainStartTimestampMonotonic"))
@@ -1315,13 +1315,24 @@ def _service_of(cgroup: str) -> str | None:
     return None
 
 
+# (decision 129) the system's own address clients: a network manager's DHCP client holds a socket on the
+# uplink, and that is no service the TV could use. Nothing else is excused: a resolver's or a discovery
+# daemon's listener is exactly what `listeners` is for
+ADDRESS_CLIENTS = ("NetworkManager", "dhcpcd", "systemd-networkd")
+
+
 def listeners_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Check:
     """(decision 129) Every socket listening on an address that is neither loopback nor GW_IP (`ss -H
     -tulpn`) belongs to a service that is tvgw's own, one of those that serve the TV
-    (config.NOT_CO_TENANTS), one cotenants_denied reads (CO_TENANT_UNITS and guard.ALWAYS), or one whose
-    own IPAddressDeny keeps the TV subnet out as systemd reports it. Any other listens on the home network
-    with nothing but nftables between it and the TV: a WARN naming the units, never an address or a port."""
-    listed = guard.wanted_units(config.co_tenants(s.co_tenant_units))
+    (config.NOT_CO_TENANTS), one of the system's own address clients (ADDRESS_CLIENTS), one
+    cotenants_denied reads (CO_TENANT_UNITS and guard.ALWAYS), or one whose own IPAddressDeny keeps the
+    TV subnet out as systemd reports it. Any other listens on the home network with nothing but nftables
+    between it and the TV: a WARN naming the units, never an address or a port."""
+    excused = (
+        *config.NOT_CO_TENANTS,
+        *ADDRESS_CLIENTS,
+        *guard.wanted_units(config.co_tenants(s.co_tenant_units)),
+    )
     units: list[str] = []
     for line in run(["ss", "-H", "-tulpn"]).splitlines():
         fields = line.split()
@@ -1330,7 +1341,7 @@ def listeners_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Che
         for pid in re.findall(r"\bpid=(\d+)", line):
             unit = _service_of(read(f"/proc/{pid}/cgroup"))
             name = guard.unit_name(unit or "")
-            if unit and not name.startswith("tvgw") and name not in (*config.NOT_CO_TENANTS, *listed):
+            if unit and not name.startswith("tvgw") and name not in excused:
                 units.append(unit)
     units = list(dict.fromkeys(units))
     # with no unit named, systemctl show would print the manager's own properties

@@ -393,7 +393,7 @@ def test_a_source_install_is_left_to_its_checkout(box):
     (box.root / "usr/local/bin/tvgw").symlink_to("/opt/tvgw-venv/bin/tvgw")
     out = box.run()
     assert_stopped_before_anything(box, out, "tvgw is installed here from a source checkout")
-    assert "git pull, then sudo ./install.sh" in out.stderr
+    assert "(sudo git pull, then sudo ./install.sh" in out.stderr  # (decision 129) the checkout is root's
     assert not box.ran("curl")
 
 

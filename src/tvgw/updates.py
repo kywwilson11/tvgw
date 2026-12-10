@@ -1962,7 +1962,8 @@ INSTALL_BY_HAND = "sudo apt update && sudo apt upgrade, while nobody is watching
 TVGW_BY_HAND_PACKAGE = (
     "curl -fsSL https://github.com/{repo}/releases/latest/download/get.sh | sudo TVGW_NO_SETUP=1 sh"
 )
-TVGW_BY_HAND_SOURCE = "git pull in its checkout, then sudo ./install.sh in its deploy folder"
+# (decision 129) the checkout the install guide makes is root's, so the pull takes sudo too
+TVGW_BY_HAND_SOURCE = "sudo git pull in its checkout, then sudo ./install.sh in its deploy folder"
 
 
 def day(t: float) -> str:

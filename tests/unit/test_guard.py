@@ -282,7 +282,7 @@ NNP = (
 )
 
 
-def test_the_kept_out_dropin_hides_tvgws_files_and_takes_root_away_only_from_an_ordinary_user():
+def test_the_kept_out_dropin_hides_tvgws_files_and_takes_root_away_when_asked():
     root = guard.kept_out(False)
     assert root.startswith("# tvgw (design decision 129): ") and root.endswith(f"\n[Service]\n{KEPT}\n")
     assert "It takes effect when the service next starts." in root
@@ -314,13 +314,11 @@ def test_every_line_tvgw_writes_for_someone_elses_service_is_one_systemd_takes()
 
 
 def test_the_second_dropin_goes_beside_the_first_for_every_service_but_one_that_starts_sessions(tmp_path):
-    """Never for a name in SESSIONS, never for a socket, and NoNewPrivileges only for a User= that is not
-    root, and for a template, whose instances run as the user each is named for."""
+    """Never for a name in SESSIONS and never for a socket."""
     d = str(tmp_path)
     others = ("smbd", "shairport-sync", "nqptp", "avahi-daemon")
     files = {f"{u}.service" for u in (*guard.SESSIONS, *others)} | {"qbittorrent-nox@.service"}
-    users = {"smbd": "", "shairport-sync": "shairport-sync", "nqptp": "root", "avahi-daemon": "0"}
-    p = guard.plan([*guard.SESSIONS, *others], files, {"ssh.socket", "smbd.socket"}, {}, NET, GW, d, users)
+    p = guard.plan([*guard.SESSIONS, *others], files, {"ssh.socket", "smbd.socket"}, {}, NET, GW, d)
     kept = {
         os.path.relpath(x, d).split(".service.d/")[0]: text for x, text in p.writes.items() if KEPT in text
     }
@@ -329,39 +327,62 @@ def test_the_second_dropin_goes_beside_the_first_for_every_service_but_one_that_
     assert all(os.path.join(d, f"{u}.service.d", guard.DROPIN) in p.writes for u in guard.SESSIONS)
     assert os.path.join(d, "smbd.socket.d", guard.DROPIN) in p.writes
     assert not any(x.startswith(os.path.join(d, "smbd.socket.d", guard.KEPT_OUT)) for x in p.writes)
-    assert {u for u, text in kept.items() if text.endswith(NNP)} == {"shairport-sync", "qbittorrent-nox@"}
-    unknown = guard.plan(["smbd"], {"smbd.service"}, set(), {}, NET, GW, d)  # no User= asked: none set
-    assert not unknown.writes[os.path.join(d, "smbd.service.d", guard.KEPT_OUT)].endswith(NNP)
 
 
-def test_users_asks_each_installed_plain_service_that_gets_the_second_dropin_one_at_a_time():
+def test_only_a_torrent_client_that_is_not_root_gets_no_new_privileges(tmp_path):
+    """A co-tenant that is not in ALWAYS never gets NoNewPrivileges, whatever user it runs as: the line
+    also drops a capability its program file carries (setcap), and that service would stop working at its
+    next restart. A plain torrent unit gets it when its User= is not root, the template always (each
+    instance runs as the user it is named for), and a torrent unit that runs as root does not."""
+    d = str(tmp_path)
+    others = ("smbd", "shairport-sync", "nqptp", "avahi-daemon")
+    files = {f"{u}.service" for u in (*others, *guard.ALWAYS)}
+    users = {"smbd": "", "shairport-sync": "shairport-sync", "nqptp": "nqptp", "avahi-daemon": "avahi"}
+    users |= {"qbittorrent-nox": "media", "transmission-daemon": "root"}
+    p = guard.plan(others, files, set(), {}, NET, GW, d, users)
+    kept = {
+        os.path.relpath(x, d).split(".service.d/")[0]: text for x, text in p.writes.items() if KEPT in text
+    }
+    assert sorted(kept) == sorted((*others, *guard.ALWAYS))
+    assert {u for u, text in kept.items() if text.endswith(NNP)} == {"qbittorrent-nox", "qbittorrent-nox@"}
+    assert not any("NoNewPrivileges" in kept[u] for u in (*others, "transmission-daemon"))
+    for root in ("", "root", "0"):
+        assert not guard.gets_no_root("qbittorrent-nox", root)
+    assert guard.gets_no_root("transmission-daemon", "debian-transmission")
+    unknown = guard.plan([], {"qbittorrent-nox.service"}, set(), {}, NET, GW, d)  # no User= asked: none set
+    assert not unknown.writes[os.path.join(d, "qbittorrent-nox.service.d", guard.KEPT_OUT)].endswith(NNP)
+
+
+def test_users_asks_only_each_installed_plain_torrent_unit_one_at_a_time():
     calls = []
 
     def run(cmd):
         calls.append(cmd)
-        return {"smbd.service": "\n", "shairport-sync.service": "shairport-sync\n"}[cmd[-1]]
+        return {"qbittorrent-nox.service": "media\n", "transmission-daemon.service": "\n"}[cmd[-1]]
 
-    files = {"smbd.service", "xrdp.service", "shairport-sync.service", "qbittorrent-nox@.service"}
-    assert guard.users(["smbd", "xrdp", "shairport-sync", "nqptp"], files, run) == {
-        "smbd": "",
-        "shairport-sync": "shairport-sync",
+    files = {"smbd.service", "shairport-sync.service", "qbittorrent-nox@.service", "qbittorrent-nox.service"}
+    assert guard.users(files | {"transmission-daemon.service"}, run) == {
+        "qbittorrent-nox": "media",
+        "transmission-daemon": "",
     }
     assert calls == [
-        ["systemctl", "show", "-p", "User", "--value", f"{u}.service"] for u in ("smbd", "shairport-sync")
+        ["systemctl", "show", "-p", "User", "--value", f"{u}.service"]
+        for u in ("qbittorrent-nox", "transmission-daemon")
     ]
+    assert guard.users(files - {"qbittorrent-nox.service"}, run) == {}  # the template has no User= to ask
 
 
 def test_both_dropins_are_written_once_and_go_together(tmp_path):
     """An unchanged file is not rewritten (verify reads its time against the service's start), and a unit
     taken out of the list loses both."""
     d = str(tmp_path)
-    p = guard.plan(["smbd"], {"smbd.service"}, set(), {}, NET, GW, d, {"smbd": "nobody"})
+    p = guard.plan(["smbd"], {"smbd.service"}, set(), {}, NET, GW, d)
     guard.apply(p)
     present = guard.present_dropins(d)
     first, second = (os.path.join(d, "smbd.service.d", name) for name in (guard.DROPIN, guard.KEPT_OUT))
-    assert sorted(present) == [first, second] and present[second].endswith(NNP)
+    assert sorted(present) == [first, second] and present[second] == guard.kept_out(False)
     assert stat.S_IMODE(os.stat(second).st_mode) == 0o644
-    assert not guard.plan(["smbd"], {"smbd.service"}, set(), present, NET, GW, d, {"smbd": "nobody"}).changed
+    assert not guard.plan(["smbd"], {"smbd.service"}, set(), present, NET, GW, d).changed
     gone = guard.plan(["none-here"], {"smbd.service"}, set(), present, NET, GW, d)
     assert gone.removes == [first, second] and gone.lines(dry_run=True) == [
         f"would remove {first}",
@@ -378,23 +399,32 @@ def test_tvgw_guard_names_both_dropins_in_its_dry_run_and_when_it_writes_them(tm
 
     def run(cmd):
         if "list-unit-files" in cmd:
-            return "smbd.service enabled enabled\nxrdp.service enabled enabled\n"
-        return "nobody\n" if cmd == ["systemctl", "show", "-p", "User", "--value", "smbd.service"] else ""
+            return "smbd.service enabled enabled\nxrdp.service enabled enabled\nqbittorrent-nox.service enabled\n"
+        return (
+            "media\n"
+            if cmd == ["systemctl", "show", "-p", "User", "--value", "qbittorrent-nox.service"]
+            else ""
+        )
 
     monkeypatch.setattr(guard, "run_cmd", run)
     cmd = ["--conf", str(conf), "guard", "cotenants", "--unit-dir", str(units)]
-    paths = [f"{units}/smbd.service.d/{guard.DROPIN}", f"{units}/smbd.service.d/{guard.KEPT_OUT}"]
+    paths = [
+        f"{units}/{u}.service.d/{name}"
+        for u in ("qbittorrent-nox", "smbd")
+        for name in (guard.DROPIN, guard.KEPT_OUT)
+    ]
     paths.append(f"{units}/xrdp.service.d/{guard.DROPIN}")
     assert cli.main([*cmd, "--dry-run"]) == 0
     assert capsys.readouterr().out == "".join(f"would write {x}\n" for x in paths) and not units.exists()
     assert cli.main(cmd) == 0
     assert capsys.readouterr().out == "".join(f"wrote {x}\n" for x in paths)
-    assert (units / "smbd.service.d" / guard.KEPT_OUT).read_text(encoding="utf-8").endswith(NNP)
+    assert (units / "qbittorrent-nox.service.d" / guard.KEPT_OUT).read_text(encoding="utf-8").endswith(NNP)
+    assert (units / "smbd.service.d" / guard.KEPT_OUT).read_text(encoding="utf-8") == guard.kept_out(False)
     conf.write_text('CO_TENANT_UNITS="xrdp"\n', encoding="utf-8")
     assert cli.main([*cmd, "--dry-run"]) == 0
-    assert capsys.readouterr().out == "".join(f"would remove {x}\n" for x in paths[:2])
+    assert capsys.readouterr().out == "".join(f"would remove {x}\n" for x in paths[2:4])
     assert cli.main(cmd) == 0
-    assert capsys.readouterr().out == "".join(f"removed {x}\n" for x in paths[:2])
+    assert capsys.readouterr().out == "".join(f"removed {x}\n" for x in paths[2:4])
     assert not (units / "smbd.service.d").exists() and (units / "xrdp.service.d" / guard.DROPIN).exists()
 
 
@@ -643,12 +673,21 @@ def kept(*blocks, written=None, asked=None):
 def test_cotenants_denied_names_each_running_service_not_yet_kept_out_of_tvgws_files():
     """(decision 129) systemd's own view lacks the four paths, or NoNewPrivileges where the drop-in sets
     it, or the drop-in was written after the service started: the restart that puts it in force."""
-    ok = kept(running("smbd.service"), running("shairport-sync.service", user="shairport-sync", nnp="yes"))
-    assert ok.ok and not ok.warn and ok.detail == "smbd.service, shairport-sync.service"
+    ok = kept(
+        running("smbd.service"),
+        running("shairport-sync.service", user="shairport-sync"),  # not a torrent client: no line wanted
+        running("qbittorrent-nox.service", user="media", nnp="yes"),
+        running("transmission-daemon.service", user="root"),  # a torrent client as root: no line wanted
+    )
+    assert ok.ok and not ok.warn
+    assert (
+        ok.detail
+        == "smbd.service, shairport-sync.service, qbittorrent-nox.service, transmission-daemon.service"
+    )
     for block in (
         running("smbd.service", paths=""),
         running("smbd.service", paths=PATHS.replace(" -/opt/AdGuardHome", "")),
-        running("shairport-sync.service", user="shairport-sync"),  # an ordinary user, without the line
+        running("qbittorrent-nox.service", user="media"),  # a torrent client as an ordinary user, without it
         running("qbittorrent-nox@media.service", user="media"),  # a template's instance
     ):
         c = kept(block)
@@ -660,8 +699,8 @@ def test_cotenants_denied_names_each_running_service_not_yet_kept_out_of_tvgws_f
     assert late.warn and late.detail == RESTART.format("smbd.service")
     assert asked == [os.path.join(guard.UNIT_DIR, "smbd.service.d", guard.KEPT_OUT)]
     assert not kept(running("smbd.service"), written=BOOT + 4).warn  # started after it was written
-    two = kept(running("smbd.service", paths=""), running("shairport-sync.service", user="nobody"))
-    assert two.detail == "; ".join(RESTART.format(u) for u in ("smbd.service", "shairport-sync.service"))
+    two = kept(running("smbd.service", paths=""), running("transmission-daemon.service", user="nobody"))
+    assert two.detail == "; ".join(RESTART.format(u) for u in ("smbd.service", "transmission-daemon.service"))
 
 
 def test_cotenants_denied_asks_no_restart_of_a_session_a_stopped_service_or_tvgws_own():
@@ -709,10 +748,13 @@ QUIET = {  # pid: (where it listens, its cgroup)
     27: ("0.0.0.0:445", "/system.slice/smbd.service"),  # a co-tenant cotenants_denied reads
     28: ("*:8080", r"/system.slice/system-qbittorrent\x2dnox.slice/qbittorrent-nox@media.service"),
     29: ("0.0.0.0:7000", "/user.slice/user-1000.slice/session-2.scope"),  # a login's own program
+    30: ("0.0.0.0%wlan0:68", "/system.slice/NetworkManager.service"),  # the system's own address clients
+    31: ("*:68", "/system.slice/dhcpcd.service"),
+    32: ("[::]:546", "/system.slice/systemd-networkd.service"),
 }
 
 
-def test_listeners_is_silent_for_tvgw_the_tvs_services_loopback_gw_ip_and_the_co_tenants():
+def test_listeners_is_silent_for_tvgw_the_tvs_services_loopback_gw_ip_the_co_tenants_and_address_clients():
     c, shown = listeners(
         [(local, pid) for pid, (local, _) in QUIET.items()], {p: g for p, (_, g) in QUIET.items()}
     )
@@ -731,10 +773,12 @@ def test_listeners_names_each_service_on_the_home_network_with_no_filter_of_its_
         ("*:5000", 12),
         ("192.0.2.5%wlan0:68", 13),
         ("0.0.0.0:22", 14),
+        ("0.0.0.0:5355", 15),  # a resolver beside the address clients: what the check is for
     ]
     rows += [("[::]:8999", 10)]  # the same service on its second address: named once
     cgroups = {10: "/system.slice/a.service", 11: "/system.slice/b.service", 12: "/system.slice/c.service"}
     cgroups |= {13: "/system.slice/d.service", 14: "/system.slice/e.service"}
+    cgroups |= {15: "/system.slice/systemd-resolved.service"}
     own = f"Id=e.service\nIPAddressDeny={NET}\nIPAddressAllow={GW}/32\n\nId=d.service\nIPAddressDeny=\nIPAddressAllow="
     c, shown = listeners(
         rows + [(local, pid) for pid, (local, _) in QUIET.items()],
@@ -745,11 +789,11 @@ def test_listeners_names_each_service_on_the_home_network_with_no_filter_of_its_
     assert c.detail == "; ".join(
         f"{u} listens on the home network and has no filter against the TV: add it to CO_TENANT_UNITS in"
         " /etc/tvgw/tvgw.conf"
-        for u in ("a.service", "b.service", "c.service", "d.service")
+        for u in ("a.service", "b.service", "c.service", "d.service", "systemd-resolved.service")
     )
     for planted in ("8999", "0.0.0.0", "192.0.2", "wlan0", "::"):
         assert planted not in c.detail
-    units = ["a.service", "b.service", "c.service", "d.service", "e.service"]
+    units = ["a.service", "b.service", "c.service", "d.service", "e.service", "systemd-resolved.service"]
     assert shown == [
         ["systemctl", "show", "-p", "Id", "-p", "IPAddressDeny", "-p", "IPAddressAllow", "--", *units]
     ]

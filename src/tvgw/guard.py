@@ -125,11 +125,11 @@ def dropin(tv_net: str, gw_ip: str, section: str = "Service") -> str:
     )
 
 
-def kept_out(ordinary: bool) -> str:
+def kept_out(no_new_privileges: bool) -> str:
     """(decision 129) The second drop-in for one service: tvgw's record, settings, logs and filter are
     not there for it. A leading `-` makes a path that does not exist harmless (systemd.exec(5)), and
-    both lines take effect only when the service next starts. An `ordinary` service, one that runs as a
-    user other than root, also loses every way to root: sudo and a setuid program gain it nothing."""
+    both lines take effect only when the service next starts. With `no_new_privileges` (gets_no_root())
+    the service also loses every way to root: sudo and a setuid program gain it nothing."""
     text = (
         "# tvgw (design decision 129): this service has no business with the gateway's record, settings or\n"
         "# keys, so it cannot see them. Written by deploy/install.sh; edits here are replaced on the next\n"
@@ -137,7 +137,7 @@ def kept_out(ordinary: bool) -> str:
         "[Service]\n"
         f"InaccessiblePaths={' '.join(f'-{p}' for p in KEPT_OUT_PATHS)}\n"
     )
-    if ordinary:
+    if no_new_privileges:
         text += (
             "# it runs as an ordinary user: it may never become root (sudo, a setuid program)\n"
             "NoNewPrivileges=yes\n"
@@ -145,10 +145,14 @@ def kept_out(ordinary: bool) -> str:
     return text
 
 
-def ordinary_user(name: str, user: str) -> bool:
-    """(decision 129) Does the unit run as a user other than root? A template has no User= to ask, and
-    each instance runs as the user it is named for."""
-    return name.endswith("@") or user not in ROOT
+def gets_no_root(name: str, user: str) -> bool:
+    """(decision 129) Does the kept-out drop-in also set NoNewPrivileges? Only for a torrent client
+    (ALWAYS), a program that talks to strangers all day and often runs as the owner's login user, and only
+    when it runs as a user other than root: a template has no User= to ask, and each instance runs as the
+    user it is named for. No other co-tenant gets it: NoNewPrivileges also drops the capabilities a
+    program file carries (setcap), so a clock or audio helper that runs as its own user and binds its
+    port that way would stop working at its next restart, and tvgw would have done that to it."""
+    return name in ALWAYS and (name.endswith("@") or user not in ROOT)
 
 
 def unit_name(unit: str) -> str:
@@ -211,8 +215,8 @@ def plan(
     whose socket unit is active gets the [Socket] variant too: a socket unit's filter does not cover
     the sockets its service opens, and the service's does not cover the socket systemd listens on.
     (decision 129) Each service but the SESSIONS gets kept_out() beside its first drop-in, with
-    NoNewPrivileges when `users` (each plain unit's User=, from users()) says it runs as an ordinary
-    user; a socket never does, since what it starts is the service."""
+    NoNewPrivileges where gets_no_root() says so from `users` (each plain torrent unit's User=, from
+    users()); a socket never does, since what it starts is the service."""
     want: dict[str, str] = {}
     for name in wanted_units(units):
         if f"{name}.service" in unit_files:
@@ -220,7 +224,7 @@ def plan(
             if name not in SESSIONS:
                 user = (users or {}).get(name, "")
                 want[os.path.join(unit_dir, f"{name}.service.d", KEPT_OUT)] = kept_out(
-                    ordinary_user(name, user)
+                    gets_no_root(name, user)
                 )
         if not name.endswith("@") and f"{name}.socket" in active_sockets:
             want[os.path.join(unit_dir, f"{name}.socket.d", DROPIN)] = dropin(tv_net, gw_ip, "Socket")
@@ -270,14 +274,15 @@ def gather(units: Iterable[str], run: Runner | None = None) -> tuple[set[str], s
     return files, sockets
 
 
-def users(units: Iterable[str], unit_files: set[str], run: Runner | None = None) -> dict[str, str]:
-    """(decision 129) The User= of each installed plain service that gets kept_out(), one question a
-    unit: with `--value`, the answers for several units cannot be told apart when one is empty."""
+def users(unit_files: set[str], run: Runner | None = None) -> dict[str, str]:
+    """(decision 129) The User= of each installed plain torrent unit, the only ones gets_no_root() asks
+    about, one question a unit: with `--value`, the answers for several units cannot be told apart when
+    one is empty."""
     run = run or run_cmd  # looked up now, as in gather()
     return {
         name: run(["systemctl", "show", "-p", "User", "--value", f"{name}.service"]).strip()
-        for name in wanted_units(units)
-        if not name.endswith("@") and name not in SESSIONS and f"{name}.service" in unit_files
+        for name in ALWAYS
+        if not name.endswith("@") and f"{name}.service" in unit_files
     }
 
 

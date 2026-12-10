@@ -3929,9 +3929,7 @@ def cmd_guard(a, s, prof) -> int:
         return 0
     files, sockets = guard.gather(units)
     present = guard.present_dropins(a.unit_dir)
-    plan = guard.plan(
-        units, files, sockets, present, s.tv_net, s.gw_ip, a.unit_dir, guard.users(units, files)
-    )
+    plan = guard.plan(units, files, sockets, present, s.tv_net, s.gw_ip, a.unit_dir, guard.users(files))
     if not a.dry_run:
         guard.apply(plan)
     if plan.changed:
