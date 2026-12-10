@@ -372,22 +372,66 @@ def test_a_check_that_failed_more_than_twice_is_one_line_with_the_count_and_the_
     assert said[1:] == ['  Tuesday 00:10: the check "disk" held again']
 
 
-def test_more_than_twelve_lines_end_with_how_many_more_and_where_to_see_them(
+def test_past_twelve_lines_the_newest_are_shown_after_how_many_earlier_ones_are_not(
     monkeypatch, status_file, since_log
 ):
+    """What happened last matters most: the newest 12 in time order, after the count of the earlier ones."""
     many = [
         (TUE + 600 * i, "boot", f"0f0e0d0c-0b0a-4909-8807-0605040302{i:02d}", "the gateway restarted")
         for i in range(19)
     ]
     said, _ = look(monkeypatch, status_file, since_log, many)
-    assert len(said) == 1 + 12 + 1
-    assert (
-        said[1] == "  Tuesday 00:00: the gateway restarted"
-        and said[12] == "  Tuesday 01:50: the gateway restarted"
-    )
-    assert said[-1] == "  and 7 more: sudo tvgw changes"
+    assert said[:3] == [
+        "Since you last looked, 4 days ago:",
+        "  and 7 earlier ones, not shown",
+        "  Tuesday 01:10: the gateway restarted",
+    ]
+    assert len(said) == 1 + 1 + 12 and said[-1] == "  Tuesday 03:00: the gateway restarted"
     said, _ = look(monkeypatch, status_file, since_log, many[:12])
-    assert len(said) == 13 and "more" not in said[-1]
+    assert len(said) == 13 and said[1] == "  Tuesday 00:00: the gateway restarted"
+
+
+def test_a_line_whose_time_is_no_date_is_left_out_and_the_rest_are_said(monkeypatch, status_file, since_log):
+    """A time `int()` reads that no date can be made of raised in the middle of the owner's one command."""
+    from tvgw import since
+
+    odd = [
+        (-(10**20), "boot", "0f0e0d0c-0b0a-4909-8807-0605040302ff", "the gateway restarted"),
+        (10**15, "version", "0.1.0", "tvgw 0.1.0 was installed"),
+        (1000, "version", "0.2.0", "tvgw 0.2.0 was installed"),
+    ]
+    said, code = look(monkeypatch, status_file, since_log, [*WEEK_OF[:3], *odd, *WEEK_OF[3:]])
+    good, _ = look(monkeypatch, status_file, since_log, WEEK_OF)
+    assert (said, code) == (good, 0) and len(said) == 5
+    assert said[1] == '  Tuesday 02:10: the check "uplink_router" failed; it held again at 02:40'
+    assert [since.parse(f"{int(t)}\t{k}\t{x}\t{w}") for t, k, x, w in odd] == [None, None, None]
+    assert since.parse("1577836800\tversion\t0.1.0\tw") is not None  # 2020-01-01, the first time kept
+
+
+def test_a_section_that_fails_leaves_the_output_and_the_exit_status_as_they_were(
+    monkeypatch, status_file, since_log
+):
+    """`tvgw status` must never fail for what changed: the three lines, the notes, what is counting and the
+    exit status stay as they are without the log."""
+    from tvgw import since, updates
+
+    status_file.write_text(f"fail {T} services\n", encoding="utf-8")
+    (status_file.parent / verify.NOTES).write_text(f"{updates.NOTE_WAITING} {int(NOW - 20 * 86400)}\n")
+    counting_file = status_file.parent / "counting.txt"
+    counting_file.write_text("ntp counting 2026-10-23 2026-11-06\n", encoding="utf-8")
+    os.utime(counting_file, (NOW - 300, NOW - 300))
+    today = []
+    code = status.main(str(status_file), now=NOW, out=today.append)  # no log
+    assert len(today) == 6 and "Security updates have waited" in today[3]
+    since_log.write_text(log_text(*WEEK_OF), encoding="utf-8")
+
+    def broken(*a, **k):
+        raise ValueError("year -3168808781 is out of range")
+
+    monkeypatch.setattr(since, "status_lines", broken)
+    out = []
+    assert status.main(str(status_file), now=NOW, out=out.append, mark=False) == code == 1
+    assert out == today
 
 
 def test_an_account_that_never_looked_is_shown_the_last_7_days(monkeypatch, status_file, since_log):
