@@ -42,6 +42,9 @@ TOP_WALLS = 10  # counters whose days are listed
 TOP_ATTENTION = 10  # destinations of the attention count listed with `names`
 # a ledger kind that an apply or a refresh writes all the time; every other row is listed on its own
 ROUTINE = ("apply", "apply_confirm", "dhcp_change", "list_refresh")
+# the ledger's kinds of the TV's own port coming up, going down and flapping (tv_link_up, tv_link_down,
+# tv_flap) begin so: they are when the TV was switched on and off, so their times are listed only with names
+TV_PORT = "tv_"
 # the ledger's marks of the VPN's tunnel going away and coming back (ledger.KINDS)
 VPN_DOWN = ("vpn_down", "vpn_gone", "pia_down")
 VPN_UP = ("vpn_up", "vpn_back")
@@ -293,6 +296,9 @@ def ledger_rows(conn: sqlite3.Connection, p: Period) -> Section:
         (*p.args, *ROUTINE),
     ).fetchall()
     notes = [f"Rows whose kind is not routine: {len(odd)}."] if odd else []
+    if not p.names and any(k.startswith(TV_PORT) for _, k, _, _ in odd):
+        notes.append("Rows of the TV's own port are counted above and listed only with --names.")
+        odd = [row for row in odd if not row[1].startswith(TV_PORT)]
     for t, kind, source, subject in odd:
         notes.append(f"  {at(t)}  {kind} ({source})" + (f"  {subject}" if p.names and subject else ""))
     return Section("ledger", "the change ledger's rows by kind", ("kind", "rows", "routine"), rows, notes)
@@ -562,8 +568,6 @@ def tv(conn: sqlite3.Connection, p: Period) -> Section:
     if not found:
         return Section("tv", title)
     kinds = sorted({k for _, k, _ in found})
-    by = {(d, k): n for d, k, n in found}
-    rows = [(day, *(by.get((day, k), 0) for k in kinds)) for day in p.days]
     gaps = [
         (a, b)
         for a, b in conn.execute(
@@ -572,19 +576,25 @@ def tv(conn: sqlite3.Connection, p: Period) -> Section:
             (*p.args, GAP),
         )
     ]
+    if not p.names:
+        # a reading that beats while the TV is on is its hours per day, and the minutes it was silent are the
+        # same number from the other side: without names there is one row for the period and a count of gaps
+        totals = Counter()
+        for _, kind, n in found:
+            totals[kind] += n
+        notes = [f"The live reading was silent for more than 25 minutes {len(gaps)} times."]
+        return Section("tv", title, ("kind", "rows"), [(k, totals[k]) for k in kinds], notes)
+    by = {(d, k): n for d, k, n in found}
+    rows = [(day, *(by.get((day, k), 0) for k in kinds)) for day in p.days]
     total = round(sum(b - a for a, b in gaps) / 60)
     notes = [
-        f"The live reading was silent for more than 25 minutes {len(gaps)} times, {total} minutes in all."
+        f"The live reading was silent for more than 25 minutes {len(gaps)} times, {total} minutes in all.",
+        *(f"  {at(a)} to {at(b)}  {round((b - a) / 60)} min" for a, b in gaps),
     ]
-    columns = ("day", *kinds)
-    if p.names:
-        notes += [f"  {at(a)} to {at(b)}  {round((b - a) / 60)} min" for a, b in gaps]
-        hours = hours_by_state(conn, p)
-        states = sorted({s for h in hours.values() for s in h})
-        columns, rows = (
-            ("day", *kinds, *(f"{s} (h)" for s in states)),
-            [(*r, *(round(hours.get(r[0], {}).get(s, 0) / 3600, 1) for s in states)) for r in rows],
-        )
+    hours = hours_by_state(conn, p)
+    states = sorted({s for h in hours.values() for s in h})
+    columns = ("day", *kinds, *(f"{s} (h)" for s in states))
+    rows = [(*r, *(round(hours.get(r[0], {}).get(s, 0) / 3600, 1) for s in states)) for r in rows]
     return Section("tv", title, columns, rows, notes)
 
 

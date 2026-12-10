@@ -30,6 +30,8 @@ SECRETS = (
     "hello.example",
 )
 FAILED_CHECK = "FAIL tv_route: via tun0, expected wlan0"
+# times of day the TV's port and the live reading's silences carry: viewing, so only with --names
+TV_TIMES = ("18:47", "22:31", "07:13", "10:20 to", "11:00")
 ACTION = "Action: The gateway's self-check failed at least once. Run sudo tvgw doctor."
 
 
@@ -72,6 +74,9 @@ def build(path: str, reports: str) -> None:
         (at(D2, "10:30:00"), "uplink_back", "verify"),
         (at(D2, "22:00:00"), "vpn_down", "sampler"),
         (at(D3, "00:30:00"), "vpn_up", "sampler"),
+        (at(D1, "18:47:13"), "tv_link_up", "sampler"),  # the TV's own port: when it was switched on and off
+        (at(D2, "22:31:29"), "tv_link_down", "sampler"),
+        (at(D3, "07:13:41"), "tv_flap", "sampler"),
     ]
     ledger.write(
         conn,
@@ -258,9 +263,9 @@ SPAN = ("review", "--since", D1, "--until", D3)
 # what each section holds for the store above, counted by hand
 EXPECTED = {
     "days": [
-        (D1, 3, 2, 2, 1, 2, 5, 0, 0),
-        (D2, 1, 0, 1, 0, 0, 3, 1, 30),
-        (D3, 1, 0, 0, 0, 0, 2, 0, 0),
+        (D1, 3, 2, 2, 1, 2, 6, 0, 0),
+        (D2, 1, 0, 1, 0, 0, 4, 1, 30),
+        (D3, 1, 0, 0, 0, 0, 3, 0, 0),
     ],
     "checks": [
         ("dns_path", "WARN", 1, "2026-11-10 03:00", "2026-11-10 03:00"),
@@ -273,6 +278,9 @@ EXPECTED = {
         ("owner_rule_change", 1, "no"),
         ("pia_down", 1, "no"),
         ("reboot", 1, "no"),
+        ("tv_flap", 1, "no"),
+        ("tv_link_down", 1, "no"),
+        ("tv_link_up", 1, "no"),
         ("uplink_back", 1, "no"),
         ("uplink_dead", 1, "no"),
         ("vpn_down", 1, "no"),
@@ -299,14 +307,18 @@ EXPECTED = {
         (D1, "held most of the day (2 of 3 checks failed).", 3, 2, 3, 2, "yes"),
         (D2, "held all day (1 of 1 check passed).", 1, 0, 1, 0, "no"),
     ],
-    "tv": [(D1, 6, 1, 1, 2), (D2, 0, 1, 0, 1), (D3, 0, 0, 0, 0)],
+    "tv": [
+        (D1, 6, 1, 1, 2, 3.0, 1.0, 20.0),
+        (D2, 0, 1, 0, 1, 12.0, 0.0, 8.0),
+        (D3, 0, 0, 0, 0, 0.0, 0.0, 0.0),
+    ],  # with names
     "host": [(D1, 0, -71, 30.0, 12, 55.0, 60, 0), (D2, 1, -70, 15.0, 2, 49.0, 85, 1)],
 }
 
 
 @pytest.mark.parametrize("name", review.NAMES)
 def test_every_section_counts_the_rows_that_were_written(conn, store, lg, name):
-    s = section(conn, period(store, lg, uplink="vpn"), name)
+    s = section(conn, period(store, lg, uplink="vpn", names=name == "tv"), name)
     rows = EXPECTED[name]
     if name == "days":  # the VPN column only exists under UPLINK=vpn: D2 120 minutes, D3 the rest of the 40
         rows = [(*r, v) for r, v in zip(rows, (0, 120, 40), strict=True)]
@@ -317,7 +329,7 @@ def test_every_section_counts_the_rows_that_were_written(conn, store, lg, name):
 def test_the_notes_say_what_the_tables_cannot(conn, store, lg):
     p = period(store, lg)
     notes = {name: section(conn, p, name).notes for name in review.NAMES}
-    assert notes["ledger"][0] == "Rows whose kind is not routine: 7."
+    assert notes["ledger"][0] == "Rows whose kind is not routine: 10."
     assert notes["lookups"] == [
         "Refusals by reason: FilteredBlackList 609, FilteredSafeBrowsing 2.",
         "Names refused more than 300 times: 1.",
@@ -337,7 +349,7 @@ def test_the_notes_say_what_the_tables_cannot(conn, store, lg):
         f"Ceiling {budget.BUDGET_FLOOR} bytes net per destination-hour, from floor.",
     ]
     assert notes["said"] == [f"Days an action line was raised: 1 of 2: {D1}."]
-    assert notes["tv"] == ["The live reading was silent for more than 25 minutes 1 times, 40 minutes in all."]
+    assert notes["tv"] == ["The live reading was silent for more than 25 minutes 1 times."]
     assert notes["host"] == [
         "Updates waiting at the last check: 4, 1 of them for security.",
         "Update runs in the period: 2 (installed 1, waited 1).",
@@ -478,7 +490,7 @@ def test_sections_can_be_picked_by_name(conf, capsys):
 def test_without_names_nothing_the_store_names_is_printed(conf, capsys):
     for extra in ((), ("--json",)):
         out = render(conf, capsys, *SPAN, *extra)
-        assert [s for s in SECRETS if s in out] == []
+        assert [s for s in SECRETS + TV_TIMES if s in out] == []
     assert "FilteredBlackList" in out  # the filter's own words stay
 
 
@@ -504,7 +516,9 @@ def test_with_names_a_section_adds_what_the_evaluation_needed(conn, store, lg, n
 
 
 def test_the_output_says_on_its_first_line_which_kind_it_is(conf, capsys):
-    assert render(conf, capsys, *SPAN, "--names").splitlines()[0] == review.PRIVATE
+    named = render(conf, capsys, *SPAN, "--names")
+    assert [t for t in TV_TIMES if t not in named] == []
+    assert named.splitlines()[0] == review.PRIVATE
     assert render(conf, capsys, *SPAN).splitlines()[0] == review.SAFE
 
 
@@ -512,7 +526,25 @@ def test_with_names_the_tv_adds_hours_by_state(conn, store, lg):
     s = section(conn, period(store, lg, names=True), "tv")
     assert s.columns[5:] == ("Active (h)", "Screen Saver (h)", "no reading (h)")
     assert [r[5:] for r in s.rows] == [(3.0, 1.0, 20.0), (12.0, 0.0, 8.0), (0.0, 0.0, 0.0)]
-    assert section(conn, period(store, lg), "tv").columns == ("day", "alive", "app", "conn", "power")
+
+
+def test_without_names_the_tv_is_one_row_for_the_period_and_a_count_of_gaps(conn, store, lg):
+    """A reading that beats while the TV is on is its hours per day: a row per day, or the minutes it was
+    silent, would tell when the TV was on."""
+    s = section(conn, period(store, lg), "tv")
+    assert (s.columns, s.rows) == (("kind", "rows"), [("alive", 6), ("app", 2), ("conn", 1), ("power", 3)])
+    assert s.notes == ["The live reading was silent for more than 25 minutes 1 times."]
+
+
+def test_without_names_the_tv_port_rows_are_counted_and_not_listed(conn, store, lg):
+    private = section(conn, period(store, lg, names=True), "ledger")
+    public = section(conn, period(store, lg), "ledger")
+    assert public.rows == private.rows and ("tv_link_up", 1, "no") in public.rows
+    assert (
+        public.notes.count("Rows of the TV's own port are counted above and listed only with --names.") == 1
+    )
+    assert not any(k in "\n".join(public.notes) for k in ("tv_link", "tv_flap", "18:47"))
+    assert all(f"{k}" in "\n".join(private.notes) for k in ("tv_link_up", "tv_link_down", "tv_flap"))
 
 
 def test_the_command_writes_nothing(conf, store, capsys):
