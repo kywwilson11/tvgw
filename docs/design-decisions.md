@@ -129,6 +129,28 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | 124 | [The firewall script's text is kept in one file per feature, and the installed script does not change](history/design-decisions-96-125.md#124-the-firewall-scripts-text-is-kept-in-one-file-per-feature-and-the-installed-script-does-not-change) | in force |
 | 125 | [The decision log keeps the decisions in force since the last release, and three READMEs are indexes](history/design-decisions-96-125.md#125-the-decision-log-keeps-the-decisions-in-force-since-the-last-release-and-three-readmes-are-indexes) | in force |
 
+## 128. `tvgw review` runs the evaluation's queries on the gateway and prints counts, so the record does not leave it
+
+*2026-12-09. Batch E12, package RV. After the December evaluation of the gateway's 18 unattended days.*
+
+**Context.** The evaluation needed a copy of the gateway's whole store on another computer and ten workers who each wrote queries over it by hand. The store is the household's viewing history: its lookups, its connections, the app in front and the hours the TV was on. Almost every table of the evaluation was a count over the store (days, checks, the firewall's counters, refusals, the live reading's gaps), and none of those counts needs a name to be useful. The evaluation's own queries are the best statement of what to ask, and `tvgw sql` already reads the store read-only, but it leaves each query, each day's grouping and each counter's reload rule to the person typing.
+
+**Decision.**
+
+- **One command, `tvgw review`, with eleven sections that count and never judge.** Each section is one function in `src/tvgw/review.py`, `(conn, period) -> Section`, that returns a title, columns, rows and notes, so `--json` prints the data the text prints. The sections are `days`, `checks`, `ingest`, `ledger`, `walls`, `counts`, `budget`, `lookups`, `said`, `tv` and `host`; `--section NAME` picks some. A section whose table is missing or holds nothing in the period prints `nothing recorded` and the rest still print.
+- **The period is local calendar days.** `--days N` (30 by default) is the last N local days, the last of them the day of the newest row; `--since` and `--until` are days, the first counted from its start and the last to its end. A row at the period's first second is in it, a row at its end second is not.
+- **Read-only, and no new way to read.** The store is opened `mode=ro` with `query_only`, as `tvgw sql` opens it. The command runs nothing, writes nothing and sends nothing. The one other thing it reads is the hourly report's daily files, for the `said` section.
+- **Without `--names` the output is counts only.** It holds counts, days, and the gateway's own rule, kind and check names: no host name, app, destination address or time of viewing. Its first line says `Counts only: safe to share.` With `--names` the sections add what the evaluation needed names for (the 50 most refused names, the names refused more than 300 times, the names refused and answered in the same period, the ten largest destinations of the attention count, the ledger's subjects, the live reading's gaps and its hours by state), and the first line says `Holds names and viewing times: keep it on the gateway.`
+- **Where a count has more than one reading, the fact sheets' choice stands.** A firewall counter's change is the difference of two snapshots of one rule, a fall is a reload and counts as the new value; a gap is a silence longer than 25 minutes; a day without the uplink or the VPN is the minutes of the ledger's silences and outages that fall on it (the VPN's only under `UPLINK=vpn`).
+
+**Measured.** On a made-up store of the reference gateway's size (40 days: 200,000 lookups, 60,000 connections and hellos, 345,000 counter rows, 5,800 samples), every section takes under 1 second, the slowest being the firewall's counters (0.9 s) and lookups (0.8 s), so no section needed cutting for the 20 seconds the brief allowed.
+
+**Consequences.**
+
+- The next evaluation is one command per month. Its counts-only output can be pasted into a conversation or a report; the `--names` output stays on the gateway.
+- A section takes the store as it is: a column a later schema adds is invisible to it until a section is written for it, and a section that a schema change breaks prints `nothing recorded` only where its table is gone, so a changed column is a test failure, not a quiet zero.
+- Not built: the evaluation's tables for one streaming app's lane, for the repository's own history and for the world outside the gateway (they read files the gateway does not hold); any judging, ranking or advice in the output; a timer or a stored copy of a review; a new table or schema change. The `said` section reads the daily files, so a gateway whose report timer never ran prints it as `nothing recorded`.
+
 ## 131. `tvgw writes` says who writes to the system disk, and every tvgw service is counted for it
 
 *2026-12-09. Batch E12, package WR.*

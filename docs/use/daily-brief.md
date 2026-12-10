@@ -112,6 +112,25 @@ sudo tvgw analyst --show              # the analyst's newest proposals
 
 The gateway also writes a report for each finished week to `/var/lib/tvgw/reports/weekly/`, named like `2026-W43.txt`.
 
+## Looking back over a month
+
+Once a month, ask the gateway how the last 30 days went. One command reads the gateway's own record and prints counts. Nothing is copied, written or sent.
+
+On the gateway:
+
+```sh
+tvgw review                                       # the last 30 days, every section
+tvgw review --days 7 --section days --section checks   # a week, two sections
+tvgw review --since 2026-11-01 --until 2026-11-30      # a calendar month
+tvgw review --names                               # the same, with names and viewing times
+```
+
+Each section is a small table under a heading that says what it counts. The sections are the days, the checks that failed, the hourly ingest and the change ledger. Then come the firewall's counters, the other counts that run, the upload budget and the lookups. The last three are what the brief said, the live reading and the gateway's own health.
+
+A section with nothing recorded says so, and the rest still print. The command only counts: it gives no verdicts and no advice.
+
+Without `--names`, the output holds counts, days and the gateway's own rule and check names, and its first line says it is safe to share. With `--names` it adds host names, destinations and when the TV was on, and its first line says to keep it on the gateway. `--json` prints the same data as JSON. [The commands reference](../reference/commands.md) lists the options.
+
 ## Red lines
 
 A red line is a sentence that must never be true. The full brief prints each one as `RED LINE:` near its top, in the order to act on them: what the TV needs first, then the gateway's own checks, then the record. The short brief puts the first one that needs a person on its Action line. Nobody is alerted any other way, so the brief is the alarm.
