@@ -15,10 +15,13 @@ fixes is worse than none. So, with `UPDATE_INSTALL`:
 - `off`, which a settings file without the key means, installs nothing, as before.
 
 Nothing is installed outside the deploy window while the TV is quiet (`quiet.decide`, design decision
-63), except by the owner's own `tvgw updates --now`. A restart that an update needs waits for the same
-window and is followed by `tvgw verify` once the gateway is back; it comes only on proof that the next
-boot is sound (`may_reboot`, design decision 109), and a tvgw that is put back takes the store back with it
-when the new one had changed its format (`put_store_back`). Never a minor or major version of AdGuard
+63), except by the owner's own `tvgw updates --now` and (decision 127) a night that owes a security
+update: once one has waited `OWED_AFTER` for a quiet TV, the run inside the window installs the system's
+updates with the TV in use, and leaves AdGuard Home, tvgw and any restart for a quiet night. A restart
+that an update needs waits for a quiet night in the window and is followed by `tvgw verify` once the
+gateway is back; it comes only on proof that the next boot is sound (`may_reboot`, design decision 109),
+and a tvgw that is put back takes the store back with it when the new one had changed its format
+(`put_store_back`). Never a minor or major version of AdGuard
 Home without the owner, never a pre-release, never unattended-upgrades' own reboot, mail or removal of
 packages. Every install, rollback and restart is a line in the change ledger and in the store's
 `update_runs`, which the brief and `tvgw updates` read; nothing else is told, and nothing is sent anywhere
@@ -357,6 +360,7 @@ LISTS_STALE = 14 * 86400  # "the gateway has not looked for system updates since
 LISTS_WARN = 30 * 86400
 SECURITY_WARN = 14 * 86400  # verify warns on security updates waiting longer
 SECURITY_NEW = 7 * 86400  # the brief's New line names them after this
+OWED_AFTER = 3 * 86400  # (decision 127) a security update waits this long for a quiet TV, then no longer
 _INST = re.compile(r"^Inst (\S+)(?: \[[^\]]*\])? \(([^)]*)\)")
 # (updates) Raspberry Pi's own archive has no security suite: a Pi's kernel and firmware fixes come in it,
 # beside a browser, a media player and the desktop. Of that archive only a package whose name begins with
@@ -428,6 +432,18 @@ def fold(prev: dict | None, cur: dict, security: list[str]) -> dict:
 def load_system(conn: sqlite3.Connection | None) -> dict | None:
     got = _load(conn, META_SYSTEM) if conn is not None else None
     return got if isinstance(got, dict) else None
+
+
+def owed(reading: dict | None, now: float) -> bool:
+    """(decision 127) Whether the stored system reading (load_system) says a security update has waited long
+    enough: one waits, and the oldest was first seen waiting at least OWED_AFTER before `now`. A reading
+    without `since`, or with no security update waiting, owes nothing."""
+    since = (reading or {}).get("since")
+    return (
+        bool((reading or {}).get("security"))
+        and isinstance(since, (int, float))
+        and now - since >= OWED_AFTER
+    )
 
 
 def read_system(
@@ -717,6 +733,7 @@ class Env:
     run: Callable[..., tuple[int, str]]  # (argv, timeout=, env=) -> (exit status, output); 127 not found
     http: Http
     quiet: Callable[[], bool]
+    in_window: Callable[[], bool]  # (decision 127) the local time is inside DEPLOY_WINDOW, the TV aside
     verify: Callable[[], list[str]]  # the checks that FAIL once the settling ones had their time
     exists: Callable[[str], bool]
     read: Callable[[str], str]
@@ -1144,9 +1161,11 @@ def _stopped(env: Env, run: dict, result: str, why: str) -> dict:
     return run
 
 
-def install(s: Settings, env: Env, trigger: str) -> dict:
+def install(s: Settings, env: Env, trigger: str, owed_since: float | None = None) -> dict:
     """One run of the installs, `trigger` being `night` (the timer, in the window while the TV is quiet:
-    the caller has asked) or `owner` (`tvgw updates --now`, which never restarts the gateway itself).
+    the caller has asked), `owner` (`tvgw updates --now`, which never restarts the gateway itself) or
+    (decision 127) `owed` (the timer, in the window while the TV is in use, the oldest security update
+    waiting since `owed_since`): a night's run of the system's updates alone, which never weighs a restart.
     Returns the run as stored in `update_runs`. (updates) Design decision 109: dpkg's database must be
     whole, after at most one `dpkg --configure -a`, or nothing is installed; the install lock is taken
     without waiting, and one that is held makes a waited night; a restart comes only when may_reboot says
@@ -1156,6 +1175,8 @@ def install(s: Settings, env: Env, trigger: str) -> dict:
     mode = s.update_install
     t0 = env.now()
     run: dict = {"t": t0, "trigger": trigger, "mode": mode}
+    if trigger == "owed":
+        run["owed_since"] = owed_since
     # an install cut short is finished once, as apt itself would ask, and before the install lock: the
     # package left half-configured may be tvgw's, whose postinst runs install.sh, which takes that lock
     if not audit_clean(env):
@@ -1170,26 +1191,28 @@ def install(s: Settings, env: Env, trigger: str) -> dict:
             return _stopped(env, run, WAITED, BUSY)
         tmp = held.enter_context(env.tmpdir())
         # (decision 120) a night's run reads apt's simulation once, for the update guard's save and the step;
-        # the guard says in the run what it could not save, and never stops or holds an install
-        guarded = trigger == "night" and mode != "off" and env.exists(UNATTENDED)
+        # the guard says in the run what it could not save, and never stops or holds an install; (decision
+        # 127) an owed run installs a night's packages, so it saves as a night does
+        guarded = trigger in ("night", "owed") and mode != "off" and env.exists(UNATTENDED)
         lists = system_lists(env) if guarded else None
         if lists is not None and (why := guard_save(s, env, parse_apt_sim(lists[1])[0])) is not None:
             run["guard"] = why
         system = _guarded(lambda: system_step(env, lists))
         run["system"] = system.as_dict()
         _spool_step(env, "system", system)
-        agh_dir = Path(tmp) / "adguard"
-        agh_dir.mkdir()
-        adguard = _guarded(lambda: adguard_step(env, agh_dir))
-        run["adguard"] = adguard.as_dict()
-        _spool_step(env, "adguard", adguard)
+        if trigger != "owed":  # (decision 127) AdGuard Home's and tvgw's updates wait for a quiet night
+            agh_dir = Path(tmp) / "adguard"
+            agh_dir.mkdir()
+            adguard = _guarded(lambda: adguard_step(env, agh_dir))
+            run["adguard"] = adguard.as_dict()
+            _spool_step(env, "adguard", adguard)
         if system.outcome in (INSTALLED, FAILED) and system.count:
             failing = env.verify()
             run["verify"] = "held" if not failing else "failed: " + ", ".join(failing)
     # tvgw last and outside the lock: its package's own install takes the lock, and from here on this
     # process may run beside a newer tvgw on disk, so it only runs commands and writes the store
     stop = None
-    if mode == "all":
+    if mode == "all" and trigger != "owed":
 
         def check(found: dict) -> None:
             rel = found.get("release")
@@ -1216,7 +1239,8 @@ def install(s: Settings, env: Env, trigger: str) -> dict:
         raise stop
     pending = reboot_needed(env)
     if pending is not None:
-        run["reboot"] = "needed"
+        # (decision 127) an owed run never weighs a restart: it waits for a quiet night, as a waited night's
+        run["reboot"] = "waiting" if trigger == "owed" else "needed"
         if trigger == "night":
             ok, why = may_reboot(run, env)
             if ok:
@@ -1243,8 +1267,10 @@ NOT_QUIET = "the TV was in use, or the night window had passed"
 
 def scheduled(s: Settings, env: Env) -> int:
     """tvgw-update.service: the weekly check when one is due (UPDATE_CHECK=weekly), then the installs when
-    UPDATE_INSTALL allows them and the TV is quiet in the deploy window. With both off it asks nothing and
-    installs nothing. Exits 0: what it did or could not do is in the record, which verify reads."""
+    UPDATE_INSTALL allows them and the TV is quiet in the deploy window; (decision 127) with the TV in use,
+    the system's updates in the window all the same once a security update is owed. With both off it
+    asks nothing and installs nothing. Exits 0: what it did or could not do is in the record, which verify
+    reads."""
     if s.update_check == "off" and s.update_install == "off":
         env.say("tvgw updates: UPDATE_CHECK and UPDATE_INSTALL are off: nothing asked, nothing installed")
         return 0
@@ -1255,14 +1281,18 @@ def scheduled(s: Settings, env: Env) -> int:
             env.say(f"tvgw updates: the weekly check: {said}")
     if s.update_install == "off":
         return 0
+    trigger, since = "night", None
     if not env.quiet():
-        waited(s, env, NOT_QUIET, env.store(load_system))
-        env.say(f"tvgw updates: nothing installed: {NOT_QUIET}")
-        return 0
+        reading = env.store(load_system)
+        if not (env.in_window() and owed(reading, env.now())):
+            waited(s, env, NOT_QUIET, reading)
+            env.say(f"tvgw updates: nothing installed: {NOT_QUIET}")
+            return 0
+        trigger, since = "owed", reading["since"]
     try:
-        run = install(s, env, "night")
+        run = install(s, env, trigger, owed_since=since)
     except Exception as e:  # a store that cannot be written, or anything else no step caught
-        run = {"t": env.now(), "trigger": "night", "mode": s.update_install, "result": FAILED}
+        run = {"t": env.now(), "trigger": trigger, "mode": s.update_install, "result": FAILED}
         run["why"] = f"{type(e).__name__}: {e}"[:200]
         with contextlib.suppress(Exception):
             env.store(lambda conn: remember(conn, run))
@@ -1854,6 +1884,13 @@ def _quiet(s: Settings) -> bool:
         return False
 
 
+def window_open(s: Settings, t: float) -> bool:
+    """(decision 127) Whether the gateway's local time `t` is inside DEPLOY_WINDOW, read as quiet.decide reads
+    it. It never raises on loaded settings: config.load refuses every window parse_window would."""
+    local = datetime.fromtimestamp(t)
+    return quiet.in_window(local.hour * 60 + local.minute, quiet.parse_window(s.deploy_window))
+
+
 def live_env(s: Settings, prof, conf: str) -> Env:
     """The real system. (updates) What it needs is imported here, before any package swap: after one, the
     old process reads no module from disk, and the new package is judged only through `tvgw verify
@@ -1897,6 +1934,7 @@ def live_env(s: Settings, prof, conf: str) -> Env:
         run=_run,
         http=open_url,
         quiet=lambda: _quiet(s),
+        in_window=lambda: window_open(s, time.time()),
         verify=lambda: settled_failures(verify_json, settling),
         exists=os.path.exists,
         read=lambda p: Path(p).read_text(encoding="utf-8", errors="replace"),
@@ -2112,7 +2150,13 @@ def _system_line(system: dict | None, now: float, auto: str) -> str:
     else:
         line += f"; the package lists are from {when(lists_t)}"
     if waiting and auto != "off":
-        return line + ". The gateway installs them in its next quiet night window."
+        # (decision 127) a security update waits OWED_AFTER for a quiet night at most
+        then = (
+            ", and after three days of waiting in the next night window whatever the TV is doing"
+            if sec
+            else ""
+        )
+        return line + f". The gateway installs them in its next quiet night window{then}."
     if waiting:
         return line + f". To install them: {INSTALL_BY_HAND}."
     return line + "."
@@ -2146,8 +2190,13 @@ def run_sentence(run: dict, head: str | None = None) -> str:
     parts = []
     sysd, agh, tv = run.get("system") or {}, run.get("adguard") or {}, run.get("tvgw") or {}
     if sysd.get("outcome") == INSTALLED:
-        n, k = sysd.get("count", 0), sysd.get("security", 0)
-        parts.append(f"{n} system update{'s' if n != 1 else ''}" + (f" ({k} for security)" if k else ""))
+        n, k, since = sysd.get("count", 0), sysd.get("security", 0), run.get("owed_since")
+        why = (  # (decision 127) an owed run says why it ran with the TV in use
+            f" while the TV was in use: security updates had waited since {day(since)}"
+            if isinstance(since, (int, float))
+            else (f" ({k} for security)" if k else "")
+        )
+        parts.append(f"{n} system update{'s' if n != 1 else ''}{why}")
     if agh.get("outcome") == INSTALLED:
         parts.append(f"AdGuard Home {agh.get('after')}")
     if tv.get("outcome") == INSTALLED:

@@ -504,6 +504,7 @@ def fake_env(tmp_path, **kw) -> updates.Env:
         run=kw.pop("run", run),
         http=kw.pop("http", FakeHttp()),
         quiet=kw.pop("quiet", lambda: True),
+        in_window=kw.pop("in_window", lambda: True),  # (decision 127) a quiet night is inside the window
         verify=kw.pop("verify", lambda: []),
         exists=kw.pop("exists", lambda p: p in files),
         read=lambda p: files[p],
@@ -887,6 +888,170 @@ def test_settling_failures_are_asked_again_and_any_other_failure_stands_at_once(
     real = {"checks": [{"name": "ruleset", "ok": False}, {"name": "services", "ok": False}]}
     assert updates.settled_failures(lambda: real, settling, pytest.fail) == ["ruleset", "services"]
     assert updates.settled_failures(lambda: {}, settling, pytest.fail) == ["verify"]  # it printed nothing
+
+
+# ---- (decision 127) a security update never waits forever --------------------------------------------------
+ALL = replace(S, update_install="all")
+FOUR_DAYS_AGO = NOW - 4 * DAY  # Thursday 22 October, 10:00
+BEFORE = "libssl3t64\t3.5.1-1\nopenssl\t3.5.1-1\ntzdata\t2025b-4\n"  # dpkg's list before DEBIAN_13's upgrade
+AFTER = "libssl3t64\t3.5.1-1+deb13u1\nopenssl\t3.5.1-1+deb13u1\ntzdata\t2025b-4+deb13u1\n"
+
+
+def reading_since(since, security=2) -> dict:
+    """The system's reading as verify stores it: DEBIAN_13's three updates, `security` of them for security,
+    the oldest first seen waiting at `since`."""
+    return {"t": NOW, "waiting": 3, "security": security, "lists_t": NOW, "since": since}
+
+
+def tv_in_use(tmp_path, since, in_window=True, rc=0, dpkg=None, **kw) -> updates.Env:
+    """A night of the timer with the TV in use, inside the deploy window or not, the reading of `since`
+    stored and a restart flagged. unattended-upgrade stops with `rc`, and dpkg's list answers `dpkg` (by
+    default DEBIAN_13's three upgraded). AdGuard's step, tvgw's step, a restart and the weighing of one fail
+    the test."""
+
+    def touched(*args):
+        pytest.fail(f"touched with {args}")
+
+    answers = {
+        "apt-get -s -q": (0, DEBIAN_13),
+        "dpkg-query": dpkg or dpkg_lists(BEFORE, AFTER),
+        updates.UNATTENDED: (rc, ""),
+    }
+    env = fake_env(
+        tmp_path, files={updates.UNATTENDED: "", updates.REBOOT_FLAG: ""}, answers=answers,
+        quiet=lambda: False, in_window=lambda: in_window, adguard_version=touched, installed=touched,
+        reboot=touched, dpkg_lock_free=touched, **kw,
+    )  # fmt: skip
+    db.set_meta(env.conn, updates.META_SYSTEM, json.dumps(reading_since(since)))
+    env.conn.commit()
+    return env
+
+
+@pytest.mark.parametrize(
+    "reading, owed",
+    [
+        (None, False),
+        (reading_since(FOUR_DAYS_AGO, security=0), False),
+        ({"t": NOW, "waiting": 3, "security": 2}, False),  # a reading that cannot date them
+        (reading_since(NOW - 3 * DAY + 1), False),
+        (reading_since(NOW - 3 * DAY), True),
+        (reading_since(FOUR_DAYS_AGO), True),
+    ],
+    ids=["no-reading", "no-security-update", "no-since", "a-second-short", "three-days", "four-days"],
+)
+def test_a_security_update_is_owed_once_it_has_waited_three_days(reading, owed):
+    assert updates.owed(reading, NOW) is owed
+
+
+def test_the_window_is_the_gateways_local_time_against_deploy_window(monkeypatch):
+    """The start is inside and the end is not, past midnight too, as `tvgw tv quiet` reads the window; the
+    real Env asks it of the clock."""
+    from datetime import datetime
+
+    s = replace(S, deploy_window="23:30-01:30")
+
+    def at(hhmm: str) -> float:
+        return datetime.fromisoformat(f"2026-10-26T{hhmm}").timestamp()
+
+    inside = [updates.window_open(s, at(t)) for t in ("23:29", "23:30", "01:29", "01:30")]
+    assert inside == [False, True, True, False]
+    clock = [at("00:15")]
+    monkeypatch.setattr(updates.time, "time", lambda: clock[0])
+    env = updates.live_env(s, None, "/etc/tvgw/tvgw.conf")
+    assert env.in_window() is True
+    clock[0] = at("01:30")
+    assert env.in_window() is False
+
+
+@pytest.mark.parametrize(
+    "since, in_window",
+    [(NOW - 3 * DAY + 1, True), (None, True), (FOUR_DAYS_AGO, False)],
+    ids=["a-second-short-of-three-days", "no-since", "outside-the-window"],
+)
+def test_a_night_the_tv_is_in_use_waits_as_before_unless_an_owed_update_meets_the_window(
+    tmp_path, since, in_window
+):
+    said = []
+    env = tv_in_use(tmp_path, since, in_window, say=said.append)
+    assert updates.scheduled(ALL, env) == 0
+    today = {
+        "t": NOW, "trigger": "night", "mode": "all", "result": "waited", "why": updates.NOT_QUIET,
+        "system": {"outcome": "waited", "count": 3, "security": 2}, "reboot": "waiting",
+    }  # fmt: skip
+    assert db.get_meta(env.conn, updates.META_RUNS) == json.dumps([today])  # byte for byte
+    assert env.calls == [] and said == [f"tvgw updates: nothing installed: {updates.NOT_QUIET}"]
+
+
+def test_an_owed_security_update_installs_the_systems_updates_with_the_tv_in_use_and_never_restarts(tmp_path):
+    """On the reference gateway the TV was on through the window four nights running, and its security
+    updates waited each night with nothing to bound the wait."""
+    said = []
+    env = tv_in_use(tmp_path, FOUR_DAYS_AGO, say=said.append)
+    assert updates.scheduled(ALL, env) == 0
+    (run,) = updates.load_runs(env.conn)
+    assert run == {
+        "t": NOW, "trigger": "owed", "mode": "all", "owed_since": FOUR_DAYS_AGO,
+        "system": {"outcome": "installed", "count": 3, "security": 2, "names": ["libssl3t64", "openssl", "tzdata"]},
+        "verify": "held", "result": "installed", "reboot": "waiting",
+    }  # fmt: skip
+    assert env.spooled == [["update", "installed", "system", "3"]] and env.http.asked == []
+    assert said == [
+        "tvgw updates: The gateway installed 3 system updates while the TV was in use: security updates had"
+        " waited since Thursday 22 October; its checks held afterwards; a restart is still needed to finish"
+        " them."
+    ]
+
+
+def test_an_owed_run_that_finds_another_install_running_waits_as_a_night_does(tmp_path):
+    from tvgw.setup import InstallBusy
+
+    env = tv_in_use(tmp_path, FOUR_DAYS_AGO)
+
+    def busy():
+        raise InstallBusy("another install is running")
+
+    env.lock = busy
+    assert updates.scheduled(ALL, env) == 0
+    (run,) = updates.load_runs(env.conn)
+    assert run == {
+        "t": NOW, "trigger": "owed", "mode": "all", "owed_since": FOUR_DAYS_AGO, "result": "waited",
+        "why": updates.BUSY,
+    }  # fmt: skip
+    assert env.calls == [updates.DPKG_AUDIT]
+    assert updates.run_sentence(run, "") == "The gateway waited: another install was running."
+
+
+def test_an_owed_run_whose_system_step_fails_is_stored_as_failed_and_tried_again_the_next_night(tmp_path):
+    env = tv_in_use(tmp_path, FOUR_DAYS_AGO, rc=100, dpkg=(0, BEFORE))  # stopped before it changed a package
+    assert updates.scheduled(ALL, env) == updates.scheduled(ALL, env) == 0
+    first, second = updates.load_runs(env.conn)
+    assert first == second == {
+        "t": NOW, "trigger": "owed", "mode": "all", "owed_since": FOUR_DAYS_AGO,
+        "system": {"outcome": "failed", "why": "unattended-upgrade stopped with status 100"},
+        "result": "failed", "reboot": "waiting",
+    }  # fmt: skip
+    assert updates.run_sentence(first, "") == (
+        "The system's updates stopped: unattended-upgrade stopped with status 100; a restart is still needed"
+        " to finish them."
+    )
+
+
+@pytest.mark.parametrize(
+    "security, then",
+    [
+        (2, " in its next quiet night window, and after three days of waiting in the next night window"
+            " whatever the TV is doing."),
+        (0, " in its next quiet night window."),
+    ],
+)  # fmt: skip
+def test_the_system_line_says_a_security_update_waits_three_days_at_most_for_a_quiet_night(security, then):
+    reading = reading_since(NOW - DAY, security)
+    line = updates.report(ALL, NOW, None, reading, [], "source", "0.3.2", (0, 107, 80), None).lines[2]
+    of = ", 2 of them for security, the oldest since Sunday 25 October" if security else ""
+    assert line == (
+        f"System: 3 updates waiting{of}; the package lists are from Monday 26 October at 10:00. The gateway"
+        f" installs them{then}"
+    )
 
 
 # ---- the ledger --------------------------------------------------------------------------------------------
