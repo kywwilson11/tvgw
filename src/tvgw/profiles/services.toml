@@ -1,0 +1,64 @@
+# The switches in a streaming service's own account, for the services whose apps the profiles name
+# (design decision 133). `tvgw privacy` reads this file and nothing else: the gateway never opens a
+# service's page, and cannot touch what an app sends to its own company's servers.
+#
+# A switch is written only from the service's own help or privacy page, read on the date in `checked`,
+# and `source` is that page. A service whose pages could not be read has no row here. Fields:
+#   id       what `tvgw privacy --done` takes
+#   company  the name the companies snapshot (src/tvgw/data/companies.txt) uses for the service's domains
+#   apps     the ids the TV reports for the service's app (appfront.APP_NAMES), for each platform
+#   what     one plain sentence: what turning it off stops
+#   where    the menu path in the account's own words, or the page's address
+#   kind     `account` (a switch the service gives) or `legal` (an opt-out the law gives)
+#   checked  the date the source was read
+#   source   the service's own page, https
+
+[[service]]
+id = "netflix"
+company = "Netflix, Inc."
+apps = ["netflix"]
+
+[[service.switch]]
+what = "Stops Netflix choosing the ads you see from behavioral advertising information (not offered on Kids profiles)."
+where = "Account > Privacy and data settings, for each profile > Behavioral Advertising"
+kind = "account"
+checked = 2026-12-09
+source = "https://help.netflix.com/legal/privacy"
+
+[[service.switch]]
+what = "Sets your choices for Netflix's marketing to you on other companies' services."
+where = "Account > Privacy and data settings, for each profile > Matched Identifier Communications"
+kind = "account"
+checked = 2026-12-09
+source = "https://help.netflix.com/legal/privacy"
+
+[[service.switch]]
+what = "Opts you out of Netflix selling or sharing your personal information from now on; it does not undo what was already sold."
+where = "netflix.com/dnsspi, or the Do Not Sell or Share My Personal Information link in the footer of netflix.com"
+kind = "legal"
+checked = 2026-12-09
+source = "https://help.netflix.com/legal/privacy"
+
+[[service]]
+id = "youtube"
+company = "Google"
+apps = ["youtube.leanback.v4"]
+
+[[service.switch]]
+what = "Stops YouTube adding the videos you watch to your watch history."
+where = "My Activity > Controls > Turn off, for YouTube watch history"
+kind = "account"
+checked = 2026-12-09
+source = "https://support.google.com/youtube/answer/95725"
+
+[[service]]
+id = "disney"
+company = "The Walt Disney Company"
+apps = ["com.disney.disneyplus-prod"]
+
+[[service.switch]]
+what = "Opts you out of certain uses of your data, as the company's privacy page words it."
+where = "The Do Not Sell or Share My Personal Information or Your Privacy Controls link, in the website footer or the application settings"
+kind = "legal"
+checked = 2026-12-09
+source = "https://privacy.thewaltdisneycompany.com/en/privacy-controls/online-tracking-and-advertising/"

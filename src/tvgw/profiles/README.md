@@ -11,6 +11,7 @@ This folder holds the bundled TV profiles, each a TOML file and a companion `.ru
 | `generic-tv.rules` | A header comment only: the general profile pins no block of its own. | `profile.load()`, `tvgw adguard` |
 | `lg-webos.toml` | The LG webOS profile: metadata, categories, must-allow hosts, AdGuard blocklists, the URL filter, and the reference tables for webOS generations, hardware and a checklist. | `profile.load()`, `tvgw profile` |
 | `lg-webos.rules` | The profile's AdGuard custom rules, one per line, in groups under dated comments. | `profile.load()`, `tvgw adguard` |
+| `services.toml` | Not a profile: the privacy switches in each streaming service's own account, one `[[service]]` per service with its `[[service.switch]]` rows ([the format](#the-services-file)). | `tvgw privacy` |
 | `roku.toml` | The DNS-only Roku OS profile: categories, must-allow hosts, blocklists, LAN API and privacy settings, all unverified. | `profile.load()`, `tvgw profile` |
 | `roku.rules` | Its pinned blocks, each group citing its sources. | `profile.load()`, `tvgw adguard` |
 | `samsung-tizen.toml` | The DNS-only Samsung Tizen profile, all unverified, with what its no-pairing reading reads (`[support]`), the Tizen version table and the questions a set in hand must answer in its header. | `profile.load()`, `tvgw profile`, `tvgw tvcheck` (by name) |
@@ -35,6 +36,23 @@ What each profile is, how far it is tested, and what the TV's owner checks on th
 | Vizio (SmartCast) | `vizio-smartcast` | **Not yet tested**, built from published research | Blocks and reports every day | That the TV's Wi-Fi is off, and its privacy and viewing-data settings, in the TV's own menus |
 | Other TVs (Google TV, Fire TV, Sony, TCL, Hisense and more) | `generic-tv` | **Not yet tested**, with the general profile | Keeps the TV away from your other devices, reports every day, and blocks known trackers from shared lists | That the TV's Wi-Fi is off, and its privacy and viewing-data settings, in the TV's own menus |
 <!-- /generated:profile-support -->
+
+## The services file
+
+`services.toml` is the one data file of this folder that is not a profile, and it has no `.rules` file, so `profile.bundled_names()` does not list it. It is read by `tvgw privacy` ([design decision 133](../../../docs/design-decisions.md#133-the-switches-in-each-services-own-account-are-a-list-the-owner-acts-on-read-from-the-services-own-pages-and-marked-done-by-hand)) and by nothing else.
+
+| Field | Meaning |
+|---|---|
+| `[[service]]` `id` | The name `tvgw privacy --done` takes. Unique. |
+| `company` | The company's name as `src/tvgw/data/companies.txt` writes it. |
+| `apps` | The app ids the TV reports for the service ([`APP_NAMES`](../appfront.py) names the ones the code knows). |
+| `[[service.switch]]` `what` | One plain sentence: what turning it off stops. |
+| `where` | The menu path in the account's own words, or the page's address. |
+| `kind` | `account` (a switch the service gives) or `legal` (an opt-out the law gives). |
+| `checked` | The date the source was read. A row more than 180 days old is shown as possibly moved. |
+| `source` | The service's own help or privacy page, `https`. |
+
+A row is written only from the service's own page, read on the day in `checked`. A service whose pages could not be read has no row. The switches are numbered in the order of the file, so a row added in the middle renumbers the marks after it: add new rows at the end of a service.
 
 ## The lg-webos profile
 

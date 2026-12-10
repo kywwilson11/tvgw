@@ -34,6 +34,13 @@
 - **What you must do.** Nothing. Run `tvgw review` when you want to look back ([looking back over a month](docs/use/daily-brief.md#looking-back-over-a-month)).
 - For developers: `src/tvgw/review.py`, one function `(conn, period) -> Section` for each section, and `docs/design-decisions.md` decision 128. No schema change, no setting, no unit.
 
+### The switches in each service's own account are listed, with when each was read (2026-12-09)
+
+- **What went wrong.** The gateway cannot stop what a streaming app sends to its own company, and nothing told you which switches the service itself gives you for the apps your TV uses: its privacy settings in your account, and the opt-outs the law gives you.
+- **Now.** `sudo tvgw privacy` lists them for the apps that were in front in the last 30 days (`--all` lists every one the list holds): what each stops, where it is in the account, the page it was read from and the day it was read. `--done SERVICE N` marks one as done and `--undone` takes the mark off; the marks are kept in `/var/lib/tvgw/privacy.json`, which `tvgw forget` leaves alone. A row read over 180 days ago says it may have moved, and an app you watched for over an hour that has no row says so. The weekly report says how many listed switches are not marked done, when any are. The list holds only what was read on a service's own pages; a service whose pages could not be read has no row.
+- **What you must do.** Nothing; the switches are yours to turn off in each account, and the gateway never signs in or changes one for you.
+- For developers: `src/tvgw/privacy.py`, `src/tvgw/profiles/services.toml` (not a profile: no `.rules` file), the `account_privacy` key of the weekly report's JSON and `tests/unit/test_privacy.py`; design decision 133.
+
 ## 0.7.1 (2026-12-06)
 
 ### Highlights

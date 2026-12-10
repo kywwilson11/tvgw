@@ -172,6 +172,28 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 - The write accounting of a service in `system.slice` is on from the first start of any tvgw service after the install, so the per-service part shows `no per-service numbers yet` until then, and what ended before is in the journal only from then on.
 - Not built: a sampler or a timer that keeps the per-service numbers, a store table, a setting, a verify check, and any change to a unit that is not tvgw's. A running total across restarts, and a threshold that says "too much", wait for what the first weeks of numbers show.
 
+## 133. The switches in each service's own account are a list the owner acts on, read from the services' own pages and marked done by hand
+
+*2026-12-09. Batch E12, package PV. Part of the program of 2026-12-09.*
+
+**Context.** The gateway cannot touch what a streaming app sends to its own company's servers: that traffic is the service, and a block that stops it stops the picture. What limits its use is in the account: the service's own privacy switches, and the opt-outs the law gives (such as "do not sell or share"). `tvgw requests` (decision 75) drafts data-access requests, but nothing told the owner which switches exist for the apps this TV actually uses, or when that list was last checked.
+
+**Decision.**
+
+- **A data file the profiles folder holds, `src/tvgw/profiles/services.toml`.** One `[[service]]` per service (`id`, `company` as the companies snapshot names it, `apps` as the TV reports them) with `[[service.switch]]` rows (`what`, `where`, `kind` of `account` or `legal`, `checked`, `source`). It is not a profile: it has no `.rules` file, so `profile.bundled_names()` does not list it. A row is written only from the service's own help or privacy page, read on the day in `checked`; a service whose pages could not be read has no row.
+- **`tvgw privacy [--all] [--json]`.** Lists the services whose apps were in front in the last 30 days (the sessions `tvgw receipt` reads), each switch with its number, `where`, source, the day it was read and `done` or `not done`; `--all` lists every service. An app in front for over an hour in those days with no row says `No privacy switches are recorded for <app id>.` An app only counts when a person opened it: the home screen, an input, a cast receiver and the TV maker's own screens (`didit.SYSTEM_APPS`) do not. A row read over 180 days ago is marked `(checked <month year>: may have moved)`.
+- **`--done SERVICE N` and `--undone SERVICE N`** keep the owner's marks in `/var/lib/tvgw/privacy.json` (640, `root:adm`, through `durable.replace`), not in the store, and need root. `tvgw forget` keeps the file: which switches a person has set is policy, not viewing. The marks are by switch number, so a row is added at the end of its service.
+- **The weekly report gains at most one line**, before Rule use and only when a listed switch is not marked done: `<n> account privacy switches for apps this TV uses are not marked done: sudo tvgw privacy`. No service or app is named in it, and the daily brief has none.
+- **Nothing is sent.** The gateway never opens a service's page, signs in anywhere or sends a request; the list is for the owner to act on. No store change, no setting, no unit.
+
+**Measured.** The file was written from the service's own pages on 2026-12-09. Of the services whose apps the profiles name and the code gives an app id for, the pages of three could be read and gave seven switches; one service's help pages answered every request with a server error, so it has no row. A page that loaded but did not say what a switch does (it only named it) was left out for that switch.
+
+**Consequences.**
+
+- The owner has one place that says which switches exist for the apps in use, where each is, and how old the reading is.
+- A wrong row would be worse than a missing one, so the list is short and every row names its page: the next reading of a page may remove or reword a row, and a row 180 days old says it may have moved.
+- Not built: reading a service's page from the gateway, any check that a switch is really off, a switch for an app the TV does not report an id for, and a daily brief line. A service renaming a menu is found by a person reading its page again, not by the gateway.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*
