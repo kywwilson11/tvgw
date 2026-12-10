@@ -268,6 +268,11 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("changes.spool", FORGET, "(ledger) change lines not yet read: TV link edges among them"),
     ("changes.spool.1", FORGET, "(ledger) the spool's rotation"),
     ("probe", FORGET, "(ledger) tvgw tvprobe's record: power and app changes, a viewing record"),
+    (
+        "privacy.json",
+        KEEP,
+        "(account privacy) which of a service's privacy switches the owner marked done: policy, not viewing",
+    ),
     ("onscreen.log", KEEP, "(plain) the owner's dated word on TV settings the TV does not report"),
     (".adguard-installed-by-tvgw", KEEP, "(adguard) the AdGuard Home version tvgw adguard install installed"),
     (".adguard-install.lock", KEEP, "(adguard) tvgw adguard install's lock"),

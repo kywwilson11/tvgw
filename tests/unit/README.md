@@ -236,6 +236,7 @@ ingest.run(
 | `test_release_notes.py` | A release's notes (packaging/release_notes.py, .github/release-notes.md.in) and the changelog convention they read: a version's section starts with `### Highlights` and `### Status` (docs/project/packaging.md#the-changelogs-highlights-and-status). |
 | `test_release_publish.py` | A release's own files and its publication (docs/project/packaging.md#releases). |
 | `test_report.py` | The report path `tvgw-analyze` runs: ISO week bounds, the weekly by-day table, `tvgw report` through the CLI, the TV line as power runs. |
+| `test_privacy.py` | `tvgw privacy`, design decision 133: the list file's shape, the 30-day and one-hour rules, what is marked done, the 180-day mark and the weekly report's line. |
 | `test_requests.py` | `tvgw requests`, design decision 75: the companies the TV reached against the ones it only tried to reach, and the drafts. |
 | `test_research2_hooks.py` | The places research pass 2's workstreams meet, wired at integration. |
 | `test_resolver.py` | Who answers the TV's lookups: the presets, `tvgw resolver list`, `show`, `set` and `test`, the change ledger's line, the brief's Coverage line and setup's one question. |
