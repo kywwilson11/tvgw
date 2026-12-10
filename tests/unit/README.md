@@ -27,6 +27,21 @@ In [the platform check](../../docs/project/packaging.md#the-platform-check), the
 - `test_the_tree_is_replaced_installed_and_tested_under_one_lock` in `test_deploy_files.py`, without rsync, which only installing from a checkout uses (`make deploy`);
 - `test_the_rendered_installer_passes_shellcheck` in `test_get_sh.py`, without shellcheck, the gate's own lint.
 
+## Picking the tests for a change
+
+The whole suite is heavy, and a list of test files picked by hand misses some. `tools/pick_tests.py` builds the list from the tree, with nothing stored to go stale:
+
+```sh
+python3 -I tools/pick_tests.py                    # the files changed since origin/main, and in the working tree
+python3 -I tools/pick_tests.py --base HEAD~1      # since another revision
+python3 -I tools/pick_tests.py --files src/tvgw/quiet.py docs/x.md --explain
+python3 -I tools/pick_tests.py --stats mutmut-stats.json   # adds what the weekly mutation job saw
+```
+
+It prints one test file per line. A changed `src/tvgw` module chooses the tests that import it and the tests that import a module that imports it at module level (one step, no more); a changed test file chooses itself; a changed helper in this folder chooses the tests that import it; any other changed file, a deployed file, a tool, a page, a profile, chooses the tests whose text holds its path or its name. `--explain` says under each test file which changed file chose it and why, and ends with the changed files that chose no test. `--stats` takes `mutants/mutmut-stats.json` from the weekly `mutation` job's artifact `mutmut-stats` (30 days): it maps each mutated function to the tests that called it, and every test that called a function of a changed module is added. A file that cannot be read is ignored, with one line on stderr.
+
+The word `ALL`, alone, means the change is to `conftest.py`, which every test uses: it needs the whole suite, which CI runs. A list from the tool is a floor, not a proof: a test that reads a file by a path it builds, or a module through a name it computes, is not found.
+
 ## Shared fixtures
 
 `conftest.py` holds the fixtures and helpers every file shares.
@@ -204,6 +219,7 @@ ingest.run(
 | `test_parsers_gaps.py` | Boundaries and defaults across the parsers, the profile and the store. |
 | `test_packaging.py` | The .deb (packaging, R&D §8.2): its layout, its maintainer scripts, the lock, the release job, and the build a pull request runs. |
 | `test_pcaps.py` | The pcap directory as a store: which file the capture is writing (from a /proc tree), which are finished, and which retention may delete. |
+| `test_pick_tests.py` | `tools/pick_tests.py`: the tests chosen for a changed module (one hop, no second), test file, helper, other file or deleted file, `ALL` for the fixtures, `--explain`, a git range with the working tree and new files, and mutmut's stats file, which is ignored with one line when unreadable. |
 | `test_plain.py` | The plain brief: its golden lines, the tiers, every red line's row, the menu paths from the profile, the first-day line, and BRIEF_STYLE. |
 | `test_policy.py` | The admission check: what AdGuard would answer before and after a change, judged against the names the TV must reach and against what the change says it does. |
 | `test_ports.py` | `tvgw ports`: whether STRICT_PORTS and the clock port's narrowing have two clean weeks. |
