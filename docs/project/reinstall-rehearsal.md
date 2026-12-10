@@ -70,7 +70,7 @@ TV off. This removes everything `deploy/install.sh` and `deploy/sync-install.sh`
    sudo mv /etc/tvgw /etc/tvgw.rehearsal
    sudo mv /opt/tvgw/src /opt/tvgw/src.rehearsal
    ```
-4. Remove what `install.sh` wrote outside those directories: the scripts in `/usr/local/sbin`, `/usr/local/bin/tvgw`, every `tvgw*` unit with its drop-ins, the timers' schedule drop-ins, the capture's `tv-side.conf`, nginx's `tvgw.conf` drop-in and its URL-filter and passthrough files, the `include` line in `nginx.conf`, the dnsmasq config and its hardening drop-in, the co-tenants' `10-tvgw-not-from-tv.conf` drop-ins, the NetworkManager config and dispatcher, the logrotate file, the journald drop-in, `/etc/sysctl.d/60-tvgw.conf`, `/opt/tvgw-venv` and the `tv-lan` connection. `purge` also removes `/etc/tvgw` and `/var/log/tvgw`, which step 3 already moved:
+4. Remove what `install.sh` wrote outside those directories: the scripts in `/usr/local/sbin`, `/usr/local/bin/tvgw`, every `tvgw*` unit with its drop-ins, the timers' schedule drop-ins, the capture's `tv-side.conf`, nginx's `tvgw.conf` drop-in and its URL-filter and passthrough files, the `include` line in `nginx.conf`, the dnsmasq config and its hardening drop-in, the co-tenants' `10-tvgw-not-from-tv.conf` and `20-tvgw-kept-out.conf` drop-ins, the NetworkManager config and dispatcher, the logrotate file, the journald drop-in, `/etc/sysctl.d/60-tvgw.conf`, `/opt/tvgw-venv` and the `tv-lan` connection. `purge` also removes `/etc/tvgw` and `/var/log/tvgw`, which step 3 already moved:
    ```sh
    sudo sh /opt/tvgw/src.rehearsal/packaging/scripts/postrm purge
    ```
@@ -102,9 +102,9 @@ TV on and cabled to `eth0`, with someone at the remote for the pairing prompt. F
 
 1. Step 1, the packages: run both commands. apt reports them installed; the point is that the command line works as written.
 2. Step 2, AdGuard Home: already installed and past its wizard; skip it.
-3. Step 3, the checkout: clone from GitHub into the empty `/opt/tvgw/src`:
+3. Step 3, the checkout: clone from GitHub into the empty `/opt/tvgw/src`, as root, as the guide does:
    ```sh
-   git clone https://github.com/kywwilson11/tvgw.git /opt/tvgw/src
+   sudo git clone https://github.com/kywwilson11/tvgw.git /opt/tvgw/src
    ```
 4. Take the guided way, as the quick start offers:
    ```sh

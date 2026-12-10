@@ -41,6 +41,7 @@ NEW = (
     "jobs",  # (decision 92) the timers' services: below
     "tv_side_others",  # (bounds) design decision 107: below
     "uplink_router",  # (decision 114) its own tests are in test_uplink_router.py
+    "listeners",  # (decision 129) a WARN for good; its own tests are in test_guard.py
 )
 TV_MAC = "00:00:5e:00:53:17"  # documentation MACs (RFC 7042)
 OTHER_MAC = "00:00:5e:00:53:99"
@@ -136,10 +137,13 @@ def broken_host():
             ("systemctl", "is-active", verify.WEB_UNIT): "active\n",
             # (decision 114) the router answers nothing, and the recorded run before found it silent too
             ("ping", "-c", "1", "-W", "2", "-I", "wlan0", ROUTER): "1 packets transmitted, 0 received\n",
+            # (decision 129) a service on the home network with no filter of its own
+            ("ss", "-H", "-tulpn"): 'tcp LISTEN 0 50 192.0.2.2:8999 0.0.0.0:* users:(("x",pid=4343,fd=5))\n',
         },
         "files": {
             verify.beside(verify.ROUTER_SILENT): f"{NOW - 600:.0f}\n",
             "/proc/net/ip_tables_names": "filter\nnat\n",  # (reliability) a legacy iptables user
+            "/proc/4343/cgroup": "0::/system.slice/unlisted.service\n",  # (decision 129)
             "/etc/hostname": "gateway-under-test\n",
             inpath.PROC_QUEUES: f"{inpath.QUEUE}   4242     0 2 65531     3     0     1234  1\n",
             "/proc/net/tcp": "  sl  local_address rem_address   st\n   0: 00000000:20FB 00000000:0000 0A 0 0 0\n",

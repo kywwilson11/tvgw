@@ -2,6 +2,8 @@
 and the contracts between deploy files are in test_deploy_lint.py)."""
 
 import os
+import pwd
+import shlex
 import shutil
 import subprocess
 import sys
@@ -239,10 +241,11 @@ def test_a_restart_an_install_did_not_reach_is_made_by_the_next_one(tmp_path):
 
 
 def test_the_tree_is_replaced_installed_and_tested_under_one_lock(tmp_path):
-    """sync-install.sh takes the lock first, then replaces the tree, then runs install.sh with the lock
-    on the descriptor it inherits, then the command given (the CI suite) from the installed tree. Here
-    flock is a fake that logs and the paths are moved under tmp_path; rsync is the real one, logged
-    (openrsync re-runs itself as `rsync --server` for a local copy)."""
+    """sync-install.sh takes the lock first, then replaces the tree and (decision 129) makes it root's
+    alone, then runs install.sh with the lock on the descriptor it inherits, then the command given (the
+    CI suite) from the installed tree. Here flock, chown and chmod are fakes that log and the paths are
+    moved under tmp_path; rsync is the real one, logged (openrsync re-runs itself as `rsync --server` for
+    a local copy)."""
     bash, rsync = shutil.which("bash"), shutil.which("rsync")
     if bash is None or rsync is None:
         pytest.skip("bash and rsync are needed here")
@@ -264,6 +267,8 @@ def test_the_tree_is_replaced_installed_and_tested_under_one_lock(tmp_path):
     for name, body in (
         ("flock", f'echo "flock $*" >>{log}'),
         ("rsync", f'[ "$1" = --server ] || echo rsync >>{log}; exec {rsync} "$@"'),
+        ("chown", f'echo "chown $*" >>{log}'),
+        ("chmod", f'echo "chmod $*" >>{log}'),
     ):
         (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
         (tmp_path / "bin" / name).chmod(0o755)
@@ -273,11 +278,44 @@ def test_the_tree_is_replaced_installed_and_tested_under_one_lock(tmp_path):
     assert log.read_text().splitlines() == [
         "flock -w 600 8",
         "rsync",
+        f"chown -R root:root {dest}",  # (decision 129) before root runs anything in it
+        f"chmod -R go-w {dest}",
         "install fd8 locked=1",
         f"suite {os.path.realpath(dest)}",
     ]
     assert (dest / "deploy" / "install.sh").exists() and (dest / "build" / "kept").exists()
     assert not (dest / "gone.py").exists()
+
+
+def tree_warning(tree, root: str = "root") -> str:
+    """(decision 129) install.sh's look at the tree it runs from, run by itself with REPO at `tree` and
+    `root` standing for root; its stderr."""
+    lines = [x for x in INSTALL.splitlines() if x.startswith(("writable=$(find ", '[ -z "$writable" ] || '))]
+    assert len(lines) == 2
+    script = f"set -E\ntrap 'exit 1' ERR\nREPO={shlex.quote(str(tree))}\n" + "\n".join(lines)
+    out = subprocess.run(
+        ["bash", "-c", script.replace("-user root", f"-user {root}")], capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    return out.stderr
+
+
+def test_install_says_when_a_user_who_is_not_root_can_change_the_tree_it_runs_from(tmp_path):
+    """A warning, and the install goes on: the owner may run an installer from a checkout of their own.
+    setup, which runs it as root by itself, refuses instead (test_setup.py)."""
+    tree = tmp_path / "src"
+    (tree / "deploy").mkdir(parents=True)
+    me = pwd.getpwuid(os.getuid()).pw_name
+    said = f"tvgw: WARNING: {tree} can be changed by a user who is not root; tvgw setup runs its installer as root\n"
+    for top, deploy, warned in ((0o755, 0o755, False), (0o775, 0o755, True), (0o755, 0o757, True)):
+        tree.chmod(top)
+        (tree / "deploy").chmod(deploy)
+        assert tree_warning(tree, me) == (said if warned else ""), (oct(top), oct(deploy))
+    tree.chmod(0o755)
+    (tree / "deploy").chmod(0o755)
+    if os.getuid() != 0:
+        assert tree_warning(tree) == said  # its own user's
+    assert "chown" not in "".join(x for x in INSTALL.splitlines() if "writable" in x)  # said, never changed
 
 
 FLOCK = f"""#!{sys.executable}

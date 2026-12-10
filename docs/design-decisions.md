@@ -51,7 +51,7 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | 39 | [The first packets of each connection, behind a switch](history/design-decisions-1-95.md#39-the-first-packets-of-each-connection-behind-a-switch) | in force |
 | 40 | [The TV's radios are checked, not assumed](history/design-decisions-1-95.md#40-the-tvs-radios-are-checked-not-assumed) | changed by 57 |
 | 41 | [The autonomy refuses what it cannot see and keeps what it decided](history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided) | in force |
-| 42 | [The Pi is closed to the TV whatever nftables holds](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds) | in force |
+| 42 | [The Pi is closed to the TV whatever nftables holds](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds) | extended by 129 |
 | 43 | [The flow log hears the TV alone, and the gate's day starts at each answer](history/design-decisions-1-95.md#43-the-flow-log-hears-the-tv-alone-and-the-gates-day-starts-at-each-answer) | in force |
 | 44 | [The tunnel is a setting, and the Pi's own leaks are counted](history/design-decisions-1-95.md#44-the-tunnel-is-a-setting-and-the-pis-own-leaks-are-counted) | in force |
 | 45 | [The ACR red line is an upload test and a port wall](history/design-decisions-1-95.md#45-the-acr-red-line-is-an-upload-test-and-a-port-wall) | in force |
@@ -172,6 +172,37 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 - The write accounting of a service in `system.slice` is on from the first start of any tvgw service after the install, so the per-service part shows `no per-service numbers yet` until then, and what ended before is in the journal only from then on.
 - Not built: a sampler or a timer that keeps the per-service numbers, a store table, a setting, a verify check, and any change to a unit that is not tvgw's. A running total across restarts, and a threshold that says "too much", wait for what the first weeks of numbers show.
 
+## 129. The Pi's other programs cannot reach what tvgw keeps
+
+*2026-12-09. Batch E12, package HD. After a security evaluation of the reference gateway the same day. It extends [decision 42](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).*
+
+**Context.** Decision 42 walls the TV off from the computer's other services. The evaluation looked the other way: what those services, and whoever breaks into one, can do to tvgw. It found five things.
+
+1. The filter against the TV matches units by name, and a torrent client installed as a plain service, not from the `qbittorrent-nox@` template the code knew, had no filter at all.
+2. A service that runs as an ordinary user can read the record, the settings and the logs wherever that user is in the `adm` group, and can become root wherever that user may use `sudo` without a password, as on Raspberry Pi OS by default. Nothing in tvgw stood in the way.
+3. `make deploy` left the installed source, `/opt/tvgw/src`, owned by the login user, and `tvgw setup` can run `deploy/install.sh` from that tree as root.
+4. The kernel showed its addresses and its log to every user, and took IPv6 redirects.
+5. A service that listens on the home network and is not in `CO_TENANT_UNITS` went unnoticed.
+
+**Decision.**
+
+- **The units matched whatever the setting says are `guard.ALWAYS`: `qbittorrent-nox@`, `qbittorrent-nox` and `transmission-daemon`.** A torrent client's web page listens on every address by default, whichever form it is installed in. Nothing else about the first drop-in changes.
+- **A second drop-in, `20-tvgw-kept-out.conf`, goes beside the first for every service that gets it, except those that start people's sessions** (`guard.SESSIONS`: `ssh`, `sshd`, `xrdp`, `xrdp-sesman`, `jupyterhub`, `lightdm`, `gdm` and `sddm`). It holds `InaccessiblePaths=-/var/lib/tvgw -/etc/tvgw -/var/log/tvgw -/opt/AdGuardHome`. It adds `NoNewPrivileges=yes` when the unit's own `User=`, asked with `systemctl show -p User --value`, names a user other than root, and for a template, whose instances run as the user each is named for. A socket unit never gets it. The leading `-` makes a path that does not exist harmless. A session service passes its view of the files on to the sessions it starts, and the owner must still read the record from a login. `tvgw guard cotenants` writes and removes both files together and prints each, as it printed the first.
+- **Nothing restarts a co-tenant.** `install.sh` runs `systemctl daemon-reload`, as before, and each drop-in takes effect when its service next starts. `cotenants_denied` in `tvgw verify` then warns, for each running service that should be kept out and is not yet: `<unit> is kept out of the gateway's files only after its next restart: sudo systemctl restart <unit>`. systemd's own view (`systemctl show -p InaccessiblePaths -p NoNewPrivileges`) is the unit as last loaded, so right after the daemon-reload it already holds the new lines while the running process does not. The check therefore also warns when the service's main process started before the drop-in was last written; an unchanged drop-in is never rewritten.
+- **A new check, `listeners`, a warning for good.** Every TCP or UDP socket listening on an address that is neither loopback nor `GW_IP` (`ss -H -tulpn`) must belong to a service (`/proc/PID/cgroup`) that is tvgw's own, AdGuard Home, dnsmasq or nginx, one `cotenants_denied` reads, or one whose own `IPAddressDeny` keeps the TV subnet out. Any other is named: `<unit> listens on the home network and has no filter against the TV: add it to CO_TENANT_UNITS in /etc/tvgw/tvgw.conf`. The line names units only, never an address or a port.
+- **The installed source belongs to root.** `deploy/sync-install.sh` runs `chown -R root:root` and `chmod -R go-w` on `/opt/tvgw/src` after the copy and before `install.sh`. `install.sh` says when the tree it runs from, its top or `deploy/`, can be changed by a user who is not root, and goes on: `tvgw: WARNING: <tree> can be changed by a user who is not root; tvgw setup runs its installer as root`. `tvgw setup` refuses an installer in `/opt/tvgw/src` that is not root's or that a group or others may write, with the same words and the commands that fix it. The packaged tree, `/usr/lib/tvgw`, is dpkg's and unchanged. The install guide now clones the source as root.
+- **Five kernel settings join `/etc/sysctl.d/60-tvgw.conf`:** `kernel.kptr_restrict = 1`, `kernel.dmesg_restrict = 1`, `net.core.bpf_jit_harden = 2`, and `accept_redirects = 0` for IPv6 on `all` and `default` ([the kernel settings](../deploy/sysctl/README.md#the-kernel-settings)). `install.sh` installs the file and applies nothing, as before, so they hold from the next boot. tvgw reads the kernel's lines through the journal (`journalctl _TRANSPORT=kernel`) and never through `dmesg` or `/dev/kmsg`, so none of its own readers changes.
+
+**Measured.** Nothing on the reference: the five findings are the evaluation's, and the drop-ins and the checks are proved against fakes of `systemctl`, `ss` and `/proc`.
+
+**Consequences.**
+
+- Once it has restarted, a co-tenant that someone breaks into cannot read the TV's record, the settings with the keys they name, the logs or the filter's files, and one that runs as an ordinary user cannot become root through `sudo` or a setuid program. Until its restart, `tvgw verify` names it.
+- The limits, plainly. A service that runs as the owner's login user can still read and write that user's home, so it can still plant a command for the owner's next login, or in `make deploy`'s staging copy there, which root runs. A session service is not kept out, nor is anything started from a session. The `adm` group still reads the record. Nothing here firewalls the home side of the gateway.
+- A co-tenant that needs one of the four paths stops finding it after its restart, and one that runs as an ordinary user can no longer use `sudo` for its own work. None of the default list does either.
+- A source install's clone is root's, so updating it takes `sudo git pull` ([upgrade tvgw](use/maintenance.md#upgrade-tvgw)).
+- Not built: a restart of any service that is not tvgw's; any change to `sudo`, to a login, to ssh's or the remote desktop's settings, to the record's group, to the home side of the firewall or to tvgw's own units; `ProtectHome`, `ProtectSystem` or a path allow-list for someone else's service, since tvgw cannot know where a torrent client keeps its downloads.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*
@@ -184,7 +215,7 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | 4 | Each `untested` machine rule: keep it, adopt it into the profile, or undo it; nothing passes on its own | no setting | stays in place, listed every day | 41 |
 | 5 | Retention of the `<stem>.pack.json` files now kept beside every request; nothing prunes reports or proposals | no setting | kept | 41, 47 |
 | 6 | The `held` verdict for instruction-shaped names: re-opened only by changed evidence or the weekly review; a daily re-look would need a new setting | no setting (the weekly review runs on `ANALYST_WEEKLY_MODEL`) | always on | 41 |
-| 7 | Which of the Pi's other services get the cgroup wall against the TV subnet; `none` turns the drop-ins off, all but the `qbittorrent-nox@` one (decision 42's note); dropping `jupyterhub` lets notebooks in that unit reach the TV subnet | `CO_TENANT_UNITS` | `smbd nmbd xrdp shairport-sync nqptp avahi-daemon ssh jupyterhub` (installed `qbittorrent-nox@` instances always) | 42 |
+| 7 | Which of the Pi's other services get the cgroup wall against the TV subnet, and (decision 129) are kept out of tvgw's files; `none` turns the drop-ins off, all but the torrent clients' (decision 42's note); dropping `jupyterhub` lets notebooks in that unit reach the TV subnet | `CO_TENANT_UNITS` | `smbd nmbd xrdp shairport-sync nqptp avahi-daemon ssh jupyterhub` (installed torrent clients, `guard.ALWAYS`, always) | 42, 129 |
 | 8 | Lowering `net.ipv4.conf.all.rp_filter` so the TV port's strict value takes effect; it touches every interface, the VPN's included | no setting (a sysctl on the Pi) | the system's value, 2 | 42 |
 | 9 | Installing `bpftool`, so the hardware test that proves the co-tenants' filters attached without a restart runs instead of skipping | no setting (`apt install bpftool`) | not installed | 42 |
 | 10 | After a change of `TV_NET`, power-cycle the TV; accepting DHCP renewals from outside `TV_NET` would open dnsmasq's address filter to every source, so it is left out | no setting (documented) | power-cycle by hand | 42 |

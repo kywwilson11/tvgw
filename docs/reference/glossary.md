@@ -74,7 +74,7 @@ A name the TV must look up to set its clock, because webOS has no battery clock 
 
 ### co-tenant
 
-(guard) A unit of other software on the gateway that never talks to the TV, such as Samba, xrdp, shairport-sync, avahi, sshd or JupyterHub, named in `CO_TENANT_UNITS`. Each installed one gets the drop-in `10-tvgw-not-from-tv.conf` with `IPAddressDeny=TV_NET` and `IPAddressAllow=GW_IP/32`, a cgroup filter that keeps the TV subnet off it with every nftables table gone. dnsmasq, nginx, AdGuard Home and tvgw's own units are refused, since they serve the TV. See [design decision 42](../history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).
+(guard) A unit of other software on the gateway that never talks to the TV, such as Samba, xrdp, shairport-sync, avahi, sshd or JupyterHub, named in `CO_TENANT_UNITS`. Each installed one gets the drop-in `10-tvgw-not-from-tv.conf` with `IPAddressDeny=TV_NET` and `IPAddressAllow=GW_IP/32`, a cgroup filter that keeps the TV subnet off it with every nftables table gone, and each but the session services also gets `20-tvgw-kept-out.conf`, which keeps it out of tvgw's files ([design decision 129](../design-decisions.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps)). dnsmasq, nginx, AdGuard Home and tvgw's own units are refused, since they serve the TV. See [design decision 42](../history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).
 
 ### conntrack event mark
 

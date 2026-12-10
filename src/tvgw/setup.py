@@ -43,7 +43,8 @@ READ_WITHOUT_PAIRING_SAID = (
 # where the installer lives when this code does not run from a checkout: the tree the package installs
 # (packaging/nfpm.yaml puts deploy/ at /usr/lib/tvgw/deploy and the postinst runs install.sh from there;
 # tests/unit/test_setup.py holds the two to each other), then the documented clone
-INSTALLERS = ("/usr/lib/tvgw/deploy/install.sh", "/opt/tvgw/src/deploy/install.sh")
+SOURCE_TREE = "/opt/tvgw/src"  # (decision 129) the clone, which `make deploy` replaces and makes root's
+INSTALLERS = ("/usr/lib/tvgw/deploy/install.sh", f"{SOURCE_TREE}/deploy/install.sh")
 VENV_PYTHONS = ("/opt/tvgw-venv/bin/python", "/usr/lib/tvgw/venv/bin/python")
 INSTALLED_MARK = "/usr/local/sbin/tvgw-apply"  # present once install.sh has run to its scripts step
 # (uplink) the closing's last sentence when the router lends the uplink its address (2026-11-02, 19:46: an
@@ -627,6 +628,30 @@ def find_installer(explicit: str = "") -> str | None:
         return explicit if os.path.isfile(explicit) else None
     here = Path(__file__).resolve().parents[2] / "deploy" / "install.sh"
     return next((str(p) for p in (here, *map(Path, INSTALLERS)) if p.is_file()), None)
+
+
+def open_tree(installer: str, stat: Callable[[str], os.stat_result] = os.stat) -> str | None:
+    """(decision 129) Why setup will not run `installer`, or None. Setup runs it as root, so an installer
+    in SOURCE_TREE that a user other than root could change, through the tree's top, its deploy/ or the
+    file itself, would hand root to that user and to any service running as them. The packaged tree is
+    dpkg's, and an installer given elsewhere is the owner's own choice."""
+    tree, path = os.path.realpath(SOURCE_TREE), os.path.realpath(installer)
+    if not path.startswith(tree + os.sep):
+        return None
+    paths = [tree]
+    for part in os.path.relpath(path, tree).split(os.sep):  # deploy/, then install.sh
+        paths.append(os.path.join(paths[-1], part))
+    for each in paths:
+        try:
+            st = stat(each)
+        except OSError:  # gone: the run that follows says so in its own words
+            continue
+        if st.st_uid != 0 or st.st_mode & 0o022:  # a group or others may write: chown alone is not enough
+            return (
+                f"{SOURCE_TREE} can be changed by a user who is not root; tvgw setup runs its installer as"
+                f" root; run: sudo chown -R root:root {SOURCE_TREE} && sudo chmod -R go-w {SOURCE_TREE}"
+            )
+    return None
 
 
 # ---- the flow ----------------------------------------------------------------------------------------
@@ -1346,6 +1371,9 @@ class Setup:
                 raise SetupError(
                     "install.sh not found: give its path with --installer (deploy/install.sh in the repo)"
                 )
+        refused = open_tree(self.installer)  # (decision 129) before anything is written or run
+        if refused:
+            raise SetupError(refused)
         return self.installer
 
     def step_apply(self) -> Step:

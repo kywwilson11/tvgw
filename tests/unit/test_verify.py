@@ -204,25 +204,21 @@ def guard_json(final: int = 0) -> str:
     )
 
 
+# the default list and (decision 129) the torrent client's plain units guard.ALWAYS adds; its template's
+# instances are asked for with list-units, which finds none here
+PLAIN_COTENANTS = [u for u in guard.wanted_units(config.co_tenants(S.co_tenant_units)) if not u.endswith("@")]
 COTENANT_NAMES = [
-    *(f"{u}.service" for u in config.co_tenants(S.co_tenant_units)),
-    *(f"{u}.socket" for u in config.co_tenants(S.co_tenant_units)),
+    *(f"{u}.service" for u in PLAIN_COTENANTS),
+    *(f"{u}.socket" for u in PLAIN_COTENANTS),
     verify.WEB_UNIT,  # (web) the page's own filter is read beside the co-tenants'
 ]
 SHOW = (
     "systemctl",
     "show",
-    "-p",
-    "Id",
-    "-p",
-    "LoadState",
-    "-p",
-    "ActiveState",
-    "-p",
-    "IPAddressDeny",
-    "-p",
-    "IPAddressAllow",
-    "--",
+    *("-p", "Id", "-p", "LoadState", "-p", "ActiveState", "-p", "IPAddressDeny", "-p", "IPAddressAllow"),
+    # (decision 129) whether each running one is kept out of tvgw's files yet
+    *("-p", "SubState", "-p", "User", "-p", "InaccessiblePaths", "-p", "NoNewPrivileges"),
+    *("-p", "ExecMainStartTimestampMonotonic", "--"),
 )
 # two co-tenants installed and filtered, ssh.socket installed but not in use, the rest not installed
 COTENANTS_SHOWN = "\n\n".join(
@@ -488,6 +484,7 @@ def test_healthy_gateway_passes_every_check(lg):
         "guard_present",  # (guard)
         "guard_quiet",
         "cotenants_denied",
+        "listeners",  # (decision 129)
         "dnsmasq_caps",
         "web",  # (web) off: nothing listens on its port
         "flowlog_events",  # (events)

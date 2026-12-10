@@ -818,7 +818,8 @@ def _guard(c: _Run) -> Iterator[Check]:
     c.guard_json = c.whole.table("inet", "tvgw_guard")
     yield guard_present_check(run, read)
     yield guard_quiet_check(bool(c.ruleset.strip()), c.guard_json, read(RELOADS[1]))
-    yield cotenants_check(s, run)
+    yield cotenants_check(s, run, c.mtime)
+    yield listeners_check(s, run, read)  # (decision 129)
     yield dnsmasq_caps_check(run, read)
     yield web_check(s, run, read, c.r.t)
     events, c.drops = flowlog_check(run, read, c.ruleset, c.sockets)
@@ -1209,12 +1210,24 @@ def guard_quiet_check(tvgw_loaded: bool, guard_listing: str | dict, after_apply:
 WEB_UNIT = "tvgw-web.service"  # (web) its own filter, written by install.sh whatever WEB says
 
 
-def cotenants_check(s: Settings, run: Runner) -> Check:
+RESTART = "sudo systemctl restart "  # (decision 129) the one thing that puts a co-tenant's drop-in in force
+COTENANT_PROPERTIES = (
+    *("Id", "LoadState", "ActiveState", "IPAddressDeny", "IPAddressAllow"),
+    # (decision 129) whether a running co-tenant is kept out of tvgw's files yet
+    *("SubState", "User", "InaccessiblePaths", "NoNewPrivileges", "ExecMainStartTimestampMonotonic"),
+)
+
+
+def cotenants_check(
+    s: Settings, run: Runner, mtime: Callable[[str], float | None] = file_mtime, boot: float | None = None
+) -> Check:
     """Every co-tenant unit that is loaded carries IPAddressDeny over the TV subnet, as systemd itself
     reports it (so a drop-in written but never daemon-reloaded counts as missing), and so does an
     active socket unit of one of them; (web) so does tvgw-web, the page on the home network. An
     IPAddressAllow that reaches into the TV subnet beyond GW_IP opens it again (systemd lets an allowed
-    address through whatever the deny list says). A WARN when one is open: the guard table still holds."""
+    address through whatever the deny list says). A WARN when one is open: the guard table still holds.
+    (decision 129) And every running co-tenant service that gets the kept-out drop-in runs with it
+    (`not_yet_kept_out`; `boot` is the wall time the monotonic clock started, now's by default)."""
     units = guard.wanted_units(config.co_tenants(s.co_tenant_units))
     names = [f"{u}.service" for u in units if not u.endswith("@")]
     names += [f"{u}.socket" for u in units if not u.endswith("@")]
@@ -1224,25 +1237,9 @@ def cotenants_check(s: Settings, run: Runner) -> Check:
         )
         names += sorted(guard.parse_active_units(listing))
     names.append(WEB_UNIT)
-    shown = run(
-        [
-            "systemctl",
-            "show",
-            "-p",
-            "Id",
-            "-p",
-            "LoadState",
-            "-p",
-            "ActiveState",
-            "-p",
-            "IPAddressDeny",
-            "-p",
-            "IPAddressAllow",
-            "--",
-            *names,
-        ]
-    )
-    filtered, bare, opened = [], [], []
+    shown = run(["systemctl", "show", *(x for p in COTENANT_PROPERTIES for x in ("-p", p)), "--", *names])
+    boot = time.time() - time.monotonic() if boot is None else boot
+    filtered, bare, opened, restart = [], [], [], []
     for block in guard.show_blocks(shown):
         unit = block.get("Id", "")
         if block.get("LoadState") != "loaded":
@@ -1255,14 +1252,106 @@ def cotenants_check(s: Settings, run: Runner) -> Check:
             opened.append(unit)
         else:
             filtered.append(unit)
+        if not_yet_kept_out(block, units, mtime, boot):
+            restart.append(unit)
     found = []
     if bare:
         found.append(f"no IPAddressDeny={s.tv_net}: {', '.join(bare)} (sudo ./install.sh writes it)")
     if opened:
         found.append(f"an IPAddressAllow opens {s.tv_net} again: {', '.join(opened)}")
+    found += [
+        f"{u} is kept out of the gateway's files only after its next restart: {RESTART}{u}" for u in restart
+    ]
     if found:
         return Check("cotenants_denied", True, "; ".join(found), warn=True)
     return Check("cotenants_denied", True, ", ".join(filtered) if filtered else "no co-tenant installed")
+
+
+def not_yet_kept_out(
+    block: dict[str, str], units: tuple[str, ...], mtime: Callable[[str], float | None], boot: float
+) -> bool:
+    """(decision 129) A running service that gets the kept-out drop-in (guard.plan) and runs without it.
+    systemd's own view says whether the drop-in is loaded: InaccessiblePaths holding the four paths, and
+    NoNewPrivileges where the drop-in sets it. But that view is the unit as last loaded, and
+    install.sh's daemon-reload loads a new drop-in at once while the process keeps running as it
+    started, so a main process started (in the monotonic clock, from `boot`) before the drop-in was
+    last written runs without it too. An unchanged drop-in is never rewritten, so its time stays."""
+    unit, name = block.get("Id", ""), guard.unit_name(block.get("Id", ""))
+    if block.get("SubState") != "running" or not unit.endswith(".service"):
+        return False
+    if name not in units or name in guard.SESSIONS:
+        return False
+    paths = {p.lstrip("-+") for p in block.get("InaccessiblePaths", "").split()}
+    if not set(guard.KEPT_OUT_PATHS) <= paths:
+        return True
+    if guard.ordinary_user(name, block.get("User", "")) and block.get("NoNewPrivileges") != "yes":
+        return True
+    written = mtime(os.path.join(guard.UNIT_DIR, f"{name}.service.d", guard.KEPT_OUT))
+    started = _number(block.get("ExecMainStartTimestampMonotonic"))
+    return written is not None and bool(started) and boot + started / 1e6 < written
+
+
+def _home_side(local: str, gw_ip: str) -> bool:
+    """Does a socket bound to `ss`'s local column (`[::]:22`, `0.0.0.0%eth0:67`, `*:8080`) listen on an
+    address that is neither loopback nor GW_IP? The wildcard does; an address that cannot be read is
+    not judged."""
+    host = local.rpartition(":")[0].split("%", 1)[0].strip("[]")
+    if host == gw_ip:
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "*"
+
+
+def _service_of(cgroup: str) -> str | None:
+    """The system service `/proc/PID/cgroup` puts a process in (the unified hierarchy's line, or the
+    systemd one of the legacy layout), None for a user's process, a scope or the kernel's."""
+    for line in cgroup.splitlines():
+        hierarchy, _, path = line.partition(":")[2].partition(":")
+        if hierarchy in ("", "name=systemd") and not path.startswith("/user.slice"):
+            last = path.rsplit("/", 1)[-1]
+            return last if last.endswith(".service") else None
+    return None
+
+
+def listeners_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Check:
+    """(decision 129) Every socket listening on an address that is neither loopback nor GW_IP (`ss -H
+    -tulpn`) belongs to a service that is tvgw's own, one of those that serve the TV
+    (config.NOT_CO_TENANTS), one cotenants_denied reads (CO_TENANT_UNITS and guard.ALWAYS), or one whose
+    own IPAddressDeny keeps the TV subnet out as systemd reports it. Any other listens on the home network
+    with nothing but nftables between it and the TV: a WARN naming the units, never an address or a port."""
+    listed = guard.wanted_units(config.co_tenants(s.co_tenant_units))
+    units: list[str] = []
+    for line in run(["ss", "-H", "-tulpn"]).splitlines():
+        fields = line.split()
+        if len(fields) < 5 or not _home_side(fields[4], s.gw_ip):
+            continue
+        for pid in re.findall(r"\bpid=(\d+)", line):
+            unit = _service_of(read(f"/proc/{pid}/cgroup"))
+            name = guard.unit_name(unit or "")
+            if unit and not name.startswith("tvgw") and name not in (*config.NOT_CO_TENANTS, *listed):
+                units.append(unit)
+    units = list(dict.fromkeys(units))
+    # with no unit named, systemctl show would print the manager's own properties
+    ask = ["systemctl", "show", "-p", "Id", "-p", "IPAddressDeny", "-p", "IPAddressAllow", "--", *units]
+    own = {  # a filter of the unit's own, as cotenants_denied judges one
+        b.get("Id")
+        for b in guard.show_blocks(run(ask) if units else "")
+        if guard.denies(b.get("IPAddressDeny", ""), s.tv_net)
+        and not guard.opens(b.get("IPAddressAllow", ""), s.tv_net, s.gw_ip)
+    }
+    found = [unit for unit in units if unit not in own]
+    if not found:
+        return Check(
+            "listeners", True, "no service listens on the home network without a filter against the TV"
+        )
+    detail = "; ".join(
+        f"{unit} listens on the home network and has no filter against the TV: add it to CO_TENANT_UNITS in"
+        " /etc/tvgw/tvgw.conf"
+        for unit in found
+    )
+    return Check("listeners", *held("listeners", WARN, detail))
 
 
 # ---- (web) the page on the home network (design decision 76) --------------------------------------------
@@ -1728,6 +1817,9 @@ FAIL_AFTER: dict[str, str] = {
     # (decision 114) the home router answered neither a ping nor with its neighbour entry, in this recorded
     # run and the one before: the TV has no internet, though every check of the gateway's own may pass
     "uplink_router": FAIL,
+    # (decision 129) never more: a service on the home network with no filter of its own is still behind the
+    # guard table
+    "listeners": WARN,
 }
 PROMOTED: frozenset[str] = frozenset()
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -3385,9 +3477,18 @@ PLAIN: dict[str, tuple[str, str, str]] = {
     ),
     "cotenants_denied": (
         "Another program on this computer is kept from the TV only by the firewall, not also by a setting "
-        "of its own.",
+        "of its own. Or a program kept away from the gateway's record can still see it until it restarts.",
         "Nothing on the TV.",
-        f"Run the installer again, which adds that setting: {_INSTALLER}.",
+        f"Run the installer again, which adds that setting: {_INSTALLER}. When the line says a program is "
+        "kept out only after its next restart, restart it when it suits you: sudo systemctl restart <name>.",
+    ),
+    # (decision 129) a warning at most (FAIL_AFTER)
+    "listeners": (
+        "A program on this computer listens on the home network, and nothing but the firewall keeps the TV "
+        "away from it.",
+        "Nothing on the TV.",
+        "Add the service the line names to the gateway's list of other services in its settings file, then "
+        f"run the installer again: {_INSTALLER}.",
     ),
     "dnsmasq_caps": (
         "The program that gives the TV its address kept a permission it does not need, "
@@ -3576,6 +3677,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "guard_present",
         "guard_quiet",
         "cotenants_denied",
+        "listeners",  # (decision 129)
         "dnsmasq_caps",
         "web",  # (web)
         "forward_policy",  # (depth)

@@ -717,6 +717,7 @@ WRITTEN = [
     "etc/systemd/system/dnsmasq.service.d/20-tvgw-hardening.conf",
     "etc/systemd/system/smbd.service.d/10-tvgw-not-from-tv.conf",
     "etc/systemd/system/ssh.socket.d/10-tvgw-not-from-tv.conf",
+    "etc/systemd/system/smbd.service.d/20-tvgw-kept-out.conf",  # (decision 129)
 ]
 KEPT_ON_REMOVE = ["etc/tvgw/tvgw.conf", "var/log/tvgw/flows.log", "var/lib/tvgw/tvgw.db"]
 NOT_OURS = [

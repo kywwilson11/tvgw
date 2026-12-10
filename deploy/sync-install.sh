@@ -13,6 +13,10 @@ install -d -m 755 /run/tvgw
 exec 8>/run/tvgw/install.lock
 flock -w 600 8 || { echo "tvgw: another install is running" >&2; exit 1; }
 [ "$SRC" = "$DEST" ] || rsync -a --delete --exclude-from="$SRC/deploy/rsync.exclude" "$SRC/" "$DEST/"
+# (decision 129) the copy keeps the staging copy's owner, the login user, and root runs this tree's
+# installer: only root may change it, so neither that user nor a service running as them can
+chown -R root:root "$DEST"
+chmod -R go-w "$DEST"
 # install.sh takes the lock on the descriptor it inherits, which this open file already holds
 (cd "$DEST/deploy" && TVGW_INSTALL_LOCKED=1 ./install.sh)
 [ $# -eq 0 ] || { cd "$DEST" && "$@"; }

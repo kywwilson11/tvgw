@@ -390,7 +390,7 @@ class Gateway:
         installs into the same virtualenv when it runs."""
         self.sh(
             f"install -d -m 755 {SRC} && rsync -a --delete --exclude-from={CHECKOUT}/deploy/rsync.exclude"
-            f" {CHECKOUT}/ {SRC}/"
+            f" {CHECKOUT}/ {SRC}/ && chown -R root:root {SRC} && chmod -R go-w {SRC}"  # (decision 129) root's
         )
         self.sh(
             f"python3 -m venv {VENV} && {VENV}/bin/pip install -q --disable-pip-version-check {SRC}"

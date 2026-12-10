@@ -2731,12 +2731,13 @@ def build_parser() -> argparse.ArgumentParser:
     su.add_argument("--installer", metavar="PATH", help="install.sh to apply with (default: found)")
     su.add_argument("--no-ssdp", action="store_true", help="skip the SSDP search")
     su.set_defaults(fn=cmd_setup)
-    # (guard) install.sh's co-tenant step: design decision 42
+    # (guard) install.sh's co-tenant step: design decisions 42 and 129
     gd = sub.add_parser("guard", help="co-tenant filters against the TV subnet (install.sh runs this)")
     gd.add_argument(
         "action",
         choices=["cotenants", "avahi"],
-        help="cotenants: write or remove the IPAddressDeny drop-ins; avahi: deny the TV port in its conf",
+        help="cotenants: write or remove the IPAddressDeny and kept-out drop-ins; avahi: deny the TV port in"
+        " its conf",
     )
     gd.add_argument("--dry-run", action="store_true", help="print what would change, change nothing")
     gd.add_argument("--unit-dir", default="/etc/systemd/system", help=argparse.SUPPRESS)
@@ -3927,7 +3928,10 @@ def cmd_guard(a, s, prof) -> int:
             print(f"changed {a.avahi_conf}")
         return 0
     files, sockets = guard.gather(units)
-    plan = guard.plan(units, files, sockets, guard.present_dropins(a.unit_dir), s.tv_net, s.gw_ip, a.unit_dir)
+    present = guard.present_dropins(a.unit_dir)
+    plan = guard.plan(
+        units, files, sockets, present, s.tv_net, s.gw_ip, a.unit_dir, guard.users(units, files)
+    )
     if not a.dry_run:
         guard.apply(plan)
     if plan.changed:

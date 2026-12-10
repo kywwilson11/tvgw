@@ -1116,6 +1116,63 @@ def test_missing_installer_stops_before_the_write(tmp_path):
     assert st.run() == 1 and "install.sh not found" in out.getvalue() and not conf.exists()
 
 
+REFUSED = (
+    "/opt/tvgw/src can be changed by a user who is not root; tvgw setup runs its installer as root; run: sudo"
+    " chown -R root:root /opt/tvgw/src && sudo chmod -R go-w /opt/tvgw/src"
+)
+
+
+def stats(**modes: tuple[int, int]):
+    """os.stat for open_tree(): `modes` maps a path's last part to (uid, mode); every other path is root's
+    and 0o755."""
+
+    def stat_of(path):
+        uid, mode = modes.get(os.path.basename(path) or "/", (0, 0o755))
+        return os.stat_result((stat.S_IFDIR | mode, 0, 0, 1, uid, 0, 0, 0, 0, 0))
+
+    return stat_of
+
+
+@pytest.mark.parametrize(
+    ("modes", "refused"),
+    [
+        ({}, False),  # root's, written by root alone: as sync-install.sh leaves it
+        ({"src": (1000, 0o755)}, True),  # the clone a login user made: the install guide's before 129
+        ({"deploy": (0, 0o775)}, True),  # root's, but a group may write deploy/
+        ({"install.sh": (0, 0o757)}, True),  # anyone may write the installer
+        ({"install.sh": (1000, 0o644)}, True),
+    ],
+)
+def test_setup_refuses_an_installer_in_the_source_tree_a_user_who_is_not_root_can_change(modes, refused):
+    """(decision 129) Setup runs the installer as root: one that a user other than root could change hands
+    root to that user, and to any service running as them."""
+    found = setup.open_tree("/opt/tvgw/src/deploy/install.sh", stats(**modes))
+    assert found == (REFUSED if refused else None)
+
+
+def test_the_packaged_installer_and_one_given_elsewhere_are_not_asked_about():
+    def never(path):
+        raise AssertionError(path)
+
+    assert setup.open_tree("/usr/lib/tvgw/deploy/install.sh", never) is None
+    assert setup.open_tree("/home/someone/tvgw/deploy/install.sh", never) is None
+    assert setup.open_tree("/opt/tvgw/srcx/deploy/install.sh", never) is None  # not inside the tree
+
+
+def test_a_refused_installer_stops_setup_before_anything_is_written(tmp_path, monkeypatch):
+    """The words as setup prints them, through the step that would run it; here the tree is tmp_path, made
+    by this test's user, who is not root."""
+    if os.getuid() == 0:
+        pytest.skip("root's own files are root's")
+    monkeypatch.setattr(setup, "SOURCE_TREE", str(tmp_path))
+    fake = Fake(tmp_path)
+    (tmp_path / "state").mkdir()
+    st, out, conf = make(tmp_path, fake, answers="SETUP_PAIR=no\n")
+    assert st.run() == 1 and not conf.exists()
+    said = f"tvgw setup: {tmp_path} can be changed by a user who is not root; tvgw setup runs its installer as root"
+    assert said in out.getvalue()
+
+
 # ---- the live helpers ----------------------------------------------------------------------------------------
 def test_default_route_skips_tunnels_and_the_tv_side():
     routes = (

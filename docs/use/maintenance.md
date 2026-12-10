@@ -54,7 +54,7 @@ From a source install, the way the install guide sets the gateway up, on the gat
 
 ```sh
 cd /opt/tvgw/src
-git pull
+sudo git pull                     # the copy is root's: setup runs its installer as root
 cd deploy
 sudo ./install.sh                 # ends with the checks of tvgw verify
 ```
@@ -240,7 +240,7 @@ sudo apt remove tvgw      # or: sudo apt purge tvgw
 |---|---|---|
 | The timers, the capture units, then `tvgw.service` | stopped and disabled; the firewall's stop turns forwarding off first, so the TV is dark, never unfiltered | the same |
 | `tvgw-guard.service` and its table `inet tvgw_guard` | the unit is disabled and its file removed; the table stays in the kernel until the next boot (`sudo nft delete table inet tvgw_guard` lifts it now) | the same |
-| What `install.sh` wrote: `/usr/local/sbin/tvgw-*`, `/usr/local/bin/tvgw`, the units and their drop-ins, the dnsmasq hardening drop-in and the co-tenants' `10-tvgw-not-from-tv.conf` drop-ins (the daemon-reload lifts their filters), the dnsmasq, nginx, NetworkManager and logrotate files, the `include` line in `nginx.conf`, `/opt/tvgw-venv` | removed | removed |
+| What `install.sh` wrote: `/usr/local/sbin/tvgw-*`, `/usr/local/bin/tvgw`, the units and their drop-ins, the dnsmasq hardening drop-in and the co-tenants' `10-tvgw-not-from-tv.conf` and `20-tvgw-kept-out.conf` drop-ins (the daemon-reload lifts their filters; the second goes at each service's next restart), the dnsmasq, nginx, NetworkManager and logrotate files, the `include` line in `nginx.conf`, `/opt/tvgw-venv` | removed | removed |
 | `/etc/tvgw` (settings, `block4.txt`, the analyst's key) and `/var/log/tvgw` | kept | removed |
 | The `tv-lan` connection | kept | deleted |
 | The wired connection the install stopped from connecting on its own, so the TV port was tvgw's | left off, since `tv-lan` stays; a message says so | connects on its own again, so the port works as it did before tvgw |
