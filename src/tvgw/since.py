@@ -47,7 +47,8 @@ KINDS = frozenset({CHECK_FAILED, CHECK_HELD, BOOT, VERSION, UPDATE, UPLINK, LEDG
 # from the lookups another device or address on the TV's cable made
 TV_CHECKS = frozenset({"tv_paths", "tv_port_neighbours", "tv_side_others"})
 TV_KIND = "tv_"  # the change ledger's kinds of the TV's own port (tv_link_up, tv_link_down, tv_flap)
-SHOWN = 12  # lines under the heading; the rest are counted
+SHOWN = 12  # lines under the heading, the newest; the earlier ones are counted
+FIRST_T, LAST_T = 1577836800, 4102444800  # 2020-01-01 and 2100-01-01: a time outside is not one a run wrote
 WEEK = 7 * 86400  # what an account that never looked is shown
 DAY_SLACK = 2 * 3600  # a finished day's TV line is written after the first ingest past midnight
 RECENT_UPDATES = 2 * 86400  # update runs older than this when first seen are history, not news
@@ -148,6 +149,8 @@ def parse(line: str) -> Event | None:
     try:
         t = float(int(parts[0]))
     except ValueError:
+        return None
+    if not FIRST_T <= t < LAST_T:  # a date cannot be made of it
         return None
     return Event(t, parts[1], parts[2], parts[3])
 
@@ -521,8 +524,8 @@ def _check_items(name: str, events: list[Event], now: float) -> list[tuple[float
 
 
 def items(events: list[Event], start: float, now: float) -> list[str]:
-    """The lines of what changed in (start, now], oldest first. A TV line counts a whole day: it is shown when
-    its day had not ended, and been written, by `start`."""
+    """The lines of what changed in (start, now], in time order. A TV line counts a whole day: it is shown
+    when its day had not ended, and been written, by `start`."""
     timed: list[tuple[float, int, str]] = []
     checks: dict[str, list[Event]] = {}
     days: dict[tuple[float, str], int] = {}
@@ -557,7 +560,8 @@ def on_terminal() -> bool:
 
 def status_lines(now: float, since: Period | None = None, mark: bool | None = None) -> list[str]:
     """`tvgw status`'s lines of what changed: since this account last looked, the last 7 days when it never
-    did, or `since`. None at all when the log cannot be read. The look is marked (`mark`; None: when
+    did, or `since`; past SHOWN, the newest SHOWN after a count of the earlier ones. None at all when the log
+    cannot be read. The look is marked (`mark`; None: when
     standard output is a terminal) after it is read, never with `since`."""
     from tvgw import status
 
@@ -579,5 +583,5 @@ def status_lines(now: float, since: Period | None = None, mark: bool | None = No
         _touch(path)
     if not said:
         return [f"Nothing has changed {none}."]
-    more = [f"  and {len(said) - SHOWN} more: sudo tvgw changes"] if len(said) > SHOWN else []
-    return [head, *(f"  {x}" for x in said[:SHOWN]), *more]
+    earlier = [f"  and {len(said) - SHOWN} earlier ones, not shown"] if len(said) > SHOWN else []
+    return [head, *earlier, *(f"  {x}" for x in said[-SHOWN:])]

@@ -24,6 +24,7 @@ level of a failure, needs the same look: the first line names it and the status 
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 from collections.abc import Callable
@@ -237,7 +238,10 @@ def main(
     said, needs = update_lines(notes) if got is not None else ([], FINE_EXIT)
     if said:  # (decision 120) after the third line, or in its place when that says nothing needs doing
         shown, code = [*(shown[:2] if shown[2:] == [FINE] else shown), *said], max(code, needs)
-    shown += since.status_lines(now, period, mark)  # (decision 130) what changed since you last looked
+    # (decision 130) what changed since you last looked: never a reason for this command to fail, so anything
+    # that goes wrong in it leaves the output and the exit status as they were
+    with contextlib.suppress(Exception):
+        shown += since.status_lines(now, period, mark)
     # (counting) what counts and refuses nothing, from the file verify --record leaves beside the status
     beside = counting.file_beside(path)
     shown += counting.status_lines(read_status(beside), now, _file_age(beside, now))

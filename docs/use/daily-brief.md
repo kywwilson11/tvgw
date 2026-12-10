@@ -39,7 +39,7 @@ Some tracking never shows up there. Three kinds never cross the TV's cable as a 
 
 Between briefs, `tvgw status` says in three lines whether the last check held. The gateway checks itself every 10 minutes, and `tvgw status` needs no `sudo`.
 
-Then it says what changed since you last looked. That is a check that failed and held again, a restart, or updates installed. It lists the oldest first, at most 12, each with its day and time. The TV's own comings and goings are counted by the day, never with a time. Only a look at a terminal counts as a look. An account outside the `adm` group sees the three lines alone.
+Then it says what changed since you last looked. That is a check that failed and held again, a restart, or updates installed. It lists the newest 12 in time order, each with its day and time. The TV's own comings and goings are counted by the day, never with a time. Only a look at a terminal counts as a look. An account outside the `adm` group sees the three lines alone.
 
 When the New line names a service, it also names the company behind it where the gateway knows it, as in `alphonso.tv (LG Group)`. The names come from a copy of AdGuard's companies database that ships with tvgw. Most names have no company in the copy, and are named alone. The gateway never guesses a company from a name, and never names a hosting company for a site it only hosts.
 
