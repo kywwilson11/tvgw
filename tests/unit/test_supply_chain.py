@@ -182,11 +182,19 @@ def runner_labels(runs_on):
     return [str(runs_on)]
 
 
+def matrix_labels(job, label):
+    """`label`, or every value of the job's matrix when it reads one (`${{ matrix.runner }}`)."""
+    ref = MATRIX_REF.match(label)
+    return (matrix_values(job, ref.group(1)) or [label]) if ref else [label]
+
+
 def refusal(job):
     """Why a job could run on a machine GitHub does not host, or None when it cannot."""
     if "runs-on" not in job:
         return "no runs-on: a called workflow chooses its own runner"
     labels = runner_labels(job["runs-on"])
+    # a label read from the job's own matrix is each of its values: the matrix is in the file, so it is checked
+    labels = [value for label in labels for value in matrix_labels(job, label)]
     if any("${{" in label for label in labels):
         return "runs-on is an expression: name the runner"
     if not labels or not all(GITHUB_HOSTED.fullmatch(label) for label in labels):
@@ -236,7 +244,7 @@ def one_job_workflow(tmp_path, job, condition=None):
         ("runs-on: { group: pi }", "can name a runner"),
         ("runs-on: { group: pi, labels: [ubuntu-latest] }", "can name a runner"),
         ("runs-on: []", "can name a runner"),
-        ("runs-on: ${{ matrix.runner }}", "expression"),
+        ("runs-on: ${{ matrix.runner }}", "expression"),  # a matrix key the job does not give
         ("runs-on: [self-hosted, '${{ inputs.label }}']", "expression"),
         ("uses: ./.github/workflows/other.yml", "no runs-on"),
     ],
@@ -253,6 +261,20 @@ def test_a_job_that_could_leave_githubs_runners_is_refused_whatever_its_conditio
 )
 def test_a_job_on_githubs_own_runners_passes(tmp_path, job):
     assert self_hosted_problems(one_job_workflow(tmp_path, job)) == []
+
+
+@pytest.mark.parametrize(
+    ("runners", "problems"),
+    [("[ubuntu-latest, ubuntu-24.04-arm]", 0), ("[ubuntu-latest, tvgw]", 1)],
+    ids=["hosted", "one value that is not"],
+)
+def test_a_runner_read_from_the_matrix_is_checked_value_by_value(tmp_path, runners, problems):
+    path = tmp_workflow(
+        tmp_path,
+        "on: push\njobs:\n  j:\n    runs-on: ${{ matrix.runner }}\n    strategy:\n      matrix:\n"
+        f"        runner: {runners}\n",
+    )
+    assert len(self_hosted_problems(path)) == problems
 
 
 def test_the_checkouts_of_ci_leave_no_token_behind():
@@ -424,16 +446,17 @@ def test_an_image_tag_is_pinned_to_one_digest_in_every_workflow():
     assert {tag: digests for tag, digests in pins.items() if len(digests) > 1} == {}
 
 
-def test_an_action_at_one_version_is_pinned_to_one_commit_in_every_workflow():
-    """The version comment is what dependabot and a reviewer read; one commit behind each, everywhere."""
-    pins: dict[str, set[str]] = {}
+def test_an_action_is_at_one_version_and_one_commit_in_every_workflow():
+    """The version comment is what dependabot and a reviewer read; one commit behind each, everywhere. Until
+    2026-12-17 virtual.yml kept `actions/checkout` at v4.4.0 while the other files had moved to v7.0.1."""
+    pins: dict[str, set[tuple[str, str]]] = {}
     for path in WORKFLOWS:
         for _, line in uses_lines(path):
             target, _, comment = line.split("uses:", 1)[1].partition("#")
             name, _, sha = target.strip().rpartition("@")
             if name and not name.startswith(("./", "docker://")):
-                pins.setdefault(f"{name} {comment.strip()}", set()).add(sha)
-    assert pins and {key: shas for key, shas in pins.items() if len(shas) > 1} == {}
+                pins.setdefault(name, set()).add((sha, comment.strip()))
+    assert pins and {name: found for name, found in pins.items() if len(found) > 1} == {}
 
 
 def test_the_virtual_gateway_runs_with_other_interface_names_and_on_arm64():
@@ -596,7 +619,7 @@ def test_the_documented_branch_protection_cannot_block_the_owners_push():
 
 # ---- which jobs each event runs, read from the `if:` expressions themselves -------------------------
 CI = ROOT / ".github" / "workflows" / "ci.yml"
-MUTATION = "17 6 * * 1"
+MUTATION = "17 6 * * 1,4"
 _TOKEN = re.compile(r"\s*(?:(==|!=|&&|\|\||[()!])|'((?:[^']|'')*)'|([A-Za-z_][\w.-]*(?:\(\))?))")
 
 
@@ -714,7 +737,7 @@ def test_the_expression_reader_reads_what_the_workflows_write():
     assert evaluate("!(github.event_name == 'push') || github.missing == 'x'", ctx) is False
     assert evaluate("${{ github.event_name == 'schedule' && 'a' || 'b' }}", ctx) == "b"
     assert evaluate("!cancelled() && failure()", ctx, success=False) is True
-    assert evaluate("github.event.schedule == '17 6 * * 1'", {"github.event.schedule": MUTATION}) is True
+    assert evaluate("github.event.schedule == '17 6 * * 1,4'", {"github.event.schedule": MUTATION}) is True
 
 
 @pytest.mark.parametrize(
@@ -751,12 +774,75 @@ def test_a_release_starts_the_site_only_once_it_is_published(event, where, jobs)
     assert jobs_that_run(RELEASE, event, context={"github.ref_type": ref_type}, **where) == jobs
 
 
-def test_the_one_schedule_is_the_weekly_mutation_run():
-    """No other workflow has a schedule, and ci.yml's starts the mutation job alone."""
+def test_the_one_schedule_is_the_mutation_run_twice_a_week():
+    """No other workflow has a schedule, and ci.yml's starts the mutation job alone. It runs twice a week so
+    that the cache it reads, which GitHub removes after seven days unread, is read before it goes."""
     for path in WORKFLOWS:
         if path.name != "ci.yml":
             assert "schedule" not in triggers(load(path)), path.name
     assert schedules(load(CI)) == [MUTATION]
+
+
+def mutation_steps():
+    return load(CI)["jobs"]["mutation"]["steps"]
+
+
+def test_the_mutation_job_restores_its_results_first_and_saves_them_whatever_the_run_did():
+    """Every run began from nothing: 55% of the mutants were tested again each week and 45% never were."""
+    restore, save = (
+        next(s for s in mutation_steps() if s.get("uses", "").startswith(f"actions/cache/{part}@"))
+        for part in ("restore", "save")
+    )
+    assert restore["with"] == {
+        "path": "mutants",
+        "key": "mutants-${{ github.run_id }}",
+        "restore-keys": "mutants-",
+    }
+    assert save["with"] == {"path": "mutants", "key": "mutants-${{ github.run_id }}"}
+    assert save["if"] == "always()"
+    steps = mutation_steps()
+    run = next(s for s in steps if "mutmut run" in s.get("run", ""))
+    assert steps.index(restore) < steps.index(run) < steps.index(save)
+
+
+@pytest.mark.parametrize(
+    ("status", "job_fails"), [(0, False), (124, False), (137, False), (1, True), (2, True)]
+)
+def test_the_mutation_run_ends_by_either_stop_and_fails_on_any_other_status(tmp_path, status, job_fails):
+    """On 2026-12-15 the stop at 320 minutes did not take and the job's own limit cancelled it."""
+    run = next(s["run"] for s in mutation_steps() if "mutmut run" in s.get("run", ""))
+    assert "timeout --signal=INT --kill-after=10m 320m mutmut run" in run
+    # the same lines, with `timeout` and `mutmut` replaced by a program that ends as the case says
+    fake = tmp_path / "timeout"
+    fake.write_text(f"#!/bin/sh\nexit {status}\n")
+    fake.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", run], env={"PATH": f"{tmp_path}:{os.environ['PATH']}"}, check=False
+    )
+    assert (done.returncode != 0) is job_fails
+    assert done.returncode == (status if job_fails else 0)
+
+
+def test_the_mutation_job_stays_under_the_limit_of_a_job_and_always_says_how_far_the_pass_is():
+    job = load(CI)["jobs"]["mutation"]
+    assert job["timeout-minutes"] == 350  # 320 minutes of run and 10 to kill it leave 20 for the rest
+    summary = next(s for s in job["steps"] if "GITHUB_STEP_SUMMARY" in s.get("run", ""))
+    assert summary["if"] == "always()"
+    assert all(word in summary["run"] for word in ("killed", "survived", "not checked"))
+
+
+def test_the_test_job_keeps_pips_downloads_and_runs_one_leg_on_the_gateways_kind_of_processor():
+    job = load(CI)["jobs"]["test"]
+    setup = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/setup-python@"))
+    assert setup["with"]["cache"] == "pip" and setup["with"]["cache-dependency-path"] == "pyproject.toml"
+    assert job["runs-on"] == "${{ matrix.runner }}"
+    assert "matrix.runner" in job["concurrency"]["group"]
+    legs = {(e["python"], e["tz"]): e["runner"] for e in job["strategy"]["matrix"]["include"]}
+    assert legs == {
+        ("3.11", "UTC"): "ubuntu-latest",
+        ("3.13", "UTC"): "ubuntu-24.04-arm",
+        ("3.13", "America/Chicago"): "ubuntu-latest",
+    }
 
 
 # ---- (site) the documentation site's workflow ----------------------------------------------------------
