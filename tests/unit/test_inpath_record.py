@@ -433,7 +433,7 @@ def test_the_names_the_store_and_the_script_share():
 # ---- tvgw-apply -------------------------------------------------------------------------------------------
 
 BLOCK = re.compile(r"# ---- \(inpath\) begin.*?# ---- \(inpath\) end ----\n", re.S)
-APPLIED_LINE = re.compile(r"^printf '%s=%s\\n' DNSGATE_FILL .*\n", re.M)
+APPLIED_LINE = re.compile(r"^\tprintf '%s=%s\\n' DNSGATE_FILL .*\n", re.M)
 needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="tvgw-apply is a bash script")
 
 

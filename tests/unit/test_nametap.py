@@ -749,7 +749,7 @@ APPLY = (ROOT / "deploy" / "nftables" / "tvgw-apply").read_text(encoding="utf-8"
 INSTALL = (ROOT / "deploy" / "install.sh").read_text(encoding="utf-8")
 UNIT = (UNITS / "tvgw-names.service").read_text(encoding="utf-8")
 BLOCKS = re.compile(r"# ---- \(namebound\) begin.*?# ---- \(namebound\) end ----\n", re.S)
-APPLIED_LINE = re.compile(r"^printf '%s=%s\\n' NAME_BINDING .*\n", re.M)
+APPLIED_LINE = re.compile(r"^\tprintf '%s=%s\\n' NAME_BINDING .*\n", re.M)
 DELETE = "delete table inet tvgw_names"
 needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="tvgw-apply is a bash script")
 
