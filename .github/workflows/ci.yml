@@ -23,11 +23,11 @@ permissions:
 jobs:
   test:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    # a newer push on the same ref replaces an older unit run; the matrix values keep the three jobs of
+    runs-on: ${{ matrix.runner }}
+    # a newer push on the same ref replaces an older unit run; the matrix values keep the legs of
     # one run out of each other's group
     concurrency:
-      group: test-${{ github.ref }}-${{ matrix.python }}-${{ matrix.tz }}
+      group: test-${{ github.ref }}-${{ matrix.python }}-${{ matrix.tz }}-${{ matrix.runner }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
@@ -37,9 +37,20 @@ jobs:
         # the suite once more in a zone with daylight saving and a day boundary hours away from UTC, as a
         # gateway runs: the brief's days, the quiet window and the hourly buckets are local-time code, and
         # a test that passes only in UTC is how such a bug hides (this replaced a second local `make gate`)
+        #
+        # `runner` is named below and not above, so that an entry can give one leg its own: the 3.13 / UTC leg
+        # runs on arm64, the gateway's own kind of processor, so a test that passes only on x86 fails here and
+        # not on the gateway
         include:
+          - python: "3.11"
+            tz: "UTC"
+            runner: ubuntu-latest
+          - python: "3.13"
+            tz: "UTC"
+            runner: ubuntu-24.04-arm
           - python: "3.13"
             tz: "America/Chicago"
+            runner: ubuntu-latest
     env:
       TZ: ${{ matrix.tz }}
     steps:
@@ -51,6 +62,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+          cache: pip # the packages pip downloads, kept by the hash of pyproject.toml
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[dev]"
       - run: make gate
 
