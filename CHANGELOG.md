@@ -6,6 +6,13 @@
 
 ### Status
 
+### The mutation job finishes a pass, over more than one run (2026-12-17)
+
+- **What went wrong.** The job that changes the code in small ways to see whether the tests notice could test only 55% of its mutants in the hours GitHub allows, and began again from nothing each week, so the other 45% were never tested. One week its stop did not take and GitHub cancelled it.
+- **Now.** The job keeps its results from one run to the next and runs on Monday and Thursday, so a whole pass takes about a week and a finished pass tests only what changed. Its stop is sent with a ten-minute backstop, and every run writes to its summary how many mutants were killed, survived and have no result yet. The tests on CI also keep pip's downloads, run one leg on an arm64 runner, the gateway's kind of processor, and every workflow uses one version of each action.
+- **What you must do.** Nothing.
+- For developers: design decision 135; `ci.yml`'s `mutation` and `test` jobs; `virtual.yml`'s checkouts move to v7.0.1; `tests/unit/test_supply_chain.py` reads a runner named by a matrix key value by value, and compares each action's version across files.
+
 ### The pages say what the December changes do, read together (2026-12-10)
 
 - **What went wrong.** Seven changes landed on 2026-12-09 and 2026-12-10, each with its own page edits. Read together, the pages still said `tvgw status` answers in three lines, the casting page named an installer only a package install has, `tvgw cast` had no row in the commands reference, the units and the store's tables were miscounted, and the entries below were in no one order.

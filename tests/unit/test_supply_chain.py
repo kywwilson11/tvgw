@@ -596,7 +596,7 @@ def test_the_documented_branch_protection_cannot_block_the_owners_push():
 
 # ---- which jobs each event runs, read from the `if:` expressions themselves -------------------------
 CI = ROOT / ".github" / "workflows" / "ci.yml"
-MUTATION = "17 6 * * 1"
+MUTATION = "17 6 * * 1,4"
 _TOKEN = re.compile(r"\s*(?:(==|!=|&&|\|\||[()!])|'((?:[^']|'')*)'|([A-Za-z_][\w.-]*(?:\(\))?))")
 
 
@@ -714,7 +714,7 @@ def test_the_expression_reader_reads_what_the_workflows_write():
     assert evaluate("!(github.event_name == 'push') || github.missing == 'x'", ctx) is False
     assert evaluate("${{ github.event_name == 'schedule' && 'a' || 'b' }}", ctx) == "b"
     assert evaluate("!cancelled() && failure()", ctx, success=False) is True
-    assert evaluate("github.event.schedule == '17 6 * * 1'", {"github.event.schedule": MUTATION}) is True
+    assert evaluate("github.event.schedule == '17 6 * * 1,4'", {"github.event.schedule": MUTATION}) is True
 
 
 @pytest.mark.parametrize(
@@ -751,12 +751,61 @@ def test_a_release_starts_the_site_only_once_it_is_published(event, where, jobs)
     assert jobs_that_run(RELEASE, event, context={"github.ref_type": ref_type}, **where) == jobs
 
 
-def test_the_one_schedule_is_the_weekly_mutation_run():
-    """No other workflow has a schedule, and ci.yml's starts the mutation job alone."""
+def test_the_one_schedule_is_the_mutation_run_twice_a_week():
+    """No other workflow has a schedule, and ci.yml's starts the mutation job alone. It runs twice a week so
+    that the cache it reads, which GitHub removes after seven days unread, is read before it goes."""
     for path in WORKFLOWS:
         if path.name != "ci.yml":
             assert "schedule" not in triggers(load(path)), path.name
     assert schedules(load(CI)) == [MUTATION]
+
+
+def mutation_steps():
+    return load(CI)["jobs"]["mutation"]["steps"]
+
+
+def test_the_mutation_job_restores_its_results_first_and_saves_them_whatever_the_run_did():
+    """Every run began from nothing: 55% of the mutants were tested again each week and 45% never were."""
+    restore, save = (
+        next(s for s in mutation_steps() if s.get("uses", "").startswith(f"actions/cache/{part}@"))
+        for part in ("restore", "save")
+    )
+    assert restore["with"] == {
+        "path": "mutants",
+        "key": "mutants-${{ github.run_id }}",
+        "restore-keys": "mutants-",
+    }
+    assert save["with"] == {"path": "mutants", "key": "mutants-${{ github.run_id }}"}
+    assert save["if"] == "always()"
+    steps = mutation_steps()
+    run = next(s for s in steps if "mutmut run" in s.get("run", ""))
+    assert steps.index(restore) < steps.index(run) < steps.index(save)
+
+
+@pytest.mark.parametrize(
+    ("status", "job_fails"), [(0, False), (124, False), (137, False), (1, True), (2, True)]
+)
+def test_the_mutation_run_ends_by_either_stop_and_fails_on_any_other_status(tmp_path, status, job_fails):
+    """On 2026-12-15 the stop at 320 minutes did not take and the job's own limit cancelled it."""
+    run = next(s["run"] for s in mutation_steps() if "mutmut run" in s.get("run", ""))
+    assert "timeout --signal=INT --kill-after=10m 320m mutmut run" in run
+    # the same lines, with `timeout` and `mutmut` replaced by a program that ends as the case says
+    fake = tmp_path / "timeout"
+    fake.write_text(f"#!/bin/sh\nexit {status}\n")
+    fake.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", run], env={"PATH": f"{tmp_path}:{os.environ['PATH']}"}, check=False
+    )
+    assert (done.returncode != 0) is job_fails
+    assert done.returncode == (status if job_fails else 0)
+
+
+def test_the_mutation_job_stays_under_the_limit_of_a_job_and_always_says_how_far_the_pass_is():
+    job = load(CI)["jobs"]["mutation"]
+    assert job["timeout-minutes"] == 350  # 320 minutes of run and 10 to kill it leave 20 for the rest
+    summary = next(s for s in job["steps"] if "GITHUB_STEP_SUMMARY" in s.get("run", ""))
+    assert summary["if"] == "always()"
+    assert all(word in summary["run"] for word in ("killed", "survived", "not checked"))
 
 
 # ---- (site) the documentation site's workflow ----------------------------------------------------------

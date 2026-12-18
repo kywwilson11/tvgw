@@ -115,7 +115,7 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | 110 | [A table that stands is changed in place, and an apply removes a hook only where what it defines changed](history/design-decisions-96-125.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed) | in force |
 | 111 | [A renewal that moved nothing runs no apply, probe runs keep seven seconds apart, and a recorded failure is looked at once more](history/design-decisions-96-125.md#111-a-renewal-that-moved-nothing-runs-no-apply-probe-runs-keep-seven-seconds-apart-and-a-recorded-failure-is-looked-at-once-more) | in force |
 | 112 | [What is counting says which counts no setting can make refuse and what each counted, and lists every count that runs](history/design-decisions-96-125.md#112-what-is-counting-says-which-counts-no-setting-can-make-refuse-and-what-each-counted-and-lists-every-count-that-runs) | in force |
-| 113 | [Nothing after the last ingest is judged, a reading inside a session the live reading held is stored as it had it, every refused lookup counts on the TV line, and an address change that cut nothing is news](history/design-decisions-96-125.md#113-nothing-after-the-last-ingest-is-judged-a-reading-inside-a-session-the-live-reading-held-is-stored-as-it-had-it-every-refused-lookup-counts-on-the-tv-line-and-an-address-change-that-cut-nothing-is-news) | in force |
+| 113 | [Nothing after the last ingest is judged, a reading inside a session the live reading held is stored as it had it, every refused lookup counts on the TV line, and an address change that cut nothing is news](history/design-decisions-96-125.md#113-nothing-after-the-last-ingest-is-judged-a-reading-inside-a-session-the-live-reading-held-is-stored-as-it-had-it-every-refused-lookup-counts-on-the-tv-line-and-an-address-change-that-cut-nothing-is-news) | changed by 135 |
 | 114 | [Every 10 minutes the gateway asks whether the home router answers, a silence has a start and an end, and every change of a check's level is kept](history/design-decisions-96-125.md#114-every-10-minutes-the-gateway-asks-whether-the-home-router-answers-a-silence-has-a-start-and-an-end-and-every-change-of-a-checks-level-is-kept) | in force |
 | 115 | [The TV line counts tries and says the names once, and the brief names the lookups aimed at another resolver, the connections that sent most and an app that updated itself](history/design-decisions-96-125.md#115-the-tv-line-counts-tries-and-says-the-names-once-and-the-brief-names-the-lookups-aimed-at-another-resolver-the-connections-that-sent-most-and-an-app-that-updated-itself) | in force |
 | 116 | [A connection to an address the TV never looked up is held to the name its hello asked for, counted and never refused](history/design-decisions-96-125.md#116-a-connection-to-an-address-the-tv-never-looked-up-is-held-to-the-name-its-hello-asked-for-counted-and-never-refused) | in force |
@@ -280,6 +280,28 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 - The owner has one place that says which switches exist for the apps in use, where each is, and how old the reading is.
 - A wrong row would be worse than a missing one, so the list is short and every row names its page: the next reading of a page may remove or reword a row, and a row 180 days old says it may have moved.
 - Not built: reading a service's page from the gateway, any check that a switch is really off, a switch for an app the TV does not report an id for, and a daily brief line. A service renaming a menu is found by a person reading its page again, not by the gateway.
+
+## 135. The mutation job carries its results from one run to the next
+
+*2026-12-17. Batch E12, package MU. Changes decision 113.*
+
+**Context.** The weekly mutation job has 113,414 mutants. On 7 December 2026 it tested 62,994 of them in its 320 minutes, about 3.2 a second, so a whole pass needs about 580 minutes and GitHub ends a job at 360. Every run began from nothing, so every week tested about the same 55% again and the other 45% were never tested. On 15 December the stop at 320 minutes did not take (`timeout --signal=INT 320m mutmut run`): the step ran until the job's own limit cancelled it. Of the last six weekly runs one succeeded.
+
+**What mutmut 3.10.0 does** (read in its source, and shown on a toy project of two functions and three tests). With the `mutants/` folder kept, `mutmut run` skips every mutant that already has a result (`__main__.py`, `if not mutant_names and result is not None: continue`) and keeps a result while its function's source hash is unchanged (`create_mutants_for_file`: a changed function's mutants are reset to no result, the others keep theirs). It also resets results of functions whose tests changed. A result is written to the file's `.meta` as each mutant finishes (`_register_mutant_result`), so an interrupt loses at most the mutants then running; on SIGINT it prints "Stopping...", stops its workers and exits 0. A name or pattern (`mutmut run "toy.calc.x_add*"`) runs only those mutants, and runs them again even when they have a result; `mutmut results` and the stats file still hold every mutant. `mutate_only_covered_lines` exists and needs only `coverage`, which mutmut installs.
+
+**Decision.**
+
+- **The `mutation` job restores `mutants/` at its start and saves it at its end, whatever the run did.** Two steps, `actions/cache/restore` and `actions/cache/save` (the save with `if: always()`), pinned by commit like every action here. The key is new each run (`mutants-<run id>`) and the restore takes the newest by the prefix `mutants-`. A run continues where the last one stopped, and once a pass is whole a run tests only what changed.
+- **The schedule is twice a week** (`17 6 * * 1,4`). GitHub removes a cache nothing has read for seven days, and a weekly job would read it on the day it goes; the first whole pass also takes one week and not two.
+- **The stop that takes:** `timeout --signal=INT --kill-after=10m 320m mutmut run`, with the exit status kept in a variable and read once: 0 (finished), 124 (stopped by the signal) and 137 (killed ten minutes later) end the step well, any other status fails it. 330 minutes stay under the job's 350.
+- **A summary after every run** (`if: always()`, written to the job's summary): killed, survived, and how many mutants have no result yet, with a line that the pass is not finished when some have none.
+- **`mutate_only_covered_lines` is not set.** On the toy it dropped the mutants of a function whose lines the tests do run, and it adds a whole run of the suite under coverage to every job. Nothing was built on a result that surprised the one who tried it.
+
+**Consequences.**
+
+- The first whole pass takes two runs, a week. A cache lost (seven days unread, or evicted) starts a pass again, and the summary says so: its "no result yet" count is the whole.
+- The result for a function is as old as that function's last change: a test written later that kills a survivor is seen only when the function or its tests change. A changed test file resets its functions' results (mutmut's own rule).
+- Not built: a split by module across parallel jobs, which no mutmut document describes how to sum, and the coverage setting above.
 
 ## Owner decisions pending (2026-11-01)
 
