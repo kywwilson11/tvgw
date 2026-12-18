@@ -4,9 +4,9 @@ A log of the choices that shape tvgw, in the style of architecture decision reco
 
 The overview is in [architecture.md](how-it-works/architecture.md).
 
-## Decisions 1 to 125
+## Decisions 1 to 136
 
-These decisions were made up to release 0.6.0 and moved, unchanged, to two pages: [decisions 1 to 95](history/design-decisions-1-95.md), made up to release 0.5.0, and [decisions 96 to 125](history/design-decisions-96-125.md), released in 0.6.0 and moved at release 0.7.1. A state of `changed by` or `removed by` is what the decision's own notes, or a later decision that names it, say; read the later decision with it.
+These decisions were made up to release 0.8.0 and moved, unchanged, to three pages: [decisions 1 to 95](history/design-decisions-1-95.md), made up to release 0.5.0, [decisions 96 to 125](history/design-decisions-96-125.md), released in 0.6.0 and moved at release 0.7.1, and [decisions 126 to 136](history/design-decisions-126-136.md), released in 0.8.0 and moved at that release; there is no decision 132, a proposal that was never decided. A state of `changed by` or `removed by` is what the decision's own notes, or a later decision that names it, say; read the later decision with it.
 
 | Decision | Title | State |
 | --- | --- | --- |
@@ -128,246 +128,16 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 | 123 | [What is off and has answered its question is removed: the made-up-address count and the evidence file](history/design-decisions-96-125.md#123-what-is-off-and-has-answered-its-question-is-removed-the-made-up-address-count-and-the-evidence-file) | in force |
 | 124 | [The firewall script's text is kept in one file per feature, and the installed script does not change](history/design-decisions-96-125.md#124-the-firewall-scripts-text-is-kept-in-one-file-per-feature-and-the-installed-script-does-not-change) | in force |
 | 125 | [The decision log keeps the decisions in force since the last release, and three READMEs are indexes](history/design-decisions-96-125.md#125-the-decision-log-keeps-the-decisions-in-force-since-the-last-release-and-three-readmes-are-indexes) | in force |
-
-## 126. A phone on the home network may cast to the TV through the gateway's own address, with CAST=airplay
-
-*2026-12-09. Package CD. The owner asked for casting to work "just like I was casting to the TV": pick the TV in the phone's list, nothing else to do. It changes [design decision 2](history/design-decisions-1-95.md#2-isolate-first-then-filter), whose isolation listed casting as a cost with no fix, and [design decision 42](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds), whose guard refused every packet from the TV to the home network.*
-
-**Context.** The TV is on its own subnet, and nothing on the home network can reach it, so a phone cannot AirPlay to it.
-
-**Decision.**
-
-- **One setting, `CAST`, off by default.** `off`, or a settings file without the key, loads every rule, the guard and every report as before, byte for byte; tests compare each with the scripts before this decision. `airplay` needs `UPLINK=direct` and `TV_IP`, and `tvgw-apply`, `install.sh` and `config.load` refuse it otherwise.
-- **The kernel hands the cast on; no process stands in its path.** In `inet tvgw` (`deploy/nftables/apply/cast.sh`): a connection from a private address on the uplink's port to the gateway's own address on TCP 7000 is handed to the TV (`dnat`); while that device holds the connection (the set `cast_peers`, 60 seconds after its last packet), its connections to ports 32768 to 65535 are handed on too; the forward chain accepts what was handed on; and the TV may send UDP, and only UDP, to such a device, ahead of every other rule of `tv_out`. The flow log leaves those connections out, and the gate's and the attention count's counting rules leave out private addresses.
-- **The guard lets the door's packets past its own drop and nothing else.** Three rules and a set, in the template behind a `#@cast ` mark that `install.sh` keeps only with `CAST=airplay`. An accept in the guard ends only the guard's chain, and without `inet tvgw` nothing is handed on, so no connection carries `ct status dnat`.
-- **The TV's own AirPlay record is announced from the gateway.** `tvgw cast --refresh` (`tvgw-cast.timer`, two minutes after boot and every hour) asks the TV one DNS-SD question, reads the answer within fixed bounds, and writes it as one of avahi's static services: the TV's name, port 7000 and its TXT strings, with the gateway as the host. Only `_airplay._tcp` is announced. `tvgw verify` has a check, `cast`, only where the door is open.
-- **The firewall model says what the door opens.** `fwcheck` reads `fib daddr type local`, `ct status dnat`, `ct direction reply`, a `dnat` that keeps the port and a port range, and bounds a set a rule fills by the sources of the first packets that meet that rule. With `CAST=airplay`, "the home network", "nothing in", "the gateway's other ports" and the four walls the door's accept stands ahead of in `tv_out` ("no encrypted DNS", "no QUIC", "strict ports", "the clock closed") say what the door lets through; a new promise says a cast is never TCP from the TV, and a new relation that the door changes the end of no connection the TV opens but UDP to a private address.
-
-**Measured.** On the reference gateway, with the rules put in by hand for 35 minutes and then removed:
-
-- The TV announces `_airplay._tcp` on port 7000 on its own side, and answers a DNS-SD question sent straight to its port 5353 from the gateway: 533 bytes, the instance with its SRV, TXT and A records, 16 TXT strings.
-- With that record announced on the home side by avahi, under the TV's own instance name and with the gateway as its host, a phone listed the TV at once. The phone tried the gateway's IPv6 address first each time, was reset, and came by IPv4 within a second.
-- With only the way in open, the phone opened TCP 7000 and a second TCP connection to a port the TV named, in its own ephemeral range. The TV then sent UDP to the phone twice a second for 30 seconds, every packet refused by "TV may not reach the home LAN", and the phone could not connect.
-- With the TV allowed to send UDP to a device that holds a connection to its port 7000, mirroring worked at once. A photo and a video from the phone's library worked too: there the TV sent to the phone's UDP 319 and 320 (PTP), about 1,220 packets a minute. Nothing the TV started was TCP, and every port the phone used beyond 7000 was in 32768 to 65535.
-- The guard's rule "guard: TV never to the LAN" refused the TV's answers on the phone's own connections until a rule ahead of it let them by.
-
-**Consequences.**
-
-- Any device on the home network can start a cast. The TV's own on-screen code is the lock.
-- A home device can reach the TV's port 7000 at any time, and its ports 32768 and up while it holds that connection. While a device casts, its own connections to the gateway's ports 32768 and up go to the TV.
-- The TV can send UDP, and only UDP, to a device while that device holds its connection and for 60 seconds after. That UDP goes out ahead of the QUIC block, the port walls, the clock port and the DoT wall, so those walls do not hold for it; the firewall model's promises say so where the door is open. The TV learns the device's address and whatever the device tells it.
-- The gateway's record holds no connection to a casting device, but the capture ring's files hold the TV's timing packets, with the device's address, until they age out.
-- A phone tries the gateway's IPv6 address first and falls back to IPv4 in about a second.
-- Turning `CAST` back to `off` takes the rules, the announcement and the guard's rules away; the guard's empty set stays until the next restart.
-- Not built: Google Cast, Miracast, DIAL, HomeKit control, a list of allowed devices, IPv6, `UPLINK=vpn`, a count of casts in the brief, keeping the capture from the timing packets.
-
-## 127. A security update waits three days at most for a quiet TV, then the system's updates install in the window with the TV in use
-
-*2026-12-09. Batch E12, package UW. The fault, a night that has waited three days for a quiet TV recorded as one more waited night, was reproduced on main 42181175 by the unit tests below before anything changed.*
-
-**Context.** `UPDATE_INSTALL` installs only inside the deploy window while the TV is quiet ([design decision 77](history/design-decisions-1-95.md#77-the-gateway-installs-its-own-security-updates-in-the-quiet-window-checks-each-install-and-rolls-back-what-it-can), item 2), by the answer `quiet.decide` gives a deploy ([design decision 63](history/design-decisions-1-95.md#63-behavior-changing-deploys-to-the-reference-wait-for-a-quiet-window-decided-on-the-gateway-nothing-the-gateway-prints-where-others-can-read-it-carries-a-home-identifier-acceptance-that-needs-systemd-runs-in-a-container-tier)). Decision 77 named the cost: "A household whose TV is on every night in the window gets nothing installed". Nothing bounded that wait, so a household that sleeps with the TV on never gets a security update. The module's own first paragraph says why that is worse than a moment of the TV's: "a gateway on the home network that goes years without its system's security fixes is worse than none".
-
-**Decision.**
-
-- **The rule.** A security update waits at most three days for a quiet TV (`OWED_AFTER = 3 * 86400` in src/tvgw/updates.py). `owed(reading, now)` is true when the system's reading that verify stores (`meta.system_updates`, `load_system`) says at least one security update waits, and its `since`, the time the oldest of them was first seen waiting ([design decision 109](history/design-decisions-96-125.md#109-a-restart-after-an-automatic-update-comes-only-on-proof-a-new-tvgw-is-put-back-whatever-ends-its-check-and-the-store-goes-back-with-it)), is at least `OWED_AFTER` before now. A reading without `since`, or with no security update waiting, owes nothing.
-- **The night's run.** `tvgw-update.service` (`scheduled`) asks `quiet.decide` as before. When the TV is not quiet and installs are on, it also asks `Env.in_window()`, the gateway's local time against `DEPLOY_WINDOW` by `quiet.parse_window` and `quiet.in_window` (`window_open`). Inside the window, with a security update owed, it runs `install()` with the trigger `owed`. Otherwise it does what it did: it records a waited night in the same words. Outside the window nothing new ever happens. `quiet.decide`, its one-line answer and the window are unchanged.
-- **An owed run** is a night's run of the system's updates alone: the dpkg repair, the install lock taken without waiting (one that is held makes a waited night, as before), the update guard's save, which treats it as a night since the packages are the same ([design decision 120](history/design-decisions-96-125.md#120-a-restart-for-an-update-after-which-the-router-cannot-be-reached-is-undone-once)), the system step and the checks after it. It runs neither AdGuard Home's step nor tvgw's, and the run has no key for either. It never asks `may_reboot`: a restart the updates need is recorded as `"reboot": "waiting"`, the value a waited night records, and comes on a later quiet night as before. The run is stored with `"trigger": "owed"` and `"owed_since"`, the reading's `since`, and its installs are spooled to the change ledger as a night's are. A system step that fails is stored as failed; nothing was installed, so the reading still owes and the next night's run tries again.
-- **The words.** The run's sentence in `tvgw updates`, the brief's Updates line and the service's own line (after `tvgw updates: `): `the gateway installed 3 system updates while the TV was in use: security updates had waited since Thursday 22 October`, then the checks' clause and, with a restart flagged, `a restart is still needed to finish them`, the words a waiting restart already had. `tvgw updates`' System line, while security updates wait, ends `The gateway installs them in its next quiet night window, and after three days of waiting in the next night window whatever the TV is doing.` A night that waits keeps its sentence, `the gateway waited: the TV was in use, or the night window had passed`, which is still true of every night that waits.
-
-**Measured.** On the reference gateway the TV was on through the window four nights running, and 19 security updates waited the whole time; each night's record said "the gateway waited: the TV was in use, or the night window had passed". On main 42181175 a night with the TV in use inside the window and security updates first seen four days before recorded one more waited night. The unit tests replay: owed a second short of three days (no), at exactly three (yes) and at four; no reading, no `since`, no security update; a night not owed, and one owed outside the window, each recording the run of before byte for byte and running no command; an owed night that installs three updates, runs no AdGuard or tvgw step, makes no request and asks no restart with the restart flag there, and is stored with `owed_since` and `reboot: waiting`; one that finds the install lock held (a waited night); one whose system step fails, tried again the next night; an owed run that saves the firmware as a night does; and the live window against the clock. Eight mutants of the change are killed.
-
-**Consequences.**
-
-- What an owed run can cost: a service the updates restart, by its own package or through needrestart, can interrupt the TV's lookups for a few seconds. It happens at most once a night, inside the window, and only after three days of waiting.
-- What it never does: restart the gateway, update AdGuard Home or tvgw, or run outside the window. Those still wait for a quiet night.
-- A restart an owed run leaves waits as before: `tvgw updates` says `Restart: an update needs the gateway restarted to finish. The gateway restarts in its next quiet night window.`, and verify warns once it has waited over 7 days (`REBOOT_WAIT_WARN` in src/tvgw/verify.py).
-- On a gateway with `UPDATE_INSTALL=off` nothing changes: the night's run stops before it asks about the TV.
-- Not built: a setting for the three days; a bound on how long a restart waits; any change to `quiet.decide`'s answer, the window, the timer, the restart rule, the update guard, or the AdGuard Home and tvgw steps. Verify's warning after 14 days and the brief's New line after 7 are unchanged.
-
-## 128. `tvgw review` runs the evaluation's queries on the gateway and prints counts, so the record does not leave it
-
-*2026-12-09. Batch E12, package RV. After the December evaluation of the gateway's 18 unattended days.*
-
-**Context.** The evaluation needed a copy of the gateway's whole store on another computer and ten workers who each wrote queries over it by hand. The store is the household's viewing history: its lookups, its connections, the app in front and the hours the TV was on. Almost every table of the evaluation was a count over the store (days, checks, the firewall's counters, refusals, the live reading's gaps), and none of those counts needs a name to be useful. The evaluation's own queries are the best statement of what to ask, and `tvgw sql` already reads the store read-only, but it leaves each query, each day's grouping and each counter's reload rule to the person typing.
-
-**Decision.**
-
-- **One command, `tvgw review`, with eleven sections that count and never judge.** Each section is one function in `src/tvgw/review.py`, `(conn, period) -> Section`, that returns a title, columns, rows and notes, so `--json` prints the data the text prints. The sections are `days`, `checks`, `ingest`, `ledger`, `walls`, `counts`, `budget`, `lookups`, `said`, `tv` and `host`; `--section NAME` picks some. A section whose table is missing or holds nothing in the period prints `nothing recorded` and the rest still print.
-- **The period is local calendar days.** `--days N` (30 by default) is the last N local days, the last of them the day of the newest row; `--since` and `--until` are days, the first counted from its start and the last to its end. A row at the period's first second is in it, a row at its end second is not.
-- **Read-only, and no new way to read.** The store is opened `mode=ro` with `query_only`, as `tvgw sql` opens it. The command runs nothing, writes nothing and sends nothing. The one other thing it reads is the hourly report's daily files, for the `said` section.
-- **Without `--names` the output is counts only.** It holds counts, days, and the gateway's own rule, kind and check names: no host name, app, destination address or time of viewing. Two sections would tell when the TV was on by their shape, so they change: the ledger counts the rows of the TV's own port (kinds beginning `tv_`: the port up, down or flapping) and lists them only with `--names`, and `tv` is one row of reading rows by kind for the whole period with a count of silent gaps, not a row per day and the minutes silent. Its first line says `Counts only: safe to share.` With `--names` the sections add what the evaluation needed names for (the 50 most refused names, the names refused more than 300 times, the names refused and answered in the same period, the ten largest destinations of the attention count, the ledger's subjects and the times of the TV's port rows, the live reading's rows per day, its gaps with their times and minutes, and its hours by state), and the first line says `Holds names and viewing times: keep it on the gateway.`
-- **Where a count has more than one reading, the fact sheets' choice stands.** A firewall counter's change is the difference of two snapshots of one rule, a fall is a reload and counts as the new value; a gap is a silence longer than 25 minutes; a day without the uplink or the VPN is the minutes of the ledger's silences and outages that fall on it (the VPN's only under `UPLINK=vpn`).
-
-**Measured.** On a made-up store of the reference gateway's size (40 days: 200,000 lookups, 60,000 connections and hellos, 345,000 counter rows, 5,800 samples), every section takes under 1 second, the slowest being the firewall's counters (0.9 s) and lookups (0.8 s), so no section needed cutting for the 20 seconds the brief allowed.
-
-**Consequences.**
-
-- The next evaluation is one command per month. Its counts-only output can be pasted into a conversation or a report; the `--names` output stays on the gateway.
-- A section takes the store as it is: a column a later schema adds is invisible to it until a section is written for it, and a section that a schema change breaks prints `nothing recorded` only where its table is gone, so a changed column is a test failure, not a quiet zero.
-- Not built: the evaluation's tables for one streaming app's lane, for the repository's own history and for the world outside the gateway (they read files the gateway does not hold); any judging, ranking or advice in the output; a timer or a stored copy of a review; a new table or schema change. The `said` section reads the daily files, so a gateway whose report timer never ran prints it as `nothing recorded`.
-
-## 129. The Pi's other programs cannot reach what tvgw keeps
-
-*2026-12-09. Batch E12, package HD. After a security evaluation of the reference gateway the same day. It extends [decision 42](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).*
-
-**Context.** Decision 42 walls the TV off from the computer's other services. The evaluation looked the other way: what those services, and whoever breaks into one, can do to tvgw. It found five things.
-
-1. The filter against the TV matches units by name, and a torrent client installed as a plain service, not from the `qbittorrent-nox@` template the code knew, had no filter at all.
-2. A service that runs as an ordinary user can read the record, the settings and the logs wherever that user is in the `adm` group, and can become root wherever that user may use `sudo` without a password, as on Raspberry Pi OS by default. Nothing in tvgw stood in the way.
-3. `make deploy` left the installed source, `/opt/tvgw/src`, owned by the login user, and `tvgw setup` can run `deploy/install.sh` from that tree as root.
-4. The kernel showed its addresses and its log to every user, and took IPv6 redirects.
-5. A service that listens on the home network and is not in `CO_TENANT_UNITS` went unnoticed.
-
-**Decision.**
-
-- **The units matched whatever the setting says are `guard.ALWAYS`: `qbittorrent-nox@`, `qbittorrent-nox` and `transmission-daemon`.** A torrent client's web page listens on every address by default, whichever form it is installed in. Nothing else about the first drop-in changes.
-- **A second drop-in, `20-tvgw-kept-out.conf`, goes beside the first for every service that gets it, except those that start people's sessions** (`guard.SESSIONS`: `ssh`, `sshd`, `xrdp`, `xrdp-sesman`, `jupyterhub`, `lightdm`, `gdm` and `sddm`). It holds `InaccessiblePaths=-/var/lib/tvgw -/etc/tvgw -/var/log/tvgw -/opt/AdGuardHome`. A socket unit never gets it. Only a torrent client's (`guard.ALWAYS`) adds `NoNewPrivileges=yes`, when the unit's own `User=`, asked with `systemctl show -p User --value`, names a user other than root, and always for the template, whose instances run as the user each is named for (`guard.gets_no_root()`). A torrent client talks to strangers all day and often runs as the owner's login user. Any other co-tenant gets the paths line alone: `NoNewPrivileges` also drops a capability a program file carries (`setcap`), so a clock or audio helper that runs as its own user and binds its port that way would stop working at its next restart. The leading `-` makes a path that does not exist harmless. A session service passes its view of the files on to the sessions it starts, and the owner must still read the record from a login. `tvgw guard cotenants` writes and removes both files together and prints each, as it printed the first.
-- **Nothing restarts a co-tenant.** `install.sh` runs `systemctl daemon-reload`, as before, and each drop-in takes effect when its service next starts. `cotenants_denied` in `tvgw verify` then warns, for each running service that should be kept out and is not yet: `<unit> is kept out of the gateway's files only after its next restart: sudo systemctl restart <unit>`. systemd's own view (`systemctl show -p InaccessiblePaths -p NoNewPrivileges`) is the unit as last loaded, so right after the daemon-reload it already holds the new lines while the running process does not. The check therefore also warns when the service's main process started before the drop-in was last written; an unchanged drop-in is never rewritten.
-- **A new check, `listeners`, a warning for good.** Every TCP or UDP socket listening on an address that is neither loopback nor `GW_IP` (`ss -H -tulpn`) must belong to a service (`/proc/PID/cgroup`) that is tvgw's own, AdGuard Home, dnsmasq or nginx, one of the system's own address clients (`verify.ADDRESS_CLIENTS`: `NetworkManager`, `dhcpcd`, `systemd-networkd`, whose DHCP client holds a socket on the uplink that the TV could not use), one `cotenants_denied` reads, or one whose own `IPAddressDeny` keeps the TV subnet out. Nothing else is excused: a resolver's or a discovery daemon's listener is what the check is for. Any other is named: `<unit> listens on the home network and has no filter against the TV: add it to CO_TENANT_UNITS in /etc/tvgw/tvgw.conf`. The line names units only, never an address or a port.
-- **The installed source belongs to root.** `deploy/sync-install.sh` runs `chown -R root:root` and `chmod -R go-w` on `/opt/tvgw/src` after the copy and before `install.sh`. `install.sh` says when the tree it runs from, its top or `deploy/`, can be changed by a user who is not root, and goes on: `tvgw: WARNING: <tree> can be changed by a user who is not root; tvgw setup runs its installer as root`. `tvgw setup` refuses an installer in `/opt/tvgw/src` that is not root's or that a group or others may write, with the same words and the commands that fix it. The packaged tree, `/usr/lib/tvgw`, is dpkg's and unchanged. The install guide now clones the source as root.
-- **Five kernel settings join `/etc/sysctl.d/60-tvgw.conf`:** `kernel.kptr_restrict = 1`, `kernel.dmesg_restrict = 1`, `net.core.bpf_jit_harden = 2`, and `accept_redirects = 0` for IPv6 on `all` and `default` ([the kernel settings](../deploy/sysctl/README.md#the-kernel-settings)). `install.sh` installs the file and applies nothing, as before, so they hold from the next boot. tvgw reads the kernel's lines through the journal (`journalctl _TRANSPORT=kernel`) and never through `dmesg` or `/dev/kmsg`, so none of its own readers changes.
-
-**Measured.** Nothing on the reference: the five findings are the evaluation's, and the drop-ins and the checks are proved against fakes of `systemctl`, `ss` and `/proc`.
-
-**Consequences.**
-
-- Once it has restarted, a co-tenant that someone breaks into cannot read the TV's record, the settings with the keys they name, the logs or the filter's files, and a torrent client that runs as an ordinary user cannot become root through `sudo` or a setuid program. Until its restart, `tvgw verify` names it.
-- The limits, plainly. A service that runs as the owner's login user can still read and write that user's home, so it can still plant a command for the owner's next login, or in `make deploy`'s staging copy there, which root runs. A session service is not kept out, nor is anything started from a session. Any other co-tenant that runs as an ordinary user can still become root wherever that user may use `sudo`, though it no longer sees tvgw's files. The `adm` group still reads the record. Nothing here firewalls the home side of the gateway.
-- A co-tenant that needs one of the four paths stops finding it after its restart, and a torrent client that runs as an ordinary user can no longer use `sudo` or a setuid program for its own work. None of the default list needs either.
-- A source install's clone is root's, so updating it takes `sudo git pull` ([upgrade tvgw](use/maintenance.md#upgrade-tvgw)).
-- Not built: a restart of any service that is not tvgw's; any change to `sudo`, to a login, to ssh's or the remote desktop's settings, to the record's group, to the home side of the firewall or to tvgw's own units; `ProtectHome`, `ProtectSystem` or a path allow-list for someone else's service, since tvgw cannot know where a torrent client keeps its downloads.
-
-## 130. `tvgw status` says what changed since you last looked, from a log the 10-minute check keeps
-
-*2026-12-09. Package ST. The owner looks every few days.*
-
-**Context.** `tvgw status` says how the gateway is now. What the owner wants first after a few days away is what happened in between: a night the checks failed and recovered, a restart, updates installed. That took `tvgw changes`, the briefs and the journal, and nobody reads a brief a day.
-
-**Decision.**
-
-- **A log of changes, kept by the 10-minute check.** `tvgw verify --record` appends to `/var/lib/tvgw/status-events.log` (`root:adm 640`, made by `install.sh`) one line for each change it sees against the run before, never one for what stayed the same: `<epoch>\t<kind>\t<subject>\t<words>`. The kinds are `check-failed`; `check-held`, a check that failed holding again; `boot`, a new boot id, at the time the gateway started; `version`, tvgw's; `update`, a run in `update_runs` that installed, put back, failed or restarted, in fixed words and never its own `why`, a run already two days old when first seen being history; `uplink`, the router note `tvgw status` reads appearing, at its own time, or clearing; and `ledger`, the change ledger's rows that the ingests finished since the run before added, one line per kind with its count, routine kinds and the kinds the log says itself left out (`ROUTINE` in `src/tvgw/since.py`). What the run before saw is read from the log's own lines, `notes.txt` and the store; no table and no schema change. Past 2,000 lines the log is rewritten whole with its newest 1,500, through `durable.replace`.
-- **Never the run's verdict.** Anything that goes wrong while keeping the log is one line on stderr. The exit status, the status file, the store and the run's other files are as they would have been.
-- **The log is about the gateway, never about the TV.** What follows the TV being on or off is written once per finished day, under that day's local midnight, with counts and no time of day. That is the checks `tv_paths` (read from the hourly reading, taken only while the TV is on), `tv_port_neighbours` (who answers on the TV's port) and `tv_side_others` (lookups by another device or address on the TV's cable), counted from the day's recorded runs, and the change ledger's `tv_` kinds (the TV's port coming up, going down, flapping). The first run after the first ingest past midnight writes them, and `tvgw status` says them as `<day>: ...`. No line holds a host name, an app or an address: a subject is a check name, a kind, a boot id, a version or a time.
-- **Whose look.** `/var/lib/tvgw/looked/` (`root:adm 2770`, made by `install.sh`). `tvgw status` on a terminal reads, then touches `looked/<login>`, the login being `SUDO_USER` when set, else the user's name. Off a terminal, or with `--no-mark`, it does not touch. `--since 36h|3d|2w` prints that period instead and marks nothing.
-- **The words.** After the three lines and the notes that follow them, before what is counting: `Since you last looked, 3 days ago:`, or `In the last 7 days:` for an account that never looked, then the newest 12 lines in time order, after `and N earlier ones, not shown` when there were more (what happened last matters most, and `tvgw changes` lists only the change ledger, which holds no failed check, restart or install); or `Nothing has changed since you last looked, 3 days ago.` A failure and its holding again are one line; a check that failed more than twice in the period is one line with the count and the first and last time. A log the account cannot read, or anything that goes wrong in this part, leaves the output and the exit status as they were, without a word; a line whose time is before 2020 or from 2100 on is not read.
-- **`tvgw forget` deletes the log**, whose TV lines count the TV's port by day; the looks are kept.
-
-**Measured.** 23 new tests, each failing on the code before: 13 of `tvgw status`'s words and options (with a line whose time is no date, and a part that fails), 9 of the recorded run (each kind once per change and never twice, the TV's day, a log that cannot be written, the rewrite, no site data over every kind) and 1 of the install. Eight mutants of the log and its words, each killed by one test file.
-
-**Consequences.**
-
-- The owner sees a night's failure and recovery, a restart and the night's updates at the next look, without the brief.
-- The first recorded run after the deploy writes the gateway's boot, at the time it started, and the version. An account's first look shows the last 7 days.
-- A line the log lost (a run that could not write it, a rewrite that dropped the last line of a kind) shows as a repeated line at the next change. A day the gateway was down across the following midnight has no TV line.
-- Not built: a line for a check that only warns, or is held back while new (the three lines say those now); the TV's days before yesterday; a way to page through the earlier lines past the newest 12.
-
-## 131. `tvgw writes` says who writes to the system disk, and every tvgw service is counted for it
-
-*2026-12-09. Batch E12, package WR. Changed by decision 134: the per-service numbers it reads from `io.stat`, and the journal's resource records, read zero on the reference; the counting is now each process's own.*
-
-**Context.** A gateway on an SD card wears the card with every write. The reference takes about 1.65 GB a day. The always-running services account for under 100 MB of 6 GB since the last start; the rest is timed jobs and the system, and nothing recorded which. The health samples hold the disk's total (`gw_samples.disk_sectors_written`, [decision 73](history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box)), and nothing held who wrote it. On the reference, systemd 257 on cgroup v2, the root cgroup lists the `io` controller but it is not switched on below it, so no service has an `io.stat`, and a finished job's journal line says only its CPU time.
-
-**Decision.**
-
-- **Every tvgw service unit has `IOAccounting=yes` in `[Service]`.** With one unit in `system.slice` asking, systemd switches the `io` controller on for the slice, and every service in it, tvgw's or not, gets an `io.stat`. The numbers start at the next start of a tvgw service after the install; nothing else changes about a unit.
-- **`tvgw writes [--days N] [--json]` (root, read-only) reads four things about the one disk under `/`.** The disk is what `findmnt` names for `/`, taken to its whole disk and its `MAJ:MIN`; only that device's numbers are read or printed. (1) Since this start: the disk's own total from `/sys/block/<disk>/stat`, then the bytes written to that device by each slice and by each running service in `system.slice`, the 15 largest and the rest as `others`, and the share of the total that the services explain. (2) Finished jobs over `--days` (7 by default): systemd's journal record of a unit's consumed resources, summed per unit with the number of runs. (3) Per day from the health samples of that disk. (4) The last line: `The per-service numbers explain N% of what the disk took since this start; the rest was written by jobs that have ended, or before accounting was on.` Where a file is missing it says `no per-service numbers yet` and prints what it has.
-- **The journal record is systemd's own.** Message id `ae8f7b866b0347b9af31fe1c80b127c0` (`SD_MESSAGE_UNIT_RESOURCES` in systemd's `sd-messages.h`, "Resources consumed by unit runtime" in its message catalog), with `UNIT=` and `IO_METRIC_WRITE_BYTES=`, read from systemd v257's source (`src/core/unit.c`) and catalog on 2026-12-09: the field names are in no man page of 257. A record without the field is not a run. Only records from process 1 are read, and only a name shaped like a unit's is printed.
-- **It prints sizes and unit names and nothing else.** No file name, no path beyond the device, nothing from a process's command line.
-
-**Measured.** Nothing on this machine; the numbers above are the reference's, read on 2026-12-09 before the change.
-
-**Consequences.**
-
-- The journal's record sums every disk a unit wrote to, so a job that also wrote to a second disk counts in full under finished jobs; the other parts read the system disk alone.
-- The write accounting of a service in `system.slice` is on from the first start of any tvgw service after the install, so the per-service part shows `no per-service numbers yet` until then, and what ended before is in the journal only from then on.
-- Not built: a sampler or a timer that keeps the per-service numbers, a store table, a setting, a verify check, and any change to a unit that is not tvgw's. A running total across restarts, and a threshold that says "too much", wait for what the first weeks of numbers show.
-
-## 133. The switches in each service's own account are a list the owner acts on, read from the services' own pages and marked done by hand
-
-*2026-12-09. Batch E12, package PV. Part of the program of 2026-12-09.*
-
-**Context.** The gateway cannot touch what a streaming app sends to its own company's servers: that traffic is the service, and a block that stops it stops the picture. What limits its use is in the account: the service's own privacy switches, and the opt-outs the law gives (such as "do not sell or share"). `tvgw requests` (decision 75) drafts data-access requests, but nothing told the owner which switches exist for the apps this TV actually uses, or when that list was last checked.
-
-**Decision.**
-
-- **A data file the profiles folder holds, `src/tvgw/profiles/services.toml`.** One `[[service]]` per service (`id`, `company` as the companies snapshot names it, `apps` as the TV reports them) with `[[service.switch]]` rows (`what`, `where`, `kind` of `account` or `legal`, `checked`, `source`). It is not a profile: it has no `.rules` file, so `profile.bundled_names()` does not list it. A row is written only from the service's own help or privacy page, read on the day in `checked`; a service whose pages could not be read has no row.
-- **`tvgw privacy [--all] [--json]`.** Lists the services whose apps were in front in the last 30 days (the sessions `tvgw receipt` reads), each switch with its number, `where`, source, the day it was read and `done` or `not done`; `--all` lists every service. An app in front for over an hour in those days with no row says `No privacy switches are recorded for <app id>.` An app only counts when a person opened it: the home screen, an input, a cast receiver and the TV maker's own screens (`didit.SYSTEM_APPS`) do not. A row read over 180 days ago is marked `(checked <month year>: may have moved)`.
-- **`--done SERVICE N` and `--undone SERVICE N`** keep the owner's marks in `/var/lib/tvgw/privacy.json` (640, `root:adm`, through `durable.replace`), not in the store, and need root. `tvgw forget` keeps the file: which switches a person has set is policy, not viewing. The marks are by switch number, so a row is added at the end of its service.
-- **The weekly report gains at most one line**, before Rule use and only when a listed switch is not marked done: `<n> account privacy switches for apps this TV uses are not marked done: sudo tvgw privacy`. No service or app is named in it, and the daily brief has none.
-- **Nothing is sent.** The gateway never opens a service's page, signs in anywhere or sends a request; the list is for the owner to act on. No store change, no setting, no unit.
-
-**Measured.** The file was written from the service's own pages on 2026-12-09. Of the services whose apps the profiles name and the code gives an app id for, the pages of three could be read and gave seven switches; one service's help pages answered every request with a server error, so it has no row. A page that loaded but did not say what a switch does (it only named it) was left out for that switch.
-
-**Consequences.**
-
-- The owner has one place that says which switches exist for the apps in use, where each is, and how old the reading is.
-- A wrong row would be worse than a missing one, so the list is short and every row names its page: the next reading of a page may remove or reword a row, and a row 180 days old says it may have moved.
-- Not built: reading a service's page from the gateway, any check that a switch is really off, a switch for an app the TV does not report an id for, and a daily brief line. A service renaming a menu is found by a person reading its page again, not by the gateway.
-
-## 134. `tvgw writes` reads each process's own count, and every tvgw job says what it wrote as it ends
-
-*2026-12-17. Package WB. It changes [decision 131](#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it).*
-
-**Context.** On the reference, `tvgw writes` printed 0.0 MB for every slice and every service and said its numbers explain 0% of 2,095 MB. Raspberry Pi OS starts the kernel with `cgroup_disable=memory`, and without the memory controller the kernel charges ordinary (buffered) file writes to no cgroup, so every `io.stat` reads `wbytes=0`; the journal's `IO_METRIC_WRITE_BYTES` is the same number and reads 0 too. The kernel's per-process counters do hold the writes: `/proc/<pid>/io` has `write_bytes`, charged when a page is dirtied, and `cancelled_write_bytes`, what was truncated before it reached the disk, and when a process ends the kernel adds its counts to the process that waited for it. Read that way, of 2,021 MB in 40 hours: 1,064 MB was process 1's (every service process that had ended), 283 MB the journal's, 142 MB another program's on the gateway, 124 MB the kernel's own threads (the file system's journal), 15 MB the capture's and 14 MB AdGuard Home's.
-
-**Decision.**
-
-- **One way of counting: the processes' own.** `tvgw writes` adds, for every process, `write_bytes` less `cancelled_write_bytes` (never below 0) to one group, named from the `0::` line of its `cgroup` file: process 1 is `ended`, the root cgroup is `kernel`, `/system.slice/<name>.service` and anything below it is `<name>.service`, anything else is the path's first part (`user.slice`). A process that goes away while it is read, or cannot be read, is skipped. The reading of `io.stat` and of systemd's resource records is removed.
-- **Every tvgw job says what it wrote as it ends,** one line on standard error, `tvgw: this run wrote <N> bytes to disk`, N being the process's own count, which holds its ended children's. `cli.main` prints it from a `finally`, and `tvgw-analyze` and `tvgw-doh-update` from an `EXIT` trap, only when `SYSTEMD_EXEC_PID` is the process's own pid: systemd sets it to the main process of a service's command, so a person at a terminal, and a tvgw command that a unit's script starts, print nothing. The line never fails a job or changes its status. `tvgw-apply` is not touched.
-- **The report reads the journal for those lines.** A record counts only when journald's own `_SYSTEMD_UNIT`, which a process cannot set, is a `tvgw*.service` name and the whole message is the sentence; the journal is asked with `-u 'tvgw*'` and an anchored `--grep`. `since_start` holds `writers` (the 15 largest), `writers_others` and `explained_percent` (it may pass 100 a little); `own_jobs` replaces `finished`.
-- **`tvgw doctor` says what this kernel does not enforce.** One note, only when `/sys/fs/cgroup/cgroup.controllers` can be read and does not list `memory`: the memory limits in tvgw's units are not enforced. No check, no warning.
-- **The units' `IOAccounting=yes` lines stay.** Nothing reads them now; they go when the units are next rewritten.
-
-**Measured.** The numbers above are the reference's, read on 2026-12-17 before the change.
-
-**Consequences.**
-
-- The count cannot tell disks apart: a process's count covers every disk it wrote to, and the report says so. The disk's own total and the per-day figures are the system disk's alone.
-- A job that is killed says nothing, and its writes stay in `ended`. A daemon that restarts loses its count to `ended`.
-- The jobs' own lines begin with the first run after the install; before then `tvgw writes` says there are none yet.
-- Not built: switching the memory controller on, which means a boot file, a store table, a setting, a sampler, a unit or timer, and any change to `tvgw-apply` or to a unit file.
-
-## 135. The mutation job carries its results from one run to the next
-
-*2026-12-17. Batch E12, package MU. Changes decision 113.*
-
-**Context.** The weekly mutation job has 113,414 mutants. On 7 December 2026 it tested 62,994 of them in its 320 minutes, about 3.2 a second, so a whole pass needs about 580 minutes and GitHub ends a job at 360. Every run began from nothing, so every week tested about the same 55% again and the other 45% were never tested. On 15 December the stop at 320 minutes did not take (`timeout --signal=INT 320m mutmut run`): the step ran until the job's own limit cancelled it. Of the last six weekly runs one succeeded.
-
-**What mutmut 3.10.0 does** (read in its source, and shown on a toy project of two functions and three tests). With the `mutants/` folder kept, `mutmut run` skips every mutant that already has a result (`__main__.py`, `if not mutant_names and result is not None: continue`) and keeps a result while its function's source hash is unchanged (`create_mutants_for_file`: a changed function's mutants are reset to no result, the others keep theirs). It also resets results of functions whose tests changed. A result is written to the file's `.meta` as each mutant finishes (`_register_mutant_result`), so an interrupt loses at most the mutants then running; on SIGINT it prints "Stopping...", stops its workers and exits 0. A name or pattern (`mutmut run "toy.calc.x_add*"`) runs only those mutants, and runs them again even when they have a result; `mutmut results` and the stats file still hold every mutant. `mutate_only_covered_lines` exists and needs only `coverage`, which mutmut installs.
-
-**Decision.**
-
-- **The `mutation` job restores `mutants/` at its start and saves it at its end, whatever the run did.** Two steps, `actions/cache/restore` and `actions/cache/save` (the save with `if: always()`), pinned by commit like every action here. The key is new each run (`mutants-<run id>`) and the restore takes the newest by the prefix `mutants-`. A run continues where the last one stopped, and once a pass is whole a run tests only what changed.
-- **The schedule is twice a week** (`17 6 * * 1,4`). GitHub removes a cache nothing has read for seven days, and a weekly job would read it on the day it goes; the first whole pass also takes one week and not two.
-- **The stop that takes:** `timeout --signal=INT --kill-after=10m 320m mutmut run`, with the exit status kept in a variable and read once: 0 (finished), 124 (stopped by the signal) and 137 (killed ten minutes later) end the step well, any other status fails it. 330 minutes stay under the job's 350.
-- **A summary after every run** (`if: always()`, written to the job's summary): killed, survived, and how many mutants have no result yet, with a line that the pass is not finished when some have none.
-- **`mutate_only_covered_lines` is not set.** On the toy it dropped the mutants of a function whose lines the tests do run, and it adds a whole run of the suite under coverage to every job. Nothing was built on a result that surprised the one who tried it.
-
-**Consequences.**
-
-- The first whole pass takes two runs, a week. A cache lost (seven days unread, or evicted) starts a pass again, and the summary says so: its "no result yet" count is the whole.
-- The result for a function is as old as that function's last change: a test written later that kills a survivor is seen only when the function or its tests change. A changed test file resets its functions' results (mutmut's own rule).
-- Not built: a split by module across parallel jobs, which no mutmut document describes how to sum, and the coverage setting above.
-
-## 136. An apply says when it changed nothing
-
-*2026-12-17. Batch E12, package AP.*
-
-**Context.** From 10 to 17 December 2026 `tvgw review` counted 1, 1, 1, 1, 5, 6, 10 and 21 applies a day on the reference, the 21 and the 10 with the VPN's interface going and coming. Since [decision 110](history/design-decisions-96-125.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed) an apply of the same rules changes the tables in place, removes no hook and the TV does not see it, and since [decision 111](history/design-decisions-96-125.md#111-a-renewal-that-moved-nothing-runs-no-apply-probe-runs-keep-seven-seconds-apart-and-a-recorded-failure-is-looked-at-once-more) an address renewal that moved nothing is not an apply at all. But the apply's ledger line read `load: in place` whether the rules were the same or not, and the ledger kept no word of it (the field has a space, and a spool field is kept only as one plain word), so nothing could say how many of those applies changed anything: 21 changes could not be told from 21 repeats.
-
-**Decision.**
-
-- **The record of a table's load gains a third line,** a SHA-256 of the load's whole text as rendered, after the two it held (what the load defined, and the listing right after it). The lines keep their places: the NetworkManager dispatcher reads the second.
-- **`load_table` notes, on the change in place only, whether this load's text is the record's.** A table made, remade or refused is not the same. It runs exactly the `nft` commands it ran before.
-- **The apply says `load: unchanged`** when it remade no table and removed none (`quiet_queue` was not called), every table it loaded went in place with its record's text, and what it was made of (`INPUTS`: the settings it uses, the fill and cast inputs, the uplink, the TV pin, the hashes of the two address lists and of the script itself) is what `/run/tvgw/inputs.applied` says the last apply was made of, and the settings it records (every line of `/run/tvgw/settings.applied`: those `INPUTS` holds, and the name count's, the clock port's, the attention's and the in-path filler's) are what that file holds, each read before this apply writes its own. A missing file is not the same. Otherwise `in place` or `remade: ...` as before. Nothing else in the script reads the word.
-- **The ledger's apply row keeps the word,** `unchanged`, `in place` or `remade`, under `load` in its detail. The remade tables and why stay in the spool line and the journal. A line without the word, an older version's, keeps none. No schema change.
-- **`tvgw review`'s days section gains `changed nothing`** after `applies`: the day's applies whose row says the routing and the load were unchanged. A row written before this version is never counted there.
-
-**Consequences.**
-
-- The first apply after the install says `in place`, since each record has two lines; from the second on it says `unchanged` where it is so.
-- `unchanged` rests on four things: the text of the four tables `load_table` loads, no hook removed, the inputs, and the settings as recorded. The gate's, the attention's and the NTP count's tables load with `add` statements and leave no record of their own; every setting that shapes them is a line of `settings.applied`, so an apply after one of them changed does not say `unchanged`. The lines `settings.applied` holds come from one function, `recorded_settings`, printed for the comparison and again for the file, byte for byte what the file held before.
-- Not built: skipping the load itself when nothing would change. It is left for when the script is next reduced; today's change in place of the same rules removes no hook (decision 110).
+| 126 | [A phone on the home network may cast to the TV through the gateway's own address, with CAST=airplay](history/design-decisions-126-136.md#126-a-phone-on-the-home-network-may-cast-to-the-tv-through-the-gateways-own-address-with-castairplay) | in force |
+| 127 | [A security update waits three days at most for a quiet TV, then the system's updates install in the window with the TV in use](history/design-decisions-126-136.md#127-a-security-update-waits-three-days-at-most-for-a-quiet-tv-then-the-systems-updates-install-in-the-window-with-the-tv-in-use) | in force |
+| 128 | [`tvgw review` runs the evaluation's queries on the gateway and prints counts, so the record does not leave it](history/design-decisions-126-136.md#128-tvgw-review-runs-the-evaluations-queries-on-the-gateway-and-prints-counts-so-the-record-does-not-leave-it) | in force |
+| 129 | [The Pi's other programs cannot reach what tvgw keeps](history/design-decisions-126-136.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps) | in force |
+| 130 | [`tvgw status` says what changed since you last looked, from a log the 10-minute check keeps](history/design-decisions-126-136.md#130-tvgw-status-says-what-changed-since-you-last-looked-from-a-log-the-10-minute-check-keeps) | in force |
+| 131 | [`tvgw writes` says who writes to the system disk, and every tvgw service is counted for it](history/design-decisions-126-136.md#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it) | changed by 134 |
+| 133 | [The switches in each service's own account are a list the owner acts on, read from the services' own pages and marked done by hand](history/design-decisions-126-136.md#133-the-switches-in-each-services-own-account-are-a-list-the-owner-acts-on-read-from-the-services-own-pages-and-marked-done-by-hand) | in force |
+| 134 | [`tvgw writes` reads each process's own count, and every tvgw job says what it wrote as it ends](history/design-decisions-126-136.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends) | in force |
+| 135 | [The mutation job carries its results from one run to the next](history/design-decisions-126-136.md#135-the-mutation-job-carries-its-results-from-one-run-to-the-next) | in force |
+| 136 | [An apply says when it changed nothing](history/design-decisions-126-136.md#136-an-apply-says-when-it-changed-nothing) | in force |
 
 ## Owner decisions pending (2026-11-01)
 
