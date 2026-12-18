@@ -756,7 +756,8 @@ def test_a_filler_stopped_through_each_of_three_applies_loses_no_lookup(gw, fill
     assert got["lost"] == 0 and got["wrong"] == 0, json.dumps([got, seen], default=str)
     assert seen["filler"]["verdict_errors"] == 0 and seen["queue"]["dropped"] == 0, json.dumps(seen)
     assert switch == [{"53": 0}] * 3
-    assert all("tvgw: load: in place" in o for o in outs), outs
+    # (decision 136) no table made again: an apply of the same rules says `unchanged`, of changed ones `in place`
+    assert all(re.search(r"^tvgw: load: (in place|unchanged)$", o, re.M) for o in outs), outs
 
 
 def test_a_clean_stop_under_load_loses_no_lookup(gw):

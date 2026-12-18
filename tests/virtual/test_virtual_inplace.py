@@ -52,6 +52,9 @@ PAIRS = {
 }
 OURS = ("tvgw", "tvgw_l2", "tvgw_gate", "tvgw_ntp", "tvgw_attn", "tvgw_capture", "tvgw_names")
 LOADED = ("tvgw", "tvgw_l2", "tvgw_capture", "tvgw_names")  # the tables load_table loads
+# (decision 136) what an apply that kept every table it loads says: `unchanged` when the load was the last
+# one's too, `in place` when its rules changed; the word for a table made again is `remade`
+KEPT = re.compile(r"^tvgw: load: (in place|unchanged)$", re.M)
 RUNTIME = {  # (table, set): what fills it as the gateway runs
     ("tvgw_gate", "resolved4"): "tvgw-dnsgate, from the answers it captures",
     ("tvgw_gate", "seen4"): "the gate's own rule, each counted tuple",
@@ -180,7 +183,7 @@ def test_one_apply_after_another_ends_as_a_fresh_load_ends(gw, fresh, pair):
     after = handles(net)
     made_again = {t for t in LOADED if t in before and t in after and before[t] != after[t]}
     assert made_again == (set() if in_place else {"tvgw"})
-    assert ("tvgw: load: in place" in second.stdout) == in_place
+    assert bool(KEPT.search(second.stdout)) == in_place
 
 
 def test_a_connection_held_open_lives_through_three_applies_in_place(gw):
@@ -201,7 +204,7 @@ def test_a_connection_held_open_lives_through_three_applies_in_place(gw):
         assert held.stdout.readline().strip() == f"connected:{vnet.GW_WLAN}"
         before, tables = entries(net), handles(net)
         for n in range(3):
-            assert "tvgw: load: in place" in apply(net, DIRECT, run_dir, f"held-{n}").stdout
+            assert KEPT.search(apply(net, DIRECT, run_dir, f"held-{n}").stdout)
             time.sleep(0.3)
         assert handles(net) == tables
         held.stdin.write("after three applies\n")
