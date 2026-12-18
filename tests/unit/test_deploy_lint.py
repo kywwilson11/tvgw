@@ -267,14 +267,14 @@ def test_each_unit_holds_where_its_sandbox_starts_less_only_what_its_work_needs(
 
 def test_a_newer_push_replaces_only_the_older_run_of_the_same_job_and_pages_alone_run_none():
     """Each cell of the unit matrix is a group of its own: without the time zone in the group the two
-    3.13 cells would cancel each other. The package build is one group per ref. A push of pages alone
+    3.13 cells would cancel each other, and the same cell on two runners would too. The package build is one group per ref. A push of pages alone
     runs no unit tests, and no step hands the runner's environment to root. Nothing in CI deploys
     (design decision 83): test_supply_chain.py holds every job to GitHub's own runners."""
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
     jobs = wf["jobs"]
     assert {name: job.get("concurrency") for name, job in jobs.items()} == {
         "test": {
-            "group": "test-${{ github.ref }}-${{ matrix.python }}-${{ matrix.tz }}",
+            "group": "test-${{ github.ref }}-${{ matrix.python }}-${{ matrix.tz }}-${{ matrix.runner }}",
             "cancel-in-progress": True,
         },
         "deb-build": {"group": "deb-build-${{ github.ref }}", "cancel-in-progress": True},
@@ -427,7 +427,11 @@ def test_every_action_is_pinned_by_commit_with_its_version_named():
     uses = [line.strip() for line in text.splitlines() if "uses:" in line]
     assert uses, "no actions in the workflow?"
     for line in uses:
-        assert re.fullmatch(r"- uses: [\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", line), line
+        # `owner/repo`, or `owner/repo/path` for an action in a sub-folder of its repository; a step's
+        # `uses:` is a list item only when it is the step's first key
+        assert re.fullmatch(r"(- )?uses: [\w.-]+/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40} # v\d+\.\d+\.\d+", line), (
+            line
+        )
     assert (ROOT / ".github" / "dependabot.yml").exists()
 
 
