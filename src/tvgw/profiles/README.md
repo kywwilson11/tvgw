@@ -39,7 +39,7 @@ What each profile is, how far it is tested, and what the TV's owner checks on th
 
 ## The services file
 
-`services.toml` is the one data file of this folder that is not a profile, and it has no `.rules` file, so `profile.bundled_names()` does not list it. It is read by `tvgw privacy` ([design decision 133](../../../docs/design-decisions.md#133-the-switches-in-each-services-own-account-are-a-list-the-owner-acts-on-read-from-the-services-own-pages-and-marked-done-by-hand)) and by nothing else.
+`services.toml` is the one data file of this folder that is not a profile, and it has no `.rules` file, so `profile.bundled_names()` does not list it. It is read by `tvgw privacy` ([design decision 133](../../../docs/history/design-decisions-126-136.md#133-the-switches-in-each-services-own-account-are-a-list-the-owner-acts-on-read-from-the-services-own-pages-and-marked-done-by-hand)) and by nothing else.
 
 | Field | Meaning |
 |---|---|

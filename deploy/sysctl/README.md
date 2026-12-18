@@ -20,7 +20,7 @@ This folder holds the kernel switches the gateway needs from boot, as a `sysctl.
 
 ## The kernel settings
 
-These five keep the kernel from the computer's other users, and from any service running as one of them, and refuse one thing from the networks ([design decision 129](../../docs/design-decisions.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps)). No apply sets them: they hold from the next boot.
+These five keep the kernel from the computer's other users, and from any service running as one of them, and refuse one thing from the networks ([design decision 129](../../docs/history/design-decisions-126-136.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps)). No apply sets them: they hold from the next boot.
 
 | Key | Value | Why |
 |---|---|---|
