@@ -10,6 +10,7 @@ still in use deleted). Every apply's calls are replayed on it, in order, and com
 
 import copy
 import functools
+import hashlib
 import itertools
 import re
 import shutil
@@ -435,8 +436,8 @@ def test_a_second_apply_removes_no_hook_and_keeps_the_queue_live(tmp_path, fresh
     assert again.gone == [] and DRAIN not in again.calls
     assert not [c for c in again.calls if c.startswith(("delete table", "delete chain"))]
     assert gw.kernel.tables == fresh(*sorted(ALL_ON.items())).tables
-    # nothing stood at first: the tables were made, and nothing was removed
-    assert (first.word, again.word) == ("in place", "in place")
+    # nothing stood at first: the tables were made, and nothing was removed; then nothing changed (decision 136)
+    assert (first.word, again.word) == ("in place", "unchanged")
     loads = sorted((tmp_path / "stub").glob("nft-script.*"), key=lambda p: int(p.suffix[1:]))
     texts = [p.read_text(encoding="utf-8") for p in loads[-again.calls.count("-f -") :]]
     for family, table in LOADED:
@@ -445,7 +446,7 @@ def test_a_second_apply_removes_no_hook_and_keeps_the_queue_live(tmp_path, fresh
         # it touches no set: each holds what the last load put in it, which is what this one would
         assert not re.search(r"^\s*(set \w+ \{|add (set|element) )", text, re.M)
     spool = (tmp_path / "state" / "changes.spool").read_text(encoding="utf-8").splitlines()
-    assert [line.split("\t")[4] for line in spool] == ["load: in place"] * 2
+    assert [line.split("\t")[4] for line in spool] == ["load: in place", "load: unchanged"]
 
 
 def test_the_first_apply_after_an_install_remakes_its_tables_once_and_quiets_the_queue_first(tmp_path, fresh):
@@ -588,6 +589,88 @@ def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_q
     if goes:
         assert step.at(DRAIN) < step.at("delete table inet tvgw_mint")
     assert (("inet", "tvgw_mint") in gw.kernel.tables) is (stands and not goes)
+    assert step.word == ("in place" if goes else "unchanged")  # (ledger) a table taken away is a change
+
+
+# ---- (ledger) an apply says when it changed nothing (design decision 136) -------------------------------
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def records(tmp_path) -> dict[tuple[str, str], list[str]]:
+    """Each table's record of its last load, by table."""
+    run = tmp_path / "run" / "tvgw"
+    return {t: (run / "loaded.{}-{}".format(*t)).read_text(encoding="utf-8").splitlines() for t in LOADED}
+
+
+def test_a_load_records_its_whole_text_third_and_keeps_the_listing_second_for_the_dispatcher(tmp_path):
+    """The dispatcher skips an apply when the record's second line is the hash of the table's listing
+    now: the third line goes after it, and moves neither of the first two."""
+    gw = Gateway(tmp_path)
+    gw.apply(ALL_ON)
+    loads = {p.read_text(encoding="utf-8") for p in (tmp_path / "stub").glob("nft-script.*")}
+    for (family, table), lines in records(tmp_path).items():
+        listing = (tmp_path / "stub" / f"table.{family}.{table}").read_text(encoding="utf-8")
+        (text,) = [t for t in loads if f"delete table {family} {table}\n" in t]  # the first apply makes it
+        assert lines[1:] == [sha256(listing), sha256(text)]
+        assert len(lines) == 3 and len(lines[0]) == 64
+
+
+# what happens between two applies of the same settings: each returns the script the second one runs
+def rule_changed(tmp_path) -> str:
+    return test_apply.APPLY.replace("other Pi services", "other gateway services")
+
+
+def record_text_other(tmp_path) -> None:
+    for path in (tmp_path / "run" / "tvgw").glob("loaded.*"):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        path.write_text("\n".join([*lines[:2], sha256("another load")]) + "\n", encoding="utf-8")
+
+
+def record_of_two_lines(tmp_path) -> None:
+    for path in (tmp_path / "run" / "tvgw").glob("loaded.*"):
+        path.write_text(
+            "".join(path.read_text(encoding="utf-8").splitlines(keepends=True)[:2]), encoding="utf-8"
+        )
+
+
+def inputs_other(tmp_path) -> None:
+    path = tmp_path / "run" / "tvgw" / "inputs.applied"
+    path.write_text(path.read_text(encoding="utf-8").replace("TV_PIN=", "TV_PIN=x"), encoding="utf-8")
+
+
+def inputs_gone(tmp_path) -> None:
+    (tmp_path / "run" / "tvgw" / "inputs.applied").unlink()
+
+
+def table_gone(tmp_path) -> None:
+    Gateway(tmp_path).nft("delete", "table", "inet", "tvgw_names")  # by hand
+
+
+@pytest.mark.parametrize(
+    "change",
+    [rule_changed, record_text_other, record_of_two_lines, inputs_other, inputs_gone, table_gone],
+    ids=[
+        "a rule changed",
+        "the record's text is another load's",
+        "an older version's record of two lines",
+        "the apply was made of other inputs",
+        "no record of the last apply's inputs",
+        "a table made again where it had gone",
+    ],
+)
+def test_an_apply_in_place_that_may_have_changed_something_does_not_say_unchanged(tmp_path, change):
+    """Before decision 136 every apply that remade nothing said `in place`, an apply of the same rules
+    as one that changed them, so no count could tell the two apart. Now only an apply whose every table
+    went in place with its last load's text, made of the last apply's inputs, says `unchanged`."""
+    assert test_apply.APPLY.count("other Pi services") == 1
+    gw = Gateway(tmp_path)
+    gw.apply(ALL_ON)
+    script = change(tmp_path)
+    step = gw.apply(ALL_ON, script)
+    assert step.word == "in place"
+    assert all(len(lines) == 3 for lines in records(tmp_path).values())  # each record rewritten with three
+    assert gw.apply(ALL_ON, script).word == "unchanged"  # and the next apply of the same is unchanged
 
 
 # ---- every variant, and every pair of them --------------------------------------------------------------

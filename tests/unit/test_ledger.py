@@ -72,6 +72,29 @@ def test_each_writer_line_becomes_one_change_with_its_class(s, synth):
     )
 
 
+@pytest.mark.parametrize(
+    ("field", "kept"),
+    [
+        ("\tload: unchanged", "unchanged"),
+        ("\tload: in place", "in place"),
+        (
+            "\tload: remade: inet tvgw (no record of its last load); netdev tvgw_l2 (it could not be listed)",
+            "remade",
+        ),
+        ("", None),
+        ("\tload: rebuilt", None),
+    ],
+    ids=["unchanged", "in place", "remade", "an older line", "a word this version does not know"],
+)
+def test_an_apply_row_keeps_the_word_for_how_its_tables_went_in(s, synth, field, kept):
+    """(ledger) Decision 136: the spool's load field has a space, which the plain-word field refuses, so
+    no row kept it and nothing could tell an apply that changed nothing from one that changed the rules."""
+    spool(s, f"{H0}\tapply\tnm-dispatcher\tunchanged{field}")
+    load(synth.conn, s)
+    (detail,) = kinds(synth.conn, "detail")
+    assert json.loads(detail[0]) == {"routing": "unchanged"} | ({"load": kept} if kept else {})
+
+
 def test_a_deploy_is_class_a_only_when_the_code_changed_and_says_when_the_metric_did(s, synth):
     spool(s, f"{H0}\tdeploy\ttvgw_0.1.0\taaaa\tmmmm", f"{H0 + 60}\tdeploy\ttvgw_0.1.0\taaaa\tmmmm")
     load(synth.conn, s)

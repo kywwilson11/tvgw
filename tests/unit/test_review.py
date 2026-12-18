@@ -263,9 +263,9 @@ SPAN = ("review", "--since", D1, "--until", D3)
 # what each section holds for the store above, counted by hand
 EXPECTED = {
     "days": [
-        (D1, 3, 2, 2, 1, 2, 6, 0, 0),
-        (D2, 1, 0, 1, 0, 0, 4, 1, 30),
-        (D3, 1, 0, 0, 0, 0, 3, 0, 0),
+        (D1, 3, 2, 2, 1, 2, 0, 6, 0, 0),  # its applies' rows were written before their load had a word
+        (D2, 1, 0, 1, 0, 0, 0, 4, 1, 30),
+        (D3, 1, 0, 0, 0, 0, 0, 3, 0, 0),
     ],
     "checks": [
         ("dns_path", "WARN", 1, "2026-11-10 03:00", "2026-11-10 03:00"),
@@ -363,6 +363,30 @@ def test_the_uplink_and_the_tunnel_are_minutes_of_the_day_they_fell_on(conn, sto
     # D2 22:00 to D3 00:30 is 120 and 30 minutes; the not-connected row of D3 12:00 adds its 10
     assert review.minutes_by_day(review.vpn_outages(conn, p), p.days) == {D1: 0, D2: 120, D3: 40}
     assert "minutes without the VPN" not in section(conn, period(store, lg), "days").columns
+
+
+@pytest.mark.parametrize(
+    ("kind", "detail", "counted"),
+    [
+        ("apply", {"routing": "unchanged", "load": "unchanged"}, 1),
+        ("apply", {"routing": "changed", "load": "unchanged"}, 0),
+        ("apply", {"routing": "unchanged", "load": "in place"}, 0),
+        ("apply", {"routing": "unchanged"}, 0),
+        ("apply_confirm", {"routing": "unchanged", "load": "unchanged"}, 0),
+    ],
+    ids=["unchanged", "routing changed", "loaded in place", "an older row", "not an apply"],
+)
+def test_an_apply_changed_nothing_only_when_its_row_says_its_routing_and_its_load_were_unchanged(
+    tmp_path, kind, detail, counted
+):
+    """(ledger) Decision 136: the day's applies that changed nothing, beside its applies. A row written
+    before the load had a word is never counted there."""
+    conn = db.connect(str(tmp_path / "tvgw.db"))
+    ledger.write(conn, [ledger.Change(at(D1, "04:00:00"), "apply", kind, "x", detail)])
+    s = review.days(conn, review.Period(at(D1), at(D2)))
+    applies = s.columns.index("applies")
+    assert s.columns[applies + 1] == "changed nothing"
+    assert s.rows[0][applies : applies + 2] == (int(kind == "apply"), counted)
 
 
 @pytest.mark.parametrize(

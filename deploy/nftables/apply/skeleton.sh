@@ -577,9 +577,17 @@ fi
 #@include inpath load
 #@include inpath resolved-clock
 [ "$CHECK_ONLY" = no ] || end "$CHECK_RC" # (virtual) --check stops here, before anything is published
-# (inplace) how the tables went in, in one line and in the change ledger's: in place, or which were remade and why
+# (inplace) how the tables went in, in one line and in the change ledger's: in place, or which were remade and why.
+# (ledger) unchanged when nothing went (no table remade or taken away, no hook removed: the queue was not
+# quieted), every table loaded in place with its last load's text, and the apply made of what the last
+# was made of, before this apply writes its own over that record (design decision 136)
 LOAD="in place"
-[ -z "$REMADE" ] || LOAD="remade: ${REMADE#; }"
+if [ -n "$REMADE" ]; then
+	LOAD="remade: ${REMADE#; }"
+elif [ "$QUIET" = no ] && [ "$SAME" = yes ] && [ -f /run/tvgw/inputs.applied ] &&
+	[ "$(</run/tvgw/inputs.applied)" = "$INPUTS" ]; then
+	LOAD=unchanged
+fi
 echo "tvgw: load: $LOAD"
 counters >/run/tvgw/counters.after-apply.tmp
 mv -f /run/tvgw/counters.before-apply.tmp /run/tvgw/counters.before-apply

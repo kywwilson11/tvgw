@@ -195,6 +195,9 @@ _MOVED = re.compile(r"(addr|gw)=(changed|same|new)")
 # (quiet) the dispatcher's last word on a renewal it did not apply for (design decision 111). An older
 # reader takes the words above alone and leaves it
 SKIPPED = "apply=skipped"
+# (ledger) the apply's word for how its tables went in (design decision 136). Only the word is kept: the
+# remade tables and why stay in the spool line and the journal. A line without it, an older one, keeps none
+_LOAD = re.compile(r"load: (unchanged|in place|remade)(?:: .*)?")
 CONFIRM_MODES = ("report", "revert")  # (probe) APPLY_CONFIRM's values that write a spool line
 CONFIRM_RESTORED = ("timer_restored",)  # (probe) outcomes that changed the gateway, beside reverted_<verdict>
 CONFIRM_WOULD = ("would_revert", "timer_would_restore")  # (probe) report mode's "it would have been undone"
@@ -326,7 +329,10 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
     if source == "apply" and len(rest) >= 2:
         caller, routing = rest[0], rest[1]
         cls = "A" if routing == "changed" else "B"
-        return Change(t, "apply", "apply", caller, {"routing": routing}, t_precision=1.0, effect_class=cls)
+        detail = {"routing": routing}
+        if len(fields) > 4 and (m := _LOAD.fullmatch(fields[4].strip())):
+            detail["load"] = m[1]
+        return Change(t, "apply", "apply", caller, detail, t_precision=1.0, effect_class=cls)
     if (
         source == "confirm" and len(rest) >= 2 and rest[0] in CONFIRM_MODES
     ):  # (probe) tvgw-apply's confirmation

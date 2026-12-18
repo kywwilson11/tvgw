@@ -215,6 +215,15 @@ def restarts(conn: sqlite3.Connection, p: Period) -> dict[str, tuple]:
     )
 
 
+# (ledger) a change row that says the routing and the load were unchanged (design decision 136). An older
+# apply row has no word for its load and is never counted. json_valid first: json_extract fails on text
+# that is not JSON
+_CHANGED_NOTHING = (
+    "CASE WHEN json_valid(detail) THEN json_extract(detail, '$.routing') IS 'unchanged'"
+    " AND json_extract(detail, '$.load') IS 'unchanged' ELSE 0 END"
+)
+
+
 def days(conn: sqlite3.Connection, p: Period) -> Section:
     have = tables(conn)
     cond = "t >= ? AND t < ?"
@@ -225,18 +234,22 @@ def days(conn: sqlite3.Connection, p: Period) -> Section:
             f" FROM ingest_runs WHERE {cond} GROUP BY 1"
         ),
         "changes": (
-            f"SELECT {_day_sql('t')}, SUM(kind = 'apply'), COUNT(*) FROM changes WHERE {cond} GROUP BY 1"
+            f"SELECT {_day_sql('t')}, SUM(kind = 'apply'), SUM(kind = 'apply' AND {_CHANGED_NOTHING}),"
+            f" COUNT(*) FROM changes WHERE {cond} GROUP BY 1"
         ),
     }
     found = {t: per_day(conn, sql, p.args) for t, sql in parts.items() if t in have}
     boots = restarts(conn, p) if "gw_samples" in have else {}
     uplink = minutes_by_day(silent_uplink(conn, p), p.days) if "changes" in have else {}
     vpn = minutes_by_day(vpn_outages(conn, p), p.days) if "changes" in have and p.uplink == "vpn" else {}
-    columns = ["day", "checks", "failed", "ingest runs", "with warnings", "applies", "ledger rows"]
+    columns = ["day", "checks", "failed", "ingest runs", "with warnings", "applies", "changed nothing"]
+    columns += ["ledger rows"]
     columns += ["restarts", "minutes without the uplink"] + (["minutes without the VPN"] if vpn else [])
     rows = []
     for day in p.days:
-        checks, ingest, ledger_ = (found.get(t, {}).get(day, (0, 0)) for t in parts)
+        checks, ingest, ledger_ = (
+            found.get(t, {}).get(day, (0,) * width) for t, width in zip(parts, (2, 2, 3), strict=True)
+        )
         row = (day, *checks, *ingest, *ledger_, *boots.get(day, (0,)), uplink.get(day, 0))
         rows.append(row + ((vpn.get(day, 0),) if vpn else ()))
     rows = rows if any(any(r[1:]) for r in rows) else []

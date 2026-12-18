@@ -6,6 +6,13 @@
 
 ### Status
 
+### An apply says when it changed nothing (2026-12-17)
+
+- **What went wrong.** On some days the firewall was applied 10 or 21 times, most often when the VPN's connection went and came back. Such an apply of the same rules changes nothing the TV sees, but every apply said `load: in place` whether its rules were the same or not, and the change ledger kept no word of it, so `tvgw review` could not tell 21 changes from 21 repeats.
+- **Now.** An apply that remade no table, loaded each table with the same text as last time, and was made of the same settings, lists and script says `tvgw: load: unchanged`, and its ledger row keeps the word. `tvgw review`'s days section has a `changed nothing` column after `applies`. The apply loads exactly what it loaded before.
+- **What you must do.** Nothing. The first apply after the update still says `in place`, once; rows from before the update are never counted as changing nothing.
+- For developers: `/run/tvgw/loaded.<family>-<table>` has a third line, the hash of the load's whole text (`load_table`, `SAME`); `ledger._spool_row` keeps `load` in an apply row's detail; `review.days` has the new column; decision 136.
+
 ### A security update waits three days at most for a quiet TV, then installs in the night window with the TV in use (2026-12-17)
 
 - **What went wrong.** With automatic installs on, the gateway installed only in its night window while the TV was quiet, and nothing bounded the wait. On the reference gateway the TV was on through the window four nights running, and 19 security updates waited the whole time; each night's record said "the gateway waited: the TV was in use, or the night window had passed". A household that sleeps with the TV on never got a security update.

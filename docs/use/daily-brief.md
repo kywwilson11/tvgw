@@ -131,6 +131,8 @@ tvgw review --names                               # the same, with names and vie
 
 Each section is a small table under a heading that says what it counts. The sections are the days, the checks that failed, the hourly ingest and the change ledger. Then come the firewall's counters, the other counts that run, the upload budget and the lookups. The last three are what the brief said, the live reading and the gateway's own health.
 
+The days section counts each day's applies of the firewall, and beside them those that changed nothing: the routing and every table as they were. An apply an older version recorded is never counted as one that changed nothing.
+
 A section with nothing recorded says so, and the rest still print. The command only counts: it gives no verdicts and no advice.
 
 Without `--names`, the output holds counts, days and the gateway's own rule and check names. It lists no time when the TV was switched on or off, and the live reading is one count for the whole period. Its first line says it is safe to share. With `--names` it adds host names, destinations, and when and for how long the TV was on, and its first line says to keep it on the gateway.

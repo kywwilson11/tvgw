@@ -304,6 +304,26 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 - A wrong row would be worse than a missing one, so the list is short and every row names its page: the next reading of a page may remove or reword a row, and a row 180 days old says it may have moved.
 - Not built: reading a service's page from the gateway, any check that a switch is really off, a switch for an app the TV does not report an id for, and a daily brief line. A service renaming a menu is found by a person reading its page again, not by the gateway.
 
+## 136. An apply says when it changed nothing
+
+*2026-12-17. Batch E12, package AP.*
+
+**Context.** From 10 to 17 December 2026 `tvgw review` counted 1, 1, 1, 1, 5, 6, 10 and 21 applies a day on the reference, the 21 and the 10 with the VPN's interface going and coming. Since [decision 110](history/design-decisions-96-125.md#110-a-table-that-stands-is-changed-in-place-and-an-apply-removes-a-hook-only-where-what-it-defines-changed) an apply of the same rules changes the tables in place, removes no hook and the TV does not see it, and since [decision 111](history/design-decisions-96-125.md#111-a-renewal-that-moved-nothing-runs-no-apply-probe-runs-keep-seven-seconds-apart-and-a-recorded-failure-is-looked-at-once-more) an address renewal that moved nothing is not an apply at all. But the apply's ledger line read `load: in place` whether the rules were the same or not, and the ledger kept no word of it (the field has a space, and a spool field is kept only as one plain word), so nothing could say how many of those applies changed anything: 21 changes could not be told from 21 repeats.
+
+**Decision.**
+
+- **The record of a table's load gains a third line,** a SHA-256 of the load's whole text as rendered, after the two it held (what the load defined, and the listing right after it). The lines keep their places: the NetworkManager dispatcher reads the second.
+- **`load_table` notes, on the change in place only, whether this load's text is the record's.** A table made, remade or refused is not the same. It runs exactly the `nft` commands it ran before.
+- **The apply says `load: unchanged`** when it remade no table and removed none (`quiet_queue` was not called), every table it loaded went in place with its record's text, and what it was made of (`INPUTS`: the settings it uses, the fill and cast inputs, the uplink, the TV pin, the hashes of the two address lists and of the script itself) is what `/run/tvgw/inputs.applied` says the last apply was made of, read before this apply writes its own. A missing file is not the same. Otherwise `in place` or `remade: ...` as before. Nothing else in the script reads the word.
+- **The ledger's apply row keeps the word,** `unchanged`, `in place` or `remade`, under `load` in its detail. The remade tables and why stay in the spool line and the journal. A line without the word, an older version's, keeps none. No schema change.
+- **`tvgw review`'s days section gains `changed nothing`** after `applies`: the day's applies whose row says the routing and the load were unchanged. A row written before this version is never counted there.
+
+**Consequences.**
+
+- The first apply after the install says `in place`, since each record has two lines; from the second on it says `unchanged` where it is so.
+- The comparison is of the four tables `load_table` loads and of `INPUTS`. The gate's, the attention's and the NTP count's tables load with `add` statements and leave no record; a setting that changes only them and is not among `INPUTS` (the attention's, the clock port's, the in-path filler's and the name count's switches) can be in an apply that says `unchanged`.
+- Not built: skipping the load itself when nothing would change. It is left for when the script is next reduced; today's change in place of the same rules removes no hook (decision 110).
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*
