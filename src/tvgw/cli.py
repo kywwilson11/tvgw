@@ -1624,8 +1624,9 @@ def cmd_budget(a, s, prof) -> int:
 
 
 def cmd_writes(a, s, prof) -> int:
-    """(writes) Who writes to the system disk: since this start, by slice and service; the jobs that
-    ended; each day (design decision 131). Reads only; root, for the journal and the cgroup files."""
+    """(writes) Who writes to the system disk: since this start, by each process's own count grouped by
+    service; tvgw's own jobs; each day (design decisions 131 and 134). Reads only; root, for the journal and
+    other accounts' process files."""
     from tvgw import writes
 
     if os.geteuid() != 0:
@@ -2716,7 +2717,9 @@ def build_parser() -> argparse.ArgumentParser:
     wr = sub.add_parser(
         "writes", help="who writes to the system disk, by service and by job (root)"
     )  # (writes)
-    wr.add_argument("--days", type=int, default=7, help="how many days of finished jobs and of daily totals")
+    wr.add_argument(
+        "--days", type=int, default=7, help="how many days of tvgw's own jobs and of daily totals"
+    )
     wr.add_argument("--json", action="store_true")
     wr.set_defaults(fn=cmd_writes)
     # (listguard) the subscribed lists against the TV's own rules (design decision 68)
@@ -4650,8 +4653,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, ValueError, OSError):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    p = build_parser()
-    a = p.parse_args(argv)
+    a = build_parser().parse_args(argv)
+    try:
+        return _run(a)
+    finally:  # (writes) a unit's job says what it wrote as it ends, whatever way it ends (decision 134)
+        if "SYSTEMD_EXEC_PID" in os.environ:  # only a service's job: the others do not load the module
+            from tvgw import writes
+
+            writes.note_own(os.environ, os.getpid())
+
+
+def _run(a: argparse.Namespace) -> int:
+    """The command `a` names, with the settings and profile it needs."""
     if not getattr(a, "needs_conf", True):  # (depth) tvgw status: no settings, no profile
         return a.fn(a, None, None)
     overrides = {"db_path": a.db} if a.db else {}

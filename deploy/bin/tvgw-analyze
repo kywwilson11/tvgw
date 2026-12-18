@@ -9,6 +9,13 @@
 # Runs missed while the Pi was off are made up on the next run. With BRIEF_STYLE=plain each daily .txt
 # starts with the plain brief; absent or full, the daily files are what they were (design decision 58).
 set -euo pipefail
+# (writes) say what this run wrote, as `tvgw writes` reads it (design decision 134): the process's own count,
+# which holds its ended children's, and only for a service's main process; it never changes the exit status
+say_writes() {
+	[ "${SYSTEMD_EXEC_PID:-}" = "$$" ] || return 0
+	awk '/^write_bytes:/ { w = $2 } /^cancelled_write_bytes:/ { c = $2 } END { n = w - c; printf "tvgw: this run wrote %.0f bytes to disk\n", (n > 0 ? n : 0) }' /proc/$$/io >&2 2>/dev/null || true
+}
+trap say_writes EXIT
 umask 027 # everything this job writes (TV readings, reports) is root:adm 640 / 750
 REPORTS=/var/lib/tvgw/reports
 STATE=/var/lib/tvgw

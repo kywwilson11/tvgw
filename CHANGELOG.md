@@ -6,6 +6,13 @@
 
 ### Status
 
+### `tvgw writes` reads each process's own count (2026-12-17)
+
+- **What went wrong.** On the reference, `sudo tvgw writes` printed 0.0 MB for every slice and every service and said its numbers explain 0% of the disk's 2,095 MB. Raspberry Pi OS starts the kernel without the memory controller, and without it the kernel charges ordinary file writes to no cgroup, so the counts it read are all zero.
+- **Now.** `sudo tvgw writes` adds up what each process wrote, from the kernel's own per-process counts, and groups them by service: the jobs and other processes that have ended (their count passes to the process that waited for them), each running service, the kernel's own threads and the account sessions. It says what share of the disk's total they account for. Of 2,021 MB in 40 hours on the reference, 1,064 MB was the ended processes', 283 MB the journal's and 124 MB the kernel's. Every tvgw job now says on its last line what it wrote (`tvgw: this run wrote N bytes to disk`), and `tvgw writes` sums those lines per job over the last 7 days. The count covers every disk a process wrote to, and the page says so. `sudo tvgw doctor` adds one note when the kernel was started without the memory controller: the memory limits in tvgw's units are not enforced, and nothing else depends on it.
+- **What you must do.** Nothing. The jobs' own lines begin with each job's first run after the update; until then that part says none yet.
+- For developers: `src/tvgw/writes.py` (`process_writes`, `note_own`, `own_jobs`), `cli.main`'s `finally`, an `EXIT` trap in `deploy/bin/tvgw-analyze` and `tvgw-doh-update`, and `doctor.kernel_notes` ([design decision 134](docs/design-decisions.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends)). The reading of `io.stat` and of systemd's resource records is gone, and the report's `finished` and `slices` and `services` keys with it. The units' `IOAccounting=yes` lines stay, unread.
+
 ### A security update waits three days at most for a quiet TV, then installs in the night window with the TV in use (2026-12-17)
 
 - **What went wrong.** With automatic installs on, the gateway installed only in its night window while the TV was quiet, and nothing bounded the wait. On the reference gateway the TV was on through the window four nights running, and 19 security updates waited the whole time; each night's record said "the gateway waited: the TV was in use, or the night window had passed". A household that sleeps with the TV on never got a security update.

@@ -263,7 +263,7 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 
 ## 131. `tvgw writes` says who writes to the system disk, and every tvgw service is counted for it
 
-*2026-12-09. Batch E12, package WR.*
+*2026-12-09. Batch E12, package WR. Changed by decision 134: the per-service numbers it reads from `io.stat`, and the journal's resource records, read zero on the reference; the counting is now each process's own.*
 
 **Context.** A gateway on an SD card wears the card with every write. The reference takes about 1.65 GB a day. The always-running services account for under 100 MB of 6 GB since the last start; the rest is timed jobs and the system, and nothing recorded which. The health samples hold the disk's total (`gw_samples.disk_sectors_written`, [decision 73](history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box)), and nothing held who wrote it. On the reference, systemd 257 on cgroup v2, the root cgroup lists the `io` controller but it is not switched on below it, so no service has an `io.stat`, and a finished job's journal line says only its CPU time.
 
@@ -303,6 +303,29 @@ These decisions were made up to release 0.6.0 and moved, unchanged, to two pages
 - The owner has one place that says which switches exist for the apps in use, where each is, and how old the reading is.
 - A wrong row would be worse than a missing one, so the list is short and every row names its page: the next reading of a page may remove or reword a row, and a row 180 days old says it may have moved.
 - Not built: reading a service's page from the gateway, any check that a switch is really off, a switch for an app the TV does not report an id for, and a daily brief line. A service renaming a menu is found by a person reading its page again, not by the gateway.
+
+## 134. `tvgw writes` reads each process's own count, and every tvgw job says what it wrote as it ends
+
+*2026-12-17. Package WB. It changes [decision 131](#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it).*
+
+**Context.** On the reference, `tvgw writes` printed 0.0 MB for every slice and every service and said its numbers explain 0% of 2,095 MB. Raspberry Pi OS starts the kernel with `cgroup_disable=memory`, and without the memory controller the kernel charges ordinary (buffered) file writes to no cgroup, so every `io.stat` reads `wbytes=0`; the journal's `IO_METRIC_WRITE_BYTES` is the same number and reads 0 too. The kernel's per-process counters do hold the writes: `/proc/<pid>/io` has `write_bytes`, charged when a page is dirtied, and `cancelled_write_bytes`, what was truncated before it reached the disk, and when a process ends the kernel adds its counts to the process that waited for it. Read that way, of 2,021 MB in 40 hours: 1,064 MB was process 1's (every service process that had ended), 283 MB the journal's, 142 MB another program's on the gateway, 124 MB the kernel's own threads (the file system's journal), 15 MB the capture's and 14 MB AdGuard Home's.
+
+**Decision.**
+
+- **One way of counting: the processes' own.** `tvgw writes` adds, for every process, `write_bytes` less `cancelled_write_bytes` (never below 0) to one group, named from the `0::` line of its `cgroup` file: process 1 is `ended`, the root cgroup is `kernel`, `/system.slice/<name>.service` and anything below it is `<name>.service`, anything else is the path's first part (`user.slice`). A process that goes away while it is read, or cannot be read, is skipped. The reading of `io.stat` and of systemd's resource records is removed.
+- **Every tvgw job says what it wrote as it ends,** one line on standard error, `tvgw: this run wrote <N> bytes to disk`, N being the process's own count, which holds its ended children's. `cli.main` prints it from a `finally`, and `tvgw-analyze` and `tvgw-doh-update` from an `EXIT` trap, only when `SYSTEMD_EXEC_PID` is the process's own pid: systemd sets it to the main process of a service's command, so a person at a terminal, and a tvgw command that a unit's script starts, print nothing. The line never fails a job or changes its status. `tvgw-apply` is not touched.
+- **The report reads the journal for those lines.** A record counts only when journald's own `_SYSTEMD_UNIT`, which a process cannot set, is a `tvgw*.service` name and the whole message is the sentence; the journal is asked with `-u 'tvgw*'` and an anchored `--grep`. `since_start` holds `writers` (the 15 largest), `writers_others` and `explained_percent` (it may pass 100 a little); `own_jobs` replaces `finished`.
+- **`tvgw doctor` says what this kernel does not enforce.** One note, only when `/sys/fs/cgroup/cgroup.controllers` can be read and does not list `memory`: the memory limits in tvgw's units are not enforced. No check, no warning.
+- **The units' `IOAccounting=yes` lines stay.** Nothing reads them now; they go when the units are next rewritten.
+
+**Measured.** The numbers above are the reference's, read on 2026-12-17 before the change.
+
+**Consequences.**
+
+- The count cannot tell disks apart: a process's count covers every disk it wrote to, and the report says so. The disk's own total and the per-day figures are the system disk's alone.
+- A job that is killed says nothing, and its writes stay in `ended`. A daemon that restarts loses its count to `ended`.
+- The jobs' own lines begin with the first run after the install; before then `tvgw writes` says there are none yet.
+- Not built: switching the memory controller on, which means a boot file, a store table, a setting, a sampler, a unit or timer, and any change to `tvgw-apply` or to a unit file.
 
 ## Owner decisions pending (2026-11-01)
 

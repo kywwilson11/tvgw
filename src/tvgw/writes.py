@@ -1,17 +1,18 @@
-"""(writes) `tvgw writes`: who writes to the system disk (design decision 131).
+"""(writes) `tvgw writes`: who writes to the system disk (design decisions 131 and 134).
 
 A gateway on an SD card wears the card with every write. The health samples hold the disk's total
 (`gw_samples.disk_sectors_written`) and nothing held who wrote it. This reads, and writes nothing:
 
 - the system disk: the disk under `/`, as `findmnt` names it, and its `MAJ:MIN`. Only that device's
-  numbers are ever read or printed, never another disk's;
-- since this start: the disk's own total (`/sys/block/<disk>/stat`), then the bytes written to that
-  device by each slice (`/sys/fs/cgroup/*/io.stat`) and by each running service
-  (`/sys/fs/cgroup/system.slice/*/io.stat`). The kernel keeps an `io.stat` only for a cgroup whose
-  parent has the `io` controller on, which every tvgw unit's `IOAccounting=yes` makes systemd do;
-- finished jobs: systemd writes one journal record, message id `UNIT_RESOURCES`, when a unit ends, with
-  `IO_METRIC_WRITE_BYTES` in it. The record sums every disk the unit wrote to: the journal cannot say
-  which, so this part of the report is the one that may hold more than the system disk;
+  total is read from `/sys`;
+- since this start: the disk's own total (`/sys/block/<disk>/stat`), then each process's own count
+  (`/proc/<pid>/io`), grouped by the unit it runs in. The count is the kernel's, charged when a page is
+  dirtied, so it needs no cgroup controller (Raspberry Pi OS starts without the memory controller, and
+  without it `io.stat` reads zero). When a process ends the kernel adds its count to the process that
+  waited for it, so what every ended process wrote is in process 1's. A process's count covers every
+  disk it wrote to: `/proc` cannot say which;
+- tvgw's own jobs: each tvgw unit says what it wrote as it ends (`note_own`, and the same line from the
+  two shell scripts), and the journal holds the line under the unit's name;
 - per day: the rises of the health samples' sector counter, by local day.
 
 A name printed is a unit's name as systemd has it. No file name, no path beyond the device, nothing from
@@ -20,26 +21,32 @@ any process's command line is read.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import sqlite3
 import subprocess
+import sys
 import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 
 from tvgw import db, health
 
 SYS = "/sys"
-CGROUP = "fs/cgroup"  # under SYS
-# systemd's message id for "Resources consumed by unit runtime" (sd-messages.h SD_MESSAGE_UNIT_RESOURCES,
-# systemd.catalog); its record carries the unit in `UNIT=` and the bytes in `IO_METRIC_WRITE_BYTES=`
-UNIT_RESOURCES = "ae8f7b866b0347b9af31fe1c80b127c0"
+PROC = "/proc"
+# the sentence every tvgw job says as it ends, `N` the bytes its process wrote; deploy/bin's scripts print
+# the same words, and a test holds them together
+OWN_SENTENCE = "tvgw: this run wrote {} bytes to disk"
+OWN_LINE = re.compile(OWN_SENTENCE.format(r"(\d+)"))
+TVGW_SERVICE = re.compile(r"tvgw[A-Za-z0-9:_.@\\-]*\.service")
+# what the two process-wide groups are called in the report, and in words
+ENDED, KERNEL = "ended", "kernel"
+GROUP_WORDS = {ENDED: "jobs and other processes that have ended", KERNEL: "the kernel's own threads"}
 TOP = 15  # rows of a list; the rest is one `others` row
 MB = 1_000_000
-UNIT_NAME = re.compile(r"[A-Za-z0-9:_.@\\-]+\.[a-z]+")
 DEVICE_NAME = re.compile(r"[A-Za-z0-9_-]+")
 MAJMIN = re.compile(r"\d+:\d+")
 
@@ -70,40 +77,10 @@ def read_file(path: str) -> str | None:
 
 
 # ---- parsers ---------------------------------------------------------------------------------------------
-def parse_io_stat(text: str, majmin: str) -> int | None:
-    """The `wbytes` of one device in a cgroup's `io.stat` (`8:0 rbytes=1 wbytes=2 rios=3 ...`, one line a
-    device). A line of another device is never read for its numbers; None when the file has no line for
-    this one."""
-    for line in text.splitlines():
-        dev, _, rest = line.partition(" ")
-        if dev == majmin:
-            fields = dict(f.partition("=")[::2] for f in rest.split())
-            return int(fields["wbytes"]) if fields.get("wbytes", "").isdigit() else None
-    return None
-
-
 def parse_block_stat(text: str) -> int | None:
     """Bytes written, from `/sys/block/<disk>/stat`: its seventh field counts 512-byte sectors."""
     fields = text.split()
     return int(fields[6]) * health.SECTOR if len(fields) > 6 and fields[6].isdigit() else None
-
-
-def parse_journal(text: str) -> dict[str, list[int]]:
-    """`{unit: [bytes written, runs]}` from `journalctl -o json` records of a unit's consumed resources.
-    A record without `IO_METRIC_WRITE_BYTES` (the unit ran with accounting off) has no number to add and is
-    not counted as a run; so is one whose unit is not a unit name, as the field is any process's to set."""
-    out: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for line in text.splitlines():
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        unit, nbytes = rec.get("UNIT"), rec.get("IO_METRIC_WRITE_BYTES")
-        if not (isinstance(unit, str) and UNIT_NAME.fullmatch(unit) and str(nbytes).isdigit()):
-            continue
-        out[unit][0] += int(nbytes)
-        out[unit][1] += 1
-    return dict(out)
 
 
 def top(rows: dict[str, list[int]], n: int = TOP) -> tuple[list[tuple[str, list[int]]], list[int] | None]:
@@ -125,25 +102,70 @@ def system_disk(run: Run = run_text, sys_root: str = SYS) -> tuple[str, str] | N
     return (name, majmin) if MAJMIN.fullmatch(majmin) else None
 
 
-def cgroup_writes(base: str, majmin: str, only: str = "") -> dict[str, list[int]]:
-    """`{name: [wbytes]}` of this device for every cgroup directly under `base` that has an `io.stat`
-    with a line for it; `only` keeps the names that end so (`.service`)."""
-    out: dict[str, list[int]] = {}
+def io_written(text: str) -> int | None:
+    """What a process wrote, from its `/proc/<pid>/io`: `write_bytes` (charged when a page is dirtied) less
+    `cancelled_write_bytes` (truncated before it reached the disk), never below 0. None when the file has
+    no `write_bytes`."""
+    fields = dict(line.partition(": ")[::2] for line in text.splitlines())
+    written = fields.get("write_bytes", "").strip()
+    cancelled = fields.get("cancelled_write_bytes", "0").strip()
+    return max(0, int(written) - int(cancelled)) if written.isdigit() and cancelled.isdigit() else None
+
+
+def group_of(cgroup_text: str, pid: str) -> str | None:
+    """The name one process's bytes are added to, from its `cgroup` file's `0::<path>` line: process 1 is
+    `ended` (the kernel hands it the count of every process that ended), the root cgroup is `kernel` (only
+    kernel threads sit there), a service and everything below it is the service, anything else its slice.
+    None when the file has no such line."""
+    path = next((ln[3:] for ln in cgroup_text.splitlines() if ln.startswith("0::")), None)
+    if pid == "1":
+        return ENDED
+    if path is None:
+        return None
+    parts = [p for p in path.split("/") if p]
+    if not parts:
+        return KERNEL
+    return (
+        parts[1]
+        if parts[0] == "system.slice" and len(parts) > 1 and parts[1].endswith(".service")
+        else parts[0]
+    )
+
+
+def process_writes(proc_root: str = PROC) -> dict[str, int]:
+    """`{group: bytes}`: what every process wrote (`io_written`), added up by `group_of`. A process that
+    ends while it is read, or whose files this account may not read, is left out."""
+    out: dict[str, int] = defaultdict(int)
     try:
-        names = sorted(os.listdir(base))
+        pids = [n for n in os.listdir(proc_root) if n.isdigit()]
     except OSError:
-        return out
-    for name in names:
-        text = read_file(f"{base}/{name}/io.stat")
-        n = None if text is None or not name.endswith(only) else parse_io_stat(text, majmin)
-        if n is not None:
-            out[name] = [n]
-    return out
+        return {}
+    for pid in pids:
+        written = io_written(read_file(f"{proc_root}/{pid}/io") or "")
+        group = group_of(read_file(f"{proc_root}/{pid}/cgroup") or "", pid)
+        if written is not None and group is not None:
+            out[group] += written
+    return dict(out)
 
 
-def finished_jobs(days: int, now: float, run: Run = run_text) -> dict[str, list[int]] | None:
-    """The journal's resource records of units that ended in the last `days` days; None when the journal
-    cannot be read (a missing source is not a zero). `_PID=1` keeps what systemd itself wrote."""
+def note_own(environ: Mapping[str, str], pid: int, proc_root: str = PROC, out=None) -> None:
+    """The sentence a tvgw job says as it ends, on standard error: how much this process wrote, which holds
+    what its ended children wrote. Only for the main process of a service's command (systemd sets
+    `SYSTEMD_EXEC_PID` to it), so a person at a terminal, and a tvgw command a unit's script starts, say
+    nothing. It never raises and never changes the exit status."""
+    if environ.get("SYSTEMD_EXEC_PID") != str(pid):
+        return
+    with contextlib.suppress(OSError, ValueError):
+        written = io_written(read_file(f"{proc_root}/{pid}/io") or "")
+        if written is not None:
+            print(OWN_SENTENCE.format(written), file=out or sys.stderr)
+
+
+def own_jobs(days: int, now: float, run: Run = run_text) -> dict[str, list[int]] | None:
+    """`{unit: [bytes, runs]}` from the sentences tvgw's units said as they ended in the last `days` days;
+    None when the journal cannot be read (a missing source is not a zero). A record counts only when
+    journald's own `_SYSTEMD_UNIT`, which a process cannot set, is a tvgw service and the whole message is
+    the sentence."""
     text = run(
         [
             "journalctl",
@@ -151,13 +173,27 @@ def finished_jobs(days: int, now: float, run: Run = run_text) -> dict[str, list[
             "json",
             "-q",
             "--no-pager",
-            "--output-fields=UNIT,IO_METRIC_WRITE_BYTES",
-            f"MESSAGE_ID={UNIT_RESOURCES}",
-            "_PID=1",
+            "--output-fields=_SYSTEMD_UNIT,MESSAGE",
+            "-u",
+            "tvgw*",
+            f"--grep=^{OWN_LINE.pattern}$",
             f"--since=@{int(now - days * 86400)}",
         ]
     )
-    return None if text is None else parse_journal(text)
+    if text is None:
+        return None
+    out: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for line in text.splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        unit, message = rec.get("_SYSTEMD_UNIT"), rec.get("MESSAGE")
+        found = OWN_LINE.fullmatch(message) if isinstance(message, str) else None
+        if isinstance(unit, str) and TVGW_SERVICE.fullmatch(unit) and found:
+            out[unit][0] += int(found[1])
+            out[unit][1] += 1
+    return dict(out)
 
 
 def per_day(conn: sqlite3.Connection, disk: str, days: int, now: float) -> list[dict]:
@@ -181,17 +217,15 @@ def per_day(conn: sqlite3.Connection, disk: str, days: int, now: float) -> list[
     return out
 
 
-def report(s, days: int, now: float, run: Run = run_text, sys_root: str = SYS) -> dict:
+def report(s, days: int, now: float, run: Run = run_text, sys_root: str = SYS, proc_root: str = PROC) -> dict:
     """Everything the command prints, as the dict `--json` prints. No disk found gives `disk: None`."""
     found = system_disk(run, sys_root)
     if found is None:
         return {"disk": None}
     disk, majmin = found
     total = parse_block_stat(read_file(f"{sys_root}/block/{disk}/stat") or "")
-    cg = f"{sys_root}/{CGROUP}"
-    slices = cgroup_writes(cg, majmin)
-    services = cgroup_writes(f"{cg}/system.slice", majmin, ".service")
-    explained = sum(v[0] for v in services.values())
+    groups = process_writes(proc_root)
+    writers, rest = top({k: [v] for k, v in groups.items()})
     conn = None
     if os.path.exists(s.db_path):
         try:
@@ -208,17 +242,16 @@ def report(s, days: int, now: float, run: Run = run_text, sys_root: str = SYS) -
         "device": majmin,
         "since_start": {
             "total": total,
-            "slices": [{"name": k, "bytes": v[0]} for k, v in top(slices)[0]] if slices else None,
-            "services": [{"name": k, "bytes": v[0]} for k, v in top(services)[0]] if services else None,
-            "services_others": (top(services)[1] or [None])[0],
-            "explained_percent": round(100 * explained / total) if services and total else None,
+            "writers": [{"name": k, "bytes": v[0]} for k, v in writers] if groups else None,
+            "writers_others": rest[0] if rest else None,
+            "explained_percent": round(100 * sum(groups.values()) / total) if groups and total else None,
         },
-        "finished": _finished(finished_jobs(days, now, run), days),
+        "own_jobs": _own_jobs(own_jobs(days, now, run), days),
         "per_day": daily,
     }
 
 
-def _finished(jobs: dict[str, list[int]] | None, days: int) -> dict | None:
+def _own_jobs(jobs: dict[str, list[int]] | None, days: int) -> dict | None:
     if jobs is None:
         return None
     rows, rest = top(jobs)
@@ -235,54 +268,50 @@ def lines(rep: dict) -> list[str]:
     if rep["disk"] is None:
         return ["tvgw writes: the disk under / is not one this can read."]
     st = rep["since_start"]
-    out = [f"System disk: {rep['disk']} ({rep['device']}). Only this disk's numbers are read."]
-    out.append("")
+    out = [f"System disk: {rep['disk']} ({rep['device']}).", ""]
     out.append(
         f"Since this start: {mb(st['total'])} written to the disk."
         if st["total"] is not None
         else "Since this start: the disk's own total is not readable."
     )
-    if st["slices"] is not None:
-        out += ["  by slice:"] + [f"    {r['name']}  {mb(r['bytes'])}" for r in st["slices"]]
-    if st["services"] is None:
-        out.append("  no per-service numbers yet")
+    if st["writers"] is None:
+        out.append("  no per-process numbers (this account may not read them)")
     else:
-        out += ["  by running service:"] + [f"    {r['name']}  {mb(r['bytes'])}" for r in st["services"]]
-        if st["services_others"] is not None:
-            out.append(f"    others  {mb(st['services_others'])}")
-    fin = rep["finished"]
+        out.append("  by who wrote it (each process's own count, which covers every disk it wrote to):")
+        out += [f"    {GROUP_WORDS.get(r['name'], r['name'])}  {mb(r['bytes'])}" for r in st["writers"]]
+        if st["writers_others"] is not None:
+            out.append(f"    others  {mb(st['writers_others'])}")
+        if st["explained_percent"] is not None:
+            out.append(f"  These account for about {st['explained_percent']}% of what the disk took.")
+    jobs = rep["own_jobs"]
     out += [
         "",
-        f"Finished jobs, last {fin['days']} days (systemd's record of each unit that ended):"
-        if fin
-        else "Finished jobs: the journal cannot be read.",
+        f"tvgw's own jobs, last {jobs['days']} days (each job says what it wrote as it ends):"
+        if jobs
+        else "tvgw's own jobs: the journal cannot be read.",
     ]
-    if fin:
+    if jobs:
         out += [
             f"  {r['unit']}  {mb(r['bytes'])} in {r['runs']} run{'s' if r['runs'] != 1 else ''}"
-            for r in fin["units"]
+            for r in jobs["units"]
         ]
-        if fin["others"]:
-            out.append(f"  others  {mb(fin['others']['bytes'])} in {fin['others']['runs']} runs")
-        if not fin["units"]:
-            out.append("  none with numbers yet")
+        if jobs["others"]:
+            out.append(f"  others  {mb(jobs['others']['bytes'])} in {jobs['others']['runs']} runs")
+        if not jobs["units"]:
+            out.append("  none yet: a job says so from its first run after this version is installed")
     out += ["", "Per day (the health samples' count of this disk):"]
     if not rep["per_day"]:
         out.append("  no samples yet")
     out += [
         f"  {d['day']}  {mb(d['bytes']) if d['bytes'] is not None else 'no samples'}" for d in rep["per_day"]
     ]
-    if st["explained_percent"] is not None:
-        out += [
-            "",
-            f"The per-service numbers explain {st['explained_percent']}% of what the disk took since this"
-            " start; the rest was written by jobs that have ended, or before accounting was on.",
-        ]
     return out
 
 
-def main(s, days: int, as_json: bool, out=None, run: Run = run_text, sys_root: str = SYS) -> int:
-    rep = report(s, days, time.time(), run, sys_root)
+def main(
+    s, days: int, as_json: bool, out=None, run: Run = run_text, sys_root: str = SYS, proc_root: str = PROC
+) -> int:
+    rep = report(s, days, time.time(), run, sys_root, proc_root)
     if as_json:
         print(json.dumps(rep, indent=1), file=out)
     else:

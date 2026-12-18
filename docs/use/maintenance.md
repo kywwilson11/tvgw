@@ -224,11 +224,11 @@ A gateway that keeps its record on an SD card wears the card with every write, s
 sudo tvgw writes
 ```
 
-It prints what the disk holding `/` took since the gateway last started, and how much of that each slice and each running service wrote: the 15 largest, and the rest together. Then it prints what each job that has ended wrote over the last 7 days (`--days 30` for a month) and how many times it ran, and the disk's total for each day. Sizes are in MB.
+It prints what the disk holding `/` took since the gateway last started, and how much of that each process wrote, added up by service: the 15 largest, and the rest together. Jobs that have ended are in one line, `jobs and other processes that have ended`, because the kernel hands a process's count to the one that waited for it. The kernel's own threads (the file system's journal among them) are another line. Then it prints what each tvgw job wrote over the last 7 days (`--days 30` for a month) and how many times it ran, each job saying so on its last line, and the disk's total for each day. Sizes are in MB.
 
-The last line says how much of the first number the per-service numbers explain. The rest was written by jobs that have ended, or before the counting was on. Before the first start of a tvgw service after an update it says `no per-service numbers yet`, because the counting begins with that start.
+The line after the list says how much of the first number the per-process numbers account for. It can pass 100 a little. A process's count covers every disk it wrote to, so it cannot say which disk. A job that was killed says nothing, and its writes stay in the ended line. Before a tvgw job has run once after an update, the part for tvgw's own jobs says `none yet`.
 
-The finished jobs add up every disk a job wrote to, not only this one. The command prints sizes and unit names, no file names, and changes nothing ([the command](../reference/commands.md)).
+The command prints sizes and unit names, no file names, and changes nothing ([the command](../reference/commands.md)).
 
 ## Remove tvgw
 
