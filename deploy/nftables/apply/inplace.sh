@@ -45,10 +45,14 @@ drop_table() { # $1 $2: a table this apply does not load. Where it stands it goe
 # changed (the daily DoH list) changes what the load defines, and that apply remakes the table. The sets
 # the daemons fill live in the gate's, the attention's and the NTP count's tables, which load with `add`
 # statements and keep them, as before.
+# (ledger) The record's third line is a hash of the load's whole text, which the change in place does not
+# need: it says whether a load in place was the same as the last, so that an apply can say it changed
+# nothing (design decision 136). The dispatcher reads the second line, so the lines keep their places.
 # (cast) The one set a rule fills, the cast door's cast_peers in inet tvgw, is listed without its
 # elements (cast_listing): its devices come and go with the traffic, and a change in place keeps them.
 LOADED=/run/tvgw/loaded # files beside the apply's other records, root's alone
 REMADE="" # (ledger) "; <table> (<why>)" for each table this apply remade
+SAME=yes # (ledger) no once a table this apply loaded went in otherwise than in place with its record's text
 load_text() { # $1: shape, body or flushes; $2 $3: the table; stdin: its load as rendered. Read by nesting:
 	# the table's block holds chains and sets, a chain its `type` line and its rules, a set its properties
 	# and its elements. shape: all but the rules, which is what the load defines; body: all but the sets
@@ -65,16 +69,17 @@ load_text() { # $1: shape, body or flushes; $2 $3: the table; stdin: its load as
 		want == "flushes" && at == 1 && $1 == "chain" { print "flush chain " table " " $2 }
 		want == "flushes" && at == 0 && command == "add chain" { print "flush chain " table " " $5 }'
 }
-loaded() { # $1 $2: the table just loaded; $3: the hash of what its load defined. The record the next load
-	# reads. A load nft refused changed nothing, so the record before it still says what the table holds
+loaded() { # $1 $2: the table just loaded; $3: the hash of what its load defined; $4: the hash of its whole
+	# text. The record the next load reads. A load nft refused changed nothing, so the record before it
+	# still says what the table holds
 	local listed
 	listed=$(cast_listing "$1" "$2" 2>/dev/null | digest) || return 0
-	{ (umask 077; printf '%s\n%s\n' "$3" "$listed" >"$LOADED.$1-$2.tmp" && mv -f "$LOADED.$1-$2.tmp" "$LOADED.$1-$2"); } \
+	{ (umask 077; printf '%s\n%s\n%s\n' "$3" "$listed" "$4" >"$LOADED.$1-$2.tmp" && mv -f "$LOADED.$1-$2.tmp" "$LOADED.$1-$2"); } \
 		2>/dev/null || true
 }
 load_table() { # $1 $2: the table; stdin: its load as rendered, `table T` and `delete table T` first. Status
 	# 1 when nft refused it. Under --check the load as rendered is what nft -c judges, whatever stands
-	local family=$1 table=$2 text shape tables listed was_shape="" was_listed="" why=""
+	local family=$1 table=$2 text shape whole tables listed was_shape="" was_listed="" was_whole="" why=""
 	text=$(cat && echo .)
 	text=${text%.}
 	if [ "$CHECK_ONLY" = yes ]; then
@@ -82,7 +87,9 @@ load_table() { # $1 $2: the table; stdin: its load as rendered, `table T` and `d
 		return
 	fi
 	shape=$(load_text shape "$family" "$table" <<<"$text" | digest)
-	{ read -r was_shape && read -r was_listed; } 2>/dev/null <"$LOADED.$family-$table" || true
+	whole=$(printf '%s' "$text" | digest)
+	# an older version's record has two lines: its third reads empty, and no load's hash is empty
+	{ read -r was_shape && read -r was_listed && read -r was_whole; } 2>/dev/null <"$LOADED.$family-$table" || true
 	if ! tables=$(nft list tables 2>/dev/null); then
 		why="the tables could not be listed"
 	elif ! grep -qxF "table $family $table" <<<"$tables"; then
@@ -96,7 +103,8 @@ load_table() { # $1 $2: the table; stdin: its load as rendered, `table T` and `d
 	elif [ "$listed" != "$was_listed" ]; then
 		why="it was changed after its last load"
 	elif nft -f - < <(load_text flushes "$family" "$table" <<<"$text"; load_text body "$family" "$table" <<<"$text"); then
-		loaded "$family" "$table" "$shape"
+		[ "$was_whole" = "$whole" ] || SAME=no
+		loaded "$family" "$table" "$shape" "$whole"
 		return 0
 	else
 		why="nft refused the change in place"
@@ -105,7 +113,8 @@ load_table() { # $1 $2: the table; stdin: its load as rendered, `table T` and `d
 		REMADE+="; $family $table ($why)"
 		quiet_queue # the remake deletes the table, and every hook in it
 	fi
+	SAME=no # made, remade or refused: not the same as the last load
 	nft -f - < <(printf '%s' "$text") || return 1
-	loaded "$family" "$table" "$shape"
+	loaded "$family" "$table" "$shape" "$whole"
 }
 # ---- (inplace) end ----

@@ -121,7 +121,7 @@ ingest.run(
 | `test_analyst.py` | The daily analyst: what leaves the Pi, how the answer is vetted, and the files it writes. |
 | `test_apply.py` | `tvgw-apply` run for real against stub commands (`nft`, `sysctl`, `ip`, `modprobe`, `flock`) with its paths under `tmp_path`: the shell logic and the rules it hands nft. |
 | `test_apply_fail_closed.py` | An apply that ends with no filter loaded leaves the TV dark, never unfiltered, against the stubs of test_apply.py. |
-| `test_apply_inplace.py` | tvgw-apply changes a table that stands in place, so an apply removes no hook, and every table ends as a fresh load leaves it, object for object. |
+| `test_apply_inplace.py` | tvgw-apply changes a table that stands in place, so an apply removes no hook, and every table ends as a fresh load leaves it, object for object; (ledger) an apply says `load: unchanged` only when it changed nothing (decision 136). |
 | `test_apply_check.py` | `tvgw-apply --check` against the stub commands of test_apply.py: it renders and checks, and nothing else. |
 | `test_assemble_apply.py` | tools/assemble_apply.py: the firewall script's text lives in per-feature files and the installed script is their assembly. |
 | `test_autoblock.py` | Autonomous blocking: the traffic-shape gate, the machine's own rules file, the second key, the live canary, the hourly judge, the owner's undo. |

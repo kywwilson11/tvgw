@@ -232,7 +232,8 @@ def test_the_first_renewal_since_boot_runs_the_apply(tmp_path):
 
 def test_the_dispatcher_hashes_the_main_tables_listing_as_tvgw_apply_records_it():
     """The record is tvgw-apply's: `loaded()` writes the hash of what the load defined, then its `digest` of
-    `nft -s list table`, to `$LOADED.<family>-<table>`. The dispatcher reads that second line and hashes the
+    `nft -s list table`, (ledger) then the hash of the load's whole text (decision 136), to
+    `$LOADED.<family>-<table>`. The dispatcher reads that second line and hashes the
     same listing the same way; were the two to differ, no renewal would ever be skipped, or one would be
     skipped beside a table the hash no longer describes."""
     apply = (ROOT / "deploy" / "nftables" / "tvgw-apply").read_text(encoding="utf-8")
@@ -240,7 +241,9 @@ def test_the_dispatcher_hashes_the_main_tables_listing_as_tvgw_apply_records_it(
     (digest,) = re.findall(r"^digest\(\) \{ (.+); \}$", apply, re.M)
     (loaded,) = re.findall(r"^LOADED=(\S+)", apply, re.M)
     assert 'listed=$(cast_listing "$1" "$2" 2>/dev/null | digest)' in apply
-    assert 'printf \'%s\\n%s\\n\' "$3" "$listed" >"$LOADED.$1-$2.tmp"' in apply  # the listing's: line 2
+    assert (
+        'printf \'%s\\n%s\\n%s\\n\' "$3" "$listed" "$4" >"$LOADED.$1-$2.tmp"' in apply
+    )  # the listing's: line 2
     assert f"was=$(sed -n 2p {loaded}.inet-tvgw 2>/dev/null)" in script
     # (cast) both leave out the cast door's devices with the same awk program (design decision 126)
     (listing,) = re.findall(

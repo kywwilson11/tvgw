@@ -3,7 +3,10 @@ the guard are byte for byte what they were before the key existed; with CAST=air
 stand once each, where the decision puts them, with the conf's names and addresses.
 
 The scripts before the door, deploy/nftables/tvgw-apply and deploy/nftables/guard.nft.template as main
-had them the day this landed (42181175), are kept verbatim beside this file."""
+had them the day this landed (42181175), are kept beside this file. The guard's is verbatim. The apply's
+is that script with design decision 136's change to every apply made in it too (the record's third line,
+the word unchanged, settings.applied written by one function): a later change to every apply is made in
+both, so the comparison stays about the door alone."""
 
 import re
 import shutil
@@ -96,7 +99,7 @@ def test_with_the_door_shut_an_apply_in_place_is_what_it_was(tmp_path, monkeypat
     tables in place, its listings and their records as before."""
     stubs = {"nft": test_apply_inplace.REMEMBERING_NFT, "tvgw": tvgw_says("")}
     new, old = both(tmp_path, monkeypatch, CONF + "CAST=off\n", stubs=stubs, runs=2)
-    assert "tvgw: load: in place" in new[0][1][1]
+    assert "tvgw: load: unchanged" in new[0][1][1]  # the same apply twice: decision 136 says so
     assert new == old
 
 

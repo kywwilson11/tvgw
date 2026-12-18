@@ -577,9 +577,31 @@ fi
 #@include inpath load
 #@include inpath resolved-clock
 [ "$CHECK_ONLY" = no ] || end "$CHECK_RC" # (virtual) --check stops here, before anything is published
-# (inplace) how the tables went in, in one line and in the change ledger's: in place, or which were remade and why
+# the settings this apply used: the conf also holds keys this script never reads (the TV's identity,
+# retention, the analyst), and verify must not call an edit to those an unapplied firewall change.
+# (ledger) Printed here once for the comparison below and once for settings.applied, which the apply
+# writes after the routes; every value is decided by now
+recorded_settings() {
+	applied_settings # (revert) the same lines the apply's inputs are taken from
+	printf '%s=%s\n' NAME_BINDING "$NAME_BINDING" # (namebound) a line of its own, after the others
+	# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
+	printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
+	printf '%s=%s\n' LIVE_READING "$LIVE_READING" ATTENTION_WALL "$ATTENTION_WALL" # (attention) as the conf says them
+	printf '%s=%s\n' DNSGATE_FILL "$DNSGATE_FILL" # (inpath) a line of its own, after the others
+	[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open: off records as before
+}
+# (inplace) how the tables went in, in one line and in the change ledger's: in place, or which were remade and why.
+# (ledger) unchanged when nothing went (no table remade or taken away, no hook removed: the queue was not
+# quieted), every table loaded in place with its last load's text, and the apply made of what the last
+# was made of and with the settings it records, before this apply writes its own over those records (design
+# decision 136)
 LOAD="in place"
-[ -z "$REMADE" ] || LOAD="remade: ${REMADE#; }"
+if [ -n "$REMADE" ]; then
+	LOAD="remade: ${REMADE#; }"
+elif [ "$QUIET" = no ] && [ "$SAME" = yes ] && [ -f /run/tvgw/inputs.applied ] &&
+	[ "$(</run/tvgw/inputs.applied)" = "$INPUTS" ] && [ -f "$APPLIED" ] && [ "$(<"$APPLIED")" = "$(recorded_settings)" ]; then
+	LOAD=unchanged
+fi
 echo "tvgw: load: $LOAD"
 counters >/run/tvgw/counters.after-apply.tmp
 mv -f /run/tvgw/counters.before-apply.tmp /run/tvgw/counters.before-apply
@@ -609,15 +631,7 @@ case $applied_tv_if in
 *) [ ! -e "/proc/sys/net/ipv4/conf/$applied_tv_if" ] || sysctl -q -w "net.ipv4.conf.$applied_tv_if.forwarding=0" ;;
 esac
 cast_listing inet tvgw >/run/tvgw/ruleset.applied # what `tvgw verify` compares against; (cast) without the door's devices
-# the settings this apply used: the conf also holds keys this script never reads (the TV's identity,
-# retention, the analyst), and verify must not call an edit to those an unapplied firewall change
-applied_settings >"$APPLIED" # (revert) the same lines the apply's inputs are taken from
-printf '%s=%s\n' NAME_BINDING "$NAME_BINDING" >>"$APPLIED" # (namebound) a line of its own, after the others
-# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
-printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED" >>"$APPLIED"
-printf '%s=%s\n' LIVE_READING "$LIVE_READING" ATTENTION_WALL "$ATTENTION_WALL" >>"$APPLIED" # (attention) as the conf says them
-printf '%s=%s\n' DNSGATE_FILL "$DNSGATE_FILL" >>"$APPLIED" # (inpath) a line of its own, after the others
-[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" >>"$APPLIED" # (cast) only where the door is open: off records as before
+recorded_settings >"$APPLIED" # what verify compares against, the settings this apply used
 # (revert) what this apply was made of, for the next confirmed apply to say what it changes; root's alone
 (umask 077; printf '%s\n' "$INPUTS" >/run/tvgw/inputs.applied.tmp && mv -f /run/tvgw/inputs.applied.tmp /run/tvgw/inputs.applied) || true
 # (uplink) the router WAN_IF's own route named, kept for an apply that runs while that route is gone
