@@ -10,6 +10,13 @@
 # out as an exclusion's is (design decision 95); /var/lib/tvgw/doh4.spared counts them for tvgw verify
 # (doh4_loaded). A store that cannot be read keeps the old list.
 set -euo pipefail
+# (writes) say what this run wrote, as `tvgw writes` reads it (design decision 134): the process's own count,
+# which holds its ended children's, and only for a service's main process; it never changes the exit status
+say_writes() {
+	[ "${SYSTEMD_EXEC_PID:-}" = "$$" ] || return 0
+	awk '/^write_bytes:/ { w = $2 } /^cancelled_write_bytes:/ { c = $2 } END { n = w - c; printf "tvgw: this run wrote %.0f bytes to disk\n", (n > 0 ? n : 0) }' /proc/$$/io >&2 2>/dev/null || true
+}
+trap say_writes EXIT
 accept=0
 case "${1:-}" in
 --accept) accept=1 ;;
@@ -29,7 +36,7 @@ raw=$(mktemp)
 # staged beside its destination so the last step is a rename: an apply in the window (the dispatcher,
 # a deploy) reads either the old list or the new one, never an empty or half-written file
 tmp=$(mktemp /var/lib/tvgw/.doh4.XXXXXX)
-trap 'rm -f "$raw" "$tmp"' EXIT
+trap 'rm -f "$raw" "$tmp"; say_writes' EXIT
 held=/var/lib/tvgw/doh4.held
 base=/var/lib/tvgw/doh4.base
 spared=/var/lib/tvgw/doh4.spared

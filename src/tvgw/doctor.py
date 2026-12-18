@@ -684,6 +684,20 @@ def retired_notes(conf_text: str) -> list[str]:
     ]
 
 
+CGROUP_CONTROLLERS = "/sys/fs/cgroup/cgroup.controllers"
+NO_MEMORY_NOTE = (
+    "This kernel was started without the memory controller (Raspberry Pi OS does this), so the memory limits"
+    " in tvgw's units are not enforced. Nothing else depends on it."
+)
+
+
+def kernel_notes(path: str = CGROUP_CONTROLLERS) -> list[str]:
+    """(writes) What this kernel does not enforce, when the file that lists its cgroup controllers can be
+    read and does not list `memory`. Not a check and not a warning: nothing but the limits depends on it."""
+    controllers = verify.read_file(path).split()  # a file that cannot be read gives no names
+    return [NO_MEMORY_NOTE] if controllers and "memory" not in controllers else []
+
+
 def _unique(fixes: list[Fix]) -> list[Fix]:
     out: list[Fix] = []
     for f in fixes:
@@ -761,5 +775,5 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
         trim_backups=lambda: backup.trim(backup.directory(s.state_dir), TRIM_KEEP),
         status=lambda r: verify.write_status(r, verify.STATUS),
         scrub=scrub.scrub_for(s),
-        notes=lambda: [*retired_notes(verify.read_file(conf)), *threats.doctor_notes(s)],
+        notes=lambda: [*retired_notes(verify.read_file(conf)), *kernel_notes(), *threats.doctor_notes(s)],
     )

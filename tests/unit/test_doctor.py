@@ -795,3 +795,21 @@ def test_the_doctors_settings_reach_its_probes(lg):
     )
     doctor.main(s, lg, fake.env(), yes=True)
     assert ("ip", "-j", "route", "show", "default", "dev", "eth1") in fake.ran and curl in fake.ran
+
+
+@pytest.mark.parametrize(
+    ("controllers", "said"),
+    [
+        ("cpuset cpu io pids\n", True),  # Raspberry Pi OS: no memory controller
+        ("cpuset cpu io memory pids\n", False),
+        ("cpuset cpu io memory_recursiveprot\n", True),  # a word that only starts with it is not the name
+        ("", False),  # not readable: nothing to say
+    ],
+)
+def test_the_doctor_says_when_this_kernel_does_not_enforce_memory_limits(tmp_path, controllers, said):
+    """Design decision 134: the memory limits in tvgw's units are not enforced without the controller."""
+    path = tmp_path / "cgroup.controllers"
+    if controllers:
+        path.write_text(controllers, encoding="utf-8")
+    assert doctor.kernel_notes(str(path)) == ([doctor.NO_MEMORY_NOTE] if said else [])
+    assert doctor.kernel_notes(str(tmp_path / "missing")) == []
