@@ -6,6 +6,20 @@
 
 ### Status
 
+## 0.8.0 (2026-12-17)
+
+### Highlights
+
+- A phone on your home network can cast to the TV by AirPlay, once you switch it on with one setting. It stays off until you do.
+- `tvgw status` says what changed since you last looked: a check that failed and held again, a restart, an update, the router going silent.
+- `tvgw review` answers "how did the last month go?" on the gateway, with counts only, so the record of what the TV did never has to leave it.
+- `tvgw privacy` lists the privacy switches in each streaming service's own account for the apps the TV used; `tvgw writes` says which programs write to the system disk.
+- The gateway's other programs can no longer read what tvgw keeps, and a security update waits at most three days for a quiet TV before it installs.
+
+### Status
+
+Casting is off until `CAST=airplay` is set. Every count still only counts, and nothing new refuses. Thirteen newer checks can still only warn: they are promoted once an update can tell a fault of its own from a fault around the gateway. The page for a phone is off by default. tvgw is in daily use on one LG CX behind one Raspberry Pi 5, and no other TV or computer is tested on hardware.
+
 ### An apply says when it changed nothing (2026-12-17)
 
 - **What went wrong.** On some days the firewall was applied 10 or 21 times, most often when the VPN's connection went and came back. Such an apply of the same rules changes nothing the TV sees, but every apply said `load: in place` whether its rules were the same or not, and the change ledger kept no word of it, so `tvgw review` could not tell 21 changes from 21 repeats.
