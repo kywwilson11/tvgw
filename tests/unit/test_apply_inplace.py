@@ -589,7 +589,8 @@ def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_q
     if goes:
         assert step.at(DRAIN) < step.at("delete table inet tvgw_mint")
     assert (("inet", "tvgw_mint") in gw.kernel.tables) is (stands and not goes)
-    assert step.word == ("in place" if goes else "unchanged")  # (ledger) a table taken away is a change
+    # (ledger) a table taken away is a change, and so is a settings.applied other than this apply writes
+    assert step.word == ("unchanged" if line == "" else "in place")
 
 
 # ---- (ledger) an apply says when it changed nothing (design decision 136) -------------------------------
@@ -671,6 +672,35 @@ def test_an_apply_in_place_that_may_have_changed_something_does_not_say_unchange
     assert step.word == "in place"
     assert all(len(lines) == 3 for lines in records(tmp_path).values())  # each record rewritten with three
     assert gw.apply(ALL_ON, script).word == "unchanged"  # and the next apply of the same is unchanged
+
+
+# each a setting an apply records in settings.applied: those that feed only the gate's, the attention's
+# and the NTP count's tables, which load with `add` and leave no record of their own, and (cast) the door's
+DIRECT = {**ALL_ON, "UPLINK": "direct"}  # the cast door opens only on the direct uplink
+
+
+RECORDED = [
+    (ALL_ON, "NAME_BINDING", "off"),
+    (ALL_ON, "CLOCK_PORT", "any"),
+    (ALL_ON, "LIVE_READING", "off"),
+    (ALL_ON, "ATTENTION_WALL", "refuse"),
+    (ALL_ON, "DNSGATE_FILL", "passive"),
+    (DIRECT, "CAST", "airplay"),
+]
+
+
+@pytest.mark.parametrize(("settings", "key", "value"), RECORDED, ids=[f"{k}={v}" for _, k, v in RECORDED])
+def test_an_apply_after_a_recorded_setting_changed_never_says_unchanged(tmp_path, settings, key, value):
+    """The ledger's read of commit 90ba0438: `unchanged` rested on the four recorded tables and the
+    inputs, and an apply after only the clock port's key or the attention wall changed said `unchanged`,
+    which the review then counted as an apply that changed nothing. Now the settings the apply records
+    are part of what must be as they were."""
+    gw = Gateway(tmp_path)
+    gw.apply(settings)
+    assert gw.apply(settings).word == "unchanged"  # nothing changed: as before
+    changed = {**settings, key: value}
+    assert gw.apply(changed).word != "unchanged"
+    assert gw.apply(changed).word == "unchanged"  # and the next apply of the same is unchanged
 
 
 # ---- every variant, and every pair of them --------------------------------------------------------------
