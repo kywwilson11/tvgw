@@ -21,26 +21,20 @@ any process's command line is read.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
 import sqlite3
 import subprocess
-import sys
 import time
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from tvgw import db, health
+from tvgw.ownwrote import OWN_LINE, PROC, io_written, read_file
 
 SYS = "/sys"
-PROC = "/proc"
-# the sentence every tvgw job says as it ends, `N` the bytes its process wrote; deploy/bin's scripts print
-# the same words, and a test holds them together
-OWN_SENTENCE = "tvgw: this run wrote {} bytes to disk"
-OWN_LINE = re.compile(OWN_SENTENCE.format(r"(\d+)"))
 TVGW_SERVICE = re.compile(r"tvgw[A-Za-z0-9:_.@\\-]*\.service")
 # what the two process-wide groups are called in the report, and in words
 ENDED, KERNEL = "ended", "kernel"
@@ -68,14 +62,6 @@ def run_text(argv: list[str]) -> str | None:
     return p.stdout if p.returncode == 0 else None
 
 
-def read_file(path: str) -> str | None:
-    try:
-        with open(path, encoding="utf-8") as f:
-            return f.read()
-    except OSError:
-        return None
-
-
 # ---- parsers ---------------------------------------------------------------------------------------------
 def parse_block_stat(text: str) -> int | None:
     """Bytes written, from `/sys/block/<disk>/stat`: its seventh field counts 512-byte sectors."""
@@ -100,16 +86,6 @@ def system_disk(run: Run = run_text, sys_root: str = SYS) -> tuple[str, str] | N
         return None
     majmin = (read_file(f"{sys_root}/block/{name}/dev") or "").strip()
     return (name, majmin) if MAJMIN.fullmatch(majmin) else None
-
-
-def io_written(text: str) -> int | None:
-    """What a process wrote, from its `/proc/<pid>/io`: `write_bytes` (charged when a page is dirtied) less
-    `cancelled_write_bytes` (truncated before it reached the disk), never below 0. None when the file has
-    no `write_bytes`."""
-    fields = dict(line.partition(": ")[::2] for line in text.splitlines())
-    written = fields.get("write_bytes", "").strip()
-    cancelled = fields.get("cancelled_write_bytes", "0").strip()
-    return max(0, int(written) - int(cancelled)) if written.isdigit() and cancelled.isdigit() else None
 
 
 def group_of(cgroup_text: str, pid: str) -> str | None:
@@ -146,19 +122,6 @@ def process_writes(proc_root: str = PROC) -> dict[str, int]:
         if written is not None and group is not None:
             out[group] += written
     return dict(out)
-
-
-def note_own(environ: Mapping[str, str], pid: int, proc_root: str = PROC, out=None) -> None:
-    """The sentence a tvgw job says as it ends, on standard error: how much this process wrote, which holds
-    what its ended children wrote. Only for the main process of a service's command (systemd sets
-    `SYSTEMD_EXEC_PID` to it), so a person at a terminal, and a tvgw command a unit's script starts, say
-    nothing. It never raises and never changes the exit status."""
-    if environ.get("SYSTEMD_EXEC_PID") != str(pid):
-        return
-    with contextlib.suppress(OSError, ValueError):
-        written = io_written(read_file(f"{proc_root}/{pid}/io") or "")
-        if written is not None:
-            print(OWN_SENTENCE.format(written), file=out or sys.stderr)
 
 
 def own_jobs(days: int, now: float, run: Run = run_text) -> dict[str, list[int]] | None:

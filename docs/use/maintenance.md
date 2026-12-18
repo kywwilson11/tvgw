@@ -224,9 +224,13 @@ A gateway that keeps its record on an SD card wears the card with every write, s
 sudo tvgw writes
 ```
 
-It prints what the disk holding `/` took since the gateway last started, and how much of that each process wrote, added up by service: the 15 largest, and the rest together. Jobs that have ended are in one line, `jobs and other processes that have ended`, because the kernel hands a process's count to the one that waited for it. The kernel's own threads (the file system's journal among them) are another line. Then it prints what each tvgw job wrote over the last 7 days (`--days 30` for a month) and how many times it ran, each job saying so on its last line, and the disk's total for each day. Sizes are in MB.
+It prints what the disk holding `/` took since the gateway last started. Under that is how much each process wrote, added up by service: the 15 largest, and the rest together.
 
-The line after the list says how much of the first number the per-process numbers account for. It can pass 100 a little. A process's count covers every disk it wrote to, so it cannot say which disk. A job that was killed says nothing, and its writes stay in the ended line. Before a tvgw job has run once after an update, the part for tvgw's own jobs says `none yet`.
+Two lines are not services. One is `jobs and other processes that have ended`: the kernel hands a process's count to the one that waited for it. The other is the kernel's own threads, the file system's journal among them.
+
+Then it prints what each tvgw job wrote over the last 7 days (`--days 30` for a month) and how many times it ran. Each job says so on its last line. Last comes the disk's total for each day. Sizes are in MB.
+
+The line after the list says how much of the first number the per-process numbers account for. It can pass 100 a little, because a process's count covers every disk it wrote to and cannot say which. A job that was killed says nothing, and its writes stay in the ended line. Before a tvgw job has run once after an update, the part for tvgw's own jobs says `none yet`.
 
 The command prints sizes and unit names, no file names, and changes nothing ([the command](../reference/commands.md)).
 

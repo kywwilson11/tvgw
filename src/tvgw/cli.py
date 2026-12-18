@@ -4657,10 +4657,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return _run(a)
     finally:  # (writes) a unit's job says what it wrote as it ends, whatever way it ends (decision 134)
-        if "SYSTEMD_EXEC_PID" in os.environ:  # only a service's job: the others do not load the module
-            from tvgw import writes
+        if os.environ.get("SYSTEMD_EXEC_PID") == str(
+            os.getpid()
+        ):  # only a service's own job reads the module
+            from tvgw import ownwrote
 
-            writes.note_own(os.environ, os.getpid())
+            ownwrote.note_own(os.environ, os.getpid())
 
 
 def _run(a: argparse.Namespace) -> int:

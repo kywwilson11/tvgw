@@ -70,6 +70,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `names.py` | Which names are public internet names, which addresses are the home LAN (`LAN_NETS`, the firewall's `lan4` set), registrable domains, and Shannon entropy for random-looking labels. | `ingest`, `queries` |
 | `nfnl.py` | nfnetlink, the few messages the in-path gate filler speaks. | `inpath.py`, `nametap.py` |
 | `onscreen.py` | On-screen confirmations: the owner's dated word on a TV setting the TV does not report. | none yet |
+| `ownwrote.py` | The sentence every tvgw job says as it ends, how many bytes its process wrote, with the standard library only so that saying it loads nothing else; `writes` imports it. | `cli`, `writes` |
 | `pcaps.py` | The pcap directory as a store: which files the capture has finished with, and which may go. | `ingest`, `cli` |
 | `plain.py` | The plain brief: one day in plain words, for a reader who gives it five seconds. | `cli`, `budget`, `refused` |
 | `policy.py` | One check of effects at the one place every change of the TV's DNS policy passes. | `adguardcfg` (through its hook), `analyst`, `cli`, `localrules`, `listpause`, `resolver` |

@@ -4,6 +4,7 @@ journal's lines of those sentences, the report on a made-up /sys tree and its wo
 are examples."""
 
 import json
+import os
 import re
 import subprocess
 import time
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import ROOT, UNITS
 
-from tvgw import cli, db, writes
+from tvgw import cli, db, ownwrote, writes
 
 SYSTEM, OTHER = "179:0", "8:0"
 NOW = time.mktime((2026, 12, 9, 12, 0, 0, 0, 0, -1))
@@ -102,15 +103,15 @@ def test_a_job_says_what_it_wrote_only_when_it_is_a_services_main_process(
     tmp_path, capsys, environ, pid, said
 ):
     add_process(tmp_path, 42, 5000, cancelled=1000)
-    writes.note_own(environ, pid, str(tmp_path))
+    ownwrote.note_own(environ, pid, str(tmp_path))
     assert capsys.readouterr().err == ("tvgw: this run wrote 4000 bytes to disk\n" if said else "")
 
 
 def test_a_job_that_cannot_read_its_own_count_says_nothing_and_does_not_raise(tmp_path, capsys):
     add_process(tmp_path, 42, None)
-    writes.note_own({"SYSTEMD_EXEC_PID": "42"}, 42, str(tmp_path))
+    ownwrote.note_own({"SYSTEMD_EXEC_PID": "42"}, 42, str(tmp_path))
     (tmp_path / "42" / "io").write_text("write_bytes: lots\n")
-    writes.note_own({"SYSTEMD_EXEC_PID": "42"}, 42, str(tmp_path))
+    ownwrote.note_own({"SYSTEMD_EXEC_PID": "42"}, 42, str(tmp_path))
     assert capsys.readouterr().err == ""
 
 
@@ -174,8 +175,8 @@ def test_the_scripts_say_the_same_sentence_from_their_exit_trap_and_count_the_sa
 def run_main_with(monkeypatch, fn):
     """`cli.main` for a command that is `fn`, with `note_own` recorded."""
     said = []
-    monkeypatch.setattr(writes, "note_own", lambda environ, pid: said.append(pid))
-    monkeypatch.setenv("SYSTEMD_EXEC_PID", "1")
+    monkeypatch.setattr(ownwrote, "note_own", lambda environ, pid: said.append(pid))
+    monkeypatch.setenv("SYSTEMD_EXEC_PID", str(os.getpid()))
     args = type("A", (), {"needs_conf": False, "fn": staticmethod(lambda a, s, p: fn())})()
     monkeypatch.setattr(cli, "build_parser", lambda: type("P", (), {"parse_args": lambda self, argv: args})())
     return said
@@ -194,9 +195,15 @@ def test_main_has_the_job_say_what_it_wrote_on_a_normal_return_and_on_exit(monke
     assert len(said) == 1
 
 
-def test_main_loads_nothing_for_a_person_at_a_terminal(monkeypatch):
+@pytest.mark.parametrize("exec_pid", [None, "1", "x"])
+def test_main_loads_nothing_for_a_person_at_a_terminal_or_a_command_a_script_started(monkeypatch, exec_pid):
+    """CI's runner has `SYSTEMD_EXEC_PID` set to a pid that is not the process's own; `main` must not load
+    the module then (test_later.py holds the starts to it)."""
     said = run_main_with(monkeypatch, lambda: 0)
-    monkeypatch.delenv("SYSTEMD_EXEC_PID")
+    if exec_pid is None:
+        monkeypatch.delenv("SYSTEMD_EXEC_PID")
+    else:
+        monkeypatch.setenv("SYSTEMD_EXEC_PID", exec_pid)
     assert cli.main([]) == 0 and said == []
 
 

@@ -100,6 +100,9 @@ NAMES = {"nametap", "namebound", "clienthello", "dnsq", "probe", "minimize"} | F
 STANDS_DOWN = "DNSGATE=off\nNAME_BINDING=off\nLIVE_READING=off\n"
 # what runs; what its own code then reads where it is in use; the package's modules it may hold; and
 # which of an event loop and TLS are its to read (the name count's probe module speaks TLS)
+# the small module that says what a job wrote as it ends: read only when the start is a service's own
+# main process (its pid is `SYSTEMD_EXEC_PID`), and then by every start alike
+OWN_WORDS = {"ownwrote"}
 STARTS = {
     "import tvgw.cli": (None, "", START, set()),
     "the parser": (None, "tvgw.cli.build_parser()", START | PARSER, set()),
@@ -134,6 +137,8 @@ STARTS = {
 CHILD = """
 import contextlib, json, os, sys
 import tvgw.cli
+if os.environ.get("SYSTEMD_EXEC_PID") == "own":  # a unit sets it to the process's pid, unknown till now
+    os.environ["SYSTEMD_EXEC_PID"] = str(os.getpid())
 argv = json.loads(sys.argv[1])
 if argv is not None:
     with open(os.devnull, "w") as null, contextlib.redirect_stdout(null):
@@ -143,11 +148,13 @@ print(json.dumps(sorted(sys.modules)))
 """
 
 
-def read_by(tmp_path, argv, then):
+def read_by(tmp_path, argv, then, exec_pid=None):
     conf = tmp_path / "tvgw.conf"
     conf.write_text(f'TV_IP=10.10.10.17\nSTATE_DIR="{tmp_path}"\nDB_PATH="{tmp_path}/tvgw.db"\n{STANDS_DOWN}')
-    env = {k: v for k, v in os.environ.items() if k != "NOTIFY_SOCKET"}
+    env = {k: v for k, v in os.environ.items() if k not in {"NOTIFY_SOCKET", "SYSTEMD_EXEC_PID"}}
     env["PYTHONPATH"] = SRC
+    if exec_pid:
+        env["SYSTEMD_EXEC_PID"] = exec_pid
     argv = argv and ["--conf", str(conf), *argv]
     done = subprocess.run(
         [sys.executable, "-c", CHILD, json.dumps(argv), then],
@@ -160,18 +167,25 @@ def read_by(tmp_path, argv, then):
     return set(json.loads(done.stdout.splitlines()[-1]))
 
 
+# `SYSTEMD_EXEC_PID` as a service's process has it ("own"), as a command a unit's script started has it
+# (another process's pid), and as a person at a terminal does (unset). CI's runner has it set to another's.
+@pytest.mark.parametrize("exec_pid", [None, "1", "own"])
 @pytest.mark.parametrize("start", STARTS)
-def test_a_start_reads_no_module_of_the_package_but_its_own(tmp_path, start):
+def test_a_start_reads_no_module_of_the_package_but_its_own(tmp_path, start, exec_pid):
+    """The sentence a job says as it ends once brought `writes`, `health`, `db` and `sqlite3` into every
+    service, and into every start on a system whose environment has `SYSTEMD_EXEC_PID`."""
     argv, then, ceiling, its_own = STARTS[start]
     if argv == ["sql", "SELECT 1"]:
         from tvgw import db
 
         db.connect(str(tmp_path / "tvgw.db")).close()
-    read = read_by(tmp_path, argv, then)
+    read = read_by(tmp_path, argv, then, exec_pid)
     own = {m.removeprefix("tvgw.") for m in read if m.startswith("tvgw.")}
+    ceiling = ceiling | (OWN_WORDS if exec_pid == "own" and argv else set())
     assert own - ceiling == set(), f"{start} read {sorted(own - ceiling)}: nothing it runs uses them"
     assert own >= START
     assert {"asyncio", "ssl"} & read <= its_own, f"{start} read an event loop or TLS it never uses"
+    assert ("ownwrote" in own) == (exec_pid == "own" and bool(argv)), "only a service's own job says it"
 
 
 def test_the_tv_client_s_constants_come_without_an_event_loop_or_tls(tmp_path):
