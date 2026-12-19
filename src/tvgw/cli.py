@@ -17,10 +17,9 @@ from typing import NoReturn
 
 from tvgw import __version__, config, db, later, profile
 
-# (start) every command and every daemon starts by reading this module, and most use none of these ten:
+# (start) every command and every daemon starts by reading this module, and most use none of these nine:
 # each is read at its first use (later.py). config, db and profile are main()'s own.
 attention = later.module("tvgw.attention")
-budget = later.module("tvgw.budget")
 coverage = later.module("tvgw.coverage")
 ingest = later.module("tvgw.ingest")
 ledger = later.module("tvgw.ledger")
@@ -188,63 +187,6 @@ def admission_line(adm: dict | None) -> str:
     return f"Admission check (report only, nothing was refused): {', '.join(said)}; the first: {adm['first']}"
 
 
-def hour_label(t: float, fmt: str = "%m-%d %H:%M") -> str:
-    """(budget) A clock hour as the brief prints it. The hour the clocks go back comes twice, so each of
-    the two carries its zone (`01:00 CDT`, `01:00 CST`)."""
-    text = ts(t, fmt)
-    if text in (ts(t - 3600, fmt), ts(t + 3600, fmt)):
-        text += " " + datetime.fromtimestamp(t).astimezone().strftime("%Z")
-    return text
-
-
-def render_upload_budget(sec: dict | None, out=None) -> None:
-    """(budget) "Upload budget": the ceiling, how it was set, and every destination-hour over it (design
-    decision 66), by the net each connection sent beyond what came back, with the gross bound beside
-    it, then the late hours of earlier days. Printed once the ceiling is set or the owner's; before
-    that, only on a window with an hour over the floor, so a store with neither prints what it printed
-    before."""
-    out = out or sys.stdout
-    if not sec or (sec["source"] == budget.FLOOR and not sec["events"] and not sec.get("late")):
-        return
-    print(
-        f"\nUpload budget (count-only; nothing is capped): ceiling {hb(sec['ceiling'])} net per"
-        " destination-hour outside the expected categories (net: what each connection sent beyond what"
-        " came back)",
-        file=out,
-    )
-    print(f"  {clean(_budget_how(sec))}", file=out)
-    if sec["ceiling"] >= budget.ACR_HOUR_NET:
-        print(
-            f"  at or above {hb(budget.ACR_HOUR_NET)}, the estimated net of an hour of LG's screen"
-            " recognition as IMC 2024 measured it: an hour like that would not count",
-            file=out,
-        )
-    head = ["destination", "hour", "net", "payload<=", "conns", "ports"]
-
-    def row(e: dict) -> tuple:
-        return (
-            e["key"] + ("" if e["named"] else " (no TLS name)"),
-            hour_label(e["hour"]),
-            hb(e["net_up"]),
-            hb(e["payload_up"]),
-            e["conns"],
-            ",".join(map(str, e["ports"])) or "-",
-        )
-
-    if sec["events"]:
-        print("  would have capped:", file=out)
-        table([row(e) for e in sec["events"]], head, out)
-    else:
-        print("  would have capped: none", file=out)
-    if sec.get("late"):
-        print(
-            "  late: hours of earlier days whose connections ended only after that day's brief was written,"
-            " now over the ceiling (late: the net that came late):",
-            file=out,
-        )
-        table([(*row(e), hb(e["late_net"])) for e in sec["late"]], [*head, "late"], out)
-
-
 def render_sent_most(rows: list[dict] | None, out=None) -> None:
     """(units) "Sent most": the connections that sent at least `queries.SENT_FLOOR` bytes and more than they
     received, the largest net first, whatever their name (design decision 115), or `none over 1 MB`.
@@ -327,69 +269,6 @@ def _span(seconds: float) -> str:
     """(attention) A stretch of time in hours and minutes."""
     minutes = round(seconds / 60)
     return f"{minutes // 60} h {minutes % 60:02d} min" if minutes >= 60 else f"{minutes} min"
-
-
-def _budget_how(sec: dict) -> str:
-    """(budget) Where the ceiling came from, in one line: the owner's setting; the clean history it was
-    set from (twice its largest destination-hour, the floor, or the cap, and plainly so when that hour
-    itself reached the cap); or the floor while it waits, and why."""
-    fixed = sec.get("fixed")
-    if sec["source"] == budget.OWNER:
-        return "set by the owner (UPLOAD_CEILING)" + (
-            f"; the gateway's own is {hb(fixed['ceiling'])}" if fixed else ""
-        )
-    if sec["source"] == budget.FIXED:
-        span = f"{ts(fixed['since'], '%m-%d')} .. {ts(fixed['until'] - 1, '%m-%d')}"
-        largest, times = fixed.get("largest") or 0, fixed.get("times", budget.BUDGET_TIMES)
-        floor, cap = fixed.get("floor", budget.BUDGET_FLOOR), fixed.get("cap", budget.BUDGET_CAP)
-        where = (
-            f" ({fixed['key']}, {hour_label(fixed['hour'])})"
-            if fixed.get("key") and fixed.get("hour")
-            else ""
-        )
-        largest_hour = f"{times} x {hb(largest)}, the largest clean destination-hour{where}"
-        if not largest:
-            why = "the floor: no clean destination-hour outside the expected categories"
-            why += " sent more than came back"
-        elif largest >= cap:
-            why = (
-                f"the cap: this TV's own uploads reach the size the budget watches for, {hb(largest)} net in"
-                f" its largest clean destination-hour{where}, and every hour like it is listed; look at it"
-            )
-        elif times * largest >= cap:
-            why = f"the cap, since {largest_hour}, is more"
-        elif times * largest <= floor:
-            why = f"the floor, since {largest_hour}, is less"
-        else:
-            why = largest_hour
-        flagged = fixed.get("acr_days") or 0
-        left = f"; {flagged} destination-day(s) the ACR test flagged are not clean" if flagged else ""
-        return f"set {ts(fixed.get('set_t'))} from the {fixed['days']} days {span}: {why}{left}"
-    pending = sec.get("pending") or {}
-    why = pending.get("why")
-    if why == "db_days":
-        return (
-            f"the floor: the store keeps too few days (DB_DAYS) to hold {budget.BUDGET_DAYS} days of history"
-        )
-    if why == "coverage":
-        return (
-            f"the floor: {pending.get('uncovered', 'some')} of the {budget.BUDGET_DAYS} days before the last"
-            f" hourly run have no flows, or under {budget.CAPTURE_NAMED:.0%} of their TCP 443 connections"
-            f" named, so the ceiling waits for {budget.BUDGET_DAYS} covered days"
-        )
-    if why == "rule":
-        return "the floor: the stored ceiling was set by another rule, and the hourly ingest sets it again"
-    reason = {"profile": " for the new profile", "tv": " for the new TV", "owner": " again, as asked"}.get(
-        why, ""
-    )
-    if pending.get("due"):
-        return (
-            f"the floor, until the hourly ingest sets the ceiling{reason} from {budget.BUDGET_DAYS} whole"
-            f" days of the record, after {ts(pending['due'])}"
-        )
-    if reason:
-        return f"the floor, until the hourly ingest sets the ceiling{reason}"
-    return "the floor, until the hourly ingest has a record to set the ceiling from"
 
 
 def _off_evidence(notice: dict | None) -> str:
@@ -920,7 +799,7 @@ def _brief_names(o: dict):
 
 def _brief_filter(o: dict):
     """Blocked names the TV retried or reached anyway, allowed names outside the expected categories, what the
-    TV sent most, and the counts of the upload budget and of attention."""
+    TV sent most, and the count of attention."""
     yield "\nBlocked and still retried:"
     yield _table(
         [(r["name"], r["lookups"], r["rule"]) for r in o["blocked_retries"]], ["name", "lookups", "rule"]
@@ -958,8 +837,7 @@ def _brief_filter(o: dict):
     )
     # (units) whatever their name, design decision 115
     yield lambda out: render_sent_most(o.get("sent_most"), out)
-    # (budget) a row nothing here wrote must not cost the rest of the brief; (attention) the same
-    yield _shield("Upload budget", lambda out: render_upload_budget(o.get("upload_budget"), out))
+    # (attention) a row nothing here wrote must not cost the rest of the brief
     yield _shield("Attention", lambda out: render_attention(o.get("attention"), out))
 
 
@@ -1373,7 +1251,6 @@ def print_plain(lines: list[str], out=None) -> None:
 def cmd_brief(a, s, prof) -> int:
     conn = _ro(s)
     kw = {"ledger_on": s.ledger == "on", "clean_hours": s.judge2_clean_hours}  # (ledger)
-    kw["upload_ceiling"] = s.upload_ceiling  # (budget)
     kw["uplink_if"] = s.wan_if  # (uplink quality) a cable's speed is read at report time
     # (app in front) the interactive brief shows the viewing sessions; the persisted report (tvgw-analyze)
     # never does, so the finer record stays root-only in the store (design decision 67)
@@ -1465,9 +1342,6 @@ def cmd_host(a, s, prof) -> int:
         # (namebound) an address: what the filter answered with it, and the names the TV used there
         if re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}", a.name) and _host_address(conn, a.name, s):
             return 0
-        # (budget) the upload budget names a registrable domain, or a /24 for unnamed connections
-        if _host_group(conn, a.name.lower().rstrip(".")):
-            return 0
         print("not seen")
         return 1
     print(
@@ -1550,77 +1424,6 @@ def _host_address(conn, ip: str, s) -> bool:
     if e["since"]:
         print(f"the answers are on record from {ts(e['since'], '%Y-%m-%d %H:%M')}")
     return True
-
-
-def _host_group(conn, name: str) -> bool:
-    """(budget) `tvgw host` for what the upload budget prints as a destination that is no single name: a
-    /24 lists the addresses in it the TV connected to and the TLS names seen there; a registrable domain
-    lists the names under it. False when the store has neither."""
-    from tvgw.names import registrable_domain
-
-    if re.fullmatch(r"(?:\d{1,3}\.){3}0/24", name):
-        prefix = name[: -len("0/24")]
-        rows = conn.execute(
-            "SELECT dst, COUNT(*), COALESCE(SUM(bytes_up),0), COALESCE(SUM(bytes_down),0) FROM flows"
-            " WHERE dst LIKE ? GROUP BY dst ORDER BY 2 DESC, dst LIMIT 20",
-            (prefix + "%",),
-        ).fetchall()
-        if not rows:
-            return False
-        print(f"{name}: the addresses in it the TV connected to")
-        table([(d, n, hb(u), hb(dn)) for d, n, u, dn in rows], ["address", "conns", "up", "down"])
-        snis = conn.execute(
-            "SELECT sni, COUNT(*) FROM tls WHERE dst LIKE ? GROUP BY sni ORDER BY 2 DESC, sni LIMIT 10",
-            (prefix + "%",),
-        ).fetchall()
-        print("TLS names seen there:", ", ".join(f"{clean(n)} x{c}" for n, c in snis) or "(none)")
-        return True
-    names = [
-        r
-        for r in conn.execute(
-            "SELECT name, category, first_seen, last_seen, dns_n, tls_n, last_blocked FROM hosts"
-            " ORDER BY name"
-        )
-        if registrable_domain(r[0]) == name and r[0] != name
-    ]
-    if not names:
-        return False
-    print(f"{clean(name)}: not one name; the names under it:")
-    table(
-        [(n, c, ts(f), ts(la), d, t, state_word(b)) for n, c, f, la, d, t, b in names],
-        ["name", "category", "first", "last", "dns", "tls", "state"],
-    )
-    return True
-
-
-def cmd_budget(a, s, prof) -> int:
-    """(budget) The upload budget's ceiling and how it was set; with --rederive (root), set it again
-    from the 14 whole days before today, under the ingest's lock, keeping the record."""
-    import fcntl
-
-    if a.rederive:
-        if os.geteuid() != 0:
-            print("tvgw budget: --rederive writes the store; run it with sudo: sudo tvgw budget --rederive")
-            return 2
-        with open(os.path.join(s.state_dir, ".ingest.lock"), "w", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            conn = db.connect(s.db_path)
-            budget.rederive(conn, prof, time.time(), s.db_days)
-            conn.commit()
-            conn.close()
-    conn = _ro(s)
-    a_, b_ = queries.day_bounds(queries.yesterday())
-    sec = budget.report(conn, a_, b_, prof, s.upload_ceiling)
-    if a.json:
-        print(
-            json.dumps(
-                {"row": budget.load(conn), "ceiling": sec["ceiling"], "source": sec["source"]}, indent=1
-            )
-        )
-        return 0
-    print(f"upload budget: ceiling {hb(sec['ceiling'])} net per destination-hour ({sec['source']})")
-    print(f"  {clean(_budget_how(sec))}")
-    return 0
 
 
 def cmd_writes(a, s, prof) -> int:
@@ -1931,7 +1734,7 @@ def cmd_review(a, s, prof) -> int:
     start, end = review.period_for(conn, time.time(), a.days, a.since, a.until)
     if start >= end:
         return _usage("--since must be a day before --until's end", "review")
-    period = review.Period(start, end, a.names, s.uplink, s.reports_dir, prof, s.upload_ceiling)
+    period = review.Period(start, end, a.names, s.uplink, s.reports_dir, prof)
     sections = review.run(conn, period, a.section)
     first, last = period.days[0], period.days[-1]
     says = review.PRIVATE if a.names else review.SAFE
@@ -2418,7 +2221,6 @@ REVIEW_SECTIONS = (
     "ledger",
     "walls",
     "counts",
-    "budget",
     "lookups",
     "said",
     "tv",
@@ -2708,12 +2510,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_activity_parser(sub)
     _add_trial_parser(sub)
     _add_uplink_parser(sub)  # (uplink quality) design decision 78
-    bu = sub.add_parser("budget", help="the upload budget's ceiling and how it was set")  # (budget)
-    bu.add_argument("--json", action="store_true")
-    bu.add_argument(
-        "--rederive", action="store_true", help="set the ceiling again from the 14 days before today (root)"
-    )
-    bu.set_defaults(fn=cmd_budget)
     wr = sub.add_parser(
         "writes", help="who writes to the system disk, by service and by job (root)"
     )  # (writes)
@@ -4321,7 +4117,6 @@ def cmd_report(a, s, prof) -> int:
         return _usage("--since must be before --until")
     conn = _ro(s)
     kw = {"gw_ip": s.gw_ip, "ledger_on": s.ledger == "on", "clean_hours": s.judge2_clean_hours}  # (ledger)
-    kw["upload_ceiling"] = s.upload_ceiling  # (budget)
     kw["uplink_if"] = s.wan_if  # (uplink quality)
     if a.week:
         o = queries.weekly(conn, a.week, prof, **kw)

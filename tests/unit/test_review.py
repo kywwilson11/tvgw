@@ -13,7 +13,7 @@ from datetime import datetime
 
 import pytest
 
-from tvgw import budget, cli, db, ledger, review
+from tvgw import cli, db, ledger, review
 
 D1, D2, D3, D4 = "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"
 # everything a reader of the store could not be told without --names
@@ -189,7 +189,6 @@ def build(path: str, reports: str) -> None:
         [(at(D2, "14:00:00"), at(D2, "14:01:00"))],
     )
     meta = {
-        "upload_budget": {"state": budget.PENDING, "due": None, "why": "db_days"},
         "system_updates": {"t": at(D3), "waiting": 4, "security": 1},
         "update_runs": [
             {"t": at(D1) - 60, "result": "installed"},
@@ -301,7 +300,6 @@ EXPECTED = {
         (D2, "address gate", "in-path", 1),
         (D3, "name binding", "TLS connections name-bound", 2),
     ],
-    "budget": [(D2, 1)],
     "lookups": [(D1, 310, 306), (D2, 306, 303), (D3, 2, 2)],
     "said": [
         (D1, "held most of the day (2 of 3 checks failed).", 3, 2, 3, 2, "yes"),
@@ -343,10 +341,6 @@ def test_the_notes_say_what_the_tables_cannot(conn, store, lg):
         # a firewall counter is in the record from its first snapshot, which came before the period
         "mint shadow: above zero on 1 of 3 days; in the record since 2026-11-09.",
         "name binding: above zero on 2 of 3 days; in the record since 2026-11-09.",
-    ]
-    assert notes["budget"] == [
-        "Stored state: pending.",
-        f"Ceiling {budget.BUDGET_FLOOR} bytes net per destination-hour, from floor.",
     ]
     assert notes["said"] == [f"Days an action line was raised: 1 of 2: {D1}."]
     assert notes["tv"] == ["The live reading was silent for more than 25 minutes 1 times."]

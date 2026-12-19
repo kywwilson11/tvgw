@@ -267,7 +267,6 @@ ingest.run(
 | `test_updates_safe.py` | Design decision 109: a restart only on proof, a new tvgw judged or put back whatever ends its check, and a store that goes back with the package. |
 | `test_uplink.py` | Is the gateway why the TV buffered? |
 | `test_uplink_router.py` | Does the home router answer the gateway? |
-| `test_upload_budget.py` | The upload budget: the net measure and why the gross bound cannot be it. |
 | `test_user_pages.py` | The user pages read as plain words: the front page, the landing page, what it stops, and the pages under docs/install/, docs/use/ and docs/tv/ (A13 of docs/project/writing-docs.md). |
 | `test_lg_depth.py` | LG depth across webOS generations: the key store's manifest and refusal records, the handshake that reads the TV's release and checks the stored key. |
 | `test_receipt.py` | `tvgw receipt`: the evening screen, the receipt, the picture, the replay and why, over the six evenings of test_appeval's store. |

@@ -98,7 +98,10 @@ AGH_DOWN = "AdGuard Home is not answering"
 LISTS_DOWN = "The blocklist service could not be reached"
 # (retired) settings an older tvgw read and this one reads past, each with what went with it (design
 # decision 123): config.load reads only the keys it knows, so a settings file that still sets one loads
-RETIRED = {"MINT": "the made-up-address count was removed (design decision 123)"}
+RETIRED = {
+    "MINT": "the made-up-address count was removed (design decision 123)",
+    "UPLOAD_CEILING": "the upload budget was removed (design decision 143)",
+}
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # a candidate IPv6 address (with a zone, such as fe80::1%eth0); ipaddress decides, so a time such as
@@ -674,13 +677,13 @@ def _say_notes(env: Env) -> None:
 
 
 def retired_notes(conf_text: str) -> list[str]:
-    """(retired) One sentence for each retired key the settings file sets to anything but off: nothing
-    reads it, so the owner learns here why changing it changes nothing."""
+    """(retired) One sentence for each retired key the settings file sets to anything but its default, off
+    (auto for UPLOAD_CEILING): nothing reads it, so the owner learns here why changing it changes nothing."""
     conf = config.parse_conf(conf_text)
     return [
         f"{key} is no longer read: {why}."
         for key, why in RETIRED.items()
-        if (conf.get(key) or "off") != "off"
+        if (conf.get(key) or "off") not in ("off", "auto")
     ]
 
 

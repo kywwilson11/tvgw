@@ -12,7 +12,6 @@ import pytest
 
 from tvgw import (
     attention,
-    budget,
     cli,
     counting,
     db,
@@ -57,8 +56,8 @@ def counter(conn, rule: str, steps: list[tuple[float, int]], end: float) -> None
         snapshots(conn, rule, t, t_next, packets=n)
 
 
-def obs(s=None, counters=(), probed=False, stood_down=False, budget_row=None, clock="any"):
-    return counting.Observation(s or Settings(), set(counters), probed, stood_down, budget_row, clock)
+def obs(s=None, counters=(), probed=False, stood_down=False, clock="any"):
+    return counting.Observation(s or Settings(), set(counters), probed, stood_down, clock)
 
 
 def by_key(rows):
@@ -97,24 +96,28 @@ def test_a_run_is_renewed_broken_after_run_gap_and_begun_again_after_a_clock_set
     assert counting.load(conn)["ntp"] == {"since": later - 3600, "last": later - 3600}
 
 
-def test_the_mint_run_an_older_version_kept_is_read_past_in_the_store_and_in_the_file(conn, lg):
-    """Design decision 123 removed the made-up-address count. The run an older version kept for it, judged
-    and looked past, stays in the meta row to age and is never an error: no report or look lists it, the
-    other runs go on as before, and its line in `tvgw status`'s file is skipped."""
+@pytest.mark.parametrize("key", ["mint", "budget"])
+def test_the_run_an_older_version_kept_for_a_removed_count_is_read_past_in_the_store_and_in_the_file(
+    conn, lg, key
+):
+    """Design decisions 123 and 143 removed the made-up-address count and the upload budget. The run an
+    older version kept for one of them, judged and looked past, stays in the meta row to age and is never
+    an error: no report or look lists it, the other runs go on as before, and its line in `tvgw status`'s
+    file is skipped."""
     judged = {"since": T0, "j": {"clean": None, "found": "2 connections", "said": "2 connections"}}
     after = {"t": T0 + 20 * DAY, "events": None, "found": "", "said": ""}
-    mint = {"since": T0, "last": T0 + 20 * DAY, "judged": judged, "after": after}
-    db.set_meta(conn, counting.META_KEY, json.dumps({"mint": mint}))
+    gone = {"since": T0, "last": T0 + 20 * DAY, "judged": judged, "after": after}
+    db.set_meta(conn, counting.META_KEY, json.dumps({key: gone}))
     counting.observe(conn, obs(counters={queries.NTP_SET_ROW}), T0 + 21 * DAY)
-    assert counting.load(conn) == {"mint": mint, "ntp": {"since": T0 + 21 * DAY, "last": T0 + 21 * DAY}}
+    assert counting.load(conn) == {key: gone, "ntp": {"since": T0 + 21 * DAY, "last": T0 + 21 * DAY}}
     rows = counting.status(conn, T0 + 21 * DAY, profile=lg, keep=True)
-    assert [r.key for r in rows] == [m.key for m in counting.MECHANISMS] and "mint" not in by_key(rows)
-    line = "mint reached 2026-11-14 2026-11-28 2 9\n"
+    assert [r.key for r in rows] == [m.key for m in counting.MECHANISMS] and key not in by_key(rows)
+    line = f"{key} reached 2026-11-14 2026-11-28 2 9\n"
     assert counting.parse_file(line) == [] and counting.status_lines(line, NOW) == []
 
 
 def test_each_mechanism_counts_only_when_its_own_run_shows_it():
-    on = Settings(dnsgate_fill="inpath", live_reading="on", upload_ceiling="4M")
+    on = Settings(dnsgate_fill="inpath", live_reading="on")
     active = {m.key: m.active for m in counting.MECHANISMS}
     assert not active["inpath"](obs(on))  # the setting alone: the rule is not loaded
     assert active["inpath"](obs(on, {inpath.MISS_RULE}))
@@ -122,9 +125,6 @@ def test_each_mechanism_counts_only_when_its_own_run_shows_it():
     assert active["live"](obs(on)) and not active["live"](obs(on, stood_down=True))
     assert not active["live"](obs(Settings(live_reading="on", profile="samsung-tizen")))
     assert active["probe"](obs(probed=True)) and not active["probe"](obs())
-    assert active["budget"](obs(on)) and not active["budget"](obs())
-    assert active["budget"](obs(budget_row={"state": budget.FIXED}))
-    assert not active["budget"](obs(budget_row={"state": budget.PENDING}))
     assert active["ntp"](obs(counters={queries.NTP_SET_ROW})) and not active["ntp"](obs())
 
 
@@ -302,7 +302,6 @@ def test_status_says_off_counting_stopped_and_reached(conn, lg):
     assert (rows["ntp"].state, rows["ntp"].ends) == ("reached", T0 + WEEKS)
     assert (rows["probe"].state, rows["probe"].ends) == ("counting", T0 + 24 * DAY)
     assert rows["live"].state == "stopped" and rows["inpath"].state == "off"
-    assert rows["budget"].state == "waiting" and rows["budget"].note == "it waits for its ceiling"
     # a report of an earlier day: reached only once its two weeks ended inside that day
     early = by_key(counting.status(conn, T0 + 20 * DAY, until=T0 + 13 * DAY, judge=False))
     assert early["ntp"].state == "counting"
@@ -315,33 +314,13 @@ def test_before_verify_kept_a_row_the_mechanisms_own_record_says(conn):
     assert by_key(counting.status(conn, T0 + DAY))["ntp"].state == "off"
 
 
-def test_the_budgets_run_is_its_ceilings_unless_the_owner_set_one(conn, lg):
-    ident = budget.identity(conn, lg, T0)
-    db.set_meta(conn, budget.META_KEY, json.dumps({"state": "pending", "due": T0 + 4 * DAY, **ident}))
-    row = by_key(counting.status(conn, T0, profile=lg))["budget"]
-    assert (row.state, row.note) == ("waiting", "its ceiling is set after 2026-11-11")
-    fixed = {"state": "fixed", "ceiling": 1, "largest": 0, "since": 0, "until": 0, "days": 14, "set_t": T0}
-    db.set_meta(conn, budget.META_KEY, json.dumps({**fixed, **ident}))
-    row = by_key(counting.status(conn, T0 + DAY, profile=lg))["budget"]
-    assert (row.state, row.since, row.ends) == ("counting", T0, T0 + WEEKS)
-    other = {**fixed, **ident, "profile": "samsung-tizen"}  # set for another profile: pending again
-    db.set_meta(conn, budget.META_KEY, json.dumps(other))
-    assert by_key(counting.status(conn, T0 + DAY, profile=lg))["budget"].state == "waiting"
-    db.set_meta(conn, counting.META_KEY, "{}")  # verify has kept rows, and none for the budget yet
-    owner = by_key(counting.status(conn, T0 + DAY, profile=lg, upload_ceiling="4M"))["budget"]
-    assert owner.state == "off"  # the owner's ceiling: its run is kept by verify's look, as every other is
-    counting.observe(conn, obs(Settings(upload_ceiling="4M")), T0 + DAY)
-    owner = by_key(counting.status(conn, T0 + DAY, profile=lg, upload_ceiling="4M"))["budget"]
-    assert (owner.state, owner.since) == ("counting", T0)  # from the gateway's ceiling, which it had
-
-
 # ---- what two weeks hold ------------------------------------------------------------------------------------
 def reached(conn, key: str, since: float = T0) -> None:
     db.set_meta(conn, counting.META_KEY, json.dumps({key: {"since": since, "last": since + WEEKS + 5 * DAY}}))
 
 
-def judged(conn, lg, key: str, ceiling: str = "auto") -> counting.Row:
-    return by_key(counting.status(conn, T0 + WEEKS + DAY, profile=lg, upload_ceiling=ceiling))[key]
+def judged(conn, lg, key: str) -> counting.Row:
+    return by_key(counting.status(conn, T0 + WEEKS + DAY, profile=lg))[key]
 
 
 def tv_on(conn, hours: int, days: int = 14, start: float = T0 + 3600) -> None:
@@ -393,24 +372,6 @@ def test_two_weeks_with_no_ntp_request_are_clean_and_one_with_requests_are_not(c
     )
 
 
-def test_fourteen_hours_on_one_day_are_not_two_clean_weeks(conn, lg, monkeypatch):
-    """L2-8: fourteen clock hours of one evening, the TV off the other thirteen days, were two clean weeks
-    of the upload budget, and zero events in fourteen hours bound the rate only under 1 in 4."""
-    reached(conn, "budget")
-    tv_on(conn, 14, days=1, start=T0 + 48000)  # 08:00 to 21:00 on 8 November
-    monkeypatch.setattr(budget, "report", lambda *a, **k: {"ceiling": 1_465_000, "events": []})
-    j = judged(conn, lg, "budget", ceiling="4M").judgement
-    assert j.clean is None
-    assert (j.clean, j.events, j.exposure, j.unit, j.days, j.bound) == (
-        None, 0, 14.0, "on-hour", 1, "fewer than 1 on-hour in 4"
-    )  # fmt: skip
-    assert j.found == (
-        "0 destination-hours over the 1465000-byte ceiling; 14 on-hours on 1 day of 15: fewer than 1 on-hour"
-        " in 4, where clean needs 7 days and 1 on-hour in 20"
-    )
-    assert j.said == "no hour went over it, but across only 14 on-hours on 1 day of 15: too few to tell"
-
-
 @pytest.mark.parametrize(
     ("per_day", "days", "clean"),
     [(5, 14, True), (9, 6, None), (4, 14, None), (0, 14, None)],
@@ -434,7 +395,7 @@ def test_clean_is_the_owners_bar_exactly(conn, amount, days, clean):
         lambda *a: counting.Judgement(True, "0 x", "nothing happened", 0), "", "",
         exposure=lambda conn, a, b: (float(amount), "start", days), cut="would have been cut off",
     )  # fmt: skip
-    assert counting.judge(quiet, conn, T0, T0 + WEEKS, None, "auto").clean is clean
+    assert counting.judge(quiet, conn, T0, T0 + WEEKS, None).clean is clean
 
 
 def test_a_judgement_with_nothing_to_bound_it_is_never_clean(conn):
@@ -443,9 +404,9 @@ def test_a_judgement_with_nothing_to_bound_it_is_never_clean(conn):
         "x", "X", "The x", "x", "", lambda o: True, lambda conn, now: None,
         lambda *a: counting.Judgement(True, "x", "x"), "", "",
     )  # fmt: skip
-    assert counting.judge(say, conn, T0, T0 + WEEKS, None, "auto").clean is None
+    assert counting.judge(say, conn, T0, T0 + WEEKS, None).clean is None
     counted = dataclasses.replace(say, exposure=lambda conn, a, b: (100.0, "start", 14))
-    assert counting.judge(counted, conn, T0, T0 + WEEKS, None, "auto").clean is None
+    assert counting.judge(counted, conn, T0, T0 + WEEKS, None).clean is None
 
 
 def test_clean_two_weeks_with_a_request_since_they_ended_are_not_said_to_be_clean(conn, lg):
@@ -525,23 +486,6 @@ def test_a_start_is_a_wake_the_live_reading_heard_or_a_loss_and_return_of_the_tv
     conn.executemany("INSERT INTO tv_events(t, kind, value, detail) VALUES (?, ?, ?, ?)", events)
     conn.executemany("INSERT INTO gw_samples(t, boot_id, tv_cc) VALUES (?, ?, ?)", samples)
     assert sum(counting.starts(conn, T0, T0 + DAY).values()) == starts
-
-
-def test_where_nothing_reads_the_tv_its_ports_counters_say_how_long_it_was_on_each_day(conn, monkeypatch):
-    from tvgw import activity
-
-    spans = []
-    monkeypatch.setattr(activity, "hours_on", lambda c, a, b: spans.append((a, b)) or 2.0)
-    by_day = counting.on_hours(conn, T0, T0 + 2 * DAY)
-    assert by_day == {"2026-11-07": 2.0, "2026-11-08": 2.0, "2026-11-09": 2.0}
-    assert spans[0][0] == T0 and spans[-1][1] == T0 + 2 * DAY and spans[1][1] - spans[1][0] == DAY
-    monkeypatch.setattr(activity, "hours_on", lambda c, a, b: None)
-    assert counting.on_hours(conn, T0, T0 + WEEKS) == {}
-    tv_on(conn, 3, days=2)
-    conn.execute("INSERT INTO tvstate(t, power, app) VALUES (?, 'Active Standby', '')", (T0 + 10 * 3600,))
-    conn.execute("INSERT INTO tvstate(t, power, app) VALUES (?, 'Screen Saver', '')", (T0 + 3600 + 900,))
-    conn.commit()
-    assert counting.on_hours(conn, T0, T0 + WEEKS) == {"2026-11-07": 3.0, "2026-11-08": 3.0}
 
 
 def probe_runs(conn, verdicts: dict) -> None:
@@ -681,27 +625,8 @@ def test_admission_by_name_is_the_owners_to_judge_by_the_apps_in_front_while_it_
         obs(counters=NAMES - {series["byname_same"]})
     )
     monkeypatch.setattr(counting, "APPS_SHOWN", 1)
-    assert m.judge(conn, T0, T0 + WEEKS, lg, "auto").found.endswith("it counted: com.example.live (4 h)")
-    assert m.judge(conn, T0 + WEEKS, end, lg, "auto").found.endswith("; in front while it counted: none")
-
-
-def test_two_weeks_of_the_budget_are_clean_with_no_hour_over_its_ceiling(conn, lg, monkeypatch):
-    reached(conn, "budget")
-    tv_on(conn, 5)
-    monkeypatch.setattr(budget, "report", lambda *a, **k: {"ceiling": 1_465_000, "events": []})
-    row = judged(conn, lg, "budget", ceiling="4M")
-    assert (row.judgement.clean, row.judgement.said) == (
-        True,
-        "no hour went over it across 70 on-hours on 14 days: fewer than 1 on-hour in 23 would have been capped",
-    )
-    events = [{"hour": T0 + 3600}, {"hour": T0 + 3600}, {"hour": T0 + 7200}]
-    monkeypatch.setattr(  # over the ceiling in the two weeks only
-        budget,
-        "report",
-        lambda c, a, *rest: {"ceiling": 1_465_000, "events": events if a < T0 + WEEKS else []},
-    )
-    row = judged(conn, lg, "budget", ceiling="4M")
-    assert (row.judgement.clean, row.judgement.said, row.after) == (False, "2 hours went over it", 0)
+    assert m.judge(conn, T0, T0 + WEEKS, lg).found.endswith("it counted: com.example.live (4 h)")
+    assert m.judge(conn, T0 + WEEKS, end, lg).found.endswith("; in front while it counted: none")
 
 
 def test_two_weeks_of_the_probe_with_no_run_kept_are_never_clean(conn, lg):
@@ -723,14 +648,13 @@ def quiet_two_weeks(conn, monkeypatch) -> None:
     snapshots(conn, queries.NTP_SET_ROW, T0, T0 + WEEKS + DAY)
     snapshots(conn, inpath.MISS_RULE, T0, T0 + WEEKS + DAY)
     probe_runs(conn, {T0 + 600 * k: "pass" for k in range(2016)})
-    monkeypatch.setattr(budget, "report", lambda *a, **k: {"ceiling": 1_465_000, "events": []})
 
 
 def test_every_clean_judgement_states_its_exposure_and_the_rate_it_rules_out(conn, lg, monkeypatch):
     quiet_two_weeks(conn, monkeypatch)
-    rows = counting.status(conn, T0 + WEEKS + DAY, profile=lg, upload_ceiling="4M")
+    rows = counting.status(conn, T0 + WEEKS + DAY, profile=lg)
     clean = {r.key: r.judgement for r in rows if r.judgement.clean}
-    assert sorted(clean) == ["budget", "ntp", "probe"]
+    assert sorted(clean) == ["ntp", "probe"]
     for key, j in clean.items():
         assert j.exposure >= 60 and j.days >= 7 and j.bound.startswith(f"fewer than 1 {j.unit} in ")
         assert f": {j.bound} " in j.said, key
@@ -814,9 +738,9 @@ def judged_stretches(monkeypatch, key: str) -> list[tuple[float, float]]:
     calls = []
 
     def spied(m):
-        def judge(conn, a, b, profile, ceiling):
+        def judge(conn, a, b, profile):
             calls.append((a, b))
-            return m.judge(conn, a, b, profile, ceiling)
+            return m.judge(conn, a, b, profile)
 
         return dataclasses.replace(m, judge=judge)
 
@@ -944,7 +868,7 @@ def test_with_nothing_counted_since_them_the_judgement_is_the_two_weeks_own(conn
     reached(conn, key)
     row = by_key(counting.status(conn, T0 + WEEKS + DAY, profile=lg))[key]
     m = by_key(counting.MECHANISMS)[key]
-    assert (row.judgement, row.after) == (counting.judge(m, conn, T0, T0 + WEEKS, lg, "auto"), after)
+    assert (row.judgement, row.after) == (counting.judge(m, conn, T0, T0 + WEEKS, lg), after)
 
 
 def test_a_run_not_judged_says_nothing_of_what_came_after(conn, lg):
@@ -980,7 +904,6 @@ def test_a_report_carries_the_runs_by_the_day(conn, lg):
         counting.engineering_line(rows["inpath"])
         == "Address gate, in-path filler: off (DNSGATE_FILL=inpath starts it)"
     )
-    assert counting.engineering_line(rows["budget"]) == "Upload budget: waiting: it waits for its ceiling"
     stopped = {**rows["inpath"], "state": "stopped", "last": "2026-11-07"}
     assert counting.engineering_line(stopped).endswith(
         "stopped, last seen 2026-11-07; its two weeks start again when it next runs"
@@ -1099,7 +1022,6 @@ def test_the_file_holds_keys_states_dates_and_counts_only_and_status_reads_it(co
     text = counting.file_text(rows)
     assert text.splitlines() == [
         "ntp reached 2026-11-07 2026-11-21 - -",  # not judged by this look: no count
-        "budget waiting - - - -",
         "inpath off - - - -",
         "names off - - - -",
         "byname off - - - -",
@@ -1222,12 +1144,10 @@ def test_the_file_round_trips_every_state_and_count(state, events, after):
 
 def test_what_tvgw_status_says_on_a_gateway_like_the_reference():
     """The reference gateway when decision 112 was made: the clock port closed (the count's run ended at the
-    first look), the address check reached with 7 and 116, the probe with 0 and 6, the upload budget with 0
-    and 0, the live reading and the trial record reached with no count of their own, and the name and
+    first look), the address check reached with 7 and 116, the probe with 0 and 6, the live reading and the trial record reached with no count of their own, and the name and
     attention counts just begun."""
     text = (
         "ntp stopped 2026-11-07 2026-11-21 0 -\n"
-        "budget reached 2026-11-11 2026-11-25 0 0\n"
         "inpath reached 2026-11-08 2026-11-22 7 116\n"
         "mint off - - - -\n"
         "names counting 2026-12-05 2026-12-19 - -\n"
@@ -1238,7 +1158,6 @@ def test_what_tvgw_status_says_on_a_gateway_like_the_reference():
     )
     assert counting.status_lines(text, NOW) == [
         NO_WALL,
-        "  uploads over the upload budget: since 11 November; 0 in its first two weeks, 0 since",
         f"{INPATH} 8 November; 7 in its first two weeks, 116 since",
         "  connections whose server name the TV had not looked up for that address: since 5 December; its two"
         " weeks end on 19 December",

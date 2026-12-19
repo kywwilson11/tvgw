@@ -137,20 +137,36 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
     )
 
 
-@pytest.mark.parametrize(("line", "said"), [("MINT=shadow\n", 1), ("MINT=off\n", 0), ("MINT=\n", 0), ("", 0)])
-def test_a_settings_file_that_still_sets_mint_loads_and_the_doctor_says_once_that_it_is_not_read(
-    tmp_path, lg, line, said
+RETIRED_SENTENCES = {
+    "MINT": "MINT is no longer read: the made-up-address count was removed (design decision 123).",
+    "UPLOAD_CEILING": "UPLOAD_CEILING is no longer read: the upload budget was removed (design decision 143).",
+}
+
+
+@pytest.mark.parametrize(
+    ("line", "key", "said"),
+    [
+        ("MINT=shadow\n", "MINT", 1),
+        ("MINT=off\n", "MINT", 0),
+        ("MINT=\n", "MINT", 0),
+        ("UPLOAD_CEILING=4M\n", "UPLOAD_CEILING", 1),
+        ("UPLOAD_CEILING=auto\n", "UPLOAD_CEILING", 0),
+        ("UPLOAD_CEILING=\n", "UPLOAD_CEILING", 0),
+        ("", "UPLOAD_CEILING", 0),
+    ],
+)
+def test_a_settings_file_that_still_sets_a_removed_key_loads_and_the_doctor_says_once_that_it_is_not_read(
+    tmp_path, lg, line, key, said
 ):
-    """Design decision 123 removed the made-up-address count: a settings file that still asks for it loads
-    as before, and the doctor says so once, before the way back."""
+    """Design decisions 123 and 143 removed the made-up-address count and the upload budget: a settings
+    file that still asks for either loads as before, and the doctor says so once, before the way back."""
     conf = tmp_path / "tvgw.conf"
     conf.write_text(line, encoding="utf-8")
     assert config.load(conf) == config.Settings()
     fake = Fake([OK_RUN])
     env = dataclasses.replace(fake.env(), notes=doctor.live_env(S, lg, str(conf)).notes)
     assert doctor.main(S, lg, env) == 0
-    sentence = "MINT is no longer read: the made-up-address count was removed (design decision 123)."
-    assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
+    assert fake.said.count(RETIRED_SENTENCES[key]) == said and fake.said[-1] == doctor.BYPASS
 
 
 def test_each_finding_is_explained_in_plain_words_then_asked(lg):

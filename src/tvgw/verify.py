@@ -3279,7 +3279,7 @@ def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Re
     in the store's meta (`counting.observe`), with the judgement of each run's two weeks once they have
     settled (`keep`, design decision 97), and the runs in `counting.txt` beside STATUS for `tvgw status`.
     A failure is a line on stderr, never a failed check."""
-    from tvgw import budget, counting  # here: only the recorded run needs them
+    from tvgw import counting  # here: only the recorded run needs them
 
     try:
         obs = counting.Observation(
@@ -3287,14 +3287,11 @@ def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Re
             {rule for rule, _packets, _bytes in r.counters},
             r.probe is not None,
             os.path.exists(os.path.join(s.state_dir, LIVE_STOOD_DOWN)),
-            budget.load(conn),
             tvprobe.applied_clock(tvprobe.Env(applied=SETTINGS_APPLIED)),  # (decision 112)
         )
         counting.observe(conn, obs, r.t)
         conn.commit()
-        rows = counting.status(
-            conn, r.t, profile=profile, upload_ceiling=s.upload_ceiling, judge=False, keep=True
-        )
+        rows = counting.status(conn, r.t, profile=profile, judge=False, keep=True)
         conn.commit()
         counting.write_file(rows, counting.file_beside(STATUS))
     except (sqlite3.Error, OSError, ValueError) as e:

@@ -113,7 +113,7 @@ AWAKE = ("Active", "Screen Off", "Screen Saver")
 NO_POWER = ("unknown", "")
 STANDBY_NAMES = 5  # (tripwire) the names the While off/asleep line gives behind its counts
 # (tripwire) a plain-brief line that has come this many calendar days running says so once, then stays out
-# of the plain brief until it changes (the engineering brief keeps it); budget.REPEAT_DAYS is this one
+# of the plain brief until it changes (the engineering brief keeps it)
 REPEAT_DAYS = 3
 HEADER_BYTES = 40  # IPv4 + TCP headers conntrack counts on every packet, payload or not
 PERIODIC_JITTER = 0.15  # MAD/median of the intervals below this is a timer, not a person
@@ -1879,16 +1879,14 @@ def window_report(
     label: str = "",
     ledger_on: bool | None = None,
     clean_hours: int | None = None,
-    upload_ceiling: str | None = None,
     app_in_front: bool = False,
     uplink_if: str | None = None,
 ) -> dict:
     """Everything worth a look for the window [a, b), as plain data. `brief`, `weekly` and `latest`
     are the three shapes of it the gateway writes. `ledger_on` and `clean_hours` are LEDGER and
-    JUDGE2_CLEAN_HOURS from the caller's Settings; None is the default (on, 6). (budget)
-    `upload_ceiling` is UPLOAD_CEILING; None is its default, auto. `app_in_front` adds the minute-level
-    viewing sessions (`app_sessions`): True only for the interactive brief and receipt, never for a
-    persisted report, so that finer record stays root-only in the store (design decision 67). (uplink
+    JUDGE2_CLEAN_HOURS from the caller's Settings; None is the default (on, 6). `app_in_front` adds the
+    minute-level viewing sessions (`app_sessions`): True only for the interactive brief and receipt, never
+    for a persisted report, so that finer record stays root-only in the store (design decision 67). (uplink
     quality) `uplink_if` is WAN_IF, for a cable's speed; None judges the samples alone."""
     now = now or time.time()
     o: dict = {"label": label or f"{_fmt(a)} .. {_fmt(b)}", "since": a, "until": b, "generated": now}
@@ -2090,7 +2088,6 @@ def window_report(
     if fill is not None:
         o["gate"]["inpath"] = fill
     _ledger_keys(o, conn, a, b, profile, now, ledger_on, clean_hours)  # (ledger)
-    _budget_key(o, conn, a, b, profile, upload_ceiling)  # (budget)
     _guard_keys(o, conn, a, b)  # (listguard) design decision 68
     _admit_key(o, conn, a, b)  # (admit) design decision 104
     _names_key(o, conn, a, b, profile, gw_ip, times=app_in_front)  # (namebound) times only when interactive
@@ -2107,7 +2104,7 @@ def window_report(
     # (app in front) interactive only; never persisted
     rec = _app_sessions(o, conn, a, b, profile, now, gw_ip) if app_in_front else None
     _failed_starts(o, conn, a, b, profile, now, gw_ip, app_in_front, rec)  # (did it work)
-    _counting_key(o, conn, b, profile, now, upload_ceiling)  # (counting)
+    _counting_key(o, conn, b, profile, now)  # (counting)
     o["red_lines"] = red_lines(o)
     return o
 
@@ -2202,20 +2199,6 @@ def _gateway_health(conn: sqlite3.Connection, a: float, b: float) -> dict | None
         return health.summarize(conn, a, b).as_dict()
     except sqlite3.Error:
         return None
-
-
-def _budget_key(
-    o: dict, conn: sqlite3.Connection, a: float, b: float, profile: Profile, setting: str | None
-) -> None:
-    """(budget) The brief's "Upload budget" (design decision 66). Count-only and never a red line, so it
-    may not stop the report: a failure is a warning in the report and the key is None."""
-    from tvgw import budget  # here, not at module level: budget imports this module
-
-    try:
-        o["upload_budget"] = budget.report(conn, a, b, profile, setting or "auto")
-    except Exception as e:
-        o["upload_budget"] = None
-        o.setdefault("warnings", []).append(f"upload budget: {type(e).__name__}: {e}")
 
 
 # (listguard) the newly blocked names of a list-update preview whose 14-day shape the brief reads, per update:
@@ -2435,16 +2418,14 @@ def _failed_starts(
         o["failed_starts"]["lines"] = [didit.describe(f) for f in found]
 
 
-def _counting_key(
-    o: dict, conn: sqlite3.Connection, b: float, profile: Profile, now: float, setting: str | None
-) -> None:
+def _counting_key(o: dict, conn: sqlite3.Connection, b: float, profile: Profile, now: float) -> None:
     """(counting) What is counting as of `now` (design decision 72): each count-only mechanism, since when,
     and when its two weeks end; one whose two weeks ended by the window's end `b` is judged over them.
     Count-only and never a red line: a failure is a warning in the report and the key is None."""
     from tvgw import counting  # here, not at module level: counting's mechanisms import this module
 
     try:
-        rows = counting.status(conn, now, until=b, profile=profile, upload_ceiling=setting or "auto")
+        rows = counting.status(conn, now, until=b, profile=profile)
         o["counting"] = [r.as_dict() for r in rows]
     except Exception as e:
         o["counting"] = None
@@ -2528,8 +2509,8 @@ def brief(
     gw_ip: str = "10.10.10.1",
     **ledger_kw,
 ) -> dict:
-    """One calendar day. `ledger_kw` is window_report's `ledger_on`, `clean_hours`, (budget)
-    `upload_ceiling` and (uplink quality) `uplink_if`."""
+    """One calendar day. `ledger_kw` is window_report's `ledger_on`, `clean_hours` and (uplink
+    quality) `uplink_if`."""
     a, b = day_bounds(day)
     return {"day": day, **window_report(conn, a, b, profile, now, gw_ip, label=day, **ledger_kw)}
 
@@ -2666,7 +2647,7 @@ def categories(
     return sorted(agg.values(), key=lambda r: order.get(r["category"], len(order)))
 
 
-# ---- (units) what the upload budget, the TV line and the New line did not say (design decision 115) -------
+# ---- (units) what the TV line and the New line did not say (design decision 115) -------
 SENT_FLOOR = 1_000_000  # bytes up: a connection that sent less is not among those that sent most
 SENT_SHOWN = 3  # connections the engineering brief lists
 NO_NAME = "an address with no name"  # a connection no hello named, as the brief names it
@@ -2690,7 +2671,7 @@ def sent_most(
     received, the largest net first, at most SENT_SHOWN, whatever their name or category: `name` (the
     connection's TLS name, or NO_NAME), `seconds` open, `bytes_up`, `bytes_down` and `category`, as By
     category files it. One row per flow: a continuation conntrack opened mid-stream inherits its name
-    (FLOW_NAME) but is a row of its own, as in the upload budget."""
+    (FLOW_NAME) but is a row of its own."""
     rows = conn.execute(
         f"""SELECT {FLOW_NAME}, f.dst, f.t_end - COALESCE(f.t_start, f.t_end), f.bytes_up, f.bytes_down
             FROM flows f WHERE f.t_end >= ? AND f.t_end < ? AND f.bytes_up >= ?

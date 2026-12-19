@@ -21,7 +21,7 @@ only thing built in memory is the ACR meter's positive control.
   seconds before or after it, across days, against the base rate of each neighbour. The ten most
   associated, with the sentence that this is association, not proof.
 - **acr**, the "ACR uploads per viewing hour" meter: what the TV sent names in the profile's ACR
-  category, beyond what came back on the same connections (`budget.net_up()`), and the uploads the ACR
+  category, beyond what came back on the same connections (`net_up()`), and the uploads the ACR
   test of design decision 45 flags (`queries.acr_uploader()`), each per hour the TV was on; with the
   TV's consent readings and, beside it, a positive control: one hour shaped like IMC 2024's quietest
   measured hour of LG's screen recognition, run through the same code, so a zero reads as the meter
@@ -45,7 +45,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 
-from tvgw import adbreaks, appfront, budget, companies, db, lgwebos, queries
+from tvgw import adbreaks, appfront, companies, db, lgwebos, queries
 from tvgw.appfront import CAST, GAP, HOME, INPUT, NONE, SESSION
 from tvgw.names import is_public_address, is_public_name, registrable_domain
 from tvgw.profile import Profile, covers
@@ -97,9 +97,9 @@ ASSOCIATION = (
 ACR_CATEGORY = "ACR"
 # (acr) the positive control: one clock hour of IMC 2024's quietest measured LG fingerprinting, 4,125.0 KB
 # of Ethernet frames both ways (deep dive 13, section 1.3), at CONTROL_RATIO up to down and every frame
-# full-size, the down side too: the corner budget.ACR_HOUR_NET is estimated at, so the control's net is
-# the smallest that hour can net at that ratio. On CONTROL_CONNS connections to CONTROL_PORT, one a minute,
-# as the trace's client opens them, with an input in front (where IMC measured it)
+# full-size, the down side too, so the control's net is the smallest that hour can net at that ratio. On
+# CONTROL_CONNS connections to CONTROL_PORT, one a minute, as the trace's client opens them, with an input
+# in front (where IMC measured it)
 CONTROL_FRAMES = 4_125_000
 CONTROL_RATIO = 7
 CONTROL_CONNS = 60
@@ -664,11 +664,24 @@ def consent(conn: sqlite3.Connection, until: float) -> dict:
     return {"live_plus": last(lgwebos.ACR_KEY), "flags": flags}
 
 
+def net_up(bytes_up: int | None, pkts_up: int | None, bytes_down: int | None, pkts_down: int | None) -> int:
+    """What one flow sent beyond what came back on it: the payload bound up less the payload bound down,
+    never below zero. A download's acknowledgements, however many options they carry, are far fewer
+    bytes than the segments they acknowledge, so a download nets nothing. A count of packets that is
+    unknown makes the bound the bytes whole."""
+
+    def bound(n: int | None, pkts: int | None) -> int:
+        found = queries.payload_bound(n, pkts)
+        return (n or 0) if found is None else found
+
+    return max(0, bound(bytes_up, pkts_up) - bound(bytes_down, pkts_down))
+
+
 def acr_meter(conn: sqlite3.Connection, profile: Profile, a: float, b: float, control: bool = True) -> dict:
     """Uploads to screen-recognition destinations in [a, b), per hour the TV was on.
 
     `named`: connections whose TLS name the profile files under ACR, with what they sent beyond what came
-    back (`budget.net_up()`, per connection) by the state the TV was in when each opened. The rate is the
+    back (`net_up()`, per connection) by the state the TV was in when each opened. The rate is the
     net of the connections opened while the TV was on (the screen saver included) over the hours it was
     on, the same states on both sides; what opened while it was off or in a gap is `net_outside`, apart.
     `shaped`: the ACR test's findings (`queries.acr_uploader()`) over the window, by their payload up,
@@ -687,7 +700,7 @@ def acr_meter(conn: sqlite3.Connection, profile: Profile, a: float, b: float, co
         name, dst, t0, bu, pu, bd, pd = row
         if not is_public_address(dst) or not _is_acr(profile, name):
             continue
-        net = budget.net_up(bu, pu, bd, pd)
+        net = net_up(bu, pu, bd, pd)
         named["connections"] += 1
         named["net_up"] += net
         named["by_state"][state_at(tl, t0)] += net

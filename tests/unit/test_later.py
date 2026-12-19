@@ -18,7 +18,7 @@ import tvgw
 from tvgw import cli, later, lgwebos
 
 SRC = os.path.dirname(os.path.dirname(tvgw.__file__))
-NINE = ("attention", "budget", "coverage", "ingest", "ledger", "namebound", "pcaps", "queries", "uplink")
+SHARED = ("attention", "coverage", "ingest", "ledger", "namebound", "pcaps", "queries", "uplink")
 
 
 @pytest.fixture()
@@ -73,7 +73,7 @@ def test_a_module_that_does_not_exist_fails_at_its_first_use_not_where_it_is_nam
 
 
 def test_the_names_cli_and_lgwebos_read_later_are_still_the_modules_under_their_old_names():
-    for name in NINE:
+    for name in SHARED:
         stand_in = vars(cli)[name]
         assert isinstance(stand_in, later._Later), name
         assert getattr(cli, name).__name__ == f"tvgw.{name}"

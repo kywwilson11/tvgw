@@ -13,6 +13,13 @@
 - **What you must do.** Nothing. The first run of the update after the install that changes the list says its line once.
 - For developers: the last line of `deploy/bin/tvgw-doh-update` (no `exec`), `deploy/systemd/*.service`, `tests/unit/test_doh_update.py` and `test_writes.py`; [design decision 138](docs/design-decisions.md#138-the-units-ioaccountingyes-lines-go).
 
+### The upload budget is removed (2026-12-18)
+
+- **What went wrong.** The upload budget listed every hour in which the TV sent one service more than a ceiling the gateway had set once from its own record. It never stopped anything, nothing has been over it since 11 November, and no published work separates tracking from ordinary use by how much is uploaded. It cost an ingest step, a brief section, a line in the short brief and a command, for a list that stayed empty.
+- **Now.** The budget, `tvgw budget`, the `Uploads:` line, the brief's Upload budget section and the `UPLOAD_CEILING` setting are gone, and the counting list has one line fewer. The brief still shows the connections that sent the most, and `tvgw experiment acr` measures as before.
+- **What you must do.** Nothing. A settings file that still has `UPLOAD_CEILING` loads, and `tvgw doctor` says once that it is no longer read.
+- For developers: `src/tvgw/budget.py` and `tests/unit/test_upload_budget.py` are gone, `net_up()` is in `experiments.py`, and `counting.judge` and `counting.status` take no ceiling; [design decision 143](docs/design-decisions.md#143-the-upload-budget-is-removed-a-count-that-refuses-nothing-and-has-run-its-time).
+
 ## 0.8.0 (2026-12-17)
 
 ### Highlights
