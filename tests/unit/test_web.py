@@ -1140,19 +1140,29 @@ def test_a_page_slow_to_build_is_not_cut_off_once_its_request_is_read(site, lg, 
 
 
 def test_one_address_holds_at_most_four_connections(site, lg):
+    def until(httpd, wanted) -> bool:
+        """Asks for the login page until `wanted(answer)` holds. The server counts a connection when its
+        thread has run and drops it when its thread has seen the close: both are a thread's turn, not a timer, so they take milliseconds, but a runner with every
+        core busy can delay a turn by seconds. 30 seconds bound that, and are no measure of the server."""
+        deadline = time.monotonic() + 30
+        while True:
+            said = raw(httpd, b"GET /login HTTP/1.0\r\n\r\n")
+            if wanted(said):
+                return True
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.1)
+
     with running(site, lg) as httpd:
         port = httpd.server_address[1]
         idle = [socket.create_connection(("127.0.0.1", port)) for _ in range(web.MAX_PER_ADDRESS)]
         try:
-            time.sleep(0.3)
-            assert raw(httpd, b"GET /login HTTP/1.0\r\n\r\n") == b""  # the fifth is closed unread
+            assert until(httpd, lambda said: said == b"")  # the fifth is closed unread
         finally:
             for s in idle:
                 s.close()
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and not raw(httpd, b"GET /login HTTP/1.0\r\n\r\n"):
-            time.sleep(0.1)
-        assert raw(httpd, b"GET /login HTTP/1.0\r\n\r\n").startswith(b"HTTP/1.0 200")
+        served_again = until(httpd, lambda said: said.startswith(b"HTTP/1.0 200"))
+        assert served_again  # the address is served again once they are released
 
 
 def test_a_length_that_is_no_ascii_number_and_a_name_that_is_no_utf8_are_refused_cleanly(site, lg, capsys):
