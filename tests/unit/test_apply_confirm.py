@@ -30,17 +30,20 @@ ON = CONF + "TV_PROBE=on\n"
 MAC = "aa:bb:cc:00:11:22"  # a placeholder, not any device's
 # `tvgw probe --across DIR` as the apply sees it: the verdict before (PRE), then, once the apply says go,
 # the verdict after (POST); an empty PRE is a probe that dies without a word. A plain `tvgw probe` is the
-# look after a restore, and exits as AGAIN says.
+# look after a restore, and exits as AGAIN says. A verdict is put in place by a rename, as the real probe does
+# (`publish`): the apply reads a file the moment it exists, and a half-written one reads as no verdict.
 TVGW = """#!/bin/sh
 printf '%s\\n' "$*" >>"$STUB_DIR/tvgw.calls"
 if [ "$1 $2" = "probe --across" ]; then
+	dir=$3
+	put() { printf '%s\\n{}\\n' "$2" >"$dir/.$1.tmp" && mv "$dir/.$1.tmp" "$dir/$1"; }  # a file is there whole or not at all
 	[ -n "$PRE" ] || exit 4
-	printf '%s\\n{}\\n' "$PRE" >"$3/pre"
+	put pre "$PRE"
 	n=0
 	while [ ! -e "$3/go" ] && [ ! -e "$3/abort" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
 	[ -e "$3/go" ] || exit 4
 	[ -z "$HOOK" ] || eval "$HOOK"
-	[ -z "$POST" ] || printf '%s\\n{}\\n' "$POST" >"$3/post"
+	[ -z "$POST" ] || put post "$POST"
 	exit 0
 fi
 exit "${AGAIN:-0}"

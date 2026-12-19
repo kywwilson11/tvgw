@@ -5,6 +5,7 @@ the addresses tvgw ships and everything else as written. Every value here is a d
 
 import io
 import json
+import os
 import subprocess
 import sys
 
@@ -331,16 +332,37 @@ def test_the_stream_filter_scrubs_line_by_line_and_withholds_a_line_it_fails_on(
     assert out.getvalue() == b"<line withheld: the scrubber failed on it (RuntimeError)>\n"
 
 
+# What the scrubber learns from the computer it runs on (its names, its resolv.conf, `ip`, `nmcli`), taken away
+# for the isolated interpreter below: a Mac that the network had named "mac" read the test's own word
+# ` mac ` as its host name and scrubbed it. A `sitecustomize` on the child's path, as the child cannot be
+# handed stand-ins, and so the child still runs `-m tvgw.scrub` as it is run from a checkout.
+NO_HOST = """
+import builtins, socket, subprocess
+socket.gethostname = socket.getfqdn = lambda *_: "host.invalid"
+def no_command(*_, **__):
+    raise FileNotFoundError("no command")
+subprocess.run = no_command
+_open = builtins.open
+def no_file(path, *args, **kwargs):
+    if path in ("/etc/resolv.conf", "/proc/sys/kernel/hostname"):
+        raise FileNotFoundError(path)
+    return _open(path, *args, **kwargs)
+builtins.open = no_file
+"""
+
+
 def test_the_module_filters_stdin_from_an_isolated_interpreter_with_an_unreadable_settings_file(tmp_path):
     """`python3 -m tvgw.scrub --stdin` from a checkout: the checkout's code, the working directory
     off the path, and a settings file it cannot use falls back to the default TV subnet."""
     conf = tmp_path / "tvgw.conf"
     conf.write_text("TV_NET=this is not valid\n", encoding="utf-8")
+    (tmp_path / "host").mkdir()
+    (tmp_path / "host" / "sitecustomize.py").write_text(NO_HOST, encoding="utf-8")
     out = subprocess.run(
         [sys.executable, "-B", "-P", "-s", "-m", "tvgw.scrub", "--stdin", "--conf", str(conf)],
         input=b"tv 10.10.10.17 router 192.168.77.1 mac 00:00:5e:00:53:01\n",
         capture_output=True,
-        env={"PYTHONPATH": str(ROOT / "src")},
+        env={"PYTHONPATH": f"{tmp_path / 'host'}{os.pathsep}{ROOT / 'src'}"},
         cwd=tmp_path,
         timeout=60,
     )

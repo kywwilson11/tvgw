@@ -1086,10 +1086,16 @@ def test_verify_runs_the_probe_so_that_a_sigterm_unwinds_it(tmp_path):
     )
     src = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     proc = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, env=src, text=True)
-    assert proc.stdout.readline() == "made\n"
-    proc.terminate()
-    assert proc.wait(10) == 143 and cleared.exists()
-    proc.stdout.close()
+    try:
+        assert proc.stdout.readline() == "made\n"
+        proc.terminate()
+        # 60 seconds bound how long a healthy child may take to unwind and exit on a runner whose cores are
+        # all busy; they are not a measure of the probe, which exits at once. A child the signal did not
+        # unwind is killed by it at once (-15, no 143) and leaves nothing cleared.
+        assert proc.wait(60) == 143 and cleared.exists()
+    finally:
+        proc.kill()  # a child that outlived the wait must not outlive the test
+        proc.communicate()
 
     # in this process: the handler is the probe's while it runs, and the caller's own after it
     def callers(*_):
