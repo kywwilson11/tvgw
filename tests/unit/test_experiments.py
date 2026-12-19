@@ -13,6 +13,7 @@ import time
 import acr_synth as synth
 import pytest
 from appfront_store import DAY, H0, HDMI, HOUR, YT, Store, app, down, evening, power, up
+from conftest import pin_paths
 
 from tvgw import appfront, budget, cli, experiments, queries
 from tvgw import profile as profile_mod
@@ -511,16 +512,17 @@ def test_above_the_floor_needs_a_margin_and_more_than_twice_it(n, floor, feature
 
 
 # ---- the command -------------------------------------------------------------------------------------
-def gateway_conf(tmp_path, db: str) -> str:
+def gateway_conf(tmp_path, db: str, monkeypatch) -> str:
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\nPROFILE=lg-webos\n", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(tmp_path))
+    conf.write_text("PROFILE=lg-webos\n", encoding="utf-8")
     return str(conf)
 
 
 def test_the_command_runs_every_experiment_read_only_and_prints_json(store, tmp_path, monkeypatch, capsys):
     now = probation_store(store)
     monkeypatch.setattr(time, "time", lambda: now)
-    conf = gateway_conf(tmp_path, store.path)
+    conf = gateway_conf(tmp_path, store.path, monkeypatch)
     before = os.path.getmtime(store.path)
     assert cli.EXPERIMENTS == experiments.NAMES
     for name in experiments.NAMES:

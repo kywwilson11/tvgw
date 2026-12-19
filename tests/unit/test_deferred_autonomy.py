@@ -5,6 +5,7 @@ rule's state is left so the next run tries again, and nothing is reported as a f
 import io
 import pathlib
 
+from conftest import pin_paths
 from test_autoblock import (  # noqa: F401  (auto is a fixture)
     DAY,
     T0,
@@ -127,8 +128,9 @@ def test_an_owed_push_that_fails_for_another_reason_stays_owed(auto, lg):  # noq
 def test_an_owed_push_that_fails_for_another_reason_exits_1_with_the_warning(auto, lg, capsys, monkeypatch):  # noqa: F811
     s, _ = auto
     conf = pathlib.Path(s.state_dir) / "tvgw.conf"
+    pin_paths(monkeypatch, state_dir=str(s.state_dir), db_path=str(s.db_path), reports_dir=str(s.reports_dir))
     conf.write_text(
-        f"STATE_DIR={s.state_dir}\nDB_PATH={s.db_path}\nREPORTS_DIR={s.reports_dir}\nAUTO_RULES={s.auto_rules}\n",
+        f"AUTO_RULES={s.auto_rules}\n",
         encoding="utf-8",
     )
     conn = db.connect(s.db_path)
@@ -179,8 +181,9 @@ def test_a_canary_revert_whose_push_is_deferred_is_owed_not_failed(auto, lg):  #
 def test_a_deferred_undo_keeps_the_owners_revert_and_exits_3(auto, lg, capsys, monkeypatch):  # noqa: F811
     s, _ = auto
     conf = pathlib.Path(s.state_dir) / "tvgw.conf"
+    pin_paths(monkeypatch, state_dir=str(s.state_dir), db_path=str(s.db_path), reports_dir=str(s.reports_dir))
     conf.write_text(
-        f"STATE_DIR={s.state_dir}\nDB_PATH={s.db_path}\nREPORTS_DIR={s.reports_dir}\nAUTO_RULES={s.auto_rules}\n",
+        f"AUTO_RULES={s.auto_rules}\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(analyst, "adguardcfg_apply", lambda s, prof, **_: deferred())

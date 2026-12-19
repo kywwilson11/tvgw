@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 
 import pytest
-from conftest import NOW, fake_extract, fake_oddport
+from conftest import NOW, fake_extract, fake_oddport, pin_paths
 
 from tvgw import cli, db, ingest, queries
 from tvgw.adguard import parse_time
@@ -30,13 +30,14 @@ def conn(tmp_path):
 
 
 @pytest.fixture()
-def conf(gateway, lg, tmp_path):
+def conf(gateway, lg, tmp_path, monkeypatch):
     """The fake gateway ingested, and a conf file that points the CLI at its store."""
     ingest.run(
         gateway, lg, extract=fake_extract, oddport_lines=fake_oddport, gate_lines=no_kernel_lines, lock=False
     )
     path = tmp_path / "tvgw.conf"
-    path.write_text(f'TV_IP={gateway.tv_ip}\nDB_PATH="{gateway.db_path}"\n')
+    pin_paths(monkeypatch, db_path=str(gateway.db_path))
+    path.write_text(f"TV_IP={gateway.tv_ip}\n")
     return path
 
 

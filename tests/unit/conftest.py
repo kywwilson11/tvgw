@@ -20,7 +20,7 @@ import pytest
 from mutated import importable
 
 with importable():  # mutmut's check that the suite can fail must fail in the tests, not here
-    from tvgw import forget, ingest, lgwebos, pcaps, since, verify, walls
+    from tvgw import config, forget, ingest, lgwebos, pcaps, since, verify, walls
     from tvgw import profile as profile_mod
     from tvgw.config import Settings
 
@@ -229,6 +229,15 @@ def no_retry_pause(monkeypatch):
     """(depth) verify asks a failing must-allow name again after a 3-second pause; a test's fake resolver
     answers at once, so the pause is skipped. A test that counts the pauses passes its own `sleep`."""
     monkeypatch.setattr(verify, "pause", lambda seconds: None)
+
+
+def pin_paths(monkeypatch, **paths) -> None:
+    """Point every `config.load` of this test at a temporary tree. The settings file no longer holds
+    STATE_DIR, DB_PATH or REPORTS_DIR (design decision 145), so a test that runs a command through
+    `--conf` sets the Settings fields (`state_dir`, `db_path`, `reports_dir`) here; a keyword the caller
+    of `load` passes, such as `--db`, still wins."""
+    load = config.load
+    monkeypatch.setattr(config, "load", lambda *args, **overrides: load(*args, **{**paths, **overrides}))
 
 
 @pytest.fixture()

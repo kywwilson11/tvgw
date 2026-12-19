@@ -156,6 +156,17 @@ CAST_TV_IP=${TV_IP:-} # (cast) TV_IP as the conf gives it, before the default be
 : "${TV_IP:=10.10.10.17}" "${TV_NAME:=tv}"
 : "${TV_IF:=eth0}" "${TV_NET:=10.10.10.0/24}" "${GW_IP:=10.10.10.1}" "${WAN_IF:=wlan0}" # (packaging) as tvgw-apply has them
 : "${URL_FILTER_RESOLVER:=1.1.1.1}" # what nginx resolves the vendor's file-service names with (not AdGuard: it rewrites them to us)
+# (paths) a conf that still moves a path tvgw no longer lets it move: said once, and nothing refuses (design
+# decision 145; `tvgw doctor` says the same, src/tvgw/doctor.py's moved_path_note)
+moved_path() { # KEY WHERE WHAT: the conf's KEY names another place than the one the units and scripts hold
+	local key=$1 where=$2 what=$3
+	[ -z "${!key:-}" ] || [ "${!key}" = "$where" ] ||
+		echo "tvgw: WARNING: $key=${!key} in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps $what in $where, where the units and scripts always had it. Remove the line." >&2
+	return 0
+}
+moved_path STATE_DIR /var/lib/tvgw "the state directory"
+moved_path DB_PATH /var/lib/tvgw/tvgw.db "the store"
+moved_path REPORTS_DIR /var/lib/tvgw/reports "the reports"
 : "${ADGUARD_LISTEN:=keep}" # (adguard) keep, as config.Settings has it: AdGuard's drop-in stays as it was (step 12)
 : "${UPDATE_CHECK:=off}" "${UPDATE_INSTALL:=off}" # (updates) read by the tvgw-update.timer block below
 : "${WAN_GW_MODE:=literal}" # (uplink) checked below; the tvgw-net block's wan_router reads it

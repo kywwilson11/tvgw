@@ -15,6 +15,7 @@ import ssl
 from pathlib import Path
 
 import pytest
+from conftest import pin_paths
 
 from tvgw import adguardcfg, cli, config, db, dnsq, ledger, resolver, setup
 from tvgw.config import Settings
@@ -1082,11 +1083,10 @@ def test_the_coverage_line_names_who_answers_and_never_an_address(gateway, lg):
 
 # ---- the command -----------------------------------------------------------------------------------------
 @pytest.fixture
-def conf_file(tmp_path):
+def conf_file(tmp_path, monkeypatch):
     p = tmp_path / "tvgw.conf"
-    p.write_text(
-        f"STATE_DIR={tmp_path / 'state'}\nDNS_UPSTREAMS=https://198.51.100.9/dns-query\n", encoding="utf-8"
-    )
+    pin_paths(monkeypatch, state_dir=str(tmp_path / "state"))
+    p.write_text("DNS_UPSTREAMS=https://198.51.100.9/dns-query\n", encoding="utf-8")
     (tmp_path / "state").mkdir()
     return p
 

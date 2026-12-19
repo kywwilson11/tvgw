@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import pin_paths
 
 from tvgw import adguardcfg, db, listguard, profile
 from tvgw.config import Settings
@@ -907,11 +908,14 @@ def test_verify_warns_while_a_doh_refresh_is_held_and_the_brief_says_so_for_the_
     assert "; a refresh was taken at " in line
 
 
-def test_tvgw_lists_reads_the_last_scan_and_exits_1_on_a_line_that_lifts_a_block(tmp_path, capsys):
+def test_tvgw_lists_reads_the_last_scan_and_exits_1_on_a_line_that_lifts_a_block(
+    tmp_path, capsys, monkeypatch
+):
     from tvgw import cli
 
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'DB_PATH="{tmp_path / "tvgw.db"}"\nSTATE_DIR="{tmp_path}"\n', encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(tmp_path / "tvgw.db"), state_dir=str(tmp_path))
+    conf.write_text("", encoding="utf-8")
     conn = db.connect(str(tmp_path / "tvgw.db"))
     conn.commit()
     assert cli.main(["--conf", str(conf), "lists"]) == 0
@@ -927,13 +931,14 @@ def test_tvgw_lists_reads_the_last_scan_and_exits_1_on_a_line_that_lifts_a_block
     assert json.loads(capsys.readouterr().out)["state"]["findings"][0]["kind"] == LIFTS
 
 
-def test_tvgw_lists_scan_needs_root(tmp_path, capsys):
+def test_tvgw_lists_scan_needs_root(tmp_path, capsys, monkeypatch):
     from tvgw import cli
 
     if os.geteuid() == 0:
         pytest.skip("this account is root")
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'DB_PATH="{tmp_path / "tvgw.db"}"\n', encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(tmp_path / "tvgw.db"))
+    conf.write_text("", encoding="utf-8")
     assert cli.main(["--conf", str(conf), "lists", "--scan"]) == 2
     assert "run it with sudo" in capsys.readouterr().out
 

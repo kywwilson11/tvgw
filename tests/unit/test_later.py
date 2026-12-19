@@ -150,12 +150,12 @@ print(json.dumps(sorted(sys.modules)))
 
 def read_by(tmp_path, argv, then, exec_pid=None):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'TV_IP=10.10.10.17\nSTATE_DIR="{tmp_path}"\nDB_PATH="{tmp_path}/tvgw.db"\n{STANDS_DOWN}')
+    conf.write_text(f"TV_IP=10.10.10.17\n{STANDS_DOWN}")
     env = {k: v for k, v in os.environ.items() if k not in {"NOTIFY_SOCKET", "SYSTEMD_EXEC_PID"}}
     env["PYTHONPATH"] = SRC
     if exec_pid:
         env["SYSTEMD_EXEC_PID"] = exec_pid
-    argv = argv and ["--conf", str(conf), *argv]
+    argv = argv and ["--conf", str(conf), "--db", str(tmp_path / "tvgw.db"), *argv]
     done = subprocess.run(
         [sys.executable, "-c", CHILD, json.dumps(argv), then],
         capture_output=True,

@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from conftest import NOW
+from conftest import NOW, pin_paths
 
 from tvgw import adguardcfg, cli, config, db, listguard, localrules, profile, rulestats
 from tvgw.config import Settings
@@ -537,10 +537,8 @@ def test_every_allow_in_use_is_said_once(site, week, lg):
 @pytest.fixture
 def conf(site, tmp_path, monkeypatch):
     path = tmp_path / "tvgw.conf"
-    path.write_text(
-        f"STATE_DIR={site.state_dir}\nDB_PATH={site.db_path}\nAUTO_RULES={site.auto_rules}\n"
-        f"LOCAL_RULES={site.local_rules}\n"
-    )
+    pin_paths(monkeypatch, state_dir=str(site.state_dir), db_path=str(site.db_path))
+    path.write_text(f"AUTO_RULES={site.auto_rules}\nLOCAL_RULES={site.local_rules}\n")
     load = config.load
     monkeypatch.setattr(
         config, "load", lambda *a, **k: dataclasses.replace(load(*a, **k), adguard_yaml=site.adguard_yaml)

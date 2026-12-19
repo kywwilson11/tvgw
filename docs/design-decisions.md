@@ -261,22 +261,25 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - An owner who switched the lists on loses the red line for a name on a public malware list and the two sections. The filter's lists still block those names, and the brief still shows each new name the TV used. A trail of the names matched stays in `threat_hits` until the store is pruned or forgotten.
 - Not built: a second source of the same check; a table of retired keys, which the doctor's one already serves.
 
-## 145. Five settings nothing reads are removed
+## 145. Five settings nothing reads are removed, and three paths stop being settings
 
 *2026-12-19. Package RH. The owner agreed to the removal on 2026-12-17.*
 
-**Context.** The settings file has 86 keys and an owner decides about twenty. The code audit of December 2026 found five that were settings in name only: `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH`. No code outside `config.py`'s own validation reads any of them, the settings reference said of each "Nothing yet (Python checks it)", each stood commented out in the template, and what each was reserved for was never built.
+**Context.** The settings file has 86 keys and an owner decides about twenty. The code audit of December 2026 found five that were settings in name only: `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH`. No code outside `config.py`'s own validation reads any of them, the settings reference said of each "Nothing yet (Python checks it)", each stood commented out in the template, and what each was reserved for was never built. Three more were settings that could never safely be changed: `STATE_DIR`, `DB_PATH` and `REPORTS_DIR`. The reference said of each "Do not change it", because the shell scripts and the units hold `/var/lib/tvgw` fixed, so a gateway whose settings file moved one would have Python and the shell disagree about where the store is.
 
 **Decision.**
 
 - **The five keys go.** Each leaves `config.Settings`, `CONF_KEYS` and `MODES`, its validation, the template, the settings reference and the two lines in `install.sh` that only defaulted them, with the tests that named them.
 - **A settings file that still has one loads.** `config.load` reads past a key it does not know. With one set to anything but `off`, `tvgw doctor` says once that it is no longer read, from the same table as the keys of decisions 123 and 141.
 - **`tvgw backup --keep`** keeps its own default of 7 days.
+- **The three paths leave the settings file.** `STATE_DIR`, `DB_PATH` and `REPORTS_DIR` leave `CONF_KEYS`, the template and the settings reference. The `Settings` fields `state_dir`, `db_path` and `reports_dir` stay with their defaults, because the code and the tests reach the paths through them; only the settings file's way in closes. `--db` still overrides the store for one command.
+- **A settings file that still holds one is told so.** At the default it is a retired key like the rest. Set to anything else it is not ignored silently, since tvgw would open a different place than that file's owner expects: `tvgw doctor` and `install.sh` (as a WARNING) say `<KEY>=<value> in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps <what> in <default>, where the units and scripts always had it. Remove the line.` Nothing refuses to run.
 
 **Consequences.**
 
 - An owner who set one of them loses nothing, because it changed nothing. The doctor tells them to remove the line.
-- Not built: a setting for any of the five features; they return with the release that reads them.
+- An owner whose settings file moved a path gets the sentence above and finds tvgw using the default place again; the shell side never used the moved one.
+- Not built: a setting for any of the five features, which return with the release that reads them; a way to move the state directory, which would need the units, the scripts and the package to read it from one place.
 
 ## Owner decisions pending (2026-11-01)
 

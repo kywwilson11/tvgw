@@ -4,7 +4,7 @@ import io
 import json
 
 import pytest
-from conftest import NOW, fake_extract, fake_oddport
+from conftest import NOW, fake_extract, fake_oddport, pin_paths
 
 from tvgw import cli, db, ingest, queries
 
@@ -257,9 +257,10 @@ def test_render_cleans_the_label_power_and_firmware_strings(store, lg):
     )
 
 
-def test_cli_end_to_end(store, tmp_path, capsys):
+def test_cli_end_to_end(store, tmp_path, capsys, monkeypatch):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'TV_IP={store.tv_ip}\nDB_PATH="{store.db_path}"\nDB_DAYS=30\n')
+    pin_paths(monkeypatch, db_path=str(store.db_path))
+    conf.write_text(f"TV_IP={store.tv_ip}\nDB_DAYS=30\n")
     assert cli.main(["--conf", str(conf), "size"]) == 0
     out = capsys.readouterr().out
     assert "dns" in out and "file:" in out
@@ -283,9 +284,10 @@ def test_cli_end_to_end(store, tmp_path, capsys):
         cli.main(["--conf", str(conf), "--db", str(tmp_path / "missing.db"), "size"])
 
 
-def test_cli_missing_db_exits_cleanly(tmp_path):
+def test_cli_missing_db_exits_cleanly(tmp_path, monkeypatch):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={tmp_path}/none.db\n")
+    pin_paths(monkeypatch, db_path=str(tmp_path))
+    conf.write_text("/none.db\n")
     with pytest.raises(SystemExit) as e:
         cli.main(["--conf", str(conf), "size"])
     assert "tvgw ingest" in str(e.value)
@@ -305,7 +307,8 @@ def test_ingest_exit_status_reflects_warnings(store, tmp_path, capsys, monkeypat
     from tvgw import ingest as ingest_mod
 
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'TV_IP={store.tv_ip}\nDB_PATH="{store.db_path}"\n')
+    pin_paths(monkeypatch, db_path=str(store.db_path))
+    conf.write_text(f"TV_IP={store.tv_ip}\n")
     monkeypatch.setattr(ingest_mod, "run", lambda s, p: ingest_mod.Stats(warnings=["dns: boom"]))
     assert cli.main(["--conf", str(conf), "ingest"]) == 1
     assert "WARNING dns: boom" in capsys.readouterr().err
@@ -313,9 +316,10 @@ def test_ingest_exit_status_reflects_warnings(store, tmp_path, capsys, monkeypat
     assert cli.main(["--conf", str(conf), "ingest"]) == 0
 
 
-def test_cli_profile_command(store, tmp_path, capsys):
+def test_cli_profile_command(store, tmp_path, capsys, monkeypatch):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'TV_IP={store.tv_ip}\nDB_PATH="{store.db_path}"\n')
+    pin_paths(monkeypatch, db_path=str(store.db_path))
+    conf.write_text(f"TV_IP={store.tv_ip}\n")
     assert cli.main(["--conf", str(conf), "profile"]) == 0
     out = capsys.readouterr().out
     assert (
@@ -336,13 +340,14 @@ def test_cli_profile_command(store, tmp_path, capsys):
     assert "model unknown" in out and "unknown to this profile" in out
 
 
-def test_cli_profile_uses_the_model_the_tv_reported(store, tmp_path, capsys):
+def test_cli_profile_uses_the_model_the_tv_reported(store, tmp_path, capsys, monkeypatch):
     conn = db.connect(store.db_path)
     conn.execute("INSERT INTO tvsettings(t,key,value) VALUES (1793024000, 'model', 'OLED55CXPUA')")
     conn.commit()
     conn.close()
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'TV_IP={store.tv_ip}\nDB_PATH="{store.db_path}"\n')
+    pin_paths(monkeypatch, db_path=str(store.db_path))
+    conf.write_text(f"TV_IP={store.tv_ip}\n")
     assert cli.main(["--conf", str(conf), "profile"]) == 0
     out = capsys.readouterr().out
     assert "Hardware for OLED55CXPUA (the model the TV reported over its LAN API)" in out

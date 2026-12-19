@@ -4,6 +4,7 @@ import os
 import stat
 
 import pytest
+from conftest import pin_paths
 
 from tvgw import backup, cli, db
 
@@ -75,10 +76,11 @@ def test_keep_must_be_positive_and_source_may_be_missing(tmp_path):
         backup.run(str(tmp_path / "missing.db"), str(tmp_path / "b"))
 
 
-def test_cli_backup_reports_the_copy(tmp_path, capsys):
+def test_cli_backup_reports_the_copy(tmp_path, capsys, monkeypatch):
     seed(tmp_path / "t.db")
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\nDB_PATH={tmp_path / 't.db'}\n")
+    pin_paths(monkeypatch, state_dir=str(tmp_path), db_path=str(tmp_path / "t.db"))
+    conf.write_text("")
     assert cli.main(["--conf", str(conf), "backup", "--keep", "3"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("tvgw backup: ") and "quick_check ok" in out and "1 kept" in out
@@ -179,7 +181,8 @@ def test_cli_backup_records_its_outcome_for_verify(tmp_path, monkeypatch, capsys
 
     seed(tmp_path / "t.db")
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\nDB_PATH={tmp_path / 't.db'}\n")
+    pin_paths(monkeypatch, state_dir=str(tmp_path), db_path=str(tmp_path / "t.db"))
+    conf.write_text("")
     assert cli.main(["--conf", str(conf), "backup"]) == 0
     assert set(meta(tmp_path / "t.db")) == {"backup_ok_t"}
     monkeypatch.setattr(backup, "_quick_check", lambda path: ["*** in database main ***"])
@@ -195,7 +198,8 @@ def test_a_result_that_cannot_be_recorded_is_said_and_the_copy_stands(tmp_path, 
 
     seed(tmp_path / "t.db")
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\nDB_PATH={tmp_path / 't.db'}\n")
+    pin_paths(monkeypatch, state_dir=str(tmp_path), db_path=str(tmp_path / "t.db"))
+    conf.write_text("")
 
     def locked(path, why=None, t=None):
         raise sqlite3.OperationalError("database is locked")

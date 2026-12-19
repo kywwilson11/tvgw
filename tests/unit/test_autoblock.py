@@ -11,6 +11,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from conftest import pin_paths
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -859,10 +860,8 @@ def test_quiet_day_makes_no_request_unless_forced(auto, lg, capsys):
 def test_cli_undo_and_autoblock_commands(auto, lg, capsys, monkeypatch):
     s, _ = auto
     conf = pathlib.Path(s.state_dir) / "tvgw.conf"
-    conf.write_text(
-        f"STATE_DIR={s.state_dir}\nDB_PATH={s.db_path}\nREPORTS_DIR={s.reports_dir}\nAUTO_RULES={s.auto_rules}\n"
-        "ANALYST_APPLY=auto\n"
-    )
+    pin_paths(monkeypatch, state_dir=str(s.state_dir), db_path=str(s.db_path), reports_dir=str(s.reports_dir))
+    conf.write_text(f"AUTO_RULES={s.auto_rules}\nANALYST_APPLY=auto\n")
     applied = []
     monkeypatch.setattr(analyst, "adguardcfg_apply", lambda s, prof, **_: applied.append(1))
     conn = db.connect(s.db_path)
@@ -928,9 +927,8 @@ def test_check_follows_the_owner_who_deleted_the_file_and_reports_a_failed_reapp
 def test_cli_check_and_undo_exit_1_when_adguard_will_not_take_the_revert(auto, lg, capsys, monkeypatch):
     s, _ = auto
     conf = pathlib.Path(s.state_dir) / "tvgw.conf"
-    conf.write_text(
-        f"STATE_DIR={s.state_dir}\nDB_PATH={s.db_path}\nREPORTS_DIR={s.reports_dir}\nAUTO_RULES={s.auto_rules}\n"
-    )
+    pin_paths(monkeypatch, state_dir=str(s.state_dir), db_path=str(s.db_path), reports_dir=str(s.reports_dir))
+    conf.write_text(f"AUTO_RULES={s.auto_rules}\n")
 
     def down(s, prof, **_):
         raise RuntimeError("AdGuard did not start")
@@ -1674,8 +1672,9 @@ def held_lock(state_dir):
 def test_one_check_at_a_time_and_no_watch_never_samples_the_tv(auto, lg, capsys, monkeypatch):
     s, _ = auto
     conf = pathlib.Path(s.state_dir) / "tvgw.conf"
+    pin_paths(monkeypatch, state_dir=str(s.state_dir), db_path=str(s.db_path), reports_dir=str(s.reports_dir))
     conf.write_text(
-        f"STATE_DIR={s.state_dir}\nDB_PATH={s.db_path}\nREPORTS_DIR={s.reports_dir}\nAUTO_RULES={s.auto_rules}\n",
+        f"AUTO_RULES={s.auto_rules}\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(analyst, "live_sample", lambda s: pytest.fail("the TV was watched"))
@@ -2620,7 +2619,8 @@ def test_tvgw_undo_says_how_its_own_push_ended(auto, lg, capsys, monkeypatch, du
     owed after it: also when its own push took and another run's revert or deferral owed one."""
     s, _ = auto
     conf = pathlib.Path(s.state_dir) / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={s.state_dir}\nDB_PATH={s.db_path}\nAUTO_RULES={s.auto_rules}\n")
+    pin_paths(monkeypatch, state_dir=str(s.state_dir), db_path=str(s.db_path))
+    conf.write_text(f"AUTO_RULES={s.auto_rules}\n")
     undo = analyst.undo
 
     def undo_and_after(*a, **k) -> list[str]:

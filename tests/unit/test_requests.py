@@ -11,6 +11,7 @@ import time
 
 import pytest
 from appfront_store import DAY, H0, YT, Store, evening
+from conftest import pin_paths
 
 from tvgw import cli, drafts, forget
 
@@ -149,7 +150,8 @@ def test_the_command_opens_no_connection_and_writes_only_with_draft(store, tmp_p
     monkeypatch.setattr(socket, "socket", no_socket)
     monkeypatch.setattr(socket, "create_connection", no_socket)
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path / 'state'}\nPROFILE=lg-webos\n", encoding="utf-8")
+    conf.write_text("PROFILE=lg-webos\n", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(tmp_path / "state"))
     run = ["--conf", str(conf), "--db", store.path, "requests"]
     assert cli.main(run) == 0
     assert "Reached (2)" in capsys.readouterr().out and not (tmp_path / "state").exists()

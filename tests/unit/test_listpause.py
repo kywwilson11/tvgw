@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import NOW
+from conftest import NOW, pin_paths
 
 from tvgw import (
     adguardcfg,
@@ -675,7 +675,8 @@ def test_the_hourly_check_runs_the_fallback_before_it_judges(site, lg, monkeypat
 
     monkeypatch.setattr(analyst, "check", lambda conn, s, prof, watch: calls.append("check") or [])
     conf = Path(site.s.state_dir) / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={site.s.state_dir}\nDB_PATH={site.s.db_path}\n", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(site.s.state_dir), db_path=str(site.s.db_path))
+    conf.write_text("", encoding="utf-8")
     assert cli.main(["--conf", str(conf), "autoblock", "check"]) == 1  # the failed end is said by the exit
     assert calls == ["fallback", "check"]
     assert "AdGuard Home did not take the change" in capsys.readouterr().out
@@ -1009,8 +1010,9 @@ def test_it_says_what_stays_and_what_goes_and_the_general_profile_warns_of_every
 @pytest.fixture
 def conf(site, tmp_path, monkeypatch) -> str:
     path = tmp_path / "tvgw.conf"
+    pin_paths(monkeypatch, state_dir=str(site.s.state_dir), db_path=str(site.s.db_path))
     path.write_text(
-        f"STATE_DIR={site.s.state_dir}\nDB_PATH={site.s.db_path}\nLOCAL_RULES={site.s.local_rules}\n"
+        f"LOCAL_RULES={site.s.local_rules}\n"
         f"AUTO_RULES={site.s.auto_rules}\nTV_MAC={site.s.tv_mac}\nTV_NAME={site.s.tv_name}\n",
         encoding="utf-8",
     )

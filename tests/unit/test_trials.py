@@ -10,6 +10,7 @@ import random
 
 import pytest
 from appfront_store import GW, HDMI, HOME, NF, YT, Store, app, down, power, up
+from conftest import pin_paths
 
 from tvgw import (
     adguardcfg,
@@ -483,7 +484,7 @@ def test_the_forecast_needs_59_refused_starts_for_1_in_20_and_77_for_the_first_l
 
 
 # ---- the commands, the setting, the ingest and the brief ---------------------------------------------------
-def test_the_command_says_what_is_recorded_and_never_an_arm(store, s, capsys, tmp_path):
+def test_the_command_says_what_is_recorded_and_never_an_arm(store, s, capsys, tmp_path, monkeypatch):
     household(store, s)
     lines = trials.status_lines(store.conn, "record")
     assert lines[0].endswith("Nothing is refused.") and lines[1] == "Days drawn 7, measured 5."
@@ -494,7 +495,8 @@ def test_the_command_says_what_is_recorded_and_never_an_arm(store, s, capsys, tm
     assert "arm" not in " ".join(lines).lower().replace("harm", "")
     assert trials.status_lines(db.connect(str(tmp_path / "e.db")), "off")[1] == "Nothing has been recorded."
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={store.path}\nSTATE_DIR={tmp_path}\nTRIAL=record\n")
+    pin_paths(monkeypatch, db_path=str(store.path), state_dir=str(tmp_path))
+    conf.write_text("TRIAL=record\n")
     assert cli.main(["--conf", str(conf), "trial", "aa", "--keys", "20", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["days"] == 5
     assert cli.main(["--conf", str(conf), "trial"]) == 0

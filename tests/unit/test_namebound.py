@@ -8,7 +8,7 @@ import random
 import re
 
 import pytest
-from conftest import NOW, fake_extract, fake_oddport, plan, statements
+from conftest import NOW, fake_extract, fake_oddport, pin_paths, plan, statements
 
 from tvgw import adguard, analyst, cli, db, forget, ingest, namebound, plain, queries
 from tvgw.config import Settings
@@ -573,7 +573,8 @@ def test_tvgw_host_explains_one_connection_by_name_and_by_address(tmp_path, lg, 
     )
     conn.commit()
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'DB_PATH="{tmp_path / "n.db"}"\n', encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(tmp_path / "n.db"))
+    conf.write_text("", encoding="utf-8")
     assert cli.main(["--conf", str(conf), "host", "tracker.example"]) == 0
     out = capsys.readouterr().out
     assert (

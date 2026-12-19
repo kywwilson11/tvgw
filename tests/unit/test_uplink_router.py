@@ -17,7 +17,7 @@ import os
 import stat
 
 import pytest
-from conftest import NOW
+from conftest import NOW, pin_paths
 from ledger_store import H0, Synth
 from test_uplink import wifi_day
 from test_verify import ANSWERED, DEFAULT_VIA_ROUTER, PING_ROUTER, ROUTER, WAN_ADDR, S
@@ -330,7 +330,8 @@ def test_a_length_is_in_hours_and_minutes_and_minutes_alone_under_an_hour(minute
 
 def test_tvgw_uplink_says_the_silence_in_words(store, gw, monkeypatch, capsys, tmp_path):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={gw.db_path}\nWAN_IF=wlan0\n", encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(gw.db_path))
+    conf.write_text("WAN_IF=wlan0\n", encoding="utf-8")
     monkeypatch.setattr(cli.time, "time", lambda: NOW + 2 * DAY)
     assert cli.main(["--conf", str(conf), "uplink", "--days", "3"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
@@ -749,7 +750,8 @@ def test_levels_claims_nothing_before_the_first_kept_change(tmp_path, monkeypatc
     assert dict(line.split(": ", 1) for line in young[:-1])["store_backup"] == "ok; kept since 2026-10-24"
     assert young[-1] == "Quiet for 10 days and not yet promoted: none"
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={tmp_path / 'empty.db'}\n", encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(tmp_path / "empty.db"))
+    conf.write_text("", encoding="utf-8")
     db.connect(str(tmp_path / "empty.db")).close()
     assert cli.main(["--conf", str(conf), "verify", "--levels"]) == 0
     out = capsys.readouterr().out.splitlines()

@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from conftest import pin_paths
 from mutated import read_source
 
 from tvgw import cli, db, ingest, queries, tizen
@@ -389,9 +390,10 @@ def test_identify_is_none_for_nothing_usable():
 
 
 # ---- the hourly reading: tvgw tvcheck, the store and the brief --------------------------------------
-def conf(tmp_path, profile: str) -> str:
+def conf(tmp_path, profile: str, monkeypatch) -> str:
     path = tmp_path / "tvgw.conf"
-    path.write_text(f"PROFILE={profile}\nTV_IP=10.10.10.17\nSTATE_DIR={tmp_path}\n", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(tmp_path))
+    path.write_text(f"PROFILE={profile}\nTV_IP=10.10.10.17\n", encoding="utf-8")
     return str(path)
 
 
@@ -405,11 +407,11 @@ def test_tvcheck_reads_a_samsung_with_this_module_and_an_lg_never(tmp_path, monk
     monkeypatch.setattr(lgwebos, "read", lambda ip, key_file: asked.append(("lg", ip)) or lgwebos.TvReading(
         False, error=lgwebos.NOT_PAIRED
     ))  # fmt: skip
-    assert cli.main(["--conf", conf(tmp_path, "samsung-tizen"), "tvcheck"]) == tizen.SECOND_PATH
+    assert cli.main(["--conf", conf(tmp_path, "samsung-tizen", monkeypatch), "tvcheck"]) == tizen.SECOND_PATH
     out = capsys.readouterr().out
     assert "network.wifi.state = connected" in out and BSSID not in out
     for profile in ("lg-webos", "roku", "generic-tv"):
-        assert cli.main(["--conf", conf(tmp_path, profile), "tvcheck"]) == 4
+        assert cli.main(["--conf", conf(tmp_path, profile, monkeypatch), "tvcheck"]) == 4
     assert asked == [
         ("samsung", "10.10.10.17"),
         ("lg", "10.10.10.17"),

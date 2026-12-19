@@ -6,6 +6,7 @@ import io
 import json
 
 import pytest
+from conftest import pin_paths
 
 from tvgw import activity, cli, db, ledger, plain, queries
 from tvgw.config import Settings
@@ -253,13 +254,14 @@ def test_the_plain_brief_estimates_hours_on_from_the_port_when_the_tv_gives_no_r
     assert cli._activity(conn, {"since": H0 + 86400, "until": H0 + 2 * 86400, "tvstate": []}) is None
 
 
-def test_the_command_prints_the_calibration(tmp_path, capsys):
+def test_the_command_prints_the_calibration(tmp_path, capsys, monkeypatch):
     s = Settings(db_path=str(tmp_path / "s.db"), state_dir=str(tmp_path))
     c = db.connect(s.db_path)
     calibration_days(c, Port(c), H0 - 3 * 86400)  # ends before the suite's pinned clock (conftest.NOW)
     c.close()
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={s.db_path}\nSTATE_DIR={s.state_dir}\n")
+    pin_paths(monkeypatch, db_path=str(s.db_path), state_dir=str(s.state_dir))
+    conf.write_text("")
     assert cli.main(["--conf", str(conf), "activity", "calibrate"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "tvgw activity calibrate: 14 days, 480 intervals (streaming 240, awake 0, quiet 240)"

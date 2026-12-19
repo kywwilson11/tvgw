@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from appfront_store import HOME, NF, YT, Store
-from conftest import NOW
+from conftest import NOW, pin_paths
 
 from tvgw import cli, companies, privacy
 
@@ -141,7 +141,8 @@ def conf(store, tmp_path, monkeypatch):
     state = tmp_path / "state"
     state.mkdir()
     path = tmp_path / "tvgw.conf"
-    path.write_text(f"STATE_DIR={state}\nDB_PATH={store.path}\n")
+    pin_paths(monkeypatch, state_dir=str(state), db_path=str(store.path))
+    path.write_text("")
     chowned = []
     monkeypatch.setattr(os, "chown", lambda *a: chowned.append(a))
     monkeypatch.setattr(privacy.grp, "getgrnam", lambda name: type("G", (), {"gr_gid": 4})())

@@ -20,12 +20,12 @@
 - **What you must do.** Nothing. Remove `THREAT_LISTS` and `THREAT_LIST_URLS` from `/etc/tvgw/tvgw.conf` when you like.
 - For developers: `src/tvgw/threats.py`, `tests/unit/test_threats.py` and `deploy/systemd/tvgw-threat-update.*` are removed; `tests/unit/test_doctor.py` holds the retired-key cases; [design decision 141](docs/design-decisions.md#141-the-threat-lists-are-removed).
 
-### Five settings that nothing read are removed (2026-12-19)
+### Five settings that nothing read are removed, and three paths stop being settings (2026-12-19)
 
 - **What went wrong.** `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH` were reserved for features that were never built. The settings file accepted and checked them, and setting one changed nothing.
-- **Now.** The five are gone from the settings file's checks, the template and the settings reference. A settings file that still has one loads, and `tvgw doctor` says once that it is no longer read. `tvgw backup` keeps 7 days of copies, or what `--keep` says, as before.
-- **What you must do.** Nothing. Remove the lines from `/etc/tvgw/tvgw.conf` when you like.
-- For developers: the keys leave `config.Settings`, `CONF_KEYS` and `MODES`, and `install.sh` no longer defaults them; `doctor.RETIRED` holds them; [design decision 145](docs/design-decisions.md#145-five-settings-nothing-reads-are-removed).
+- **Now.** The five are gone from the settings file's checks, the template and the settings reference. A settings file that still has one loads, and `tvgw doctor` says once that it is no longer read. `tvgw backup` keeps 7 days of copies, or what `--keep` says, as before. `STATE_DIR`, `DB_PATH` and `REPORTS_DIR` are no longer settings either: the units and scripts always kept the record in `/var/lib/tvgw`, so a settings file that moved it had Python and the shell disagree. A file that still sets one elsewhere makes `tvgw doctor` and `install.sh` say once that it is no longer read.
+- **What you must do.** Nothing. Remove the lines from `/etc/tvgw/tvgw.conf` when you like; if one of the three paths names another place, that was never where the gateway kept its record.
+- For developers: the keys leave `config.Settings`, `CONF_KEYS` and `MODES`, and `install.sh` no longer defaults them; `doctor.RETIRED` holds them and `doctor.FIXED_PATHS` the three paths; `Settings.state_dir`, `db_path` and `reports_dir` stay, and tests set them with `conftest.pin_paths`; [design decision 145](docs/design-decisions.md#145-five-settings-nothing-reads-are-removed-and-three-paths-stop-being-settings).
 
 ### The 10-minute check writes less: its store drops an index, and its journal keeps only what did not pass (2026-12-18)
 

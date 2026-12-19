@@ -12,6 +12,7 @@ import sqlite3
 from datetime import datetime
 
 import pytest
+from conftest import pin_paths
 
 from tvgw import budget, cli, db, ledger, review
 
@@ -252,9 +253,10 @@ def render(conf, capsys, *args) -> str:
 
 
 @pytest.fixture()
-def conf(store):
+def conf(store, monkeypatch):
     path = store / "tvgw.conf"
-    path.write_text(f'TV_IP=10.0.0.5\nDB_PATH="{store / "tvgw.db"}"\nREPORTS_DIR="{store / "reports"}"\n')
+    pin_paths(monkeypatch, db_path=str(store / "tvgw.db"), reports_dir=str(store / "reports"))
+    path.write_text("TV_IP=10.0.0.5\n")
     return path
 
 
@@ -479,10 +481,11 @@ def test_a_store_without_one_optional_table_still_prints_the_rest(store, lg, dro
     assert len(after) == len(review.NAMES)
 
 
-def test_an_empty_store_prints_every_section_as_nothing_recorded(tmp_path, capsys):
+def test_an_empty_store_prints_every_section_as_nothing_recorded(tmp_path, capsys, monkeypatch):
     db.connect(str(tmp_path / "empty.db")).close()
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'TV_IP=10.0.0.5\nDB_PATH="{tmp_path / "empty.db"}"\n')
+    pin_paths(monkeypatch, db_path=str(tmp_path / "empty.db"))
+    conf.write_text("TV_IP=10.0.0.5\n")
     out = render(conf, capsys, "review")
     assert out.count(review.NOTHING) == len(review.NAMES)
     assert out.splitlines()[0] == review.SAFE

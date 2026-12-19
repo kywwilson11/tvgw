@@ -391,6 +391,41 @@ def test_every_script_defaults_a_setting_as_settings_does(script):
             assert value == str(getattr(s, config.CONF_KEYS[key])), f"{script}: {key}"
 
 
+@pytest.mark.parametrize(
+    ("conf", "said"),
+    [
+        ("STATE_DIR=/var/lib/tvgw\nDB_PATH=/var/lib/tvgw/tvgw.db\nREPORTS_DIR=\n", []),
+        ("", []),
+        (
+            "STATE_DIR=/srv/tvgw\nDB_PATH=/srv/tvgw/t.db\n",
+            [
+                "STATE_DIR=/srv/tvgw in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps the state directory"
+                " in /var/lib/tvgw, where the units and scripts always had it. Remove the line.",
+                "DB_PATH=/srv/tvgw/t.db in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps the store in"
+                " /var/lib/tvgw/tvgw.db, where the units and scripts always had it. Remove the line.",
+            ],
+        ),
+    ],
+)
+def test_install_says_once_for_each_path_a_conf_still_moves_and_stops_for_none(conf, said, tmp_path):
+    """The three paths stopped being settings (decision 145): a conf that holds one elsewhere is told so
+    by install.sh as a warning, and a conf at the default or without the line hears nothing."""
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is not installed here")
+    text = (ROOT / "deploy" / "install.sh").read_text()
+    start = text.index("moved_path() {")
+    end = text.index("moved_path REPORTS_DIR")
+    body = text[start : text.index("\n", end) + 1]
+    (tmp_path / "tvgw.conf").write_text(conf)
+    script = f'set -euo pipefail\n. "$1"\n{body}'
+    out = subprocess.run(
+        [bash, "-c", script, "_", str(tmp_path / "tvgw.conf")], capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stderr.splitlines() == [f"tvgw: WARNING: {line}" for line in said]
+
+
 def test_every_action_is_pinned_by_commit_with_its_version_named():
     import re
 

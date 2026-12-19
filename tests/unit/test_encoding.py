@@ -39,10 +39,7 @@ def test_text_files_and_output_are_utf8_under_an_ascii_locale(tmp_path):
     reports.mkdir(parents=True)
     (reports / "2026-10-29.md").write_text("# Proposals\n\nOneTrust’s consent dialog…\n", encoding="utf-8")  # noqa: RUF001 - the curly quote is the point
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(
-        f"# café — a comment the shell ignores\nREPORTS_DIR={tmp_path / 'reports'}\nSTATE_DIR={tmp_path}\nDB_PATH={tmp_path / 'db'}\n",
-        encoding="utf-8",
-    )
+    conf.write_text("# café — a comment the shell ignores\n", encoding="utf-8")
     out = run_ascii(
         f"""
         import sys
@@ -55,6 +52,10 @@ def test_text_files_and_output_are_utf8_under_an_ascii_locale(tmp_path):
         autoblock.add_rule(rules, "||a.example^", "note \\u2014 dash")
         assert autoblock.read_rules(rules) == ["||a.example^"]
         assert "\\u2014" in verify.read_file(rules)
+        load = config.load  # the settings file no longer holds the paths: the probe sets them
+        config.load = lambda path, **k: load(
+            path, reports_dir={str(tmp_path / "reports")!r}, state_dir={str(tmp_path)!r}, db_path={str(tmp_path / "db")!r}, **k
+        )
         s = config.load({str(conf)!r})
         assert s.reports_dir == {str(tmp_path / "reports")!r}
         sys.exit(cli.main(["--conf", {str(conf)!r}, "analyst", "--show"]))

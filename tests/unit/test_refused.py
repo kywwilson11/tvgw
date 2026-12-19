@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from conftest import NOW, ROOT
+from conftest import NOW, ROOT, pin_paths
 
 from tvgw import adguard, adguardcfg, aghinstall, cli, db, ingest, namecheck, profile, refused
 from tvgw.config import Settings
@@ -748,7 +748,6 @@ def conf(site: Site, tmp_path: Path) -> str:
             f"{k}={v}"
             for k, v in {
                 "TV_IP": TV,
-                "DB_PATH": site.s.db_path,
                 "LOCAL_RULES": site.s.local_rules,
                 "AUTO_RULES": site.s.auto_rules,
             }.items()
@@ -786,6 +785,7 @@ def test_the_command_prints_the_report_or_its_json_and_exits_as_check_does(
         return real(here, prof, since, now, **kw)
 
     monkeypatch.setattr(refused, "run", with_paths)
+    pin_paths(monkeypatch, db_path=str(site.s.db_path))
     assert cli.main(["--conf", conf(site, tmp_path), "refused"]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "Most likely cause: es.nextlgsdp.com, refused 14 times since 09:52."

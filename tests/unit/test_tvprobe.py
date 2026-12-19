@@ -11,7 +11,7 @@ import struct
 import time
 
 import pytest
-from conftest import fake_lgtv
+from conftest import fake_lgtv, pin_paths
 
 from tvgw import lgwebos
 from tvgw.lgwebos import ProbeConfig, ProbeLog
@@ -565,7 +565,8 @@ def test_cli_tvprobe_checks_its_hours(tmp_path, capsys, monkeypatch):
     from tvgw import cli
 
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'STATE_DIR="{tmp_path}"\n', encoding="utf-8")
+    conf.write_text("", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(tmp_path))
     assert cli.main(["--conf", str(conf), "tvprobe", "--hours", "49"]) == 2
     seen = {}
     monkeypatch.setattr(lgwebos, "probe_main", lambda *a: seen.setdefault("args", a) and 0)

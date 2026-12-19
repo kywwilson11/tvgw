@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import pin_paths
 
 from tvgw import adguardcfg, analyst, autoblock, cli, db, forget, ledger, localrules
 from tvgw.config import Settings
@@ -221,8 +222,9 @@ def test_the_diff_shows_the_owners_rules_as_their_own_group(lg, site, tmp_path, 
     yml = tmp_path / "AdGuardHome.yaml"
     yml.write_text(adguardcfg.dump_yaml(current))
     conf = tmp_path / "tvgw.conf"
+    pin_paths(monkeypatch, state_dir=str(site.state_dir), db_path=str(site.db_path))
     conf.write_text(
-        f"STATE_DIR={site.state_dir}\nDB_PATH={site.db_path}\nAUTO_RULES={site.auto_rules}\n"
+        f"AUTO_RULES={site.auto_rules}\n"
         f"LOCAL_RULES={site.local_rules}\nTV_MAC={site.tv_mac}\nTV_NAME={site.tv_name}\n"
     )
     real = cli.config.load
@@ -247,8 +249,9 @@ def test_adguard_names_the_rules_file_it_could_not_read(lg, site, tmp_path, monk
     file that failed, the owner's or the machine's, not always the site rules."""
     path = getattr(site, which)
     conf = tmp_path / "tvgw.conf"
+    pin_paths(monkeypatch, state_dir=str(site.state_dir), db_path=str(site.db_path))
     conf.write_text(
-        f"STATE_DIR={site.state_dir}\nDB_PATH={site.db_path}\nAUTO_RULES={site.auto_rules}\n"
+        f"AUTO_RULES={site.auto_rules}\n"
         f"LOCAL_RULES={site.local_rules}\nTV_MAC={site.tv_mac}\nTV_NAME={site.tv_name}\n"
     )
 
@@ -402,10 +405,8 @@ def test_the_commands_wait_for_the_autonomys_lock_and_give_up_with_nothing_chang
 
 def test_the_cli_needs_root_and_lists_the_owners_rules(lg, site, tmp_path, monkeypatch, capsys):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(
-        f"STATE_DIR={site.state_dir}\nDB_PATH={site.db_path}\nAUTO_RULES={site.auto_rules}\n"
-        f"LOCAL_RULES={site.local_rules}\n"
-    )
+    pin_paths(monkeypatch, state_dir=str(site.state_dir), db_path=str(site.db_path))
+    conf.write_text(f"AUTO_RULES={site.auto_rules}\nLOCAL_RULES={site.local_rules}\n")
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     assert cli.main(["--conf", str(conf), "allow", "ads.example"]) == 1
     assert capsys.readouterr().out == (

@@ -9,7 +9,7 @@ import re
 import stat
 
 import pytest
-from conftest import NOW
+from conftest import NOW, pin_paths
 
 from tvgw import cli, config, status, verify
 
@@ -184,14 +184,15 @@ def test_a_settings_file_outside_adm_is_one_sentence_not_a_traceback(tmp_path, c
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_a_store_outside_adm_is_the_same_sentence(tmp_path):
+def test_a_store_outside_adm_is_the_same_sentence(tmp_path, monkeypatch):
     from tvgw import db
 
     store = tmp_path / "tvgw.db"
     db.connect(str(store)).close()
     store.chmod(0)
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={store}\n")
+    pin_paths(monkeypatch, db_path=str(store))
+    conf.write_text("")
     try:
         with pytest.raises(SystemExit) as e:
             cli.main(["--conf", str(conf), "size"])

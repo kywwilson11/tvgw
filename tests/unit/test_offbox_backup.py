@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 import pytest
-from conftest import NOW, ROOT
+from conftest import NOW, ROOT, pin_paths
 
 from tvgw import backup, cli, config, db
 
@@ -256,7 +256,8 @@ def test_restore_check_needs_no_settings_and_exits_by_its_verdict(tmp_path, copi
 
 def test_the_export_refuses_a_terminal(tmp_path, capsys, monkeypatch):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\nBACKUP_RECIPIENT={RECIPIENT}\n", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(tmp_path))
+    conf.write_text(f"BACKUP_RECIPIENT={RECIPIENT}\n", encoding="utf-8")
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     assert cli.main(["--conf", str(conf), "backup", "--export"]) == 2
     assert "the copy is binary" in capsys.readouterr().err

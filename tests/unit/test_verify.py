@@ -7,7 +7,7 @@ import sqlite3
 import time
 
 import pytest
-from conftest import NOW, plan, statements
+from conftest import NOW, pin_paths, plan, statements
 
 from tvgw import config, db, dnsq, flowlog, guard, health, ingest, inpath, probe, queries, updates, verify
 from tvgw.config import Settings
@@ -1130,7 +1130,8 @@ def test_cli_verify_uses_the_store_when_recording(gateway, lg, monkeypatch, caps
     monkeypatch.setattr(verify, "file_mtime", lambda path: None)
     monkeypatch.setattr(dnsq, "a_records", lambda name, server, timeout=4.0: None)
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'TV_IP={gateway.tv_ip}\nDB_PATH="{gateway.db_path}"\n')
+    pin_paths(monkeypatch, db_path=str(gateway.db_path))
+    conf.write_text(f"TV_IP={gateway.tv_ip}\n")
     assert cli.main(["--conf", str(conf), "verify", "--record"]) == 1
     out = capsys.readouterr().out
     assert "FAIL ruleset: table inet tvgw is not loaded" in out

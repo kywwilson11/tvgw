@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 
 import pytest
-from conftest import ROOT, UNITS, counting_lgtv, fake_lgtv, write_lgtv_keys
+from conftest import ROOT, UNITS, counting_lgtv, fake_lgtv, pin_paths, write_lgtv_keys
 from test_tvprobe import Conn, FakeTv, run
 
 from tvgw import appeval, appfront, cli, config, db, forget, ingest, lgkeys, lgwebos, tvlive
@@ -1692,7 +1692,8 @@ def test_a_tv_that_refuses_the_key_while_listening_is_recorded_for_the_hourly_re
 def test_the_command_says_its_status_resumes_and_checks_its_seconds(tmp_path, monkeypatch, capsys):
     s, key_file = paired(tmp_path, monkeypatch)
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={s.state_dir}\nLIVE_READING=on\n", encoding="utf-8")
+    conf.write_text("LIVE_READING=on\n", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=s.state_dir)
     base = ["--conf", str(conf), "tvlive", "--key-file", key_file]
     assert cli.main([*base, "--status"]) == 0
     out = capsys.readouterr().out
@@ -1711,9 +1712,10 @@ def test_the_command_says_its_status_resumes_and_checks_its_seconds(tmp_path, mo
         cli.main([*base, "--status", "--resume"])
 
 
-def test_the_command_is_the_service_and_does_nothing_when_switched_off(tmp_path, capsys):
+def test_the_command_is_the_service_and_does_nothing_when_switched_off(tmp_path, capsys, monkeypatch):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\n", encoding="utf-8")
+    conf.write_text("", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(tmp_path))
     assert cli.main(["--conf", str(conf), "tvlive"]) == 0
     assert "LIVE_READING=off" in capsys.readouterr().out and os.listdir(tmp_path) == ["tvgw.conf"]
 

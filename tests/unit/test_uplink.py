@@ -7,7 +7,7 @@ import re
 import sqlite3
 
 import pytest
-from conftest import NOW
+from conftest import NOW, pin_paths
 from ledger_store import H0, Synth
 from test_verify import S, gateway, resolver
 
@@ -520,7 +520,7 @@ def test_the_full_brief_prints_the_section(capsys, synth, lg):
 
 # ---- tvgw uplink -----------------------------------------------------------------------------------------------
 @pytest.fixture()
-def conf(tmp_path, synth):
+def conf(tmp_path, synth, monkeypatch):
     """Yesterday (2026-10-25) a weak evening; today (2026-10-26, NOW is 10:00) a good morning so far."""
     series(
         synth,
@@ -531,7 +531,8 @@ def conf(tmp_path, synth):
         tv_tx_bytes=tv_bytes(on=[*EVENING, *range(144 + 7 * 6, 144 + 9 * 6)]),
     )
     path = tmp_path / "tvgw.conf"
-    path.write_text(f'DB_PATH="{synth.path}"\n')
+    pin_paths(monkeypatch, db_path=str(synth.path))
+    path.write_text("")
     return path
 
 
@@ -557,9 +558,10 @@ def test_tvgw_uplink_json_is_the_same_figures(conf, capsys):
     assert [d["verdict"] for d in doc["days"]] == ["good", "weak"] and set(doc["days"][0]) == KEYS | {"day"}
 
 
-def test_tvgw_uplink_without_samples_says_so_plainly(tmp_path, capsys):
+def test_tvgw_uplink_without_samples_says_so_plainly(tmp_path, capsys, monkeypatch):
     path = tmp_path / "tvgw.conf"
-    path.write_text(f'DB_PATH="{tmp_path / "none.db"}"\nLEDGER=off\n')
+    pin_paths(monkeypatch, db_path=str(tmp_path / "none.db"))
+    path.write_text("LEDGER=off\n")
     assert cli.main(["--conf", str(path), "uplink"]) == 0
     assert (
         capsys.readouterr().out

@@ -4,7 +4,7 @@ This page owns the store as built: the file, the 31 tables and the view in [src/
 
 ## The file
 
-The store is one SQLite file, `/var/lib/tvgw/tvgw.db` (`Settings.db_path` in `src/tvgw/config.py`). The `DB_PATH` setting moves it; its default is in [the settings file](settings.md). Its owner, its mode and who may read it are in [where it lives and who can read it](../how-it-works/privacy-and-retention.md#where-it-lives-and-who-can-read-it).
+The store is one SQLite file, `/var/lib/tvgw/tvgw.db` (`Settings.db_path` in `src/tvgw/config.py`). `--db` points one command at another file. Its owner, its mode and who may read it are in [where it lives and who can read it](../how-it-works/privacy-and-retention.md#where-it-lives-and-who-can-read-it).
 
 `db.connect` in `src/tvgw/db.py` opens the store for every command except `tvgw backup`, which copies it with `sqlite3.connect` itself; (reliability) the analyst's writer connections go through `db.connect` too.
 

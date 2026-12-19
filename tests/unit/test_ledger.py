@@ -9,6 +9,7 @@ import os
 import types
 
 import pytest
+from conftest import pin_paths
 from ledger_store import APP, CDN, H0, HDMI, HOUR, Synth
 
 from tvgw import cli, config, db, ingest, ledger, queries
@@ -580,7 +581,7 @@ def test_a_trial_short_of_clean_hours_past_half_its_ceiling_is_a_red_line(synth,
     assert text.index("RED LINE") < text.index("Changes in effect") < text.index("New hosts")
 
 
-def test_ledger_off_drops_the_section_and_k_follows_the_setting(synth, lg, tmp_path):
+def test_ledger_off_drops_the_section_and_k_follows_the_setting(synth, lg, tmp_path, monkeypatch):
     build_day(synth)
     added = H0 - 8 * 86400
     synth.conn.execute("INSERT INTO auto_rules(rule, name, added_t, trial_until) VALUES ('||t.example^', 't.example', ?, ?)", (added, added + 86400))  # fmt: skip
@@ -595,12 +596,14 @@ def test_ledger_off_drops_the_section_and_k_follows_the_setting(synth, lg, tmp_p
     assert default["on_trial"][0]["k"] == config.Settings().judge2_clean_hours == 6
     # the CLI passes its Settings
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'DB_PATH="{synth.path}"\nLEDGER=off\n', encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(synth.path))
+    conf.write_text("LEDGER=off\n", encoding="utf-8")
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         assert cli.main(["--conf", str(conf), "brief", "2026-10-26"]) == 0
     assert "Changes in effect" not in buf.getvalue()
-    conf.write_text(f'DB_PATH="{synth.path}"\nJUDGE2_CLEAN_HOURS=9\n', encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(synth.path))
+    conf.write_text("JUDGE2_CLEAN_HOURS=9\n", encoding="utf-8")
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         assert cli.main(["--conf", str(conf), "report", "--day", "2026-10-26"]) == 0

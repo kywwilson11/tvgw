@@ -106,6 +106,18 @@ RETIRED = {
     "TV_PORT_MANAGER": "nothing read it; the gateway's address on the TV's port comes from NetworkManager",
     "NETWATCH": "nothing read it; nothing watches the network for changes",
 }
+# (paths) the three places the units and scripts hold fixed (design decision 145): each key, the Settings
+# field that keeps its place, and what it names. A conf that sets one elsewhere is told so by name, because
+# tvgw would open a different place than that conf's owner expects.
+FIXED_PATHS = {
+    "STATE_DIR": ("state_dir", "the state directory"),
+    "DB_PATH": ("db_path", "the store"),
+    "REPORTS_DIR": ("reports_dir", "the reports"),
+}
+RETIRED |= {
+    key: f"tvgw keeps {what} where the units and scripts always had it"
+    for key, (_, what) in FIXED_PATHS.items()
+}
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # a candidate IPv6 address (with a zone, such as fe80::1%eth0); ipaddress decides, so a time such as
@@ -682,13 +694,27 @@ def _say_notes(env: Env) -> None:
 
 def retired_notes(conf_text: str) -> list[str]:
     """(retired) One sentence for each retired key the settings file sets to anything but off: nothing
-    reads it, so the owner learns here why changing it changes nothing."""
+    reads it, so the owner learns here why changing it changes nothing. A path set somewhere else than
+    where tvgw keeps it is named with its value, since that conf's owner expects tvgw to use it."""
     conf = config.parse_conf(conf_text)
-    return [
-        f"{key} is no longer read: {why}."
-        for key, why in RETIRED.items()
-        if (conf.get(key) or "off") != "off"
-    ]
+    fixed = config.Settings()
+    notes = []
+    for key, why in RETIRED.items():
+        value = conf.get(key) or "off"
+        field_name, what = FIXED_PATHS.get(key, ("", ""))
+        if field_name and value not in ("off", getattr(fixed, field_name)):
+            notes.append(moved_path_note(key, value, what, getattr(fixed, field_name)))
+        elif value != "off":
+            notes.append(f"{key} is no longer read: {why}.")
+    return notes
+
+
+def moved_path_note(key: str, value: str, what: str, default: str) -> str:
+    """(paths) The sentence for a conf that sets one of FIXED_PATHS elsewhere; install.sh says the same."""
+    return (
+        f"{key}={value} in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps {what} in {default}, where the"
+        " units and scripts always had it. Remove the line."
+    )
 
 
 CGROUP_CONTROLLERS = "/sys/fs/cgroup/cgroup.controllers"

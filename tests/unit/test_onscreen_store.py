@@ -6,7 +6,7 @@ yes (design decision 57). `tvgw forget` keeps the answers, file and rows, as the
 import os
 
 import pytest
-from conftest import NOW
+from conftest import NOW, pin_paths
 
 from tvgw import cli, db, forget, ingest, onscreen, queries
 from tvgw.config import Settings
@@ -128,9 +128,10 @@ def test_the_brief_prints_the_line_after_its_red_lines(s, lg):
     )
 
 
-def test_tv_confirm_appends_the_answer_and_refuses_one_of_the_wrong_kind(s, tmp_path, capsys):
+def test_tv_confirm_appends_the_answer_and_refuses_one_of_the_wrong_kind(s, tmp_path, capsys, monkeypatch):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={s.state_dir}\nDB_PATH={s.db_path}\n")
+    pin_paths(monkeypatch, state_dir=str(s.state_dir), db_path=str(s.db_path))
+    conf.write_text("")
     assert cli.main(["--conf", str(conf), "tv", "confirm", "wifi-forgotten", "yes"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("recorded onscreen.wifi-forgotten yes at ") and out.rstrip().endswith(

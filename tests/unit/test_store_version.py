@@ -7,6 +7,7 @@ import os
 import sqlite3
 
 import pytest
+from conftest import pin_paths
 
 from tvgw import cli, db
 
@@ -104,11 +105,12 @@ def test_a_new_store_and_an_old_one_get_this_codes_version(tmp_path):
     conn.close()
 
 
-def test_the_command_says_why_in_one_line_and_exits_1(tmp_path, capsys):
+def test_the_command_says_why_in_one_line_and_exits_1(tmp_path, capsys, monkeypatch):
     path = tmp_path / "tvgw.db"
     stamped(path, str(db.SCHEMA_VERSION + 4))
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\nDB_PATH={path}\n", encoding="utf-8")
+    pin_paths(monkeypatch, state_dir=str(tmp_path), db_path=str(path))
+    conf.write_text("", encoding="utf-8")
     before = fingerprint(path)[:2]
     assert cli.main(["--conf", str(conf), "ingest"]) == 1
     err = capsys.readouterr().err

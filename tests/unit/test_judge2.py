@@ -5,6 +5,7 @@ import os
 import re
 
 import pytest
+from conftest import pin_paths
 from ledger_store import CDN, H0, HDMI, HOUR, Synth
 
 from tvgw import autoblock, cli, db, judge2
@@ -329,10 +330,12 @@ def test_every_share_of_the_placebo_table_carries_its_day_block_interval():
 
 # ---- the commands -----------------------------------------------------------------------------------------
 @pytest.fixture()
-def conf(tmp_path, history):
+def conf(tmp_path, history, monkeypatch):
     path = tmp_path / "tvgw.conf"
+    pin_paths(
+        monkeypatch, db_path=str(history.path), state_dir=str(tmp_path), reports_dir=str(tmp_path / "reports")
+    )
     path.write_text(
-        f'DB_PATH="{history.path}"\nSTATE_DIR="{tmp_path}"\nREPORTS_DIR="{tmp_path / "reports"}"\n'
         "JUDGE2_CLEAN_HOURS=4\n",
         encoding="utf-8",
     )

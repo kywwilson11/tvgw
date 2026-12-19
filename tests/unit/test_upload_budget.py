@@ -14,7 +14,7 @@ import sqlite3
 
 import acr_synth as synth
 import pytest
-from conftest import NOW, fake_extract, fake_oddport
+from conftest import NOW, fake_extract, fake_oddport, pin_paths
 
 from tvgw import analyst, budget, cli, config, db, forget, ingest, plain, queries
 
@@ -1184,9 +1184,10 @@ def test_the_owner_can_derive_it_again_from_the_latest_fourteen_days_and_the_rec
     assert conn.execute("SELECT COUNT(*) FROM flows").fetchone()[0] == rows
 
 
-def conf_for(tmp_path, extra: str = "") -> str:
+def conf_for(tmp_path, monkeypatch, extra: str = "") -> str:
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f'DB_PATH="{tmp_path / "budget.db"}"\nSTATE_DIR="{tmp_path}"\n{extra}', encoding="utf-8")
+    pin_paths(monkeypatch, db_path=str(tmp_path / "budget.db"), state_dir=str(tmp_path))
+    conf.write_text(extra, encoding="utf-8")
     return str(conf)
 
 
@@ -1196,28 +1197,30 @@ def test_tvgw_budget_says_how_the_ceiling_was_set_and_rederive_needs_root(
     import os
 
     fixed(conn, lg, largest=681_064)
-    assert cli.main(["--conf", conf_for(tmp_path), "budget"]) == 0
+    assert cli.main(["--conf", conf_for(tmp_path, monkeypatch), "budget"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "upload budget: ceiling 1.3M net per destination-hour (fixed)"
     assert out[1] == SET + "2 x 665.1K, the largest clean destination-hour (example.net, 10-17 14:00)"
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
-    assert cli.main(["--conf", conf_for(tmp_path), "budget", "--rederive"]) == 2
+    assert cli.main(["--conf", conf_for(tmp_path, monkeypatch), "budget", "--rederive"]) == 2
     assert "run it with sudo: sudo tvgw budget --rederive" in capsys.readouterr().out
     monkeypatch.setattr(os, "geteuid", lambda: 0)
-    assert cli.main(["--conf", conf_for(tmp_path), "budget", "--rederive", "--json"]) == 0
+    assert cli.main(["--conf", conf_for(tmp_path, monkeypatch), "budget", "--rederive", "--json"]) == 0
     got = json.loads(capsys.readouterr().out)
     assert (got["row"]["ceiling"], got["row"]["previous"], got["source"]) == (1_362_128, 1_362_128, "fixed")
 
 
-def test_upload_ceiling_reaches_the_brief_and_the_report_through_the_command_line(conn, lg, tmp_path, capsys):
+def test_upload_ceiling_reaches_the_brief_and_the_report_through_the_command_line(
+    conn, lg, tmp_path, capsys, monkeypatch
+):
     fixed(conn, lg, largest=681_064)
     for argv in (["brief", "2026-10-26", "--json"], ["report", "--day", "2026-10-26", "--json"]):
-        assert cli.main(["--conf", conf_for(tmp_path, "UPLOAD_CEILING=4M\n"), *argv]) == 0
+        assert cli.main(["--conf", conf_for(tmp_path, monkeypatch, "UPLOAD_CEILING=4M\n"), *argv]) == 0
         sec = json.loads(capsys.readouterr().out)["upload_budget"]
         assert (sec["source"], sec["ceiling"]) == ("owner", 4 * 1024**2)
 
 
-def test_tvgw_host_answers_for_what_the_budget_names(conn, lg, tmp_path, capsys):
+def test_tvgw_host_answers_for_what_the_budget_names(conn, lg, tmp_path, capsys, monkeypatch):
     """The budget names a registrable domain, or a /24 for unnamed connections: `tvgw host` lists the
     names under the first and the addresses in the second, and still says `not seen` for neither."""
     synth.insert(conn, [upload(NOW - 3600, 900_000, 38_201, None, "203.0.113.77")])
@@ -1227,17 +1230,17 @@ def test_tvgw_host_answers_for_what_the_budget_names(conn, lg, tmp_path, capsys)
         [("a.collector.example.net", NOW - 7200, NOW - 7200), ("b.example.net", NOW - 7000, NOW - 7000)],
     )
     conn.commit()
-    assert cli.main(["--conf", conf_for(tmp_path), "host", "example.net"]) == 0
+    assert cli.main(["--conf", conf_for(tmp_path, monkeypatch), "host", "example.net"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "example.net: not one name; the names under it:"
     assert [ln.split()[0] for ln in out[2:]] == ["a.collector.example.net", "b.example.net"]
-    assert cli.main(["--conf", conf_for(tmp_path), "host", "203.0.113.0/24"]) == 0
+    assert cli.main(["--conf", conf_for(tmp_path, monkeypatch), "host", "203.0.113.0/24"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "203.0.113.0/24: the addresses in it the TV connected to" and out[2].split()[:2] == [
         "203.0.113.77",
         "1",
     ]
-    assert cli.main(["--conf", conf_for(tmp_path), "host", "nothing.example"]) == 1
+    assert cli.main(["--conf", conf_for(tmp_path, monkeypatch), "host", "nothing.example"]) == 1
     assert capsys.readouterr().out == "not seen\n"
 
 

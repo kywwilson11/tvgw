@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from conftest import NOW, ROOT, load_tool
+from conftest import NOW, ROOT, load_tool, pin_paths
 from test_plain import measured_day
 
 from tvgw import cli, db, doctor, plain, queries, updates, verify
@@ -251,7 +251,8 @@ def test_every_mode_that_writes_needs_root(monkeypatch, capsys, tmp_path):
 
 def test_check_now_and_now_refuse_while_the_settings_say_off(monkeypatch, capsys, tmp_path):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={tmp_path}/tvgw.db\n")
+    pin_paths(monkeypatch, db_path=str(tmp_path))
+    conf.write_text("/tvgw.db\n")
     monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
     monkeypatch.setattr(updates, "open_url", lambda url, timeout: pytest.fail(f"asked {url}"))
     monkeypatch.setattr(updates, "live_env", lambda *a: pytest.fail("installed"))
@@ -263,7 +264,8 @@ def test_check_now_and_now_refuse_while_the_settings_say_off(monkeypatch, capsys
 
 def test_the_report_needs_no_store_and_prints_three_lines(monkeypatch, capsys, tmp_path):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"DB_PATH={tmp_path}/none.db\nSTATE_DIR={tmp_path}\n")
+    pin_paths(monkeypatch, db_path=str(tmp_path), state_dir=str(tmp_path))
+    conf.write_text("/none.db\n")
     monkeypatch.setattr(updates, "_run", lambda argv, timeout=60, env=None: (127, ""))
     assert cli.main(["--conf", str(conf), "updates"]) == 0
     lines = capsys.readouterr().out.splitlines()

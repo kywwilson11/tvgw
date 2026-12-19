@@ -253,9 +253,6 @@ CONF_KEYS = {
     "PCAP_MAX_GB": "pcap_max_gb",
     "QUERYLOG_DAYS": "querylog_days",  # (lists)
     "STATS_DAYS": "stats_days",  # (lists)
-    "STATE_DIR": "state_dir",
-    "DB_PATH": "db_path",
-    "REPORTS_DIR": "reports_dir",
     "LIVE_READING": "live_reading",  # (app in front)
     "TV_EVENTS_DAYS": "tv_events_days",  # (app in front)
     "ATTENTION_WALL": "attention_wall",  # (attention) read by tvgw-apply, tvgw-attention and tvlive

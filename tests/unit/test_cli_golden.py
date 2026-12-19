@@ -9,7 +9,7 @@ import shutil
 import types
 
 import pytest
-from conftest import NOW, fake_extract, fake_oddport
+from conftest import NOW, fake_extract, fake_oddport, pin_paths
 
 from tvgw import cli, config, db, ingest, queries
 
@@ -19,12 +19,13 @@ def no_kernel_lines(since):
 
 
 @pytest.fixture()
-def conf(gateway, lg, tmp_path):
+def conf(gateway, lg, tmp_path, monkeypatch):
     ingest.run(
         gateway, lg, extract=fake_extract, oddport_lines=fake_oddport, gate_lines=no_kernel_lines, lock=False
     )
     path = tmp_path / "tvgw.conf"
-    path.write_text(f'TV_IP={gateway.tv_ip}\nDB_PATH="{gateway.db_path}"\nDB_DAYS=30\n')
+    pin_paths(monkeypatch, db_path=str(gateway.db_path))
+    path.write_text(f"TV_IP={gateway.tv_ip}\nDB_DAYS=30\n")
     return path
 
 

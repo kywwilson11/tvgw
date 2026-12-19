@@ -1,5 +1,7 @@
 """Settings file parsing."""
 
+import pytest
+
 from tvgw import config
 
 
@@ -26,12 +28,32 @@ lowercase=ignored
 
 def test_load_applies_known_keys_types_and_overrides(tmp_path):
     f = tmp_path / "tvgw.conf"
-    f.write_text("TV_IP=10.0.0.5\nDB_DAYS=90\nSTATE_DIR=/tmp/x\nUNRELATED=1\nPROFILE=\n")
+    f.write_text("TV_IP=10.0.0.5\nDB_DAYS=90\nUNRELATED=1\nPROFILE=\n")
     s = config.load(f, db_path="/tmp/x/t.db")
-    assert s.tv_ip == "10.0.0.5" and s.db_days == 90 and s.state_dir == "/tmp/x"
+    assert s.tv_ip == "10.0.0.5" and s.db_days == 90
     assert s.profile == "lg-webos"  # empty value keeps the default
     assert s.db_path == "/tmp/x/t.db"
     assert s.gw_ip == "10.10.10.1"
+
+
+@pytest.mark.parametrize(
+    ("key", "field", "elsewhere"),
+    [
+        ("STATE_DIR", "state_dir", "/srv/tvgw"),
+        ("DB_PATH", "db_path", "/srv/tvgw/tvgw.db"),
+        ("REPORTS_DIR", "reports_dir", "/srv/tvgw/reports"),
+    ],
+)
+def test_the_three_paths_the_units_hold_fixed_are_not_settings(tmp_path, key, field, elsewhere):
+    """A conf that set one moved the store for Python and not for the shell. The key loads and changes
+    nothing, at its default or elsewhere; only the command's own override (`--db`) moves a path."""
+    default = getattr(config.Settings(), field)
+    conf = tmp_path / "tvgw.conf"
+    for value in (default, elsewhere):
+        conf.write_text(f"{key}={value}\n")
+        assert config.load(conf) == config.Settings()
+    assert key not in config.CONF_KEYS and key not in config.writable_keys()
+    assert getattr(config.load(conf, **{field: "/tmp/one-command"}), field) == "/tmp/one-command"
 
 
 def test_missing_conf_gives_defaults(tmp_path):

@@ -93,7 +93,7 @@ sudo tvgw verify
 ## Global options
 
 - `--conf CONF` is the settings file, `/etc/tvgw/tvgw.conf` by default. A missing file gives every setting its default. A file that exists and cannot be read stops the command, on purpose: `config.load()` never turns an unreadable file into the defaults.
-- `--db DB` is the store's path, in place of `DB_PATH`.
+- `--db DB` is the store's path for this command, in place of `/var/lib/tvgw/tvgw.db`.
 - `--version` prints `tvgw` and the version, then exits 0.
 
 Before any subcommand but `status` and (reliability) `restore` runs, `cli.main()` loads the settings and the profile `PROFILE` names. A setting value `config.load()` refuses prints `tvgw: <reason>` and exits 1. A profile that cannot be loaded whole prints `tvgw: profile <name>: <reason>` and exits 1. (depth) A settings file or a store this account may not read, and any other permission error in a command, prints `tvgw: this needs the gateway's settings: run it with sudo, or ask the computer's owner to add your account to the adm group` and exits 1, never a traceback (`NEEDS_SETTINGS` in src/tvgw/cli.py). Run as root, which may read every file of the gateway's, a permission error is something else (a sandboxed unit's limits) and is raised as it is.

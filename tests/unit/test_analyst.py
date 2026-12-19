@@ -12,6 +12,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from conftest import pin_paths
 
 from tvgw import analyst, autoblock, cli, db, lgwebos, minimize, queries
 from tvgw.config import Settings
@@ -866,10 +867,14 @@ def test_show_picks_the_newest_file_written_not_the_last_name(settings):
 
 def test_cli_analyst_show_and_dry_run(settings, lg, tmp_path, capsys, monkeypatch):
     conf = tmp_path / "tvgw.conf"
+    pin_paths(
+        monkeypatch,
+        state_dir=str(settings.state_dir),
+        db_path=str(settings.db_path),
+        reports_dir=str(settings.reports_dir),
+    )
     conf.write_text(
-        f"TV_MAC={settings.tv_mac}\nTV_NAME={settings.tv_name}\nSTATE_DIR={settings.state_dir}\n"
-        f"DB_PATH={settings.db_path}\nREPORTS_DIR={settings.reports_dir}\n"
-        f"AUTO_RULES={settings.auto_rules}\n"
+        f"TV_MAC={settings.tv_mac}\nTV_NAME={settings.tv_name}\nAUTO_RULES={settings.auto_rules}\n"
     )
     assert cli.main(["--conf", str(conf), "analyst", "--show"]) == 1
     assert "no proposals yet" in capsys.readouterr().out
@@ -937,10 +942,14 @@ def test_cli_flags_override_the_conf_and_name_the_comparison_file(
     real = pytest.importorskip("anthropic")
     monkeypatch.setattr(real, "Anthropic", lambda **kw: client)
     conf = tmp_path / "tvgw.conf"
+    pin_paths(
+        monkeypatch,
+        state_dir=str(settings.state_dir),
+        db_path=str(settings.db_path),
+        reports_dir=str(settings.reports_dir),
+    )
     conf.write_text(
-        f"TV_MAC={settings.tv_mac}\nTV_NAME={settings.tv_name}\nSTATE_DIR={settings.state_dir}\n"
-        f"DB_PATH={settings.db_path}\nREPORTS_DIR={settings.reports_dir}\n"
-        f"AUTO_RULES={settings.auto_rules}\n"
+        f"TV_MAC={settings.tv_mac}\nTV_NAME={settings.tv_name}\nAUTO_RULES={settings.auto_rules}\n"
     )
     rc = cli.main(
         ["--conf", str(conf), "analyst", "--day", DAY, "--model", "claude-fable-5-1", "--effort", "max"]

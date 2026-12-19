@@ -80,7 +80,7 @@ def test_writer_shortens_and_lengthens_values_around_a_comment():
         ("WAN_IF", "wlan0;reboot"),
         ("WAN_IF", "$(id)"),
         ("WAN_IF", "`id`"),
-        ("STATE_DIR", "~/x"),
+        ("LOCAL_RULES", "~/x"),
         ("TV_NAME", "tv\nUPLINK=vpn"),
         ("PROFILE", "a#b"),
         ("PROFILE", 'a"b'),

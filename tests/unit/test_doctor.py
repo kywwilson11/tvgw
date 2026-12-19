@@ -13,7 +13,7 @@ import json
 import re
 
 import pytest
-from conftest import ROOT
+from conftest import ROOT, pin_paths
 from test_verify import S as VERIFY_S
 
 from tvgw import cli, config, doctor, verify
@@ -161,6 +161,21 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
             "BACKUP_KEEP=3\nNETWATCH=off\n",
             "BACKUP_KEEP is no longer read: nothing read it; tvgw backup keeps 7 days unless --keep says"
             " otherwise.",
+        ),
+        (
+            "STATE_DIR=/var/lib/tvgw\n",
+            "STATE_DIR is no longer read: tvgw keeps the state directory where the units and scripts always"
+            " had it.",
+        ),
+        (
+            "REPORTS_DIR=/srv/reports\n",
+            "REPORTS_DIR=/srv/reports in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps the reports in"
+            " /var/lib/tvgw/reports, where the units and scripts always had it. Remove the line.",
+        ),
+        (
+            "DB_PATH=/srv/tvgw.db\n",
+            "DB_PATH=/srv/tvgw.db in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps the store in"
+            " /var/lib/tvgw/tvgw.db, where the units and scripts always had it. Remove the line.",
         ),
         ("MINT=off\nTHREAT_LISTS=off\n", None),
         ("MINT=\nTHREAT_LISTS=\n", None),
@@ -797,7 +812,8 @@ def test_the_live_env_runs_this_tvgw_with_the_same_settings_file(monkeypatch, lg
 
 def test_the_cli_runs_the_doctor_as_root_only(monkeypatch, tmp_path, capsys, lg):
     conf = tmp_path / "tvgw.conf"
-    conf.write_text(f"STATE_DIR={tmp_path}\nDB_PATH={tmp_path / 't.db'}\n")
+    conf.write_text("")
+    pin_paths(monkeypatch, state_dir=str(tmp_path), db_path=str(tmp_path / "t.db"))
     monkeypatch.setattr(doctor.os, "geteuid", lambda: 1000)
     assert cli.main(["--conf", str(conf), "doctor"]) == 1
     assert (
