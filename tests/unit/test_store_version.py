@@ -115,3 +115,29 @@ def test_the_command_says_why_in_one_line_and_exits_1(tmp_path, capsys):
     assert err.startswith(f"tvgw: the store {path} was written by a newer tvgw") and err.count("\n") == 1
     assert "Traceback" not in err
     assert fingerprint(path)[:2] == before
+
+
+def index_names(conn: sqlite3.Connection) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+
+
+def test_a_new_store_never_has_the_firewall_counters_index_by_series(tmp_path):
+    conn = db.connect(str(tmp_path / "new.db"))
+    assert "fw_counters_rule_t" not in index_names(conn) and "fw_counters_t" in index_names(conn)
+
+
+def test_schema_18_drops_the_firewall_counters_index_by_series_and_keeps_every_row(tmp_path):
+    """Schema 17 kept an index that took a page of its own for each of the 83 series on every 10-minute run;
+    the layout step is the drop alone, so the rows, the time index and the version after it are whole."""
+    path = str(tmp_path / "v17.db")
+    old = db.connect(path)
+    rows = [(float(t), f"series {s}", t * s, t * s * 40) for t in range(1, 6) for s in range(3)]
+    old.executemany("INSERT INTO fw_counters VALUES (?,?,?,?)", rows)
+    old.execute("CREATE INDEX fw_counters_rule_t ON fw_counters(rule, t)")  # what schema 17 had
+    old.execute("UPDATE meta SET value = '17' WHERE key = 'schema'")
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    assert "fw_counters_rule_t" not in index_names(conn) and "fw_counters_t" in index_names(conn)
+    assert sorted(conn.execute("SELECT t, rule, packets, bytes FROM fw_counters")) == sorted(rows)
+    assert db.get_meta(conn, "schema") == "18" == str(db.SCHEMA_VERSION)

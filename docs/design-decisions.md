@@ -155,6 +155,42 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - With no unit asking for it, systemd no longer switches the `io` controller on for `system.slice` at the next start of a tvgw service. The controller was on only for numbers no one reads; a gateway that has it on keeps it until the next boot.
 - Not built: anything that switches the controller off on a running gateway.
 
+## 139. The 10-minute check writes less: one index goes, and the timed run prints only what did not pass
+
+*2026-12-18. Package JW. It follows [decision 134](history/design-decisions-126-136.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends), whose `tvgw writes` named this check as the one tvgw job that wrote most every day.*
+
+**Context.** On the reference gateway, in one day, the 10-minute check (`tvgw-verify.service`, `tvgw verify --record`) wrote 138 MB in 114 runs: 1.2 MB a run, about 175 MB a day, more than any other tvgw job that runs every day. Two causes were the check's own.
+
+- **An index that costs a page for every series, every run.** A run stores one row for each of 83 firewall-counter series in `fw_counters`. The table and its index by time grow at their ends, but the index `fw_counters_rule_t` on `(rule, t)` takes each row on a different page, one for each series, so a run rewrote about 83 pages of it, twice (the rollback journal, then the store). The index was 32.7 MB of a 163 MB store, larger than the table it serves (31.2 MB), and the daily backup copied it too.
+- **A journal line for every check that passed.** A run prints 53 lines: 51 `OK`, one `WARN` and the verdict. In six hours the check wrote 1,873 of the journal's 3,210 lines (58%), and the journal is the second largest writer on the system disk. Nothing in tvgw reads those lines: the store keeps each run's verdict and failures, each check's level changes (`tvgw verify --levels`), and `/run/tvgw/status.txt` holds the last run.
+
+**Decision.**
+
+- **The index goes** (schema 18). `fw_counters_rule_t` leaves `SCHEMA`, and its name joins `DROPPED_INDEXES`, which a writer's open applies as `DROP INDEX IF EXISTS`, the way `dns_q`, `tls_dst` and `flows_dst` went. The rows and `fw_counters_t` are untouched, a new store never has the index, and no `VACUUM` runs: the freed pages are reused by the store's growth, and the backup (`VACUUM INTO`) is a compact copy already.
+- **A tvgw put back goes back cleanly, as decision 109 made it.** The change raises the stored version to 18, so an update that is put back after its check fails finds the store above what the kept version knows: the migrated store is kept beside as `tvgw.db.from-<version>-<stamp>` and the copy made before the update takes its place, which has the index and version 17. A 0.8.0 tvgw put over the new store by hand refuses to write (`StoreTooNew`) until a copy from before is restored (`tvgw restore`). Nothing needs the index to answer, so a reader of either store reads the same.
+- **Every reader answers the same.** `queries.py`, `walls.py`, `review.py`, `ingest.py`, `ports.py`, `counting.py`, `attention.py`, `nametap.py` and `forget.py` keep their queries. Each of the commands that read the table printed byte for byte the same on the two stores below.
+
+**Measured.** A store of the reference's shape, made by a script: 8,787 snapshots ten minutes apart of 83 series (625,000 rows, the counters mostly staying, one reload pair a day, the counting meta row a check has kept), no `ANALYZE`. Three runs each, in seconds, on a Mac (a Pi is slower; the ratio is what carries), the process start included:
+
+| Command | With the index | Without it |
+| --- | --- | --- |
+| `tvgw brief` | 0.44, 0.41, 0.41 | 0.42, 0.42, 0.42 |
+| `tvgw brief --plain` | 0.43, 0.41, 0.40 | 0.44, 0.42, 0.42 |
+| `tvgw status` | 0.36, 0.43, 0.38 | 0.41, 0.34, 0.77 |
+| `tvgw review --days 30` | 1.27, 1.24, 2.35 | 1.31, 1.26, 1.81 |
+| `tvgw review --days 7` | 0.58, 0.57, 0.91 | 0.56, 0.69, 1.44 |
+| `tvgw ports` | 0.52, 0.56, 0.56 | 0.59, 0.58, 0.53 |
+| `tvgw activity --days 30 calibrate` | 0.18, 0.20, 0.19 | 0.17, 0.19, 0.20 |
+| `tvgw report --since 30d` | 0.96, 0.98, 0.92 | 1.40, 1.43, 1.37 |
+
+(Some third runs were slow on both stores: the machine was shared.) One command is slower by more than 0.2 s: a month's report, +0.45 s (1.5 times), which reads a whole month of snapshots once through `fw_activity` and now sorts them instead of reading them in order. It asks once for every series already, so no query was changed; the day's brief and the other commands timed are not slower. On the reference's own store the same question, one series over one day, took 0.014 s through the index by time against 0.011 s by series, and over 30 days 0.097 s against 0.011 s.
+
+**Consequences.**
+
+- A run rewrites about 83 fewer pages of the index each time, twice over, and the store is 32.7 MB smaller after its backup is next made; the store's own file keeps its size until its growth reuses the pages.
+- A series read alone over many days is a scan of its time range, not a seek: slower by milliseconds on the reference, and the thing to look at if a future command reads one series in a loop.
+- Not built: `VACUUM` of the store, a different index (one on `(t, rule)` would still cost a page for each row of a run's end), and a change to any query.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*
