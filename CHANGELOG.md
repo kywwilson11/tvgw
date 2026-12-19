@@ -6,6 +6,13 @@
 
 ### Status
 
+### The 10-minute check writes less: its store drops an index, and its journal keeps only what did not pass (2026-12-18)
+
+- **What went wrong.** The 10-minute check was the tvgw job that wrote most to the system disk every day: 138 MB in 114 runs on the reference gateway. Part of it was an index of the firewall counters by series, which took a page of its own for each of 83 series on every run, twice, and was larger than the table it served.
+- **Now.** The store drops that index at the first run after the upgrade. Every command that read the counters prints the same as before, and none of those timed is slower except a month's `tvgw report --since`, by under half a second. A run writes about 83 fewer pages. `tvgw verify` has a new option, `--quiet`, that prints only the checks that did not pass, and the 10-minute run uses it: the journal, which that check filled more than half of with `OK` lines, holds a line only for a check that warned or failed. `sudo tvgw verify` still prints every check.
+- **What you must do.** Nothing. The store's layout changes by itself at the first run after the upgrade.
+- For developers: `src/tvgw/db.py` (schema 18, `DROPPED_INDEXES`), `src/tvgw/verify.py` and `cli.py` (`--quiet`), `deploy/systemd/tvgw-verify.service`, `tests/unit/test_store_version.py`, `test_verify_plain.py`, `docs/reference/data-model.md`; [design decision 139](docs/design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass).
+
 ### An update is put back only for a check it broke, and thirteen checks can now fail (2026-12-18)
 
 - **What went wrong.** After tvgw installed a newer version of itself, any check that failed put the old version back, even one that had failed before the install: a full disk, a clock not yet set or a silent home router would undo, every night, an update that broke nothing. After the system's updates, the record said the checks "failed after the updates" when they had been failing before them.
@@ -34,13 +41,6 @@
 - **Now.** The update runs the apply as its last command and then says the sentence, with the apply's writes in it; its exit status is still the apply's. The units no longer have the `IOAccounting=yes` line, and the page of the units no longer mentions it.
 - **What you must do.** Nothing. The first run of the update after the install that changes the list says its line once.
 - For developers: the last line of `deploy/bin/tvgw-doh-update` (no `exec`), `deploy/systemd/*.service`, `tests/unit/test_doh_update.py` and `test_writes.py`; [design decision 138](docs/design-decisions.md#138-the-units-ioaccountingyes-lines-go).
-
-### The 10-minute check writes less: its store drops an index, and its journal keeps only what did not pass (2026-12-18)
-
-- **What went wrong.** The 10-minute check was the tvgw job that wrote most to the system disk every day: 138 MB in 114 runs on the reference gateway. Part of it was an index of the firewall counters by series, which took a page of its own for each of 83 series on every run, twice, and was larger than the table it served.
-- **Now.** The store drops that index at the first run after the upgrade. Every command that read the counters prints the same as before, and none of those timed is slower except a month's `tvgw report --since`, by under half a second. A run writes about 83 fewer pages. `tvgw verify` has a new option, `--quiet`, that prints only the checks that did not pass, and the 10-minute run uses it: the journal, which that check filled more than half of with `OK` lines, holds a line only for a check that warned or failed. `sudo tvgw verify` still prints every check.
-- **What you must do.** Nothing. The store's layout changes by itself at the first run after the upgrade.
-- For developers: `src/tvgw/db.py` (schema 18, `DROPPED_INDEXES`), `src/tvgw/verify.py` and `cli.py` (`--quiet`), `deploy/systemd/tvgw-verify.service`, `tests/unit/test_store_version.py`, `test_verify_plain.py`, `docs/reference/data-model.md`; [design decision 139](docs/design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass).
 
 ## 0.8.0 (2026-12-17)
 
