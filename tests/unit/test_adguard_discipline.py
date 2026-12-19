@@ -19,7 +19,7 @@ import pytest
 import yaml
 from conftest import ROOT
 
-from tvgw import adguardcfg, aghinstall, analyst, cli, config, profile, verify
+from tvgw import adguardcfg, aghinstall, cli, config, profile, verify
 from tvgw.config import Settings
 
 BASE = {
@@ -1101,20 +1101,24 @@ def test_take_over_goes_with_apply_alone(foreign, capsys):
 
 
 def test_allow_and_block_cannot_take_it_over_either(foreign, gateway):
-    """`tvgw allow`, `tvgw block` apply through analyst.adguardcfg_apply."""
+    """`tvgw allow`, `tvgw block` apply through adguardcfg.adguardcfg_apply."""
     _, applied, _ = foreign
     s = dataclasses.replace(gateway, profile="lg-webos")
     with pytest.raises(
         RuntimeError, match=r"not set up by tvgw, and it serves more than the TV.*nothing changed"
     ):
-        analyst.adguardcfg_apply(s, profile.load("lg-webos"))
+        adguardcfg.adguardcfg_apply(s, profile.load("lg-webos"))
     assert applied == []
-    assert analyst.adguardcfg_apply(dataclasses.replace(s, adguard_take_over="yes"), profile.load("lg-webos"))
+    assert adguardcfg.adguardcfg_apply(
+        dataclasses.replace(s, adguard_take_over="yes"), profile.load("lg-webos")
+    )
     # the weak evidence alone (nobody else in the log): taken over under ask, refused under no
     weak = dataclasses.replace(s, adguard_querylog=str(Path(s.adguard_yaml).with_name("none.json")))
-    assert analyst.adguardcfg_apply(weak, profile.load("lg-webos")) and len(applied) == 2
+    assert adguardcfg.adguardcfg_apply(weak, profile.load("lg-webos")) and len(applied) == 2
     with pytest.raises(RuntimeError, match="ADGUARD_TAKE_OVER=no refuses it"):
-        analyst.adguardcfg_apply(dataclasses.replace(weak, adguard_take_over="no"), profile.load("lg-webos"))
+        adguardcfg.adguardcfg_apply(
+            dataclasses.replace(weak, adguard_take_over="no"), profile.load("lg-webos")
+        )
 
 
 def test_upgrade_needs_its_binary_and_diff_takes_none(conf_with, capsys):

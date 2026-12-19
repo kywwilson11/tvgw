@@ -31,12 +31,16 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 
 from tvgw import dnsmsg, dnsq, durable
 from tvgw.config import Settings
 from tvgw.profile import Profile, held_twin
+
+if TYPE_CHECKING:
+    from tvgw import policy
 
 FILTER_ID_BASE = 1792975975  # AdGuard's own ids for user-added lists start in this range
 # (lists) the newest AdGuardHome.yaml schema this release has been tested with: v0.107.79 and v0.107.80
@@ -1185,3 +1189,48 @@ def ensure_service(
                 raise RuntimeError(f"{e}; putting the previous drop-in back also failed: {e2}") from e
             raise RuntimeError(f"{e}; the previous service definition was put back") from e
     return f"{unit} restarted with {NO_UPDATE} ({dropin})"
+
+
+def adguardcfg_apply(
+    s: Settings,
+    prof: Profile,
+    *,  # by name: `tvgw pause` once passed its lists where `guard` stands, and never started
+    guard: Callable[[], None] | None = None,
+    direct: Callable | None = None,
+    paused: tuple[str, ...] | None = None,
+    declared: policy.Declared | None = None,
+) -> list[str]:
+    """Push the profile's and the machine's rules to AdGuard the way `tvgw adguard apply` does: the
+    profile must lint (a profile that does not is never applied, by the machine least of all), and
+    the resolver counts as back only when the TV's first must-allow host resolves through it. (adguard)
+    An AdGuard Home tvgw did not set up that serves other devices is refused as `tvgw adguard apply`
+    refuses it, so `tvgw allow` and `tvgw block` cannot take it over either. (resolver) `guard` replaces
+    the restart guard: `tvgw resolver set` passes one that never defers when it puts the old upstreams
+    back after the new ones failed. `direct` replaces adguardcfg.planned_answer, the direct test that
+    lets an apply past a deferral (`set` passes its own seam). (pause) `paused` goes to
+    `desired()`: `tvgw pause` names the lists it switches off, or none at its end, rather
+    than read them back from the store it has just written. (admit) `declared` is what the caller means
+    to change, for the admission check with ADMIT=report (`policy.reporter`); none declares nothing."""
+    from tvgw import aghinstall, policy  # here, not at the top: both use this module
+
+    problems = prof.lint()
+    if problems:
+        raise RuntimeError("the profile does not lint: " + "; ".join(problems))
+    others = aghinstall.takeover_evidence(s, prof)
+    if aghinstall.refused(others, s):
+        found = "it serves more than the TV" if others.strong else "ADGUARD_TAKE_OVER=no refuses it"
+        raise RuntimeError(
+            f"AdGuard Home on this computer was not set up by tvgw, and {found}: {others.why()};"
+            " nothing changed. sudo tvgw adguard apply says how to go on"
+        )
+    if others:  # the weak evidence alone, under ask: taken over, as the apply does, and said so
+        print(others.note(), file=sys.stderr)
+    host = next(iter(prof.must_allow), "example.com")
+    return apply(
+        s.adguard_yaml,
+        desired(prof, s, paused),
+        ready=lambda: dns_ready(name=host),
+        guard=guard,
+        direct=direct,
+        admit=policy.reporter(s, prof, declared),
+    )

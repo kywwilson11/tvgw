@@ -42,9 +42,7 @@ from tvgw.profile import Profile, covers, rule_target
 
 REPORT = "report"  # ADMIT's one value that runs the check; `off`, the default, runs nothing
 # what a change declares, by the path it came from
-DEPLOY, MACHINE, REVERT, UNDO, OWNER, PAUSE, RESOLVER = (
-    "deploy", "machine", "revert", "undo", "owner", "pause", "resolver",
-)  # fmt: skip
+DEPLOY, OWNER, PAUSE, RESOLVER = "deploy", "owner", "pause", "resolver"
 CUSTOM = "custom rules"  # the source of AdGuard's `user_rules` in the two engines
 STORE_WAIT = 5.0  # seconds the check waits for a busy store before it says it could not judge
 # seconds one check may take, the store's read included: the apply waits for it with AdGuard's lock held, and

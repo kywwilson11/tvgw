@@ -167,7 +167,7 @@ PINNED_HINTS = (
     "deploy/install.sh",
     "packaging/scripts/preinst",
     "packaging/get.sh.in",
-    "packaging/install-check.sh",
+    "packaging/adguard-home-step.sh",
     "docs/install/README.md",
 )
 
@@ -1105,7 +1105,11 @@ def test_each_package_is_installed_in_clean_debian_and_ubuntu_on_its_own_archite
     assert step_using(job, "actions/download-artifact")["with"]["name"] == f"tvgw-deb-{arch}"
     # install-check.sh installs the package (check-platform.sh runs it first), then the platform check
     # reads the package's own files
-    assert runs(job).strip() == f"sh packaging/check-platform.sh --package dist/tvgw_*-1_{arch}.deb"
+    # the platform check, then the upgrade from the published release, on the same package
+    assert runs(job).split() == [
+        *f"sh packaging/check-platform.sh --package dist/tvgw_*-1_{arch}.deb".split(),
+        *f"sh packaging/upgrade-check.sh dist/tvgw_*-1_{arch}.deb".split(),
+    ]
     assert "permissions" not in job
 
 
@@ -1272,6 +1276,23 @@ def test_a_pull_request_builds_the_amd64_package_and_keeps_nothing():
     assert build["run"].startswith("packaging/build-deb.sh dist\n")
     after = steps[[s.get("id") for s in steps].index("touched") + 1 :]
     assert after and all(s["if"] == "steps.touched.outputs.build == 'yes'" for s in after)
+
+
+def test_the_pull_request_build_upgrades_the_published_release_to_its_package_in_debian_13():
+    """The upgrade check runs in a step of the job that builds the package, so the list of required checks
+    does not change, and in the Debian 13 image distro.yml pins by digest."""
+    (step,) = [s for s in deb_build()["steps"] if "upgrade-check.sh" in s.get("run", "")]
+    distro = yaml.safe_load((ROOT / ".github" / "workflows" / "distro.yml").read_text(encoding="utf-8"))
+    (image,) = [
+        i["image"]
+        for j in distro["jobs"].values()
+        for i in j["strategy"]["matrix"]["include"]
+        if i["name"] == "debian-13"
+    ][:1]
+    assert step["if"] == "steps.touched.outputs.build == 'yes'"
+    assert f"\n  {image} \\\n" in step["run"]
+    assert 'docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/dist:ro' in step["run"]
+    assert 'sh /src/packaging/upgrade-check.sh "/dist/$deb"' in step["run"]
 
 
 def test_the_pull_request_build_takes_the_release_jobs_nfpm():

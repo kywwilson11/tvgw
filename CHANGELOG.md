@@ -6,6 +6,13 @@
 
 ### Status
 
+### What the 0.9.0 removals left behind is tidied (2026-12-19)
+
+- **What went wrong.** After the removals of the threat lists, the analyst's own blocking, the upload budget, the trial record and the attention count, a few things still stood that nothing used or that said what was no longer true: the function that applies AdGuard Home's settings lived in the analyst's module, three kinds of change the gateway no longer makes were still named, a statistics helper had no caller, the settings code called its value checks "reserved", and several pages still described the removed features as running.
+- **Now.** Nothing the gateway does changes. The pages say that the brief's "On trial" lines and the second judge's verdict are printed only from rows an older version wrote, that the six tables of the removed features have had no writer since the decision that removed them, that `tvgw-home` writes one file, the listing of what it loaded, and where the home-side wall's three files live and how long each lasts. The hardware tests' page lists every test the folder holds.
+- **What you must do.** Nothing.
+- For developers: `analyst.adguardcfg_apply` is `adguardcfg.adguardcfg_apply`, with the same arguments and the same behaviour; `policy.MACHINE`, `policy.REVERT`, `policy.UNDO` and `evidencekit.binom_tail` are removed with their tests; `config._check_reserved` is `config._check_value_forms`, which accepts and refuses the same values with the same messages.
+
 ### Five settings that nothing read are removed, and three paths stop being settings (2026-12-19)
 
 - **What went wrong.** `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH` were reserved for features that were never built. The settings file accepted and checked them, and setting one changed nothing.
@@ -83,6 +90,14 @@
 - **Now.** The update runs the apply as its last command and then says the sentence, with the apply's writes in it; its exit status is still the apply's. The units no longer have the `IOAccounting=yes` line, and the page of the units no longer mentions it.
 - **What you must do.** Nothing. The first run of the update after the install that changes the list says its line once.
 - For developers: the last line of `deploy/bin/tvgw-doh-update` (no `exec`), `deploy/systemd/*.service`, `tests/unit/test_doh_update.py` and `test_writes.py`; [design decision 138](docs/design-decisions.md#138-the-units-ioaccountingyes-lines-go).
+
+
+### An upgrade from 0.8.0 is tested, and every setting 0.8.0 read is read or named (2026-12-19)
+
+- **What went wrong.** Each removal of 0.9.0 was tested alone, against a store and a settings file that today's code made. Nothing tested what an owner does: the published 0.8.0 installed, a store and a settings file it made, then the new package over them. And only each removed feature's main switch was named when an old settings file set it: five more keys the removals dropped (`THREAT_LIST_URLS`, `ANALYST_VERIFIER_MODEL`, `ANALYST_VERIFIER_EFFORT`, `DECISIONS_DAYS` and `JUDGE2_CLEAN_HOURS`) were ignored in silence.
+- **Now.** `tvgw doctor` names those five keys as no longer read when a settings file sets them to anything but the value 0.8.0 had, as it does for the others; a file that only repeats the old value is not told, for these five and for the five of decision 145. A new check upgrades the published 0.8.0 to each built package in a clean Debian 13 container, over a store and a settings file 0.8.0 made, and fails unless every row of every table the new layout keeps survives, the layout is intact and the old settings file loads. It runs on every pull request that changes the package, and before a release is published.
+- **What you must do.** Nothing.
+- For developers: `packaging/upgrade-check.sh`, `packaging/upgrade_check.py` and `packaging/upgrade-fixture/`; `install-check.sh` and the new check share `packaging/adguard-home-step.sh`; a test holds the 0.8.0 key list and fails when a key is neither read nor in `doctor.RETIRED`; the table `FROM` in the script gains a row at each release ([the upgrade check](docs/project/packaging.md#the-upgrade-check)).
 
 ## 0.8.0 (2026-12-17)
 

@@ -26,7 +26,6 @@ from conftest import NOW, pin_paths
 from tvgw import (
     adguardcfg,
     aghinstall,
-    analyst,
     cli,
     db,
     dnsq,
@@ -293,7 +292,7 @@ def test_the_command_as_shipped_pauses_and_ends_through_the_apply_every_rule_cha
     assert all(site.enabled().values()) and site.row().how == "early"
     assert [verb for verb in units if verb in ("stop", "start")] == ["stop", "start"] * 2
     with pytest.raises(TypeError):
-        analyst.adguardcfg_apply(site.s, lg, lg.tracking_filters())
+        adguardcfg.adguardcfg_apply(site.s, lg, lg.tracking_filters())
     with pytest.raises(TypeError):
         adguardcfg.apply(site.s.adguard_yaml, adguardcfg.desired(lg, site.s, ()), lambda *a: None)
 

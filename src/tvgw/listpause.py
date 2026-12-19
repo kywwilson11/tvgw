@@ -358,9 +358,9 @@ def _default_apply(s: Settings, prof: Profile) -> Callable[[tuple[str, ...]], ob
     declared = policy.Declared(policy.PAUSE, lists=tuple(url for _, url in prof.tracking_filters()))
 
     def apply(paused: tuple[str, ...]) -> object:
-        from tvgw import analyst
+        from tvgw import adguardcfg
 
-        return analyst.adguardcfg_apply(s, prof, paused=paused, declared=declared)
+        return adguardcfg.adguardcfg_apply(s, prof, paused=paused, declared=declared)
 
     return apply
 
