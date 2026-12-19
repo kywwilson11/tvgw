@@ -1,5 +1,7 @@
 # Post-deploy validation, 2026-11-01
 
+Since this record was written, `tvgw autoblock` and its timer were removed by [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own); the steps below that run it describe the gateway of that day.
+
 This page is the record of the checks for the deploy of research pass 2 (design decisions 41 to 48) on the reference gateway, and of which of them have run. It is for the owner finishing the steps that remain. It is dated: what the gateway does now is on the pages it links.
 
 ## The steps and where they stand

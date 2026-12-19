@@ -54,7 +54,7 @@ The group a name falls into under the profile, such as `Streaming`, `LG telemetr
 
 ### Changes in effect
 
-(ledger) The brief's section after the red lines: the change ledger's class-A changes in the window with their times, class B as counts, each machine rule on trial with both judges' verdicts, and the [hour classes](#hour-class) of the window's TV hours. It appears once the ledger has anything for the window, and never with `LEDGER=off`. See [Changes in effect](brief-sections.md#changes-in-effect).
+(ledger) The brief's section after the red lines: the change ledger's class-A changes in the window with their times, class B as counts, and the [hour classes](#hour-class) of the window's TV hours. It appears once the ledger has anything for the window, and never with `LEDGER=off`. See [Changes in effect](brief-sections.md#changes-in-effect).
 
 ### clock host
 

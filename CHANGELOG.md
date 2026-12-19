@@ -6,6 +6,13 @@
 
 ### Status
 
+### What the 0.9.0 removals left behind is tidied (2026-12-19)
+
+- **What went wrong.** After the removals of the threat lists, the analyst's own blocking, the upload budget, the trial record and the attention count, a few things still stood that nothing used or that said what was no longer true: the function that applies AdGuard Home's settings lived in the analyst's module, three kinds of change the gateway no longer makes were still named, a statistics helper had no caller, the settings code called its value checks "reserved", and several pages still described the removed features as running.
+- **Now.** Nothing the gateway does changes. The pages say that the brief's "On trial" lines and the second judge's verdict are printed only from rows an older version wrote, that the six tables of the removed features have had no writer since the decision that removed them, that `tvgw-home` writes one file, the listing of what it loaded, and where the home-side wall's three files live and how long each lasts. The hardware tests' page lists every test the folder holds.
+- **What you must do.** Nothing.
+- For developers: `analyst.adguardcfg_apply` is `adguardcfg.adguardcfg_apply`, with the same arguments and the same behaviour; `policy.MACHINE`, `policy.REVERT`, `policy.UNDO` and `evidencekit.binom_tail` are removed with their tests; `config._check_reserved` is `config._check_value_forms`, which accepts and refuses the same values with the same messages.
+
 ### Five settings that nothing read are removed, and three paths stop being settings (2026-12-19)
 
 - **What went wrong.** `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH` were reserved for features that were never built. The settings file accepted and checked them, and setting one changed nothing.
