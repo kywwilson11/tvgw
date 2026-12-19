@@ -15,7 +15,7 @@ The store is one SQLite file, `/var/lib/tvgw/tvgw.db` (`Settings.db_path` in `sr
 - **The schema on every writer open.** A writer runs `SCHEMA`, where every statement is `CREATE ... IF NOT EXISTS`, then `_migrate`, then stores `SCHEMA_VERSION` (in `src/tvgw/db.py`) in `meta` under `schema` when the stored version is lower, (reliability) and refuses a store whose version is higher before it writes anything ([schema changes](#schema-changes)). It then commits before it returns. It has done so since 2026-10-28: before, the open transaction held the write lock until the caller's first commit, and every other writer waited.
 - **A new file gets its mode at once.** When `db.connect` creates the file, it sets the restricted mode itself, because the file holds the TV's whole DNS history.
 
-The writers are `tvgw ingest`, `tvgw verify --record`, `tvgw analyst`, `tvgw autoblock` and `tvgw undo`. Every other command only reads. `tvgw backup` copies the store with `VACUUM INTO` from a read-only connection; backups are described in [privacy and retention](../how-it-works/privacy-and-retention.md).
+The writers are `tvgw ingest`, `tvgw verify --record` and `tvgw analyst`. Every other command only reads. `tvgw backup` copies the store with `VACUUM INTO` from a read-only connection; backups are described in [privacy and retention](../how-it-works/privacy-and-retention.md).
 
 ## Tables
 
@@ -42,9 +42,9 @@ This is the only column reference for the store. The tables are listed in the or
 | `adport` | One kernel log line of the adtech port wall (acr) | `tvgw ingest` | Yes |
 | `gate_inpath` | One kernel log line of the DNS gate's second count (inpath) | `tvgw ingest` | Yes |
 | `attention` | One connection the attention count counted outside the TV's essentials, with the TV's state then (attention, schema 17); an older version wrote it and nothing writes it now | nothing | By `TV_EVENTS_DAYS` |
-| `auto_rules` | One block rule the gateway applied on its own | `tvgw analyst`, `tvgw autoblock check`, `tvgw undo` | No |
+| `auto_rules` | One block rule an older version applied on its own | none since design decision 142 | No |
 | `judgments` | The latest verdict on one proposed name | `tvgw analyst` | No |
-| `decisions` | One step of the autonomy: a gate decision, a queue event, a second-model answer, an apply, a canary outcome, a judge verdict or an owner revert; (trials) a viewing day of the trial record, drawn, measured or not measured; never updated | `tvgw analyst`, `tvgw autoblock check`, `tvgw undo`, the hourly ingest (trials) | Own rule (`DECISIONS_DAYS`) |
+| `decisions` | (trials) A viewing day of the trial record, drawn, measured or not measured; and the steps an older version took for the blocks it added on its own; never updated | the hourly ingest (trials) | No |
 | `auto_queue` | One vetted block waiting for the trial in progress | `tvgw analyst` | No |
 | `hosts` | One public name seen in `dns`, `tls` or `http` | `tvgw ingest` | No |
 | `rules` | One policy rule, with when it appeared and left | `tvgw ingest` | No |
@@ -52,7 +52,7 @@ This is the only column reference for the store. The tables are listed in the or
 | `fw_counters` | One firewall counter in one snapshot | `tvgw verify --record` | Yes |
 | `changes` | One change on the gateway: a deploy, an apply, a link or VPN event, an AdGuard restart, a machine rule (schema 9) | `tvgw ingest` | Yes |
 | `gw_samples` | One 10-minute sample of the gateway's own counters (schema 9) | `tvgw verify --record` | Yes |
-| `judge_shadow` | Both judges' verdicts on one machine rule in one hour (schema 9) | `tvgw autoblock check` | Yes |
+| `judge_shadow` | Both judges' verdicts on one machine rule in one hour, as an older version wrote them (schema 9) | none since design decision 142 | Yes |
 | `threat_hits` | One name the TV looked up on one local day that a downloaded threat or newly-registered list covered (threats, schema 16); an older version wrote it and nothing writes it now | nothing | Yes |
 | `v_ip_names` | One address and TLS name pair (a view) | Derived from `tls` | Not stored |
 
@@ -150,7 +150,7 @@ A file is settled when `error` is NULL or `attempts` has reached `PCAP_MAX_ATTEM
 
 Indexes: `flows_t` on `t_end`, `flows_start` on `t_start`, `flows_conn` on `(dst, sport, t_end)`. Natural key: `(t_end, dst, dport, sport)`.
 
-`ingest_flows` writes one row per `conntrack -E -e DESTROY` line in `flows.log` whose original source is `TV_IP`. The first address tuple of a line is the TV's direction (upload) and the second the reply (download). How late `t_end` runs is in [cadences](../how-it-works/architecture.md#cadences). `queries.py` reads the table for Top upload, Periodic connections, By category, Unresolved flows, DNS sent to other resolvers, While off/asleep, By day, `tvgw host` and Coverage; `autoblock.py` reads it for traffic shapes and streaming volume; (budget) `budget.py` reads it for the Upload budget, by `t_start`. A flow's name is computed from `tls` when a report runs ([naming a connection](../how-it-works/architecture.md#naming-a-connection)).
+`ingest_flows` writes one row per `conntrack -E -e DESTROY` line in `flows.log` whose original source is `TV_IP`. The first address tuple of a line is the TV's direction (upload) and the second the reply (download). How late `t_end` runs is in [cadences](../how-it-works/architecture.md#cadences). `queries.py` reads the table for Top upload, Periodic connections, By category, Unresolved flows, DNS sent to other resolvers, While off/asleep, By day, `tvgw host` and Coverage; `analyst.shapes` reads it for traffic shapes; (budget) `budget.py` reads it for the Upload budget, by `t_start`. A flow's name is computed from `tls` when a report runs ([naming a connection](../how-it-works/architecture.md#naming-a-connection)).
 
 ### `dns`
 
@@ -171,7 +171,7 @@ Indexes: `flows_t` on `t_end`, `flows_start` on `t_start`, `flows_conn` on `(dst
 
 Indexes: `dns_t` on `t`, `dns_q_t` on `(qname, t)`. Natural key: `(t, qname, qtype)`.
 
-`ingest_dns` writes one row per record in AdGuard's query log (`querylog.json`, one JSON record per line) whose client is `TV_IP`. A line that is not a record is counted as malformed, and so (bounds) is a record holding a value SQLite cannot bind, such as a list id past 64 bits; other fields of an oddly typed record are converted to their column's type, so one record cannot roll back the hour. (bounds) `answers` holds the first 64 records of the answer at most (`ANSWER_RECORDS = 64` in `src/tvgw/adguard.py`), of any type, and `answer_ip` follows it; the run's lookups whose answer held more are one warning. A lookup from another address on the TV's side is counted, never stored ([`dns_other_clients`](#meta)). Most brief sections read this table, and `autoblock.shapes` reads it for the number of days a name was looked up. (rule use) `tvgw rules --local`, `tvgw lists` and the weekly report's Rule use read `rule`, `filter_id`, `blocked` and `reason` for what each of the owner's rules and each list decided ([what each rule and list did](../how-it-works/adguard.md#what-each-rule-and-list-did)).
+`ingest_dns` writes one row per record in AdGuard's query log (`querylog.json`, one JSON record per line) whose client is `TV_IP`. A line that is not a record is counted as malformed, and so (bounds) is a record holding a value SQLite cannot bind, such as a list id past 64 bits; other fields of an oddly typed record are converted to their column's type, so one record cannot roll back the hour. (bounds) `answers` holds the first 64 records of the answer at most (`ANSWER_RECORDS = 64` in `src/tvgw/adguard.py`), of any type, and `answer_ip` follows it; the run's lookups whose answer held more are one warning. A lookup from another address on the TV's side is counted, never stored ([`dns_other_clients`](#meta)). Most brief sections read this table, and `analyst.shapes` reads it for the number of days a name was looked up. (rule use) `tvgw rules --local`, `tvgw lists` and the weekly report's Rule use read `rule`, `filter_id`, `blocked` and `reason` for what each of the owner's rules and each list decided ([what each rule and list did](../how-it-works/adguard.md#what-each-rule-and-list-did)).
 
 ### `tls`
 
@@ -264,7 +264,7 @@ Index: `lanprobe_t` on `t`. Natural key: `(t, dst, dport)`.
 | `power` | `text` | The webOS power state (`Active`, `Active Standby`, `Screen Off`), or (samsung) a Samsung's `on` and `standby` as `Active` and `Active Standby`; `unreachable` when the TV did not answer, unless the live reading held a session to it then (the run's `held` step); `unknown` when it answered and the power read failed |
 | `app` | `text` | The foreground app id; NULL when there is none |
 
-`ingest_tvstate` writes one row per line of `tvcheck-history.log`, which `tvgw-analyze` appends every hour for the `lg-webos` and (samsung) `samsung-tizen` profiles. A line read again replaces its reading. Since [design decision 113](../history/design-decisions-96-125.md#113-nothing-after-the-last-ingest-is-judged-a-reading-inside-a-session-the-live-reading-held-is-stored-as-it-had-it-every-refused-lookup-counts-on-the-tv-line-and-an-address-change-that-cut-nothing-is-news), the same run's `held` step rewrites a row it stored as `unreachable` with the power and app of the live reading's session that held the TV then (`ingest.held_readings`); the history file keeps the line as written. The fields are tab-separated because webOS states contain spaces; older space-separated lines still read. The brief counts anything but `Active`, `Screen Off` (on with the panel dark) and `Screen Saver` (the TV on and idle, its app still in front) as off (`AWAKE` in `src/tvgw/queries.py`), so `unreachable` counts as off; (tripwire) `unknown` and an empty power (`NO_POWER`) are no reading, neither on nor off, since 2026-11-05. `autoblock.shapes`, `autoblock.streaming_rate`, the hourly judge's demand hours, the canary and the analyst's `readings_on` read the same set, `Active`, `Screen Off` and `Screen Saver`. While off/asleep, the TV section, Coverage, the analyst's pack, `autoblock.shapes` (the app on in each hour) and `autoblock.streaming_rate` (TV hours) read it.
+`ingest_tvstate` writes one row per line of `tvcheck-history.log`, which `tvgw-analyze` appends every hour for the `lg-webos` and (samsung) `samsung-tizen` profiles. A line read again replaces its reading. Since [design decision 113](../history/design-decisions-96-125.md#113-nothing-after-the-last-ingest-is-judged-a-reading-inside-a-session-the-live-reading-held-is-stored-as-it-had-it-every-refused-lookup-counts-on-the-tv-line-and-an-address-change-that-cut-nothing-is-news), the same run's `held` step rewrites a row it stored as `unreachable` with the power and app of the live reading's session that held the TV then (`ingest.held_readings`); the history file keeps the line as written. The fields are tab-separated because webOS states contain spaces; older space-separated lines still read. The brief counts anything but `Active`, `Screen Off` (on with the panel dark) and `Screen Saver` (the TV on and idle, its app still in front) as off (`AWAKE` in `src/tvgw/queries.py`), so `unreachable` counts as off; (tripwire) `unknown` and an empty power (`NO_POWER`) are no reading, neither on nor off, since 2026-11-05. `analyst.shapes` and the analyst's `readings_on` read the same set, `Active`, `Screen Off` and `Screen Saver`. While off/asleep, the TV section, Coverage, the analyst's pack and `analyst.shapes` (the app on in each hour) read it.
 
 ### `tv_events`
 
@@ -351,19 +351,19 @@ Index: `attention_t` on `t`, which the prune reads.
 | `canary` | `text` | The live canary: `passed`, `reverted`, `armed` (waiting for the TV to be watched) or `unobserved` (the trial ended unwatched); NULL on rows from before schema 9 |
 | `trial_id` | `integer` | The `decisions` row of this trial's apply, so the trial's history can be read there |
 
-`autoblock.record` inserts or replaces the row once AdGuard has taken the rule; `autoblock.decide` sets the verdict, `autoblock.extend` the new end of a NODATA trial, `autoblock.set_canary` the canary state. `tvgw autoblock list`, the brief's "Rules the gateway added on its own" section, the hourly judge and the daily cap read it. What the gateway does with these rows is in [the analyst and autonomous blocking](../how-it-works/analyst-and-autonomy.md).
+An older version wrote these rows as it applied and judged the blocks it added on its own; nothing writes them since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own). The ledger copies them into `changes`, and `tvgw forget` empties the table. The machine's rules file, not this table, decides what AdGuard gets ([the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file)).
 
 ### `judgments`
 
 | Column | Type | What it holds |
 |---|---|---|
 | `name` | `text`, primary key | The name a proposal was about |
-| `kind` | `text`, not null | The proposal's kind: `block`, `allow`, `unblock`, `watch` or `question`; or `quiet`, a pass that looked at the name and proposed nothing (`autoblock.QUIET`); or `held`, the same for an instruction-shaped name, whose reason records its evidence (`autoblock.HELD`) |
+| `kind` | `text`, not null | The proposal's kind: `block`, `allow`, `unblock`, `watch` or `question`; or `quiet`, a pass that looked at the name and proposed nothing (`analyst.QUIET`); or `held`, the same for an instruction-shaped name, whose reason records its evidence (`analyst.HELD`) |
 | `t` | `real`, not null | When the verdict was recorded |
 | `source` | `text` | The stem of the proposals file |
 | `reason` | `text` | The proposal's reason, cut at 300 characters |
 
-`autoblock.remember` writes one row per proposal after each analyst run that made a request, replacing the name's earlier row. A block the gates refused for too little evidence, no observed connections, the daily cap or a transient failure is not written, so the name is asked about again; a block waiting in `auto_queue` is. `autoblock.remember_quiet` then writes a `quiet` row for each name that bought the request and drew no proposal (`analyst.asked_about`), with the reason `nothing proposed by the <stem> pass`; its upsert leaves a row of another kind alone while it is younger than 7 days. For an instruction-shaped name (`autoblock.instruction_shaped`) it writes `held` instead, with the reason `held for another look, the name reads like an instruction; evidence: <analyst.evidence>`; the daily novelty check counts that row only while the pack gives the same evidence, and the weekly review never counts it. `autoblock.judged_recently` reads the verdicts of the last 7 days for the analyst's pack and its novelty check ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)).
+`analyst.remember` writes one row per proposal after each analyst run that made a request, replacing the name's earlier row. `analyst.remember_quiet` then writes a `quiet` row for each name that bought the request and drew no proposal (`analyst.asked_about`), with the reason `nothing proposed by the <stem> pass`; its upsert leaves a row of another kind alone while it is younger than 7 days. For an instruction-shaped name it writes `held` instead, with the reason `held for another look, the name reads like an instruction; evidence: <analyst.evidence>`; the daily novelty check counts that row only while the pack gives the same evidence, and the weekly review never counts it. `analyst.judged_recently` reads the verdicts of the last 7 days for the analyst's pack and its novelty check ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)).
 
 ### `decisions`
 
@@ -371,17 +371,17 @@ Index: `attention_t` on `t`, which the prune reads.
 |---|---|---|
 | `id` | `integer`, primary key | The order rows were written in; a trial's `apply` row id is its trial id |
 | `t` | `real`, not null | When |
-| `stage` | `text`, not null | `gate`, `queue`, `verifier`, `apply`, `canary`, `judge`, `owner` or (trials) `trial` (`autoblock.STAGES`) |
-| `outcome` | `text`, not null | The stage's outcome: `ok` or `refused`; `queued`, `requeued` or `expired`; `agreed`, `vetoed` or `error`; `applied`, `failed`, `pushed`, `deferred: upstream down`, `deferred: upstream down (block queued)` or `reapply_failed`; `armed`, `passed`, `reverted` or `unobserved`; `passed`, `reverted`, `nodata` or `untested`; `reverted`. `pushed` says the rules file reached AdGuard after a revert; a push that reached it with a plan made before a later revert writes `reapply_failed` instead, with the reason `an apply landed that was planned before a later revert` (`autoblock.STALE_PUSH`). Until one follows a `reverted` row of the judge, the owner or the canary, or an `apply` row of `deferred: upstream down` or `reapply_failed`, AdGuard may be behind the machine's rules file and every hourly check applies again (`autoblock.push_owed`); (trials) on `trial` rows, `drawn`, `measured` or `unmeasured` |
+| `stage` | `text`, not null | `gate`, `queue`, `verifier`, `apply`, `canary`, `judge`, `owner` or (trials) `trial` |
+| `outcome` | `text`, not null | The stage's outcome: `ok` or `refused`; `queued`, `requeued` or `expired`; `agreed`, `vetoed` or `error`; `applied`, `failed`, `pushed`, `deferred: upstream down`, `deferred: upstream down (block queued)` or `reapply_failed`; `armed`, `passed`, `reverted` or `unobserved`; `passed`, `reverted`, `nodata` or `untested`; `reverted`. `pushed` says the rules file reached AdGuard after a revert; a push that reached it with a plan made before a later revert writes `reapply_failed` instead, with the reason `an apply landed that was planned before a later revert`; (trials) on `trial` rows, `drawn`, `measured` or `unmeasured` |
 | `rule`, `name` | `text` | The rule and the name it blocks; (trials) on `trial` rows, `name` is the subject, `all` |
 | `source` | `text` | The stem of the proposals file the block came from |
 | `trial_id` | `integer` | The trial's `apply` row, on rows after the apply |
 | `reason` | `text` | Why, cut at 1,000 characters |
-| `margins` | `text` | On gate rows, JSON: `conns`, `median_down`, `total_down`, `days_seen`, `answered` and `answers_used`; what the rule refuses besides the name (`autoblock.reach`: `reach_names`, `reach_expected` by category, `reach_median_down`, `reach_total_down`); and the `limits` the gate held them to. On judge rows (`autoblock.judge_margins`): `before`, `n_before`, `after`, `n_after`, `after_share`, `low_run` (each hour with its share), `trial_until` and the `thresholds`. (trials) On `trial` rows: `drawn`, the `day`'s number, `unit`, `share`, `commit` and the key's fingerprint `key`, never the arm; `measured`, the `day`, its `arm`, the `reader` (`live`, `hourly` or `none`) and its app starts' counts (`exposed`, `analysed`, `bad`, `analysed_any`, `bad_any`, `bad_all`, `worked`, `no_big`) and medians (`delay_med` in seconds, `stay_med` in minutes); `unmeasured`, the `day` and `why` |
+| `margins` | `text` | On gate rows, JSON: `conns`, `median_down`, `total_down`, `days_seen`, `answered` and `answers_used`; what the rule refuses besides the name (`reach_names`, `reach_expected` by category, `reach_median_down`, `reach_total_down`); and the `limits` the gate held them to. On judge rows: `before`, `n_before`, `after`, `n_after`, `after_share`, `low_run` (each hour with its share), `trial_until` and the `thresholds`. (trials) On `trial` rows: `drawn`, the `day`'s number, `unit`, `share`, `commit` and the key's fingerprint `key`, never the arm; `measured`, the `day`, its `arm`, the `reader` (`live`, `hourly` or `none`) and its app starts' counts (`exposed`, `analysed`, `bad`, `analysed_any`, `bad_any`, `bad_all`, `worked`, `no_big`) and medians (`delay_med` in seconds, `stay_med` in minutes); `unmeasured`, the `day` and `why` |
 | `model`, `effort` | `text` | On verifier rows, the second model and its effort |
 | `usage` | `text` | On verifier rows, JSON: its input, output and cache-read tokens |
 
-Indexes `decisions_t` on `t` and `decisions_name` on `(name, t)`. `autoblock.log_decision` appends the rows; the trigger `decisions_append_only` refuses any `UPDATE`, so a later outcome is always a new row and a rule tried twice keeps both histories. `autoblock.decisions` reads them. Rows go only with `DECISIONS_DAYS` set to a number of days ([design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided)). <!-- (fin-release) --> The prune keeps the row that owes AdGuard a re-apply (`autoblock.owed_push_id`: an `apply` row, or the `reverted` row of a revert no push has followed). `tvgw forget` keeps the debt as one `apply` row without rule or name, and so does the sweep of late rows after it.
+Indexes `decisions_t` on `t` and `decisions_name` on `(name, t)`. The trigger `decisions_append_only` refuses any `UPDATE`, so a later outcome is always a new row. (trials) `trials.log_decision` appends the trial record's rows; every other stage is what an older version wrote for the blocks it added on its own, which nothing writes since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own). Rows are never pruned; `tvgw forget` empties the table.
 
 ### `auto_queue`
 
@@ -393,7 +393,7 @@ Indexes `decisions_t` on `t` and `decisions_name` on `(name, t)`. `autoblock.log
 | `source`, `proposer`, `risk` | `text` | The proposals file it came from, the model that proposed it, its risk |
 | `since` | `real`, not null | The start of the window it was judged on: at its turn the gates read the evidence from there |
 
-`autoblock.enqueue` adds a row, `autoblock.queued` lists them oldest first, `autoblock.dequeue` deletes one when its turn comes.
+An older version queued its blocks here; nothing writes the table since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own), and `tvgw forget` empties it.
 
 ### `hosts`
 
@@ -410,7 +410,7 @@ Indexes `decisions_t` on `t` and `decisions_name` on `(name, t)`. `autoblock.log
 | `last_rule` | `text` | `rule` of that row |
 | `notes` | `text` | Free text; no command writes it, and a rebuild keeps the rows that have it |
 
-`ingest.refresh_hosts` writes it at the end of each ingest run ([how rows arrive](#how-rows-arrive)). New hosts, Firmware, `tvgw host`, Periodic connections (the category) and `autoblock.streaming_rate` (the category of each named flow) read it.
+`ingest.refresh_hosts` writes it at the end of each ingest run ([how rows arrive](#how-rows-arrive)). New hosts, Firmware, `tvgw host` and Periodic connections (the category) read it.
 
 ### `rules`
 
@@ -498,7 +498,7 @@ Indexes: `changes_t` on `t`; `changes_event`, unique, on `(t, source, kind, subj
 
 ### `judge_shadow`
 
-(ledger) Judge v2's verdicts beside the shipped judge's, written by `judge2.shadow()` at the end of every `tvgw autoblock check` with `LEDGER=on`, after the shipped judge has decided (`cli._shadow`, within a 120 s budget). Nothing reads it to decide.
+(ledger) Two judges' verdicts on the blocks an older version added on its own, one row per rule and hour. Nothing writes it since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own); the brief's "Changes in effect" still reads the rows.
 
 | Column | Type | What it holds |
 |---|---|---|
@@ -506,9 +506,9 @@ Indexes: `changes_t` on `t`; `changes_event`, unique, on `(t, source, kind, subj
 | `rule`, `added_t` | `text`, `real`, primary key with `hour` | The machine rule and its trial's start |
 | `hour` | `real`, primary key with `rule` and `added_t` | The last full clock hour at that run |
 | `hour_class` | `text` | That hour's class for this rule: `off`, `no_demand`, `confounded` or `clean` |
-| `v1`, `v1_reason` | `text` | The shipped judge: its recorded verdict, or what `autoblock.judge` says that hour (`watching` for none) |
+| `v1`, `v1_reason` | `text` | The first judge: its recorded verdict, or `watching` for none |
 | `v2`, `v2_reason` | `text` | Judge v2: `watching`, `reverted`, `suspended`, `passed` or `nodata` |
-| `clean_hours`, `k` | `integer` | Clean demand hours so far, and the `JUDGE2_CLEAN_HOURS` they were counted against |
+| `clean_hours`, `k` | `integer` | Clean demand hours so far, and the number needed they were counted against |
 | `final` | `integer`, not null | 1 once no later hour can change v2's verdict |
 
 Index: `judge_shadow_t` on `t`. A second run in the same hour replaces its row.
@@ -545,21 +545,21 @@ No table in the store declares a foreign key, so SQLite enforces none. Every rel
 - **`dns` and `flows`.** Unresolved flows looks for each `flows.dst` among the `A:` records of `dns.answers` in the window and the day before.
 - **`gate` and `tls`.** Each DNS-gate sample takes the server name of the latest hello in the window to its `dst`.
 - **`gate` and `dns`.** A sample is `just looked up` when an A answer naming its `dst` exactly came within `FEEDER_LATE = 2.0` seconds before it (`gate_examples` in `src/tvgw/queries.py`). It is `unexplained` when it is not late and no A answer of the `KNOWN_DAYS = 7` before it names its `dst` as a whole token (`gate_unexplained`: `answers LIKE '%A:<dst>,%' OR answers LIKE '%A:<dst>'`, read by the time index).
-- **`tvstate` and `flows`.** `autoblock.shapes` gives each flow the app of the reading in the hour its `t_start` falls in; While off/asleep counts the flows that started between two off readings.
+- **`tvstate` and `flows`.** `analyst.shapes` gives each flow the app of the reading in the hour its `t_start` falls in; While off/asleep counts the flows that started between two off readings.
 - **`tvsettings` and `hosts`.** The Firmware section lists the names whose `first_seen` lies from 1 hour before a new `firmware` value's reading to 72 hours after it.
 - **`v_ip_names`** is `tls` grouped by `dst` and `sni`.
 - **`tls_noname` and `tls`.** `queries.tls_noname` lists, for each JA4 of a nameless hello, the server names `tls` rows with the same `ja4` carried in the window and the week before.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-8-store-naming.dark.png">
-  <img alt="The joins that name a connection: flows joins tls on dst, dport and sport with the hello's t within the flow; flows joins dns where an A answer equals dst; dns joins tls on qname = sni; dns, tls and http join hosts on qname, sni and host = name; v_ip_names is tls grouped by dst and sni; tls_noname joins tls on ja4." src="../diagrams/fig-8-store-naming.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-6-store-naming.dark.png">
+  <img alt="The joins that name a connection: flows joins tls on dst, dport and sport with the hello's t within the flow; flows joins dns where an A answer equals dst; dns joins tls on qname = sni; dns, tls and http join hosts on qname, sni and host = name; v_ip_names is tls grouped by dst and sni; tls_noname joins tls on ja4." src="../diagrams/fig-6-store-naming.light.png" width="960">
 </picture>
 
 *SQLite enforces no foreign keys here; every relationship is a join the queries make, and a flow takes its name from the hello on the same tuple.*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-9-store-context.dark.png">
-  <img alt="The joins that add context: gate joins tls on dst, taking the latest hello in the window, and joins dns where an A answer names its dst within 2 s before; tvstate joins flows by the hour of t_start; tvsettings joins hosts where first_seen lies from 1 h before to 72 h after a new firmware reading." src="../diagrams/fig-9-store-context.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-7-store-context.dark.png">
+  <img alt="The joins that add context: gate joins tls on dst, taking the latest hello in the window, and joins dns where an A answer names its dst within 2 s before; tvstate joins flows by the hour of t_start; tvsettings joins hosts where first_seen lies from 1 h before to 72 h after a new firmware reading." src="../diagrams/fig-7-store-context.light.png" width="960">
 </picture>
 
 *The context joins are by time as much as by value: the gate's samples, the TV's power readings and its firmware readings each meet the other tables in a window.*
@@ -567,18 +567,11 @@ No table in the store declares a foreign key, so SQLite enforces none. Every rel
 The control and bookkeeping tables join less. `fw_counters` rows share their `t` with the `verify` row of the same run, except the two listings `tvgw-apply` takes either side of a reload, which `verify --record` stores once each under their own times ([`fw_counters`](#fw_counters)). `queries.FW_LINES`, a constant in the code and not a table, maps each comment prefix to the label the brief prints, so `fw_counters.rule` matches it by prefix; renaming a comment in `tvgw-apply` drops its line from the brief ([design decision 13](../history/design-decisions-1-95.md#13-counters-not-logs-prove-the-firewall-held)). `auto_rules.name`, `judgments.name`, `decisions.name` and `auto_queue.name` are names the analyst saw, the same names `hosts` holds; `auto_rules.trial_id` joins `decisions.id` and `decisions.trial_id`. <!-- (fin-figures) -->`judge_shadow` keys each trial by `rule` and `added_t` and joins `auto_rules` on both; a `changes` row of a `machine_rule_*` kind names its rule in `subject`, and its rows with `source` `sampler` come from pairs of `gw_samples` rows; `queries.acr_port` reads the `adport` samples of a window beside the increase of the `LG adtech port` counter in `fw_counters`. `pcaps_done`, `ingest_state`, `ingest_runs` and `meta` join nothing.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-10-store-records.dark.png">
-  <img alt="The gateway's record of itself: verify joins fw_counters on t, the counters of one recorded run; adport's samples sit beside the LG adtech port counter in fw_counters over the same window; changes holds events derived from pairs of gw_samples rows, and its subject names the machine rule in auto_rules for a rule's add and verdict; pcaps_done, ingest_state, ingest_runs and meta join nothing." src="../diagrams/fig-10-store-records.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-8-store-records.dark.png">
+  <img alt="The gateway's record of itself: verify joins fw_counters on t, the counters of one recorded run; adport's samples sit beside the LG adtech port counter in fw_counters over the same window; changes holds events derived from pairs of gw_samples rows, and its subject names the machine rule in auto_rules for a rule's add and verdict; pcaps_done, ingest_state, ingest_runs and meta join nothing." src="../diagrams/fig-8-store-records.light.png" width="960">
 </picture>
 
 *These tables record what the gateway did, what changed around it and how far ingest has read, and every relationship among them is a key the code writes or a join it makes.*
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-24-autonomy-records.dark.png">
-  <img alt="The autonomy's record: decisions joins auto_rules on trial_id, every step of a trial; judge_shadow joins auto_rules on rule and added_t, both judges' verdicts each hour; auto_rules, auto_queue and judgments each join hosts on name, so the names the machine queued, applied and judged are the names hosts counts." src="../diagrams/fig-24-autonomy-records.light.png" width="960">
-</picture>
-
-*The machine's rules key every step of a trial and both judges' verdicts, and the names they block are the names the store counts.*
 
 ## How rows arrive
 
@@ -666,7 +659,7 @@ The `prune` step deletes, from these tables, the rows older than `DB_DAYS` days,
 | `judge_shadow` | `t` |
 | `threat_hits` | `last` |
 
-`tvsettings`, `hosts`, `rules`, `auto_rules`, `judgments`, `auto_queue`, `meta` and `ingest_state` are never pruned; they grow slowly. (namebound) `answer_ip` is pruned by `t` at `ANSWER_IP_DAYS`, 35 days, or at `DB_DAYS` when that is shorter: it is derived from `dns`, which keeps the names, and no section reads it further back than a 28-day window and the day before it. (app in front) `tv_events` is pruned by its own `TV_EVENTS_DAYS`. `decisions` is pruned by its own `DECISIONS_DAYS` when that is a number of days, and kept whole with `keep`, the default. A `pcaps_done` mark goes once its `done_at` is more than 7 days old and its file is gone from the pcap directory, because a mark deleted while its file remains would have the file ingested twice. No mark goes while the pcap directory itself is missing: a directory moved away for a while says nothing about the files in it. How long the pcap files themselves, and every other copy of the data, are kept is in [privacy and retention](../how-it-works/privacy-and-retention.md).
+`tvsettings`, `hosts`, `rules`, `auto_rules`, `judgments`, `auto_queue`, `decisions`, `meta` and `ingest_state` are never pruned; they grow slowly. (namebound) `answer_ip` is pruned by `t` at `ANSWER_IP_DAYS`, 35 days, or at `DB_DAYS` when that is shorter: it is derived from `dns`, which keeps the names, and no section reads it further back than a 28-day window and the day before it. (app in front) `tv_events` is pruned by its own `TV_EVENTS_DAYS`. A `pcaps_done` mark goes once its `done_at` is more than 7 days old and its file is gone from the pcap directory, because a mark deleted while its file remains would have the file ingested twice. No mark goes while the pcap directory itself is missing: a directory moved away for a while says nothing about the files in it. How long the pcap files themselves, and every other copy of the data, are kept is in [privacy and retention](../how-it-works/privacy-and-retention.md).
 
 Every 30 days, judged by `meta.last_vacuum`, the step checks the file's free pages. It records the attempt and commits first, so a `VACUUM` that fails on a full card is not retried every hour. It then runs `VACUUM` only when at least a quarter of the file's pages are free (`freelist_count * 4 >= page_count`). Steady-state churn reuses freed pages; only a lowered `DB_DAYS` or a deletion by hand leaves a file worth rewriting under an exclusive lock.
 
@@ -701,7 +694,7 @@ Changing a column's type or meaning has no mechanism: `_migrate` only adds colum
 | 3 | Time indexes on `oddport` and `fw_counters`; `flows(t_start)` and `flows(dst, sport, t_end)`; `ingest_runs`; `tls_dst` and `flows_dst` dropped | The comment above `SCHEMA_VERSION`, CHANGELOG (Ingest and store) |
 | 4 | `tls.ech`, for the ECH canary | The comment above `SCHEMA_VERSION`, `ADDED_COLUMNS`, CHANGELOG (DNS hardening) |
 | 5 | `gate` | The comment above `SCHEMA_VERSION`, CHANGELOG (DNS-gated egress) |
-| 6 | `auto_rules` and `judgments` | The comment above `SCHEMA_VERSION`, CHANGELOG (Autonomous blocking) |
+| 6 | `auto_rules` and `judgments` | The comment above `SCHEMA_VERSION` |
 | 7 | `flows.timeout_left`, `ingest_state.rotated` | The comment above `SCHEMA_VERSION`, `ADDED_COLUMNS`, CHANGELOG (Review fixes: capture-ingest) |
 | 8 | `tls.ja4`, `tls.transport`, `tls.partial`, the `tls_ja4` index, `tls_noname` | The comment above `SCHEMA_VERSION`, `ADDED_COLUMNS`, `LATE_INDEXES`, CHANGELOG (Extractor), [the extractor](../how-it-works/extractor.md) |
 | 10 | (plain) `gw_samples.wan_addr_tag`, the sampler's keyed tag of the uplink's address and router; a read-only reader of a schema 9 store reads it as NULL (`ledger._columns()`) | The comment above `SCHEMA_VERSION`, `ADDED_COLUMNS`, CHANGELOG (The plain brief and calibration), `test_a_schema_9_store_gains_the_tag_column_and_keeps_its_samples` and `test_a_reader_of_a_schema_9_store_reads_its_samples` in `tests/unit/test_calibration.py` |
@@ -713,7 +706,7 @@ Changing a column's type or meaning has no mechanism: `_migrate` only adds colum
 | 16 | (threats) `threat_hits` and its `threat_hits_last` index, the TV's names on a downloaded threat or newly-registered list, kept in the layout after design decision 141 removed the lists. | The comment above `SCHEMA_VERSION`, CHANGELOG (Known-bad names), [design decision 80](../history/design-decisions-1-95.md#80-threat-and-newly-registered-domain-lists-are-downloaded-and-matched-on-the-gateway-counted-only-a-red-line-when-the-filter-answered-a-known-bad-name) |
 | 17 | (attention) `attention` and its `attention_t` index, the attention count's samples | The comment above `SCHEMA_VERSION`, CHANGELOG (Attention-keyed silence), [design decision 69](../history/design-decisions-1-95.md#69-the-tvs-own-state-held-by-entries-that-expire-and-a-count-of-what-a-wall-keyed-to-it-would-refuse) |
 | 18 | (writes) `fw_counters_rule_t` dropped (`DROPPED_INDEXES`): the layout step at a writer's open is `DROP INDEX IF EXISTS`, and the rows are untouched; no `VACUUM`, so the freed pages are reused by the store's growth | The comment above `SCHEMA_VERSION`, CHANGELOG, [design decision 139](../design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass) |
-| 9 | (acr) `adport` and its `adport_t` index; (autonomy) `decisions` (with its append-only trigger), `auto_queue`, `auto_rules.canary`, `auto_rules.trial_id`; (ledger) `changes`, `gw_samples`, `judge_shadow` and their indexes ([the change ledger](../how-it-works/analyst-and-autonomy.md#the-change-ledger)) | The comment above `SCHEMA_VERSION`, `ADDED_COLUMNS`, CHANGELOG (Research pass 2), `test_a_schema_8_store_gains_the_adport_table_and_keeps_its_rows` in `tests/unit/test_acr.py`, `test_a_schema_8_store_migrates_to_9_and_keeps_its_rules` in `tests/unit/test_autoblock.py`, `test_a_schema_8_store_gains_the_ledger_tables` in `tests/unit/test_ledger_deploy.py`, and the whole path, `test_a_populated_schema_8_store_migrates_to_9_once` in `tests/unit/test_schema9.py` |
+| 9 | (acr) `adport` and its `adport_t` index; `decisions` (with its append-only trigger), `auto_queue`, `auto_rules.canary`, `auto_rules.trial_id`; (ledger) `changes`, `gw_samples`, `judge_shadow` and their indexes ([the change ledger](../how-it-works/analyst-and-autonomy.md#the-change-ledger)) | The comment above `SCHEMA_VERSION`, `ADDED_COLUMNS`, CHANGELOG (Research pass 2), `test_a_schema_8_store_gains_the_adport_table_and_keeps_its_rows` in `tests/unit/test_acr.py`, `test_a_schema_8_store_gains_the_ledger_tables` in `tests/unit/test_ledger_deploy.py`, and the whole path, `test_a_populated_schema_8_store_migrates_to_9_once` in `tests/unit/test_schema9.py` |
 
 On the gateway, the live schema:
 
@@ -726,7 +719,7 @@ tvgw sql "SELECT name, sql FROM sqlite_master WHERE type IN ('table', 'view')"
 
 The current code shows these limits. Each names the file where it lives.
 
-- **Flows are counted in the hour they expired.** Every flow query that takes a window, except Periodic connections, While off/asleep and (budget) the Upload budget, filters on `t_end` (`src/tvgw/queries.py`, and `shapes` and `streaming_rate` in `src/tvgw/autoblock.py`). `t_end` is when the kernel expired the entry, which `src/tvgw/conntrack.py` documents as one idle timeout after the last packet: 120 seconds after a normal close, 7440 s (2 h 04 min) after an established connection went quiet. A connection the TV abandons at power-off therefore lands up to 2 hours later, and bytes from the end of a day move into the next.
+- **Flows are counted in the hour they expired.** Every flow query that takes a window, except Periodic connections, While off/asleep and (budget) the Upload budget, filters on `t_end` (`src/tvgw/queries.py`, and `shapes` in `src/tvgw/analyst.py`). `t_end` is when the kernel expired the entry, which `src/tvgw/conntrack.py` documents as one idle timeout after the last packet: 120 seconds after a normal close, 7440 s (2 h 04 min) after an established connection went quiet. A connection the TV abandons at power-off therefore lands up to 2 hours later, and bytes from the end of a day move into the next.
 - **The naming join's premise.** `FLOW_SLACK = 300` and the docstring of `src/tvgw/queries.py` answer a start time that "runs late by up to a minute". The late end that `src/tvgw/conntrack.py` documents is `t_end`, and the join's window runs to `t_end`. So a later connection on the same `dst`, `dport` and TV source port that begins inside the earlier flow's expiry tail lends its name to the earlier flow, because the latest hello wins. And the 300 seconds of slack before `t_start` let a flow with no hello of its own take the name of an earlier connection on the same ports.
 - **Unresolved flows is generous and blind to plain HTTP.** `unresolved_flows` in `src/tvgw/queries.py` exempts an address when any hello at any time in the store went to it. `http` has no `dst` column (`src/tvgw/db.py`), so a plain-HTTP connection to a hardcoded address is listed as unresolved although its Host header is in the store.
 - **Coverage counts pcaps by when they were read.** `coverage` in `src/tvgw/queries.py` counts `pcaps_done` rows by `done_at`, not by the hour each file covers.

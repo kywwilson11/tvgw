@@ -14,8 +14,8 @@ is over when and how it ended). AdGuard changes only through the plan: `adguardc
 (`paused_urls()`) and renders the lists `enabled: false` while it is in force and on after its end, so any
 apply after the end, a reboot's included, takes the pause away. It ends on its own two independent ways: a
 transient systemd timer (`systemd-run --on-active`, unit `UNIT`) runs `tvgw pause --end --timer` at the end,
-and the hourly check (`tvgw autoblock check`, which may change AdGuard already) ends a pause it finds past
-its end (`fallback()`). A start that cannot set the timer pauses nothing. Every restart goes through
+and the hourly check (`tvgw pause --fallback`, tvgw-pause-fallback.timer) ends a pause it finds past its end
+(`fallback()`). A start that cannot set the timer pauses nothing. Every restart goes through
 AdGuard's restart guard: with the upstreams down a start pauses nothing and exits 3, and an end is tried
 again. Each start and end is an `owner_pause` line in the change ledger.
 
@@ -50,12 +50,11 @@ MAX_MINUTES = 60  # a pause is a test, not a way to live without the lists
 ASKED = 200  # distinct names the end asks AdGuard about, the likeliest first (`candidates()`)
 UNIT = "tvgw-pause-end"  # the transient timer and service systemd-run makes for one pause
 TVGW = "/usr/local/bin/tvgw"  # where the units find tvgw when PATH does not
-LOCK_WAIT = 30.0  # seconds a start, and the owner's --end, wait for the hourly check or the analyst
-# seconds the timer's end waits for the autonomy's lock before it ends the pause without it: an armed canary
-# holds it for 11 minutes at most, and protection does not wait on a judgement for longer
+LOCK_WAIT = 30.0  # seconds a start, and the owner's --end, wait for the hourly check or another rules change
+# seconds the timer's end waits for the rules lock before it ends the pause without it: protection does not
+# wait longer
 END_WAIT = 900.0
-# seconds the hourly check's end waits: its unit has 25 minutes in all, and an armed canary of its own may
-# follow; it runs every hour, so a short wait loses little
+# seconds the hourly check's end waits: it runs every hour, so a short wait loses little
 FALLBACK_WAIT = 120.0
 RETRY_EVERY = 300.0  # seconds between the timer's tries while AdGuard holds its restart back
 RETRY_FOR = 7200.0  # how long the timer keeps trying; the hourly check tries every hour after that
@@ -316,14 +315,14 @@ def _locked(
     body: Callable[[], Outcome],
     proceed: bool,
 ) -> Outcome:
-    """`body` under the autonomy's lock (`autoblock.exclusive`), as `tvgw allow` takes it, waiting up to
-    `wait` seconds for the hourly check or the analyst. Past the wait a start is refused; an end, which
-    puts protection back, goes ahead without the lock and says so (`proceed`)."""
-    from tvgw import autoblock
+    """`body` under the rules lock (`localrules.exclusive`), as `tvgw allow` takes it, waiting up to
+    `wait` seconds for the hourly check or another rules change. Past the wait a start is refused; an end,
+    which puts protection back, goes ahead without the lock and says so (`proceed`)."""
+    from tvgw import localrules
 
     deadline = time.monotonic() + wait
     while True:
-        with autoblock.exclusive(s.state_dir) as free:
+        with localrules.exclusive(s.state_dir) as free:
             if free:
                 return body()
         if time.monotonic() >= deadline:
@@ -333,14 +332,13 @@ def _locked(
         return Outcome(
             REFUSED,
             [
-                f"tvgw pause{verb}: the gateway's hourly check or the analyst is changing rules right now;"
+                f"tvgw pause{verb}: the gateway's hourly check is changing rules right now;"
                 " nothing changed; run it again in a few minutes"
             ],
         )
     done = body()
     note = (
-        f"tvgw pause{verb}: the hourly check or the analyst was still at work, so the lists came back"
-        " without waiting for it"
+        f"tvgw pause{verb}: the hourly check was still at work, so the lists came back without waiting for it"
     )
     return dataclasses.replace(done, lines=[note, *done.lines]) if done.code == OK else done
 
@@ -429,7 +427,7 @@ def start(
     sleep: Callable[[float], None] = time.sleep,
     wait: float = LOCK_WAIT,
 ) -> Outcome:
-    """`sudo tvgw pause [MINUTES]` once the owner said yes: under the autonomy's lock, set the timer that
+    """`sudo tvgw pause [MINUTES]` once the owner said yes: under the rules lock, set the timer that
     ends it, write the row, apply. A refused or deferred apply puts the row back and stops the timer, so
     nothing is paused; a timer that cannot be set pauses nothing at all. Ctrl-C, a hang-up and a stop are
     held off from the row's write until the apply is over and the row says what AdGuard holds, so they
@@ -524,7 +522,7 @@ def end(
     sleep: Callable[[float], None] = time.sleep,
     wait: float = LOCK_WAIT,
 ) -> Outcome:
-    """Bring the lists back, in two writes around the apply: under the autonomy's lock (or past `wait`
+    """Bring the lists back, in two writes around the apply: under the rules lock (or past `wait`
     without it), move the row's end to now, apply with no list paused, and only then record the pause as
     ended. Between the two the row is a pause past its end (`Pause.overdue`): every other apply already
     renders the lists on, and an end cut short there, by an interrupt, a kill or a reboot, is finished by

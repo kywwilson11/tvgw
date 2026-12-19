@@ -151,13 +151,13 @@ def rule_groups(profile: Profile, s: Settings, warn: bool = False) -> dict[str, 
     no site rules file the local group is empty and the plan is what it was before the file existed.
     An unreadable site rules file raises (OSError): a plan without the owner's allows would block
     again what the owner let through. `warn` prints each rule left out to stderr."""
-    from tvgw import autoblock, localrules  # here, not at module level: autoblock imports queries
+    from tvgw import localrules  # here, not at module level, as before
 
     groups: dict[str, list[str]] = {"profile": profile.adguard_rules(s.gw_ip, s.tv_ip)}
     planned = list(groups["profile"])
     for name, (ok, refused) in (
         ("local", localrules.admissible(s.local_rules, profile)),
-        ("machine", autoblock.admissible(s.auto_rules, profile)),
+        ("machine", localrules.machine_admissible(s.auto_rules, profile)),
     ):
         if warn:
             for line in refused:

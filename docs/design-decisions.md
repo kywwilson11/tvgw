@@ -29,7 +29,7 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 | 17 | [STRICT_PORTS stays off until two clean weeks](history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks) | changed by 84 |
 | 18 | [DNS-gated egress starts as a count, in its own table](history/design-decisions-1-95.md#18-dns-gated-egress-starts-as-a-count-in-its-own-table) | in force |
 | 19 | [A daily analyst that only proposes](history/design-decisions-1-95.md#19-a-daily-analyst-that-only-proposes) | in force |
-| 20 | [The gateway blocks on its own, under three watches](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches) | changed by 59 |
+| 20 | [The gateway blocks on its own, under three watches](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches) | removed by 142 |
 | 21 | [A continuation inherits its name](history/design-decisions-1-95.md#21-a-continuation-inherits-its-name) | in force |
 | 22 | [A pass that proposes nothing is remembered](history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered) | in force |
 | 23 | [The .deb runs install.sh](history/design-decisions-1-95.md#23-the-deb-runs-installsh) | changed by 53 |
@@ -50,14 +50,14 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 | 38 | [dumpcap writes the hourly ring](history/design-decisions-1-95.md#38-dumpcap-writes-the-hourly-ring) | in force |
 | 39 | [The first packets of each connection, behind a switch](history/design-decisions-1-95.md#39-the-first-packets-of-each-connection-behind-a-switch) | in force |
 | 40 | [The TV's radios are checked, not assumed](history/design-decisions-1-95.md#40-the-tvs-radios-are-checked-not-assumed) | changed by 57 |
-| 41 | [The autonomy refuses what it cannot see and keeps what it decided](history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided) | in force |
+| 41 | [The autonomy refuses what it cannot see and keeps what it decided](history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided) | removed by 142 |
 | 42 | [The Pi is closed to the TV whatever nftables holds](history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds) | changed by 126, extended by 129 |
 | 43 | [The flow log hears the TV alone, and the gate's day starts at each answer](history/design-decisions-1-95.md#43-the-flow-log-hears-the-tv-alone-and-the-gates-day-starts-at-each-answer) | in force |
 | 44 | [The tunnel is a setting, and the Pi's own leaks are counted](history/design-decisions-1-95.md#44-the-tunnel-is-a-setting-and-the-pis-own-leaks-are-counted) | in force |
 | 45 | [The ACR red line is an upload test and a port wall](history/design-decisions-1-95.md#45-the-acr-red-line-is-an-upload-test-and-a-port-wall) | in force |
 | 46 | [The blocklists are watched, and AdGuard changes only on purpose](history/design-decisions-1-95.md#46-the-blocklists-are-watched-and-adguard-changes-only-on-purpose) | in force |
 | 47 | [The gateway keeps the least of its own record that the detectors need](history/design-decisions-1-95.md#47-the-gateway-keeps-the-least-of-its-own-record-that-the-detectors-need) | in force |
-| 48 | [One ledger of changes, one hour classifier, and a second judge that only watches](history/design-decisions-1-95.md#48-one-ledger-of-changes-one-hour-classifier-and-a-second-judge-that-only-watches) | in force |
+| 48 | [One ledger of changes, one hour classifier, and a second judge that only watches](history/design-decisions-1-95.md#48-one-ledger-of-changes-one-hour-classifier-and-a-second-judge-that-only-watches) | changed by 142 |
 | 49 | [The gateway answers the TV through the TV port: table 100 carries the TV subnet](history/design-decisions-1-95.md#49-the-gateway-answers-the-tv-through-the-tv-port-table-100-carries-the-tv-subnet) | in force |
 | 52 | [Setup fetches AdGuard Home's own release, pinned and hash-checked, and seeds it without the wizard](history/design-decisions-1-95.md#52-setup-fetches-adguard-homes-own-release-pinned-and-hash-checked-and-seeds-it-without-the-wizard) | changed by 77 |
 | 53 | [Releases carry a hash-checked bootstrap for two architectures, with provenance, under immutable releases; updates are checked weekly, installed only by the user, judged by verify and rolled back; a new settings key never changes the meaning of an old key's value](history/design-decisions-1-95.md#53-releases-carry-a-hash-checked-bootstrap-for-two-architectures-with-provenance-under-immutable-releases-updates-are-checked-weekly-installed-only-by-the-user-judged-by-verify-and-rolled-back-a-new-settings-key-never-changes-the-meaning-of-an-old-keys-value) | changed by 77 |
@@ -95,7 +95,7 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 | 89 | [Ad breaks are read from the lookups an ad makes: a report first, nothing stored, nothing refused](history/design-decisions-1-95.md#89-ad-breaks-are-read-from-the-lookups-an-ad-makes-a-report-first-nothing-stored-nothing-refused) | changed by 119 |
 | 90 | [`tvgw forget` keeps one total of each firewall counter and no timeline, one count for the clock port's guard, and nothing that a cursor or an open capture file held](history/design-decisions-1-95.md#90-tvgw-forget-keeps-one-total-of-each-firewall-counter-and-no-timeline-one-count-for-the-clock-ports-guard-and-nothing-that-a-cursor-or-an-open-capture-file-held) | in force |
 | 91 | [What the machine applies on its own is one rule for one name; a revert AdGuard did not take is owed; no rule stays without a record; and the pack holds no time of day](history/design-decisions-1-95.md#91-what-the-machine-applies-on-its-own-is-one-rule-for-one-name-a-revert-adguard-did-not-take-is-owed-no-rule-stays-without-a-record-and-the-pack-holds-no-time-of-day) | in force |
-| 92 | [A finding held back as a warning still reaches `tvgw status`, and a check asks how the timers' jobs ended](history/design-decisions-1-95.md#92-a-finding-held-back-as-a-warning-still-reaches-tvgw-status-and-a-check-asks-how-the-timers-jobs-ended) | in force |
+| 92 | [A finding held back as a warning still reaches `tvgw status`, and a check asks how the timers' jobs ended](history/design-decisions-1-95.md#92-a-finding-held-back-as-a-warning-still-reaches-tvgw-status-and-a-check-asks-how-the-timers-jobs-ended) | changed by 142 |
 | 93 | [An identifier a name carries goes to the models as a token, and comes back as itself](history/design-decisions-1-95.md#93-an-identifier-a-name-carries-goes-to-the-models-as-a-token-and-comes-back-as-itself) | in force |
 | 94 | [`tvgw pause` starts, and an end that is cut short is finished by the next way back](history/design-decisions-1-95.md#94-tvgw-pause-starts-and-an-end-that-is-cut-short-is-finished-by-the-next-way-back) | in force |
 | 95 | [A DoH list refresh leaves out a network that holds an address the TV fetches payload from, and says how many](history/design-decisions-1-95.md#95-a-doh-list-refresh-leaves-out-a-network-that-holds-an-address-the-tv-fetches-payload-from-and-says-how-many) | in force |
@@ -260,6 +260,30 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 
 - An owner who switched the lists on loses the red line for a name on a public malware list and the two sections. The filter's lists still block those names, and the brief still shows each new name the TV used. A trail of the names matched stays in `threat_hits` until the store is pruned or forgotten.
 - Not built: a second source of the same check; a table of retired keys, which the doctor's one already serves.
+
+## 142. The analyst only proposes: the gateway no longer blocks on its own
+
+*2026-12-18. Package RC. It removes [decision 20](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches) and [decision 41](history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided), the second judge of [decision 48](history/design-decisions-1-95.md#48-one-ledger-of-changes-one-hour-classifier-and-a-second-judge-that-only-watches), and the jobs check's FAIL for the hourly judge in [decision 92](history/design-decisions-1-95.md#92-a-finding-held-back-as-a-warning-still-reaches-tvgw-status-and-a-check-asks-how-the-timers-jobs-ended); [decision 19](history/design-decisions-1-95.md#19-a-daily-analyst-that-only-proposes) is again the whole of what the analyst does.*
+
+**Context.** `ANALYST_APPLY` has been `off` by default and on the reference gateway since 2026-11-11: for five weeks nothing added or removed a filter rule by itself, and the reference's `auto_rules` and `auto_queue` tables are empty. Yet `tvgw-autoblock.timer` still ran `tvgw autoblock check` every hour. It was the only code in tvgw that could change what the filter refuses without the owner, behind a second model's judgement: about 2,450 lines that a gateway whose goal is the fewest parts that still refuse every known tracker does not need.
+
+**Decision.**
+
+- **The autonomy goes.** `autoblock.py`, `judge2.py`, the part of `analyst.py` that applied, watched, reverted and undid a block, the commands `tvgw autoblock` and `tvgw undo`, and `tvgw-autoblock.service` and its timer are removed. `deploy/install.sh` disables and deletes the two units on a gateway that has them.
+- **Five settings go.** `ANALYST_APPLY`, `ANALYST_VERIFIER_MODEL`, `ANALYST_VERIFIER_EFFORT`, `DECISIONS_DAYS` and `JUDGE2_CLEAN_HOURS` are no longer read; a settings file that still sets one loads as before, and `tvgw doctor` says once that `ANALYST_APPLY` is no longer read when it is set to anything but `off`.
+- **The analyst proposes, in words.** The daily and weekly passes, their reports and the brief's one suggestion line are unchanged. The prompt tells the model that nothing it proposes takes effect on its own.
+- **The machine's rules file stays.** `AUTO_RULES` is still applied after the site rules under the same lint, and shown wherever rules are listed; nothing adds to it. An owner removes a machine rule with `sudo tvgw allow NAME`, which takes out every machine rule the allow covers, or by deleting its line from the file and running `sudo tvgw adguard apply`.
+- **What the owner's own changes need stays, under new names.** The lock every rule change is made under is `rules.lock` in the state directory, kept by `localrules`. The pause's second way back, which the hourly check also ran, is `tvgw pause --fallback`, run hourly by `tvgw-pause-fallback.timer`.
+- **The jobs check warns at most.** With no hourly judge, a failed job is a WARN whatever the record holds.
+- **The record stays.** The tables `auto_rules`, `judgments`, `decisions`, `auto_queue` and `judge_shadow` stay in the store, and `tvgw forget` still empties them. The forget no longer keeps an owed push to AdGuard, because nothing pushes one.
+
+**Consequences.**
+
+- An owner who ran `ANALYST_APPLY=auto` loses the blocks the gateway would have added at night, the canary's watch and the hourly revert. A rule already in the machine's file stays in force until the owner takes it out as above.
+- `tvgw undo` is gone; `sudo tvgw allow NAME` is the way back for a machine rule.
+- The ledger still reads `auto_rules` and `judge_shadow`, so a store written by an older version keeps its history in `tvgw changes` and the brief.
+- The `jobs` check, whose one FAIL was the hourly judge failing over a rule it watched, can no longer fail: `FAIL_AFTER["jobs"]` is `WARN` and `jobs` leaves `PROMOTED`, which holds the twelve others of [decision 137](design-decisions.md#137-an-update-answers-only-for-a-check-it-broke-and-thirteen-checks-are-promoted).
+- Not built: a move of the machine's rules into `/etc/tvgw/local.rules`, and a removal of the tables.
 
 ## 144. The attention count is removed
 

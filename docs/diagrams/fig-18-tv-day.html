@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What the gateway records about itself</title>
+<title>What the TV tried</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,23 +898,40 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-10-store-records" data-audience="engineer">
-  <div class="stage" data-size="960x448" style="width:960px;height:448px">
-    <div class="tbl" data-id="verify" style="left:32px;top:24px;width:200px;height:123px"><div class="th">verify</div><div class="cols"><div class="col join" data-id="verify.t"><span>t</span><i>real PK</i></div><div class="col " data-id="verify.ok"><span>ok</span><i>integer</i></div><div class="col"><i>+ 1 more</i></div></div></div>
-    <div class="tbl" data-id="fw_counters" style="left:376px;top:24px;width:208px;height:123px"><div class="th">fw_counters</div><div class="cols"><div class="col join" data-id="fw_counters.t"><span>t</span><i>real</i></div><div class="col join" data-id="fw_counters.rule"><span>rule</span><i>text</i></div><div class="col"><i>+ 2 more</i></div></div></div>
-    <div class="tbl" data-id="adport" style="left:728px;top:24px;width:200px;height:123px"><div class="th">adport</div><div class="cols"><div class="col k" data-id="adport.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="adport.t"><span>t</span><i>real</i></div><div class="col"><i>+ 4 more</i></div></div></div>
-    <div class="tbl" data-id="gw_samples" style="left:32px;top:200px;width:200px;height:99px"><div class="th">gw_samples</div><div class="cols"><div class="col join" data-id="gw_samples.t"><span>t</span><i>real PK</i></div><div class="col"><i>+ 23 more</i></div></div></div>
-    <div class="tbl" data-id="changes" style="left:376px;top:200px;width:208px;height:147px"><div class="th">changes</div><div class="cols"><div class="col join" data-id="changes.t"><span>t</span><i>real</i></div><div class="col " data-id="changes.kind"><span>kind</span><i>text</i></div><div class="col join" data-id="changes.subject"><span>subject</span><i>text</i></div><div class="col"><i>+ 8 more</i></div></div></div>
-    <div class="tbl ref" data-id="auto_rules" style="left:728px;top:248px;width:200px;height:99px"><div class="th">auto_rules</div><div class="cols"><div class="col join" data-id="auto_rules.rule"><span>rule</span><i>text PK</i></div><div class="col"><i>+ 12 more</i></div></div></div>
+<figure class="fig" id="fig-18-tv-day" data-audience="user">
+  <div class="stage" data-size="960x504" style="width:960px;height:504px">
+    <div class="legend" style="left:320px;top:24px;flex-direction:row;gap:24px">
+      <div class="legend-row"><span class="hbar" style="position:static;height:14px"><span class="refused" style="width:24px"></span></span>refused</div>
+      <div class="legend-row"><span class="hbar" style="position:static;height:14px"><span class="through" style="width:24px"></span></span>let through</div>
+    </div>
+    <div class="tag" data-names-hardware style="left:752px;top:22px">LG CX, 24 h, 2026-11-01</div>
 
-    <div class="region-title" style="left:32px;top:376px">Ingest's bookkeeping, joined to nothing</div>
-    <div style="left:32px;top:400px;width:896px;display:flex;gap:8px;z-index:2"><span class="tag mono">pcaps_done</span><span class="tag mono">ingest_state</span><span class="tag mono">ingest_runs</span><span class="tag mono">meta</span></div>
-    <div class="wire strong" data-from="verify.t@r" data-to="fw_counters.t@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">t = t</span><span class="sub">one recorded run</span></div>
-    <div class="wire strong" data-from="adport.t@l" data-to="fw_counters.rule@r" data-start="dot" data-end="dot" data-label-at="above"><span class="join">'LG adtech port'</span><span class="sub">its counter</span></div>
-    <div class="wire strong" data-from="gw_samples.t@r" data-to="changes.t@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">two samples</span><span class="sub">one derived event</span></div>
-    <div class="wire strong" data-from="changes.subject@r" data-to="auto_rules.rule@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">subject = rule</span><span class="sub">its add and verdict</span></div>
+    <div class="art-caption left" style="left:32px;top:72px;width:272px"><div class="title">Ad and tracking companies</div><div class="sub">2,743 lookups, all refused</div></div>
+    <div class="hbar" style="left:320px;top:82px"><span class="refused" style="width:400.00px"></span></div>
+    <div class="art-caption left" style="left:32px;top:120px;width:272px"><div class="title">Device fingerprinting</div><div class="sub">1,056, all refused</div></div>
+    <div class="hbar" style="left:320px;top:130px"><span class="refused" style="width:153.99px"></span></div>
+    <div class="art-caption left" style="left:32px;top:168px;width:272px"><div class="title">Streaming</div><div class="sub">441, 8 refused</div></div>
+    <div class="hbar" style="left:320px;top:178px"><span class="refused" style="width:1.17px"></span><span class="through" style="width:63.14px"></span></div>
+    <div class="art-caption left" style="left:32px;top:216px;width:272px"><div class="title">LG usage reports</div><div class="sub">155, all refused</div></div>
+    <div class="hbar" style="left:320px;top:226px"><span class="refused" style="width:22.60px"></span></div>
+    <div class="art-caption left" style="left:32px;top:264px;width:272px"><div class="title">LG's core services</div><div class="sub">85, none refused</div></div>
+    <div class="hbar" style="left:320px;top:274px"><span class="through" style="width:12.40px"></span></div>
+    <div class="art-caption left" style="left:32px;top:312px;width:272px"><div class="title">Not classified</div><div class="sub">80, 38 refused</div></div>
+    <div class="hbar" style="left:320px;top:322px"><span class="refused" style="width:5.54px"></span><span class="through" style="width:6.12px"></span></div>
+    <div class="art-caption left" style="left:32px;top:360px;width:272px"><div class="title">LG ads</div><div class="sub">29, all refused</div></div>
+    <div class="hbar" style="left:320px;top:370px"><span class="refused" style="width:4.23px"></span></div>
+    <div class="art-caption left" style="left:32px;top:408px;width:272px"><div class="title">Network basics</div><div class="sub">6, none refused</div></div>
+    <div class="hbar" style="left:320px;top:418px"><span class="through" style="width:0.87px"></span></div>
+    <div class="tl-axis" style="left:320px;top:456px;width:400px"></div>
+    <div class="tl-tick" style="left:320.0px;top:468px">0</div>
+    <div class="tl-tick" style="left:465.8px;top:468px">1,000</div>
+    <div class="tl-tick" style="left:611.7px;top:468px">2,000</div>
+
+    <div class="card obs" style="left:752px;top:72px;width:176px">
+      <div class="body"><div class="title">What got through</div><div class="sub">813 connections and 62.1 GB down: 59.4 GB of streaming, 2.7 GB to the 28 names no category covers</div></div>
+    </div>
   </div>
-  <figcaption class="fig-caption"><b>What the gateway records about itself.</b> Each recorded verify run shares its time with the firewall counters it read, and the port wall's samples sit beside its counter; the ledger's events come from pairs of gateway samples and name the machine's rules, which the next figure follows; ingest's own bookkeeping joins to nothing.</figcaption>
+  <figcaption class="fig-caption"><b>What the TV tried, and what got through.</b> On one day the project's LG CX looked up known ads, tracking and fingerprinting 3,983 times and every lookup was refused; what got through was the streaming, LG's core services and names no category covers (the 24 hours to 2026-11-01).</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

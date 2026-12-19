@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What leaves the Pi</title>
+<title>The two walls</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,32 +898,48 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-14-what-leaves" data-audience="engineer">
-  <div class="stage" data-size="960x488" style="width:960px;height:488px">
-    <div class="region gate" style="left:264px;top:56px;width:352px;height:400px"></div>
-    <div class="region-title gate" style="left:288px;top:76px">Stays on the gateway</div>
-    <svg class="art" viewBox="0 0 200 112" style="left:336px;top:120px;width:208px;height:117px"><use href="#art-gateway"/></svg>
-    <div class="tag mono" style="left:288px;top:272px">tvgw.db</div>
-    <div class="tag mono" style="left:376px;top:272px">pcap/</div>
-    <div class="tag mono" style="left:448px;top:272px">/var/log/tvgw</div>
-    <div class="tag mono" style="left:288px;top:308px">backup/</div>
-    <div class="tag mono" style="left:376px;top:308px">reports/</div>
-    <div data-id="pi" style="left:264px;top:56px;width:352px;height:400px"></div>
+<figure class="fig" id="fig-15-two-walls" data-audience="engineer">
+  <div class="stage" data-size="960x688" style="width:960px;height:688px">
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:48px;top:24px;width:112px;height:75px"><use href="#art-tv"/></svg>
+    <div class="art-caption left" style="left:184px;top:40px;width:200px"><div class="title">The TV</div><div class="sub">untrusted</div></div>
 
-    <div class="card world plain" data-id="doh" style="left:744px;top:76px;width:184px;height:72px"><div class="body"><div class="title">DNS upstreams</div><div class="sub">over HTTPS</div></div></div>
-    <div class="card world plain" data-id="lists" style="left:744px;top:172px;width:184px;height:72px"><div class="body"><div class="title">Blocklist URLs</div><div class="sub">the profile's filters</div></div></div>
-    <div class="card world plain" data-id="dohlist" style="left:744px;top:268px;width:184px;height:72px"><div class="body"><div class="title">DOH_LIST_URL</div><div class="sub">the DoH resolver list</div></div></div>
-    <div class="card judge plain" data-id="api" style="left:744px;top:364px;width:184px;height:72px"><div class="body"><div class="title">Anthropic API</div><div class="sub">only with a key</div></div></div>
-    <div class="tag accent" style="left:624px;top:448px">packs: no TV or LAN addresses, MACs, names or ZIP</div>
-    <div class="card plain" data-id="ws" style="left:32px;top:208px;width:120px;height:96px"><div class="body"><div class="title">Your computer</div><div class="sub">its own copy</div></div></div>
+    <!-- Wall 1: the guard table, its rows placed where their wires leave it -->
+    <div class="card stack gate focus" data-id="guard" style="left:24px;top:136px;width:280px;height:520px">
+      <div class="head"><div class="glyph"><svg class="i"><use href="#i-shield"/></svg></div><div class="title">Wall 1: the guard</div></div>
+      <div class="id" style="margin-top:8px">inet tvgw_guard</div>
+      <div class="sub" style="margin-top:4px">loaded before the network, never unloaded, whatever inet tvgw holds</div>
+    </div>
+    <div style="left:48px;top:296px;width:232px;z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">input</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">DHCP, DNS, nginx and pings to the gateway address; the rest of the gateway is dropped</div></div>
+    <div style="left:48px;top:496px;width:232px;z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">output</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">the TV's API from root only</div></div>
+    <div style="left:48px;top:600px;width:232px;z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">forward</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">nothing to the home LAN</div></div>
 
-    <div class="wire strong" data-from="pi@r:-144" data-to="doh@l" data-align="from" data-label-at="above">lookups<span class="sub">the provider<br>sees the names</span></div>
-    <div class="wire strong" data-from="pi@r:-48" data-to="lists@l" data-align="from" data-label-at="above">list downloads</div>
-    <div class="wire strong" data-from="pi@r:48" data-to="dohlist@l" data-align="from" data-label-at="above">download only<span class="sub">once a day</span></div>
-    <div class="wire accent" data-from="pi@r:144" data-to="api@l" data-align="from" data-label-at="above">scrubbed packs<span class="sub">only when new</span></div>
-    <div class="wire strong" data-from="pi@l:0" data-to="ws@r" data-align="from" data-label-at="above">make backup<span class="sub">pulled over ssh</span></div>
+    <!-- The gateway -->
+    <div class="region" data-id="gw" style="left:376px;top:136px;width:560px;height:432px"></div>
+    <svg class="art" viewBox="0 0 200 112" style="left:392px;top:150px;width:56px;height:32px"><use href="#art-gateway"/></svg>
+    <div class="region-title" style="left:464px;top:158px">The gateway</div>
+    <div class="card plain" data-id="dhcp" style="left:432px;top:200px;width:232px;height:56px"><div class="body"><div class="title">dnsmasq</div><div class="id" style="margin-top:0">no CAP_NET_ADMIN, NET_RAW</div></div></div>
+    <div class="card plain" data-id="dns" style="left:432px;top:272px;width:232px;height:56px"><div class="body"><div class="title">AdGuard Home</div><div class="id" style="margin-top:0">the TV's resolver</div></div></div>
+    <div class="card plain" data-id="nginx" style="left:432px;top:344px;width:232px;height:56px"><div class="body"><div class="title">nginx</div><div class="id" style="margin-top:0">URL filter, sandboxed</div></div></div>
+    <div class="card" data-id="others" style="left:432px;top:424px;width:480px;height:80px;padding:0;gap:0;align-items:stretch">
+      <div data-id="wall2" style="position:relative;display:flex;gap:12px;align-items:center;padding:0 16px;width:232px;border-right:1px solid var(--border);background:color-mix(in srgb, var(--gate-wash) 70%, var(--surface));border-radius:var(--r-card) 0 0 var(--r-card)">
+        <div class="glyph" style="background:var(--surface);color:var(--gate-ink)"><svg class="i"><use href="#i-shield-check"/></svg></div>
+        <div class="body"><div class="title">Wall 2</div><div class="id" style="margin-top:0">IPAddressDeny=TV_NET</div></div>
+      </div>
+      <div class="body" style="padding:12px 16px"><div class="title">Other services</div><div class="sub" style="margin-top:0">the co-tenants the settings name</div></div>
+    </div>
+
+    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:432px;top:600px;width:88px;height:57px"><use href="#art-router"/></svg>
+    <div class="art-caption left" style="left:536px;top:608px;width:200px"><div class="title">Home router</div><div class="sub">and the home LAN</div></div>
+
+    <div class="wire accent" data-from="tv@b" data-to="guard@t" data-align="from" data-label-at="right">everything it sends</div>
+    <div class="wire accent" data-from="guard@r:-168" data-to="dhcp@l" data-align="from" data-label-at="above">DHCP</div>
+    <div class="wire accent" data-from="guard@r:-96" data-to="dns@l" data-align="from" data-label-at="above">DNS</div>
+    <div class="wire accent" data-from="guard@r:-24" data-to="nginx@l" data-align="from" data-label-at="above">80, 443</div>
+    <div class="wire stop" data-from="guard@r:72" data-to="others@l" data-align="from" data-label-at="above">any other port<span class="sub">both walls drop it</span></div>
+    <div class="wire stop" data-from="others@b:120" data-to="guard@r:128" data-via="792,524" data-label-at="below" data-label-seg="1">the TV's API, not as root</div>
+    <div class="wire stop" data-from="guard@r:232" data-to="router@l" data-align="from" data-label-at="above">the LAN</div>
   </div>
-  <figcaption class="fig-caption"><b>What leaves the gateway.</b> On its own behalf the gateway sends only the resolver's traffic, the list downloads and the analyst's scrubbed packs, which carry no TV or LAN addresses, MACs, names or ZIP code; the store, the pcaps and the logs stay, and copies leave only when you pull them.</figcaption>
+  <figcaption class="fig-caption"><b>The two walls.</b> The TV reaches the gateway's DHCP, DNS and URL filter and nothing else on the gateway, whatever the firewall holds: the guard drops the rest in nftables before any service sees it, and each other service refuses the TV subnet again in its own cgroup.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

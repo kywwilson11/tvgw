@@ -98,6 +98,7 @@ LISTS_DOWN = "The blocklist service could not be reached"
 RETIRED = {
     "MINT": "the made-up-address count was removed (design decision 123)",
     "THREAT_LISTS": "the threat lists were removed (design decision 141)",
+    "ANALYST_APPLY": "the analyst no longer applies a rule on its own (design decision 142)",
     "ATTENTION_WALL": "the attention count was removed (design decision 144)",
 }
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")

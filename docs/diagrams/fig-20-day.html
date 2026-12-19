@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What the autonomy records</title>
+<title>A day in the gateway's life</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,21 +898,90 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-24-autonomy-records" data-audience="engineer">
-  <div class="stage" data-size="960x416" style="width:960px;height:416px">
-    <div class="tbl" data-id="decisions" style="left:32px;top:24px;width:200px;height:171px"><div class="th">decisions</div><div class="cols"><div class="col k" data-id="decisions.id"><span>id</span><i>integer PK</i></div><div class="col " data-id="decisions.stage"><span>stage</span><i>text</i></div><div class="col " data-id="decisions.outcome"><span>outcome</span><i>text</i></div><div class="col join" data-id="decisions.trial_id"><span>trial_id</span><i>integer</i></div><div class="col"><i>+ 9 more</i></div></div></div>
-    <div class="tbl" data-id="auto_rules" style="left:376px;top:24px;width:208px;height:171px"><div class="th">auto_rules</div><div class="cols"><div class="col join" data-id="auto_rules.rule"><span>rule</span><i>text PK</i></div><div class="col join" data-id="auto_rules.name"><span>name</span><i>text</i></div><div class="col join" data-id="auto_rules.added_t"><span>added_t</span><i>real</i></div><div class="col join" data-id="auto_rules.trial_id"><span>trial_id</span><i>integer</i></div><div class="col"><i>+ 9 more</i></div></div></div>
-    <div class="tbl" data-id="judge_shadow" style="left:728px;top:24px;width:200px;height:147px"><div class="th">judge_shadow</div><div class="cols"><div class="col " data-id="judge_shadow.v2"><span>v2</span><i>text</i></div><div class="col join" data-id="judge_shadow.rule"><span>rule</span><i>text PK</i></div><div class="col join" data-id="judge_shadow.added_t"><span>added_t</span><i>real PK</i></div><div class="col"><i>+ 9 more</i></div></div></div>
-    <div class="tbl" data-id="auto_queue" style="left:32px;top:248px;width:200px;height:123px"><div class="th">auto_queue</div><div class="cols"><div class="col join" data-id="auto_queue.name"><span>name</span><i>text</i></div><div class="col k" data-id="auto_queue.rule"><span>rule</span><i>text PK</i></div><div class="col"><i>+ 5 more</i></div></div></div>
-    <div class="tbl ref" data-id="hosts" style="left:376px;top:248px;width:208px;height:99px"><div class="th">hosts</div><div class="cols"><div class="col join" data-id="hosts.name"><span>name</span><i>text PK</i></div><div class="col"><i>+ 9 more</i></div></div></div>
-    <div class="tbl" data-id="judgments" style="left:728px;top:248px;width:200px;height:123px"><div class="th">judgments</div><div class="cols"><div class="col join" data-id="judgments.name"><span>name</span><i>text PK</i></div><div class="col " data-id="judgments.kind"><span>kind</span><i>text</i></div><div class="col"><i>+ 3 more</i></div></div></div>
-    <div class="wire strong" data-from="decisions.trial_id@r" data-to="auto_rules.trial_id@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">trial_id</span><span class="sub">every step of a trial</span></div>
-    <div class="wire strong" data-from="judge_shadow.added_t@l" data-to="auto_rules.added_t@r" data-start="dot" data-end="dot" data-label-at="above"><span class="join">rule, added_t</span><span class="sub">both judges, hourly</span></div>
-    <div class="wire strong" data-from="auto_rules@b" data-to="hosts@t" data-start="dot" data-end="dot" data-label-at="on"><span class="join">name = name</span></div>
-    <div class="wire strong" data-from="auto_queue.name@r" data-to="hosts.name@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">name = name</span><span class="sub">waiting its turn</span></div>
-    <div class="wire strong" data-from="judgments.name@l" data-to="hosts.name@r" data-start="dot" data-end="dot" data-label-at="above"><span class="join">name = name</span><span class="sub">its latest verdict</span></div>
+<figure class="fig" id="fig-20-day" data-audience="user">
+  <div class="stage" data-size="960x528" style="width:960px;height:528px">
+    <div class="art-caption left" style="left:32px;top:32px;width:264px"><div class="title">Records what the TV does</div><div class="sub">all the time, as it happens</div></div>
+    <div class="tl-line" style="left:320px;top:52px;width:576px"></div>
+<!-- data:timers -->
+<div class="art-caption left" style="left:32px;top:80px;width:264px"><div class="title">Checks itself</div><div class="sub">every 10 min</div></div>
+<div class="tl-comb" style="left:320px;top:100px;width:576px;--every:4px"></div>
+<div class="art-caption left" style="left:32px;top:128px;width:264px"><div class="title">Files the hour's record</div><div class="sub">every hour at :20</div></div>
+<div class="tl-mark" style="left:328px;top:148px"></div>
+<div class="tl-mark" style="left:352px;top:148px"></div>
+<div class="tl-mark" style="left:376px;top:148px"></div>
+<div class="tl-mark" style="left:400px;top:148px"></div>
+<div class="tl-mark" style="left:424px;top:148px"></div>
+<div class="tl-mark" style="left:448px;top:148px"></div>
+<div class="tl-mark" style="left:472px;top:148px"></div>
+<div class="tl-mark" style="left:496px;top:148px"></div>
+<div class="tl-mark" style="left:520px;top:148px"></div>
+<div class="tl-mark" style="left:544px;top:148px"></div>
+<div class="tl-mark" style="left:568px;top:148px"></div>
+<div class="tl-mark" style="left:592px;top:148px"></div>
+<div class="tl-mark" style="left:616px;top:148px"></div>
+<div class="tl-mark" style="left:640px;top:148px"></div>
+<div class="tl-mark" style="left:664px;top:148px"></div>
+<div class="tl-mark" style="left:688px;top:148px"></div>
+<div class="tl-mark" style="left:712px;top:148px"></div>
+<div class="tl-mark" style="left:736px;top:148px"></div>
+<div class="tl-mark" style="left:760px;top:148px"></div>
+<div class="tl-mark" style="left:784px;top:148px"></div>
+<div class="tl-mark" style="left:808px;top:148px"></div>
+<div class="tl-mark" style="left:832px;top:148px"></div>
+<div class="tl-mark" style="left:856px;top:148px"></div>
+<div class="tl-mark" style="left:880px;top:148px"></div>
+<div class="art-caption left" style="left:32px;top:176px;width:264px"><div class="title">Ends a pause that ran over</div><div class="sub">every hour at :25</div></div>
+<div class="tl-mark" style="left:330px;top:196px"></div>
+<div class="tl-mark" style="left:354px;top:196px"></div>
+<div class="tl-mark" style="left:378px;top:196px"></div>
+<div class="tl-mark" style="left:402px;top:196px"></div>
+<div class="tl-mark" style="left:426px;top:196px"></div>
+<div class="tl-mark" style="left:450px;top:196px"></div>
+<div class="tl-mark" style="left:474px;top:196px"></div>
+<div class="tl-mark" style="left:498px;top:196px"></div>
+<div class="tl-mark" style="left:522px;top:196px"></div>
+<div class="tl-mark" style="left:546px;top:196px"></div>
+<div class="tl-mark" style="left:570px;top:196px"></div>
+<div class="tl-mark" style="left:594px;top:196px"></div>
+<div class="tl-mark" style="left:618px;top:196px"></div>
+<div class="tl-mark" style="left:642px;top:196px"></div>
+<div class="tl-mark" style="left:666px;top:196px"></div>
+<div class="tl-mark" style="left:690px;top:196px"></div>
+<div class="tl-mark" style="left:714px;top:196px"></div>
+<div class="tl-mark" style="left:738px;top:196px"></div>
+<div class="tl-mark" style="left:762px;top:196px"></div>
+<div class="tl-mark" style="left:786px;top:196px"></div>
+<div class="tl-mark" style="left:810px;top:196px"></div>
+<div class="tl-mark" style="left:834px;top:196px"></div>
+<div class="tl-mark" style="left:858px;top:196px"></div>
+<div class="tl-mark" style="left:882px;top:196px"></div>
+<div class="art-caption left" style="left:32px;top:224px;width:264px"><div class="title">Updates its DNS server list</div><div class="sub">daily, at a random time in its first hour</div></div>
+<div class="tl-span" style="left:320px;top:244px;width:24px"></div>
+<div class="art-caption left" style="left:32px;top:272px;width:264px"><div class="title">Writes yesterday's report</div><div class="sub">at 03:20, once the day has settled</div></div>
+<div class="tl-dot" style="left:400px;top:292px"></div>
+<div class="tl-time" style="left:412px;top:292px">03:20</div>
+<div class="art-caption left" style="left:32px;top:320px;width:264px"><div class="title">Backs up its record</div><div class="sub">daily at 03:40</div></div>
+<div class="tl-dot" style="left:408px;top:340px"></div>
+<div class="tl-time" style="left:420px;top:340px">03:40</div>
+<div class="art-caption left" style="left:32px;top:368px;width:264px"><div class="title">Asks the analyst</div><div class="sub">daily at 03:50, if it has a key</div></div>
+<div class="tl-dot" style="left:412px;top:388px"></div>
+<div class="tl-time" style="left:424px;top:388px">03:50</div>
+<div class="art-caption left" style="left:32px;top:416px;width:264px"><div class="title">Asks about the week</div><div class="sub">Mondays at 04:10, if it has a key</div></div>
+<div class="tl-dot muted" style="left:420px;top:436px"></div>
+<div class="tl-time" style="left:432px;top:436px">04:10</div>
+<!-- /data:timers -->
+    <div class="tl-axis" style="left:320px;top:480px;width:576px"></div>
+    <div class="tl-tick" style="left:320px;top:492px">00:00</div>
+    <div class="tl-tick" style="left:392px;top:492px">03:00</div>
+    <div class="tl-tick" style="left:464px;top:492px">06:00</div>
+    <div class="tl-tick" style="left:536px;top:492px">09:00</div>
+    <div class="tl-tick" style="left:608px;top:492px">12:00</div>
+    <div class="tl-tick" style="left:680px;top:492px">15:00</div>
+    <div class="tl-tick" style="left:752px;top:492px">18:00</div>
+    <div class="tl-tick" style="left:824px;top:492px">21:00</div>
+    <div class="tl-tick" style="left:896px;top:492px">24:00</div>
   </div>
-  <figcaption class="fig-caption"><b>What the autonomy records.</b> Every step of a trial and both judges' hourly verdicts key on the machine's rule; the names the machine queued, applied and judged are the names <code>hosts</code> counts.</figcaption>
+  <figcaption class="fig-caption"><b>A day in the gateway's life.</b> The gateway works on a clock: it records all the time, checks itself every 10 minutes, files its record every hour, and does its daily work overnight. The lanes are generated from the timers in <code>deploy/systemd</code>; the analyst's two times can be changed in the settings.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

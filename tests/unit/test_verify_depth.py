@@ -16,7 +16,7 @@ import pytest
 from conftest import NOW, ROOT, UNITS
 from test_verify import INPATH_TABLE, ROUTER, S, gateway, resolver, vfs
 
-from tvgw import autoblock, backup, health, ingest, inpath, ledger, probe, scrub, status, verify
+from tvgw import backup, health, ingest, inpath, ledger, probe, scrub, status, verify
 
 NEW = (
     "disk",
@@ -48,7 +48,7 @@ NEW = (
 PROMOTED = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "jobs", "tv_side_others",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others",
     }
 )  # fmt: skip
 TV_MAC = "00:00:5e:00:53:17"  # documentation MACs (RFC 7042)
@@ -80,12 +80,13 @@ def level(c: verify.Check) -> str:
 
 
 # ---- the promotion rule ---------------------------------------------------------------------------------
-def test_every_new_check_names_the_level_it_is_promoted_to_and_thirteen_are_promoted():
+def test_every_new_check_names_the_level_it_is_promoted_to_and_twelve_are_promoted():
     """(decision 137) Promoted together once an update was put back only for a check it broke. The two
     counts' checks wait for the end of their counts, and a check of WARN level never becomes more."""
     assert tuple(verify.FAIL_AFTER) == NEW
     assert set(verify.FAIL_AFTER.values()) <= {verify.WARN, verify.FAIL}
     assert verify.FAIL_AFTER["tv_port_neighbours"] == verify.WARN  # never more (design 4.6)
+    assert verify.FAIL_AFTER["jobs"] == verify.WARN and "jobs" not in verify.PROMOTED  # (decision 142)
     assert verify.PROMOTED == PROMOTED and all(verify.FAIL_AFTER[n] == verify.FAIL for n in PROMOTED)
     assert {n for n in NEW if n not in PROMOTED and verify.FAIL_AFTER[n] == verify.FAIL} == {
         "dnsgate_inpath",
@@ -129,7 +130,7 @@ def broken_host():
     return {
         "overrides": {
             ("timedatectl", "show", "-p", "NTPSynchronized", "--value"): "no\n",
-            verify.JOBS_SHOW: last_runs(tvgw_autoblock="exit-code"),  # (decision 92) with a rule to judge
+            verify.JOBS_SHOW: last_runs(tvgw_pause_fallback="exit-code"),  # (decision 92)
             # (decision 140) the home-side wall loaded though HOME_WALL is off
             ("nft", "-s", "list", "table", "inet", "tvgw_home"): "table inet tvgw_home {\n}\n",
             ("ip", "-j", "-4", "addr", "show", "dev", "wlan0"): json.dumps(
@@ -183,7 +184,6 @@ def broken_host():
             for i in range(7)
         ],
         "meta": {
-            verify.WATCHED: "1",
             "last_run": str(NOW - 3 * 86400),
             "backup_ok_t": str(NOW - 9 * 86400),
             "backup_error": json.dumps({"t": NOW - 3600, "why": backup.CHECK_FAILED}),
@@ -456,30 +456,6 @@ def test_store_meta_reads_the_store_read_only_and_never_raises(tmp_path):
         "schema": "9",
         verify.FIRST_CHECK: "1793010000.25",
     }
-    # (decision 92) and what the hourly check has to do, when it has any: the rules it judges, counted
-    # from the one column a store of any age has, and a revert AdGuard has not taken
-    work = {verify.WATCHED, verify.PUSH_OWED}
-    conn = db.connect(str(path))
-    for rule in ("||a.example^", "||b.example^", "||c.example^"):
-        autoblock.record(conn, rule, rule.strip("|^"), "the analyst", "o", "f", "x", 1793026000.0)
-    autoblock.decide(conn, "||c.example^", "passed", "fine", 1793026100.0)
-    conn.commit()
-    assert verify.store_meta(str(path))[verify.WATCHED] == "2"  # a rule that passed is no longer judged
-    autoblock.decide(conn, "||b.example^", autoblock.UNTESTED, "no demand", 1793026100.0)
-    assert verify.store_meta(str(path))[verify.WATCHED] == "2"  # an untested one still is
-    autoblock.decide(conn, "||a.example^", "reverted", "harm", 1793026200.0)
-    autoblock.log_decision(conn, "judge", "reverted", 1793026200.0, "||a.example^")
-    assert {k: v for k, v in verify.store_meta(str(path)).items() if k in work} == {
-        verify.WATCHED: "1",
-        verify.PUSH_OWED: "1",
-    }
-    autoblock.log_decision(conn, "apply", autoblock.PUSHED, 1793026300.0)
-    autoblock.decide(conn, "||b.example^", "passed", "fine", 1793026300.0)
-    assert not work & set(verify.store_meta(str(path)))  # nothing to do: neither key is there
-    conn.execute("DROP TABLE auto_rules")  # a store from before the machine's rules still reads
-    conn.commit()
-    conn.close()
-    assert "schema" in (read := verify.store_meta(str(path))) and not work & set(read)
     # the newest named copy in the backup directory; a temporary file is not a copy
     copies = tmp_path / "backup"
     copies.mkdir()
@@ -948,10 +924,8 @@ def test_a_legacy_iptables_table_or_variant_is_a_warning_before_a_kernel_upgrade
 
 
 # ---- (decision 92) the timers' services, and a held finding ------------------------------------------
-TO_JUDGE = "; tvgw-autoblock has blocks of the gateway's own to judge"
-TO_PUSH = "a revert AdGuard has not taken"
 THE_EIGHT = (
-    "autoblock",
+    "pause-fallback",
     "analyze",
     "backup",
     "prune",
@@ -963,69 +937,38 @@ THE_EIGHT = (
 
 
 @pytest.mark.parametrize(
-    ("answer", "meta", "line"),
+    ("answer", "line"),
     [
-        (last_runs(), {}, "OK   jobs"),
-        ("", {}, "OK   jobs: not asked: systemd gave no answer"),
+        (last_runs(), "OK   jobs"),
+        ("", "OK   jobs: not asked: systemd gave no answer"),
         (
             last_runs(tvgw_backup="exit-code", tvgw_prune="timeout"),
-            {verify.WATCHED: "2"},
             "WARN jobs: the last run failed: tvgw-backup, tvgw-prune",
         ),
-        (last_runs(tvgw_update=("not-found", "exit-code"), tvgw_analyst=("masked", "")), {}, "OK   jobs"),
-        ("LoadState=loaded\nResult=exit-code", {}, "WARN jobs: the last run failed: ?"),
+        (last_runs(tvgw_update=("not-found", "exit-code"), tvgw_analyst=("masked", "")), "OK   jobs"),
+        ("LoadState=loaded\nResult=exit-code", "WARN jobs: the last run failed: ?"),
         (
-            last_runs(tvgw_autoblock="exit-code"),
-            {"schema": "17", "last_run": "1793026000.0"},
-            "WARN jobs: the last run failed: tvgw-autoblock",
+            last_runs(tvgw_pause_fallback="signal", tvgw_backup="exit-code"),
+            "WARN jobs: the last run failed: tvgw-pause-fallback, tvgw-backup",
         ),
-        (
-            last_runs(tvgw_autoblock="signal", tvgw_backup="exit-code"),
-            {verify.WATCHED: "1"},
-            "FAIL jobs: the last run failed: tvgw-autoblock, tvgw-backup" + TO_JUDGE,
-        ),
-        (
-            last_runs(tvgw_autoblock="exit-code"),
-            {verify.PUSH_OWED: "1"},
-            f"FAIL jobs: the last run failed: tvgw-autoblock; tvgw-autoblock has {TO_PUSH}",
-        ),
-        (
-            last_runs(tvgw_autoblock="exit-code"),
-            {verify.PUSH_OWED: "1", verify.WATCHED: "1"},
-            f"FAIL jobs: the last run failed: tvgw-autoblock{TO_JUDGE} and {TO_PUSH}",
-        ),
-        (
-            last_runs(tvgw_autoblock="exit-code"),
-            None,
-            "FAIL jobs: the last run failed: tvgw-autoblock; the record could not be read to say what"
-            " tvgw-autoblock has to do",
-        ),
-        (last_runs(tvgw_backup="exit-code"), None, "WARN jobs: the last run failed: tvgw-backup"),
     ],
     ids=[
         "every job's last run succeeded",
         "no systemd to ask",
-        "two failed, with rules on trial that the judge still judges",
+        "two failed",
         "a job this gateway does not have, and one masked",
         "a unit systemd did not name",
-        "the judge failed with nothing to do",
-        "the judge failed with a rule to judge",
-        "the judge failed with a revert AdGuard has not taken",
-        "the judge failed with both",
-        "the judge failed and the record cannot be read",
-        "another job failed and the record cannot be read",
+        "the pause's hourly check and another failed",
     ],
 )
-def test_a_job_whose_last_run_failed_is_named_and_the_judge_failing_over_a_rule_is_of_fail_level(
-    answer, meta, line
-):
+def test_a_job_whose_last_run_failed_is_named_in_a_warning(answer, line):
     """`services` asks whether each timer is active, and a timer stays active whatever its service's last
-    run did: before, nothing a run looked at could say that a nightly backup or the hourly judge of the
-    gateway's own blocks had failed every time for a month. The detail says what the judge has to do,
-    never why it failed: it also exits 1 after judging, for a revert AdGuard refused."""
+    run did: before, nothing a run looked at could say that a nightly backup had failed every time for a
+    month. The detail never says why it failed. (decision 142) With the hourly judge gone, no failed job
+    is of FAIL level."""
     asked = []
-    check = verify.jobs_check(lambda cmd: asked.append(cmd) or answer, meta)
-    assert (check.ok, check.held) == (not line.startswith("FAIL"), False)
+    check = verify.jobs_check(lambda cmd: asked.append(cmd) or answer)
+    assert (check.line(), check.held) == (line, False)
     # one command for the eight services, and not tvgw-verify, which exits 1 whenever a check fails
     show = ["systemctl", "show", "-p", "Id,LoadState,Result", "--"]
     assert asked == [show + [f"tvgw-{job}.service" for job in THE_EIGHT]]
@@ -1049,22 +992,20 @@ def test_the_doh_refresh_is_no_failed_job_while_it_holds_a_refresh_back(doh_held
     """That job exits 1 for every day of a hold, by design (decision 68). `doh4_held` reports the hold
     and what to do about it; starting the job again, which is this check's advice, would only hold again."""
     answer = last_runs(tvgw_doh_update="exit-code", tvgw_prune="exit-code")
-    assert verify.jobs_check(lambda cmd: answer, {}, doh_held=doh_held).line() == line
+    assert verify.jobs_check(lambda cmd: answer, doh_held=doh_held).line() == line
 
 
-def test_a_run_hands_the_jobs_check_the_record_it_read_and_the_doh_hold_it_found(lg):
-    """In a whole run: the judge's failure fails only when the record gives it something to do, and
-    the DoH refresh's exit is no failure while `doh4_held` reports its hold."""
-    failed = {verify.JOBS_SHOW: last_runs(tvgw_autoblock="exit-code", tvgw_doh_update="exit-code")}
-    both = "the last run failed: tvgw-autoblock, tvgw-doh-update"
+def test_a_run_hands_the_jobs_check_the_doh_hold_it_found(lg):
+    """In a whole run: the DoH refresh's exit is no failure while `doh4_held` reports its hold."""
+    failed = {verify.JOBS_SHOW: last_runs(tvgw_pause_fallback="exit-code", tvgw_doh_update="exit-code")}
+    both = "the last run failed: tvgw-pause-fallback, tvgw-doh-update"
     idle = one("jobs", lg, overrides=failed, meta={"schema": "17"})
-    assert (idle.detail, idle.ok) == (both, True)
-    assert not one("jobs", lg, overrides=failed, meta={"schema": "17", verify.WATCHED: "1"}).ok
+    assert (idle.detail, idle.held) == (both, False)
     hold = {"since": NOW - 86400, "t": NOW - 3600, "accepted": NOW - 2 * 86400}
     hold |= {"in_force": 1493, "fetched": 600, "dropped": 900, "max": 20}
     files = {f"{S.state_dir}/{verify.DOH_HELD}": json.dumps(hold)}
     held_back = one("jobs", lg, overrides=failed, meta={"schema": "17"}, files=files)
-    assert held_back.detail == "the last run failed: tvgw-autoblock"
+    assert held_back.detail == "the last run failed: tvgw-pause-fallback"
 
 
 def test_a_gateway_named_like_a_word_of_the_holds_own_text_still_holds_its_findings():

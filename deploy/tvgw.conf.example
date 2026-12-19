@@ -139,35 +139,19 @@ ANALYST_WINDOW=day
 ANALYST_WEEKLY_MODEL=claude-fable-5-1
 ANALYST_WEEKLY_EFFORT=high
 ANALYST_WEEKLY_SCHEDULE="Mon 04:10"
-# Autonomy (design decisions 20 and 41). off: proposals only. auto: a `block` the daily model proposes
-# with low risk is applied by the gateway itself when every gate agrees: the name was seen on two or
-# more days, the TV connected to it (or never used what its lookups returned) and it carried no payload
-# (median under 16 KB down per connection, under 2 MB in the window); a second, different model
-# (ANALYST_VERIFIER_MODEL, asked to refute) clears it; at most three a day, one on trial at a time (the
-# rest wait their turn). The rule goes into AUTO_RULES, a file the machine owns (your profile's rules
-# are never edited), then AdGuard; the TV is watched live for ten minutes (downloads and the
-# foreground app), at once when it is on with an app in front or else at the first hourly check that
-# finds it so, and the rule is on probation for at least a day with an hourly re-check
-# (tvgw-autoblock.timer). Two TV hours running with almost no streaming take it out again; a trial with
-# too little viewing runs longer, up to 14 days, then stays in place, listed as untested. `sudo tvgw
-# undo` reverts the newest; deleting the file reverts all. The analyst is not even asked on a day with
-# nothing new (TV off, or only names already judged).
-ANALYST_APPLY=off
-ANALYST_VERIFIER_MODEL=claude-fable-5-1
-ANALYST_VERIFIER_EFFORT=xhigh
+# The analyst only proposes: nothing it says is applied (design decision 142). It is not even asked on
+# a day with nothing new (TV off, or only names already judged). AUTO_RULES is the machine's rules file
+# (design decision 20): nothing adds to it any more, and a rule an older version put there stays in
+# force until `sudo tvgw allow` covers its name, or you delete its line and run `sudo tvgw adguard apply`.
 AUTO_RULES=/var/lib/tvgw/auto.rules
 
 # (ledger) The change ledger (design decision 48). on: `tvgw verify --record` also samples the
 # gateway's own counters every 10 minutes (boot id, link flaps, AdGuard restarts, conntrack, the VPN,
 # Wi-Fi signal, list file times; read-only, each optional), the hourly ingest turns them and the
 # spool lines of tvgw-apply, the dispatcher and install.sh into the `changes` table, the brief prints
-# "Changes in effect", and the hourly check runs judge v2 beside the shipped judge without letting it
-# decide anything. off: none of that (the brief leaves out "Changes in effect"; rows already in the
+# "Changes in effect". off: none of that (the brief leaves out "Changes in effect"; rows already in the
 # store stay there).
 LEDGER=on
-# Clean demand TV hours judge v2 needs before it would pass a machine rule (1 to 336). A starting
-# value: `sudo tvgw autoblock calibrate --by-class` measures what the store supports.
-JUDGE2_CLEAN_HOURS=6
 
 # Maintained list of DoH/DoT resolver IPv4s; refreshed daily by tvgw-doh-update.
 DOH_LIST_URL=https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/ips/doh.txt
@@ -236,10 +220,6 @@ DB_DAYS=365        # rows in /var/lib/tvgw/tvgw.db
 # off: nothing connects, and `tvgw receipt` uses the hourly readings. The finer record is kept TV_EVENTS_DAYS.
 LIVE_READING=off
 # TV_EVENTS_DAYS=14  # days of that record (1 to 365)
-# The autonomy's decisions (every gate, second-model answer, canary and verdict, with the margins and
-# the second model's tokens): `keep` keeps them all, as the machine's rules are kept; a number of days
-# prunes older rows at the hourly ingest. Your choice; nothing has decided it for you.
-DECISIONS_DAYS=keep
 PCAP_DAYS=7        # raw pcaps are evidence only once ingested
 PCAP_MAX_GB=1.5
 QUERYLOG_DAYS=90   # days of AdGuard's own query log (querylog.interval), 1 to 365; the ingest reads it hourly

@@ -15,7 +15,6 @@ from tvgw import (
     adguardcfg,
     analyst,
     appfront,
-    autoblock,
     cli,
     config,
     counting,
@@ -92,7 +91,7 @@ def hourly(store: Store, s: Settings, a: float, b: float) -> None:
 
 
 def rows(conn, outcome: str | None = None) -> list[dict]:
-    got = autoblock.decisions(conn, "stage = ?", (trials.STAGE,))
+    got = trials.decisions(conn, "stage = ?", (trials.STAGE,))
     return [r for r in got if outcome is None or r["outcome"] == outcome]
 
 
@@ -319,7 +318,7 @@ def test_a_day_is_whole_only_with_runs_from_its_start_and_no_loss_in_its_sources
 def test_a_commitment_its_key_does_not_open_is_not_measured(store, s):
     k = trials.key(s)
     margins = {"day": D0 + 1, "unit": "day", "share": 0.5, "commit": "0" * 16, "key": trials.fingerprint(k)}
-    autoblock.log_decision(store.conn, trials.STAGE, "drawn", evening(D0), name=trials.ALL, margins=margins)
+    trials.log_decision(store.conn, trials.STAGE, "drawn", evening(D0), name=trials.ALL, margins=margins)
     ingested(store, evening(D0), evening(D0 + 2))
     trials.hourly(store.conn, s, trials.day_start(D0 + 2) + trials.receipt.SETTLE)
     assert [r["margins"] for r in rows(store.conn, "unmeasured")] == [{"day": D0 + 1, "why": "key changed"}]
@@ -524,7 +523,7 @@ def test_the_brief_counts_the_record_says_nothing_is_refused_and_names_nothing(s
     rows = {r.key: r for r in counting.status(store.conn, now, profile=lg)}
     first = rows["trials"]
     assert first.state == "counting"
-    assert first.since == autoblock.decisions(store.conn, "stage = 'trial'")[0]["t"]  # its own record
+    assert first.since == trials.decisions(store.conn, "stage = 'trial'")[0]["t"]  # its own record
     m = next(m for m in counting.MECHANISMS if m.key == "trials")
     j = counting.judge(m, store.conn, trials.day_start(D0), now, lg, "auto")
     assert j.clean is None and j.found == "5 days measured, 12 app starts, 3 days with a failed start"

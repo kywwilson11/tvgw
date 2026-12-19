@@ -17,8 +17,8 @@ after the call returned; for the durability cases it then waits, so the cut land
 - the store with FULL, the old setting, is the control: its last acknowledged commit comes back rolled
   back, because the unlink of its journal, which is the commit, was not yet on the device;
 - the store cut while it runs free is never torn, and keeps what it acknowledged before the cut;
-- the settings file, the machine's rules file and the live reading's give-up counts each come back as
-  the acknowledged version, whole;
+- the settings file and the live reading's give-up counts each come back as the acknowledged version,
+  whole;
 - a file renamed into place with no fsync, the machine's rules file's old order, is the second control:
   the cut loses the acknowledged version.
 
@@ -75,9 +75,6 @@ for n in range(1, 1_000_000):
         from tvgw import discover
         body = f"VERSION={n}\nPAD={'p' * (4096 + n % 997)}\n"
         discover.write_conf(path, body + f"CHECK={hashlib.sha256(body.encode()).hexdigest()}\n")
-    elif kind == "rules":
-        from tvgw import autoblock
-        autoblock.add_rule(path, f"||n{n}.example^", f"rule {n}")
     elif kind == "progress":
         from tvgw import tvlive
         tvlive.write_progress(path, {"n": n, "pad": "p" * (2048 + n % 499)})
@@ -263,19 +260,6 @@ def test_the_settings_file_comes_back_as_the_acknowledged_version(disk, artifact
 
 
 @pytest.mark.parametrize("acks", ROUNDS)
-def test_the_machines_rules_file_comes_back_with_every_acknowledged_rule(disk, artifacts, acks):
-    from tvgw import autoblock
-
-    path = disk.mnt / f"auto-{acks}.rules"
-    ack_then_cut(disk, "rules", path, acks)
-    lines = path.read_text(encoding="utf-8").splitlines()
-    rules = [ln for ln in lines[1:] if not ln.startswith("! ")]
-    note(artifacts, {"case": "auto.rules", "acked": acks, "after": len(rules)})
-    assert lines[0] == autoblock.HEADER
-    assert rules == [f"||n{k}.example^" for k in range(1, acks + 1)]
-
-
-@pytest.mark.parametrize("acks", ROUNDS)
 def test_the_live_readings_give_up_counts_come_back(disk, artifacts, acks):
     from tvgw import tvlive
 
@@ -287,7 +271,7 @@ def test_the_live_readings_give_up_counts_come_back(disk, artifacts, acks):
 
 
 def test_a_rename_without_an_fsync_loses_the_acknowledged_version(disk, artifacts):
-    """The second control: the order autoblock wrote its rules file in before this change. The rename is
+    """The second control: the order the machine's rules file was written in before this change. The rename is
     not yet journaled when the power goes, so the file comes back older, or not at all."""
     lost = 0
     for acks in ROUNDS:

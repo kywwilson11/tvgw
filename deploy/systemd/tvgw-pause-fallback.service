@@ -1,5 +1,5 @@
 [Unit]
-Description=LG TV gateway: hourly judgement of the rules the gateway added on its own (design decision 20)
+Description=LG TV gateway: hourly end of a pause of the tracker lists that its own timer did not end
 After=tvgw-analyze.service
 
 [Service]
@@ -7,14 +7,14 @@ After=tvgw-analyze.service
 # charset, which is latin-1, and the first ellipsis in the analyst's own text crashed a run)
 Environment=PYTHONUTF8=1
 Type=oneshot
-# a oneshot has no start timeout unless given one; a few store queries, an AdGuard apply on a revert,
-# and (autonomy) at most one armed canary: a minute of baseline and ten minutes watching the TV
+# a oneshot has no start timeout unless given one; a store read and, for a pause past its end, the
+# wait for the rules lock and an AdGuard apply
 TimeoutStartSec=25min
-ExecStart=/usr/local/bin/tvgw autoblock check
+ExecStart=/usr/local/bin/tvgw pause --fallback
 UMask=0027
 Nice=10
-# reads the store, writes the machine's rules file and, on a revert, AdGuard's config (restarting it);
-# not inside tvgw-analyze, whose read-only system would make the re-apply fail
+# reads the store and, for a pause past its end, writes it and AdGuard's config (restarting it); not
+# inside tvgw-analyze, whose read-only system would make the apply fail
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes

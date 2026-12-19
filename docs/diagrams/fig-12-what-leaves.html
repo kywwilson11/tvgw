@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How the store names a connection</title>
+<title>What leaves the Pi</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,25 +898,32 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-8-store-naming" data-audience="engineer">
-  <div class="stage" data-size="960x712" style="width:960px;height:712px">
-    <div class="tbl" data-id="flows" style="left:32px;top:24px;width:200px;height:219px"><div class="th">flows</div><div class="cols"><div class="col k" data-id="flows.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="flows.t_start"><span>t_start</span><i>real</i></div><div class="col join" data-id="flows.t_end"><span>t_end</span><i>real</i></div><div class="col join" data-id="flows.dst"><span>dst</span><i>text</i></div><div class="col join" data-id="flows.dport"><span>dport</span><i>integer</i></div><div class="col join" data-id="flows.sport"><span>sport</span><i>integer</i></div><div class="col"><i>+ 7 more</i></div></div></div>
-    <div class="tbl" data-id="dns" style="left:376px;top:48px;width:208px;height:147px"><div class="th">dns</div><div class="cols"><div class="col k" data-id="dns.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="dns.qname"><span>qname</span><i>text</i></div><div class="col join" data-id="dns.answers"><span>answers</span><i>text</i></div><div class="col"><i>+ 9 more</i></div></div></div>
-    <div class="tbl" data-id="tls" style="left:376px;top:280px;width:208px;height:243px"><div class="th">tls</div><div class="cols"><div class="col k" data-id="tls.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="tls.t"><span>t</span><i>real</i></div><div class="col join" data-id="tls.dst"><span>dst</span><i>text</i></div><div class="col join" data-id="tls.dport"><span>dport</span><i>integer</i></div><div class="col join" data-id="tls.sport"><span>sport</span><i>integer</i></div><div class="col join" data-id="tls.sni"><span>sni</span><i>text</i></div><div class="col join" data-id="tls.ja4"><span>ja4</span><i>text</i></div><div class="col"><i>+ 3 more</i></div></div></div>
-    <div class="tbl" data-id="hosts" style="left:728px;top:400px;width:200px;height:123px"><div class="th">hosts</div><div class="cols"><div class="col join" data-id="hosts.name"><span>name</span><i>text PK</i></div><div class="col " data-id="hosts.first_seen"><span>first_seen</span><i>real</i></div><div class="col"><i>+ 8 more</i></div></div></div>
-    <div class="tbl" data-id="http" style="left:728px;top:560px;width:200px;height:123px"><div class="th">http</div><div class="cols"><div class="col k" data-id="http.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="http.host"><span>host</span><i>text</i></div><div class="col"><i>+ 7 more</i></div></div></div>
-    <div class="tbl" data-id="v_ip_names" style="left:376px;top:584px;width:208px;height:99px"><div class="th">v_ip_names<span class="tag mono">view</span></div><div class="cols"><div class="col " data-id="v_ip_names.ip"><span>ip</span><i>text</i></div><div class="col " data-id="v_ip_names.name"><span>name</span><i>text</i></div></div></div>
-    <div class="tbl" data-id="tls_noname" style="left:32px;top:400px;width:200px;height:123px"><div class="th">tls_noname</div><div class="cols"><div class="col k" data-id="tls_noname.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="tls_noname.ja4"><span>ja4</span><i>text</i></div><div class="col"><i>+ 6 more</i></div></div></div>
-    <div class="wire strong" data-from="flows.dst@r" data-to="dns.answers@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">A answer = dst</span><span class="sub">Unresolved flows</span></div>
-    <div class="wire strong" data-from="flows.dport@r" data-to="tls.dport@l" data-start="dot" data-end="dot" data-label-at="left" data-label-seg="1"><span class="join">dst, dport, sport</span><span class="sub">t within the flow</span></div>
-    <div class="wire strong" data-from="dns@b" data-to="tls@t" data-start="dot" data-end="dot" data-label-at="on" ><span class="join">qname = sni</span></div>
-    <div class="wire strong" data-from="dns.qname@r" data-to="hosts.name@l" data-start="dot" data-end="dot" data-label-at="right" data-mid="704" data-label-seg="1"><span class="join">qname = name</span></div>
-    <div class="wire strong" data-from="tls.sni@r" data-to="hosts.name@l" data-start="dot" data-end="dot" data-label-at="above" data-label-t="0.42"><span class="join">sni = name</span></div>
-    <div class="wire strong" data-from="hosts@b" data-to="http@t" data-start="dot" data-end="dot" data-label-at="on" ><span class="join">host = name</span></div>
-    <div class="wire strong" data-from="tls@b" data-to="v_ip_names@t" data-start="dot" data-end="dot" data-label-at="right" ><span class="join">grouped by</span><span class="sub">dst, sni</span></div>
-    <div class="wire strong" data-from="tls_noname.ja4@r" data-to="tls.ja4@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">ja4 = ja4</span></div>
+<figure class="fig" id="fig-12-what-leaves" data-audience="engineer">
+  <div class="stage" data-size="960x488" style="width:960px;height:488px">
+    <div class="region gate" style="left:264px;top:56px;width:352px;height:400px"></div>
+    <div class="region-title gate" style="left:288px;top:76px">Stays on the gateway</div>
+    <svg class="art" viewBox="0 0 200 112" style="left:336px;top:120px;width:208px;height:117px"><use href="#art-gateway"/></svg>
+    <div class="tag mono" style="left:288px;top:272px">tvgw.db</div>
+    <div class="tag mono" style="left:376px;top:272px">pcap/</div>
+    <div class="tag mono" style="left:448px;top:272px">/var/log/tvgw</div>
+    <div class="tag mono" style="left:288px;top:308px">backup/</div>
+    <div class="tag mono" style="left:376px;top:308px">reports/</div>
+    <div data-id="pi" style="left:264px;top:56px;width:352px;height:400px"></div>
+
+    <div class="card world plain" data-id="doh" style="left:744px;top:76px;width:184px;height:72px"><div class="body"><div class="title">DNS upstreams</div><div class="sub">over HTTPS</div></div></div>
+    <div class="card world plain" data-id="lists" style="left:744px;top:172px;width:184px;height:72px"><div class="body"><div class="title">Blocklist URLs</div><div class="sub">the profile's filters</div></div></div>
+    <div class="card world plain" data-id="dohlist" style="left:744px;top:268px;width:184px;height:72px"><div class="body"><div class="title">DOH_LIST_URL</div><div class="sub">the DoH resolver list</div></div></div>
+    <div class="card judge plain" data-id="api" style="left:744px;top:364px;width:184px;height:72px"><div class="body"><div class="title">Anthropic API</div><div class="sub">only with a key</div></div></div>
+    <div class="tag accent" style="left:624px;top:448px">packs: no TV or LAN addresses, MACs, names or ZIP</div>
+    <div class="card plain" data-id="ws" style="left:32px;top:208px;width:120px;height:96px"><div class="body"><div class="title">Your computer</div><div class="sub">its own copy</div></div></div>
+
+    <div class="wire strong" data-from="pi@r:-144" data-to="doh@l" data-align="from" data-label-at="above">lookups<span class="sub">the provider<br>sees the names</span></div>
+    <div class="wire strong" data-from="pi@r:-48" data-to="lists@l" data-align="from" data-label-at="above">list downloads</div>
+    <div class="wire strong" data-from="pi@r:48" data-to="dohlist@l" data-align="from" data-label-at="above">download only<span class="sub">once a day</span></div>
+    <div class="wire accent" data-from="pi@r:144" data-to="api@l" data-align="from" data-label-at="above">scrubbed packs<span class="sub">only when new</span></div>
+    <div class="wire strong" data-from="pi@l:0" data-to="ws@r" data-align="from" data-label-at="above">make backup<span class="sub">pulled over ssh</span></div>
   </div>
-  <figcaption class="fig-caption"><b>How the store names a connection.</b> No table declares a foreign key; every line is a join the queries make, and the highlighted columns are the ones it reads. A flow takes its server name from the TLS hello on the same tuple during its life, and every name is counted into <code>hosts</code>.</figcaption>
+  <figcaption class="fig-caption"><b>What leaves the gateway.</b> On its own behalf the gateway sends only the resolver's traffic, the list downloads and the analyst's scrubbed packs, which carry no TV or LAN addresses, MACs, names or ZIP code; the store, the pcaps and the logs stay, and copies leave only when you pull them.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

@@ -1,6 +1,6 @@
 """(ledger) The change ledger's three shell writers, its settings and its schema: tvgw-apply, the
 NetworkManager dispatcher and install.sh each append one line to the spool and never fail for it;
-LEDGER and JUDGE2_CLEAN_HOURS are checked like every setting; a schema-8 store gains the tables."""
+LEDGER is checked like every setting; a schema-8 store gains the tables."""
 
 import contextlib
 import os
@@ -140,22 +140,17 @@ def test_install_notes_the_deploy_after_the_restarts_and_never_stops_for_it():
 
 def test_the_ledger_settings_are_checked(tmp_path):
     s = config.Settings()
-    assert (s.ledger, s.judge2_clean_hours) == ("on", 6)
+    assert s.ledger == "on"
     conf = tmp_path / "tvgw.conf"
-    for bad, why in (
-        ("LEDGER=yes", "LEDGER"),
-        ("JUDGE2_CLEAN_HOURS=0", "at least 1"),
-        ("JUDGE2_CLEAN_HOURS=337", "1 to 336"),
-    ):
-        conf.write_text(bad + "\n", encoding="utf-8")
-        with pytest.raises(ValueError, match=why):
-            config.load(conf)
-    conf.write_text("LEDGER=off\nJUDGE2_CLEAN_HOURS=12\n", encoding="utf-8")
-    assert (config.load(conf).ledger, config.load(conf).judge2_clean_hours) == ("off", 12)
+    conf.write_text("LEDGER=yes\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="LEDGER"):
+        config.load(conf)
+    conf.write_text("LEDGER=off\n", encoding="utf-8")
+    assert config.load(conf).ledger == "off"
     example = config.parse_conf((DEPLOY / "tvgw.conf.example").read_text(encoding="utf-8"))
-    assert example["LEDGER"] == s.ledger and int(example["JUDGE2_CLEAN_HOURS"]) == s.judge2_clean_hours
+    assert example["LEDGER"] == s.ledger
     settings = (ROOT / "docs" / "reference" / "settings.md").read_text(encoding="utf-8")
-    assert "| `LEDGER` | `on` |" in settings and "| `JUDGE2_CLEAN_HOURS` | `6` |" in settings
+    assert "| `LEDGER` | `on` |" in settings
 
 
 def test_a_schema_8_store_gains_the_ledger_tables(tmp_path):

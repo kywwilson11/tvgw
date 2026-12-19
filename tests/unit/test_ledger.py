@@ -580,19 +580,19 @@ def test_a_trial_short_of_clean_hours_past_half_its_ceiling_is_a_red_line(synth,
     assert text.index("RED LINE") < text.index("Changes in effect") < text.index("New hosts")
 
 
-def test_ledger_off_drops_the_section_and_k_follows_the_setting(synth, lg, tmp_path):
+def test_ledger_off_drops_the_section_and_k_is_the_ledgers_own(synth, lg, tmp_path):
     build_day(synth)
     added = H0 - 8 * 86400
     synth.conn.execute("INSERT INTO auto_rules(rule, name, added_t, trial_until) VALUES ('||t.example^', 't.example', ?, ?)", (added, added + 86400))  # fmt: skip
     synth.conn.commit()
-    off = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=False, clean_hours=6)
+    off = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=False)
     assert off["changes_in_effect"] is None and not any("machine rule" in r for r in off["red_lines"])
-    on = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=True, clean_hours=12)
-    assert on["changes_in_effect"]["on_trial"][0]["k"] == 12  # no shadow row yet: the configured K
-    assert any("of 12 clean TV hours" in r for r in on["red_lines"])
-    # a caller that passes neither gets the defaults, never a file read behind its back
+    on = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=True)
+    assert on["changes_in_effect"]["on_trial"][0]["k"] == 6  # no shadow row yet: the ledger's own K
+    assert any("of 6 clean TV hours" in r for r in on["red_lines"])
+    # a caller that passes nothing gets the default, never a file read behind its back
     default = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400)["changes_in_effect"]
-    assert default["on_trial"][0]["k"] == config.Settings().judge2_clean_hours == 6
+    assert default["on_trial"] == on["changes_in_effect"]["on_trial"] and config.Settings().ledger == "on"
     # the CLI passes its Settings
     conf = tmp_path / "tvgw.conf"
     conf.write_text(f'DB_PATH="{synth.path}"\nLEDGER=off\n', encoding="utf-8")
@@ -600,16 +600,11 @@ def test_ledger_off_drops_the_section_and_k_follows_the_setting(synth, lg, tmp_p
     with contextlib.redirect_stdout(buf):
         assert cli.main(["--conf", str(conf), "brief", "2026-10-26"]) == 0
     assert "Changes in effect" not in buf.getvalue()
-    conf.write_text(f'DB_PATH="{synth.path}"\nJUDGE2_CLEAN_HOURS=9\n', encoding="utf-8")
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        assert cli.main(["--conf", str(conf), "report", "--day", "2026-10-26"]) == 0
-    assert "clean TV hours 0 of 9 needed" in buf.getvalue()
 
 
 def test_the_brief_still_prints_when_the_section_cannot_be_rendered(synth, lg, monkeypatch):
     build_day(synth)
-    o = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=True, clean_hours=6)
+    o = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=True)
     o["warnings"] = ["changes in effect: KeyError: 'x'"]
     monkeypatch.setattr(ledger, "render", lambda sec: {}["boom"])
     buf = io.StringIO()

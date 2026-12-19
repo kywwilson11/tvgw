@@ -1,5 +1,5 @@
-"""(reliability) Writers killed at a random instant: the store, the settings file, the machine's rules file
-and the live reading's give-up counts, each by the code the gateway runs, in a process killed with SIGKILL
+"""(reliability) Writers killed at a random instant: the store, the settings file and the live
+reading's give-up counts, each by the code the gateway runs, in a process killed with SIGKILL
 while it writes (design decision 73).
 
 What this proves and what it does not. A killed process loses nothing it handed the kernel, so every
@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 import tvgw
-from tvgw import autoblock, config, db
+from tvgw import config, db
 
 SRC = str(Path(tvgw.__file__).resolve().parents[1])
 ROWS = 7  # rows per store transaction, so a torn transaction shows as a count that is not a multiple
@@ -44,9 +44,6 @@ for n in range(1, 1_000_000):
         from tvgw import discover
         body = f"VERSION={n}\nPAD={'p' * (4096 + n % 997)}\n"
         discover.write_conf(path, body + f"CHECK={hashlib.sha256(body.encode()).hexdigest()}\n")
-    elif kind == "rules":
-        from tvgw import autoblock
-        autoblock.add_rule(path, f"||n{n}.example^", f"rule {n}")
     elif kind == "progress":
         from tvgw import tvlive
         tvlive.write_progress(path, {"n": n, "pad": "p" * (2048 + n % 499)})
@@ -134,17 +131,6 @@ def test_a_killed_settings_writer_leaves_one_whole_version(tmp_path, acks):
 
     discover.write_conf(str(path), "VERSION=0\nCHECK=x\n")
     assert config.parse_conf(path.read_text(encoding="utf-8"))["VERSION"] == "0"
-
-
-@pytest.mark.parametrize("acks", ROUNDS)
-def test_a_killed_rules_writer_leaves_every_acknowledged_rule(tmp_path, acks):
-    path = tmp_path / "auto.rules"
-    last = kill_while_writing("rules", path, acks)
-    lines = path.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == autoblock.HEADER
-    rules = [ln for ln in lines[1:] if not ln.startswith("! ")]
-    assert last <= len(rules) <= last + 1
-    assert rules == [f"||n{k}.example^" for k in range(1, len(rules) + 1)]  # in order, none cut short
 
 
 @pytest.mark.parametrize("acks", ROUNDS)

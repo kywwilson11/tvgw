@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>From capture to store</title>
+<title>How the modules fit</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,57 +898,35 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-6-capture-to-store" data-audience="engineer">
-  <div class="stage" data-size="960x632" style="width:960px;height:632px">
-    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:32px;top:236px;width:112px;height:75px"><use href="#art-tv"/></svg>
-    <div class="art-caption" style="left:16px;top:320px;width:144px"><div class="title">The TV</div></div>
-
-    <div class="card plain" data-id="r1" style="left:296px;top:64px;width:176px;height:56px"><div class="body"><div class="title">dumpcap</div><div class="id" style="margin-top:0">tvgw-pcap</div></div></div>
-    <div class="card plain" data-id="r2" style="left:296px;top:136px;width:176px;height:56px"><div class="body"><div class="title">conntrack</div><div class="id" style="margin-top:0">tvgw-flowlog</div></div></div>
-    <div class="card plain" data-id="r3" style="left:296px;top:208px;width:176px;height:56px"><div class="body"><div class="title">AdGuard Home</div><div class="id" style="margin-top:0">query log</div></div></div>
-    <div class="card plain" data-id="r4" style="left:296px;top:280px;width:176px;height:56px"><div class="body"><div class="title">nginx</div><div class="id" style="margin-top:0">URL filter</div></div></div>
-    <div class="card plain" data-id="r5" style="left:296px;top:352px;width:176px;height:56px"><div class="body"><div class="title">Firewall log</div><div class="id" style="margin-top:0">oddport adport gate</div></div></div>
-    <div class="card plain" data-id="r6" style="left:296px;top:424px;width:176px;height:56px"><div class="body"><div class="title">tvgw tvcheck</div><div class="id" style="margin-top:0">LAN API, hourly</div></div></div>
-    <div class="card plain" data-id="spool" style="left:296px;top:496px;width:176px;height:104px"><div class="body"><div class="title">Change spool</div><div class="sub" style="margin-top:2px">a line each from <span style="white-space:nowrap">tvgw-apply</span>, the dispatcher, install.sh</div></div></div>
-
-    <div class="card stack obs" data-id="ingest" style="left:640px;top:64px;width:120px;height:536px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-activity"/></svg></div></div>
-      <div class="title" style="margin-top:12px">tvgw ingest</div>
-      <div class="sub">every hour, one source at a time</div>
-    </div>
-    <div class="card stack obs" data-id="store" style="left:808px;top:296px;width:120px;height:80px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-database"/></svg></div><div class="title">Store</div></div>
-      <div class="id" style="margin-top:6px">tvgw.db</div>
-    </div>
-    <div class="card stack gate" data-id="verify" style="left:808px;top:64px;width:120px;height:104px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-list-checks"/></svg></div></div>
-      <div class="title" style="margin-top:8px">Verifier</div>
-      <div class="id" style="margin-top:6px">every 10 min</div>
-    </div>
-    <div class="card stack gate" data-id="sampler" style="left:808px;top:472px;width:120px;height:128px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-timer"/></svg></div></div>
-      <div class="title" style="margin-top:8px">Sampler</div>
-      <div class="id" style="margin-top:6px">in verify<br>--record</div>
-    </div>
-
-    <div class="wire accent" data-from="tv@r" data-to="r1@l" data-mid="184" data-label-seg="2" data-label-at="above">frames</div>
-    <div class="wire accent" data-from="tv@r" data-to="r2@l" data-mid="184" data-label-seg="2" data-label-at="above">connections</div>
-    <div class="wire accent" data-from="tv@r" data-to="r3@l" data-mid="184" data-label-seg="2" data-label-at="above">lookups</div>
-    <div class="wire accent" data-from="tv@r" data-to="r4@l" data-mid="184" data-label-seg="2" data-label-at="above">file requests</div>
-    <div class="wire accent" data-from="tv@r" data-to="r5@l" data-mid="184" data-label-seg="2" data-label-at="above">port samples</div>
-    <div class="wire accent" data-from="tv@r" data-to="r6@l" data-mid="184" data-label-seg="2" data-label-at="above">its own report</div>
-    <div class="wire strong" data-from="r1@r" data-to="ingest@l" data-align="from" data-label-at="above"><span class="mono">pcap/</span></div>
-    <div class="wire strong" data-from="r2@r" data-to="ingest@l" data-align="from" data-label-at="above"><span class="mono">flows.log</span></div>
-    <div class="wire strong" data-from="r3@r" data-to="ingest@l" data-align="from" data-label-at="above"><span class="mono">querylog.json</span></div>
-    <div class="wire strong" data-from="r4@r" data-to="ingest@l" data-align="from" data-label-at="above"><span class="mono">gfts.log</span></div>
-    <div class="wire strong" data-from="r5@r" data-to="ingest@l" data-align="from" data-label-at="above"><span class="mono">the journal</span></div>
-    <div class="wire strong" data-from="r6@r" data-to="ingest@l" data-align="from" data-label-at="above"><span class="mono">tvcheck-history.log</span></div>
-    <div class="wire strong" data-from="spool@r" data-to="ingest@l" data-align="from" data-label-at="above"><span class="mono">changes.spool</span></div>
-    <div class="wire strong" data-from="ingest@r" data-to="store@l" data-align="from" data-label-at="above">rows</div>
-    <div class="wire strong" data-from="verify@b" data-to="store@t" data-align="from" data-label-at="on">verdict<span class="sub">counters</span></div>
-    <div class="wire strong" data-from="sampler@t" data-to="store@b" data-align="from" data-label-at="on"><span class="mono">gw_samples</span></div>
+<figure class="fig" id="fig-14-modules" data-audience="engineer">
+  <div class="stage" data-size="960x664" style="width:960px;height:664px">
+    <div class="region " data-id="parse" style="left:32px;top:40px;width:608px;height:80px"></div>
+    <div class="region-title " style="left:48px;top:54px">Parse<span class="sub" style="margin-left:12px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink-3)">each source's lines and packets</span></div>
+    <div style="left:48px;top:80px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">logtail</span><span class="tag mono">conntrack</span><span class="tag mono">adguard</span><span class="tag mono">dnsmsg</span><span class="tag mono">gfts</span><span class="tag mono">clienthello</span><span class="tag mono">tshark</span><span class="tag mono">pcaps</span></div>
+    <div class="region gate" data-id="load" style="left:32px;top:168px;width:608px;height:80px"></div>
+    <div class="region-title gate" style="left:48px;top:182px">Load</div>
+    <div style="left:48px;top:208px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">ingest</span><span class="tag mono">minimize</span><span class="tag mono">names</span><span class="tag mono">profile</span></div>
+    <div class="region gate" data-id="store" style="left:32px;top:296px;width:608px;height:80px"></div>
+    <div class="region-title gate" style="left:48px;top:310px">Store<span class="sub" style="margin-left:12px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink-3)">tvgw.db</span></div>
+    <div style="left:48px;top:336px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">db</span></div>
+    <div class="region " data-id="read" style="left:32px;top:424px;width:608px;height:80px"></div>
+    <div class="region-title " style="left:48px;top:438px">Read</div>
+    <div style="left:48px;top:464px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">queries</span><span class="tag mono">ledger</span></div>
+    <div class="region " data-id="use" style="left:32px;top:552px;width:608px;height:80px"></div>
+    <div class="region-title " style="left:48px;top:566px">Use</div>
+    <div style="left:48px;top:592px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">cli</span><span class="tag mono">analyst</span></div>
+    <div class="region " data-id="act" style="left:704px;top:168px;width:224px;height:208px"></div>
+    <div class="region-title " style="left:720px;top:182px">Act on the system</div>
+    <div style="left:720px;top:208px;width:192px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono" style="padding-right:4px">verify<span class="tag mono accent" style="height:16px;padding:0 6px">sampler</span></span><span class="tag mono">guard</span><span class="tag mono">flowlog</span><span class="tag mono">adguardcfg</span><span class="tag mono">dnsq</span><span class="tag mono">dnsgate</span><span class="tag mono">discover</span><span class="tag mono">lgwebos</span><span class="tag mono">setup</span><span class="tag mono">backup</span><span class="tag mono">forget</span></div>
+    <div class="tl-note" style="left:704px;top:48px;width:224px"><code style="font:400 12px var(--font-mono);color:var(--ink-2)">config</code> gives every command its settings, through <code style="font:400 12px var(--font-mono);color:var(--ink-2)">cli.main()</code>.</div>
+    <div class="wire accent" data-from="parse@b" data-to="load@t" data-label-at="right">records</div>
+    <div class="wire accent" data-from="load@b" data-to="store@t" data-label-at="right">rows</div>
+    <div class="wire accent" data-from="store@b" data-to="read@t" data-label-at="right">reads</div>
+    <div class="wire accent" data-from="read@b" data-to="use@t" data-label-at="right">reports, packs</div>
+    <div class="wire strong" data-from="act@l:64" data-to="store@r" data-align="from" data-label-at="above">writes</div>
+    <div class="wire strong" data-from="act@b" data-to="use@r" data-label-at="right" data-label-seg="0">commands</div>
   </div>
-  <figcaption class="fig-caption"><b>From capture to store.</b> Six recorders each write down part of what the TV does, the gateway's shell scripts add a line to the change spool for each apply, link event and deploy, and <code>tvgw ingest</code> reads all of them into the store every hour. Of these, only <code>tvgw verify --record</code> writes to the store itself, every 10 minutes: the firewall's verdict and counters, and a sample of the gateway's own counters.</figcaption>
+  <figcaption class="fig-caption"><b>How the modules fit.</b> Data moves one way: the parsers feed ingest, ingest writes the store, and the read side turns it into what the commands print and the analyst sends; the modules that act on the system sit apart, and only <code>verify</code>, with its sampler, and <code>forget</code> also write the store.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

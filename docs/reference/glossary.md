@@ -18,19 +18,11 @@ The firewall rule that resets the TV's TCP connections to the ports LG's ad tech
 
 ### analyst
 
-`tvgw analyst`: a Claude model reads one window's evidence pack and answers with proposals, which land under the reports directory with each one's vetting verdict. It runs as a daily pass and as a weekly pass over the ISO week that ended most recently. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
-
-### armed canary
-
-A [canary](#canary) waiting for someone to watch: a block applied while the TV is not awake with a streaming app in front, as at the 03:50 analyst run, is recorded with its canary `armed`, and the hourly check runs the 10-minute watch at the first reading that shows the TV so, one watch per run. A watch the process does not finish stays armed for the next check. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
+`tvgw analyst`: a Claude model reads one window's evidence pack and answers with proposals, which land under the reports directory with each one's vetting verdict. It runs as a daily pass and as a weekly pass over the ISO week that ended most recently. See [the analyst](../how-it-works/analyst-and-autonomy.md).
 
 ### auto.rules
 
-The machine's rules file: the file the `AUTO_RULES` setting names, which only the gateway writes and which `tvgw adguard apply` adds to the profile's rules after the same lint. Deleting it takes every machine rule out at the next hourly check. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
-
-### autonomous block
-
-A block rule the gateway applies on its own with `ANALYST_APPLY=auto`, under [design decision 20](../history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches): a block that passes the code's gates and a second model is applied, watched live for 10 minutes by the [canary](#canary), and kept on [probation](#probation) for at least a day, one rule at a time. The machine can only add blocks, and each one stays on probation until the hourly judge passes it, or untested when the TV was hardly watched. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+The machine's rules file: the file the `AUTO_RULES` setting names, where an older version put the blocks it added on its own. Nothing adds to it now, and `tvgw adguard apply` still adds its rules to the profile's after the same lint. `sudo tvgw allow` takes out a rule it covers. See [the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file).
 
 ## B
 
@@ -48,10 +40,6 @@ The nftables set of addresses the owner blocks by hand, loaded from `block4.txt`
 
 ## C
 
-### canary
-
-The live 10-minute watch of an autonomous block while the TV is on with an app in front. It reads the bytes the gateway sends the TV and the foreground app, and takes the rule out again when the downloads collapse or the app gives way to the launcher. A block applied with nobody watching arms the canary, and the hourly judge runs the watch the first time it finds the TV so ([design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided)). See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
-
 ### capture filter
 
 The BPF expression dumpcap applies with `CAPTURE_MODE=full` to decide which of the TV's frames go into a pcap. See [what the capture keeps](../how-it-works/privacy-and-retention.md#what-the-capture-keeps).
@@ -62,7 +50,7 @@ The group a name falls into under the profile, such as `Streaming`, `LG telemetr
 
 ### change ledger
 
-(ledger) The `changes` table: one row per change on the gateway (a deploy, an apply, a link or VPN event, an AdGuard restart, a machine rule), class A when it can move what the hourly judge measures and class B when it cannot. Read in the brief's "Changes in effect" and by `tvgw changes`. `tvgw-apply`, the NetworkManager dispatcher and `install.sh` append to its spool, `/var/lib/tvgw/changes.spool`, and the hourly ingest loads it with `LEDGER=on`. See [the change ledger](../how-it-works/analyst-and-autonomy.md#the-change-ledger).
+(ledger) The `changes` table: one row per change on the gateway (a deploy, an apply, a link or VPN event, an AdGuard restart, a machine rule), class A when it can move what an hour of streaming shows and class B when it cannot. Read in the brief's "Changes in effect" and by `tvgw changes`. `tvgw-apply`, the NetworkManager dispatcher and `install.sh` append to its spool, `/var/lib/tvgw/changes.spool`, and the hourly ingest loads it with `LEDGER=on`. See [the change ledger](../how-it-works/analyst-and-autonomy.md#the-change-ledger).
 
 ### Changes in effect
 
@@ -88,7 +76,7 @@ The line near the top of the brief that says, per source, how many rows landed i
 
 ### decisions table
 
-(autonomy) The append-only `decisions` table: one row per gate decision, queue event, second-model answer, apply, canary outcome, judge verdict and owner revert, with the margins each decision was made on, the verifier's model, effort and tokens, and the trial id. A trigger refuses any update. `DECISIONS_DAYS` sets how long rows are kept (`keep` by default). See [the tables](data-model.md#tables).
+The append-only `decisions` table. An older version wrote one row per step of a block it added on its own; (trials) the trial record writes its viewing days there now. A trigger refuses any update, and `tvgw forget` empties it. See [the tables](data-model.md#tables).
 
 ### DNS-gated egress, gate and gate sample
 
@@ -110,7 +98,7 @@ The confidence a profile gives a generation or hardware row, one of `observed`, 
 
 ### evidence pack
 
-The JSON the analyst sends to the model: a window's names, counts, categories, rules and public server addresses, minimized and then scrubbed of the home's identifiers. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+The JSON the analyst sends to the model: a window's names, counts, categories, rules and public server addresses, minimized and then scrubbed of the home's identifiers. See [the analyst](../how-it-works/analyst-and-autonomy.md).
 
 ### expected categories
 
@@ -172,11 +160,7 @@ The first-seen ledger: the `hosts` table, with one row per public name seen in `
 
 ### hour class
 
-(ledger) What the hour classifier calls one clock hour: `off`, `no_demand` (the TV on an input or the launcher, nothing streaming), `confounded` (demand, and a class-A change or a bad sample against it) or `clean`. Only clean hours can judge a rule. See [the hour classifier](../how-it-works/analyst-and-autonomy.md#the-hour-classifier).
-
-### hourly judge
-
-`tvgw autoblock check`, which `tvgw-autoblock.timer` runs every hour. It judges every rule on probation against the fresh store, and reverts one when a must-allow or clock red line appears or streaming collapses for two TV hours running with demand. It runs an armed canary when the TV is next watched. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+(ledger) What the hour classifier calls one clock hour: `off`, `no_demand` (the TV on an input or the launcher, nothing streaming), `confounded` (demand, and a class-A change or a bad sample against it) or `clean`. See [the hour classifier](../how-it-works/analyst-and-autonomy.md#the-hour-classifier).
 
 ## I
 
@@ -188,11 +172,11 @@ The first-seen ledger: the `hosts` table, with one row per public name seen in `
 
 ### judge v2 and shadow
 
-(ledger) Judge v2 is the judge the November research proposes (`src/tvgw/judge2.py`): it judges only clean demand hours, passes a rule only after `JUDGE2_CLEAN_HOURS` of them, suspends a rule instead of reverting it when the low hours were confounded, and returns [NODATA](#nodata) instead of passing a trial it could not see. It runs in shadow: every hour, after the shipped judge has decided, `tvgw autoblock check` records both judges' verdicts in `judge_shadow`, and nothing reads them to decide. Whether v2 replaces the shipped judge is an owner decision. See [judge v2, in shadow](../how-it-works/analyst-and-autonomy.md#judge-v2-in-shadow).
+(ledger) A second judge of the blocks an older version added on its own, which recorded its verdicts beside the first one's in the `judge_shadow` table. Both judges are gone ([design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)); the brief's "Changes in effect" still shows the rows an older version wrote.
 
 ### judgment
 
-The verdict the analyst gave a name, kept by name in the `judgments` table so that a recently judged name does not make a day new again. A block refused for too little evidence, no observed connections, the daily cap or a transient failure is not kept. Every decision on the way is also a row in the append-only `decisions` table. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+The verdict the analyst gave a name, kept by name in the `judgments` table so that a recently judged name does not make a day new again. See [the analyst](../how-it-works/analyst-and-autonomy.md#when-no-request-is-made).
 
 ### JA4
 
@@ -238,7 +222,7 @@ The owner's site rules: the file the `LOCAL_RULES` setting names, `/etc/tvgw/loc
 
 ### machine rule
 
-A block rule in the machine's rules file, put there by the gateway itself and recorded in the `auto_rules` table. `tvgw undo` takes the newest one out. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+A block rule in the machine's rules file, put there by an older version on its own and recorded in the `auto_rules` table. `sudo tvgw allow` takes out the ones it covers. See [the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file).
 
 ### must-allow
 
@@ -250,17 +234,13 @@ A host in the profile's `[must_allow]` table, which the TV needs to work. Each o
 
 (namebound) A TLS connection whose hello names something the filter answered with that connection's address in the day before it: the question or any name of the answer's CNAME chain. The brief's server names section puts every other TLS connection in a class of its own: an address answered only for other names (a server shared by many names), an address never answered, no name, ECH, or not assessed. Counted, never refused. See [design decision 70](../history/design-decisions-1-95.md#70-each-tls-connection-is-checked-against-the-names-the-filter-answered-with-its-address-a-report-from-the-store-a-live-count-from-copies-and-nothing-refused) and [the brief's sections](brief-sections.md#server-names-against-the-filters-answers).
 
-### NODATA
-
-(autonomy) The hourly judge's answer when a trial has ended with fewer than two TV hours with demand in it: not a verdict. The trial runs a day longer, up to 14 days after the block (`TRIAL_CEILING` in `src/tvgw/autoblock.py`), and a rule still without the hours there ends [untested](#untested). Judge v2 answers NODATA the same way for clean hours. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
-
 ### NOT ASSESSED
 
 The Coverage word for a source that was not read recently or whose input was missing: its sections are unknown, not clean. See [the brief's sections](brief-sections.md#sections).
 
 ### novelty and quiet day
 
-Novelty is the list of reasons a window deserves a request to the model, such as names first seen, red lines or blocked names still reached (`novelty()` in `src/tvgw/analyst.py`). A window with none is a quiet day: the analyst writes a one-line file and sends nothing. A routine name, first seen under a domain the store knew, in an expected category, allowed and carrying content, is no reason for the daily pass ([when no request is made](../how-it-works/analyst-and-autonomy.md#when-no-request-is-made)). A quiet verdict is the `judgments` row a pass leaves for a name it looked at and proposed nothing about; it keeps the daily pass from asking about the same name for a week, and the weekly review ignores it. A name that reads like an instruction gets a held verdict instead, which keeps the daily pass quiet only while the name's evidence is unchanged ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)). See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+Novelty is the list of reasons a window deserves a request to the model, such as names first seen, red lines or blocked names still reached (`novelty()` in `src/tvgw/analyst.py`). A window with none is a quiet day: the analyst writes a one-line file and sends nothing. A routine name, first seen under a domain the store knew, in an expected category, allowed and carrying content, is no reason for the daily pass ([when no request is made](../how-it-works/analyst-and-autonomy.md#when-no-request-is-made)). A quiet verdict is the `judgments` row a pass leaves for a name it looked at and proposed nothing about; it keeps the daily pass from asking about the same name for a week, and the weekly review ignores it. A name that reads like an instruction gets a held verdict instead, which keeps the daily pass quiet only while the name's evidence is unchanged ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)). See [the analyst](../how-it-works/analyst-and-autonomy.md).
 
 ## O
 
@@ -290,27 +270,17 @@ A name the TV connects to on a timer, found from the spread of the intervals bet
 
 What the TV may reach: the profile, its `.rules` file and the firewall settings, kept in the repository and changed by a deploy, and (site rules) the owner's own allows and blocks in [local.rules](#localrules), written on the gateway. See [block or unblock something](../use/blocking.md).
 
-### probation
-
-The trial an autonomous block is on after it lands, judged every hour until it passes or is reverted. A rule on probation has no verdict in `auto_rules` yet, or the verdict `untested`. A trial passes only on enough TV hours with demand; one without them runs longer ([NODATA](#nodata)), up to 14 days, and then stays in place as [untested](#untested), shown as `on probation, untested`. One rule is on trial at a time; the next is [queued](#queued). See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
-
 ### profile
 
 Everything vendor-specific about a TV, kept as data: a TOML file of categories, must-allow hosts, clock hosts, blocklists and the URL filter, and a companion `.rules` file of AdGuard rules. The `PROFILE` setting picks one; setup writes it from the TV's evidence or its owner's answer, else the [general profile](#general-profile). See [the profile format](profile-format.md).
 
 ### proposal
 
-One item of the analyst's answer: a `block`, `allow`, `unblock`, `watch` or `question` about one name, with one rule, the evidence, the risk to the TV, a rollback and the vetting verdict. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+One item of the analyst's answer: a `block`, `allow`, `unblock`, `watch` or `question` about one name, with one rule, the evidence, the risk to the TV, a rollback and the vetting verdict. See [the analyst](../how-it-works/analyst-and-autonomy.md).
 
 ### picture (of an app)
 
 (app in front) What has been seen with an app on earlier evenings, by site and kind: in the picture from the day after a name was first seen with the app, with the number of days shown (one day is "only"). The TV's own services and its maker's names are never in a picture. See [the app in front](../how-it-works/app-in-front.md#pictures).
-
-## Q
-
-### queued
-
-(autonomy) The state of a block that cleared the code's gates while another rule was on trial, or while older blocks waited: it waits in the `auto_queue` table. When its turn comes, at an analyst run, the vetting and the gates run again on the evidence read up to then before the second model is asked; a block that waits over 14 days is dropped. The brief and `tvgw autoblock list` show it as `queued`. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
 
 ## R
 
@@ -338,15 +308,11 @@ The brief over any window. `tvgw report` prints one, and `tvgw-analyze` writes o
 
 ### scrub
 
-The last step in building the evidence pack (`scrub()` in `src/tvgw/analyst.py`). Every string, dictionary keys included, loses the TV's MAC address, name and address, the gateway's address and host name, every ZIP code and device name the TV has reported, any MAC address and any private, link-local, loopback or multicast IPv4 address, and long strings and lists are cut. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+The last step in building the evidence pack (`scrub()` in `src/tvgw/analyst.py`). Every string, dictionary keys included, loses the TV's MAC address, name and address, the gateway's address and host name, every ZIP code and device name the TV has reported, any MAC address and any private, link-local, loopback or multicast IPv4 address, and long strings and lists are cut. See [the analyst](../how-it-works/analyst-and-autonomy.md).
 
 ### SDP
 
 LG's server for the TV, reached at the [clock hosts](#clock-host) (`<cc>.lgtvsdp.com` up to webOS 5 and 6, `<cc>.nextlgsdp.com` from webOS 6 and 22 on, where `<cc>` is the country). Its reply carries the time (`X-Server-Time`), which webOS sets its clock from, because it has no battery clock and NTP is off by default (the comment above `clock_hosts` in `src/tvgw/profiles/lg-webos.toml`). See [the bundled profiles](../../src/tvgw/profiles/README.md).
-
-### second model
-
-The verifier: a different model, `ANALYST_VERIFIER_MODEL`, asked to refute each autonomous block before it lands, and never the model that proposed it. It sees the proposal's name and rule and the evidence, never the proposer's argument. A veto, low confidence, a refusal or an error leaves the rule out. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
 
 ### sentinel
 
@@ -358,7 +324,7 @@ The gateway's one file of `KEY=value` site settings, created from `deploy/tvgw.c
 
 ### store
 
-The SQLite file that holds everything tvgw records. The report commands open it read-only, and ingest, `tvgw verify --record`, the analyst, `tvgw autoblock` (the hourly judge, and `list` too, which opens it for writing) and `tvgw undo` write it. See [the tables](data-model.md#tables).
+The SQLite file that holds everything tvgw records. The report commands open it read-only; ingest, `tvgw verify --record` and the analyst write it. See [the tables](data-model.md#tables).
 
 ### STRICT_PORTS
 
@@ -382,13 +348,9 @@ The setting that turns odd-port counting into rejection, which stays off until t
 
 ## T
 
-### three watches
-
-What judges an autonomous block once it is applied, in the title of [design decision 20](../history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches): the live [canary](#canary) for the first 10 minutes, the [hourly judge](#hourly-judge) for the [probation](#probation), and the owner's `sudo tvgw undo` at any time. See [taking a rule out](../use/analyst.md#taking-a-rule-out).
-
 ### traffic shape
 
-How the TV used a name in a window: its connections, bytes down and up per connection, how long they lasted, the apps on at the time and the days the name was looked up (`shapes()` in `src/tvgw/autoblock.py`). The machine never blocks a name whose shape shows payload. See [the analyst and autonomy](../how-it-works/analyst-and-autonomy.md).
+How the TV used a name in a window: its connections, bytes down and up per connection, how long they lasted, the apps on at the time and the days the name was looked up (`shapes()` in `src/tvgw/analyst.py`). The evidence pack carries it for each candidate name. See [the evidence pack](../how-it-works/analyst-and-autonomy.md#the-evidence-pack).
 
 ### TV subnet
 
@@ -408,10 +370,6 @@ A systemd service or timer from `deploy/systemd/`; tvgw runs as twenty-three ser
 
 The brief's category for flows that no TLS hello named, often only until the next ingest names them. The brief's Unresolved flows section is stricter: TCP destinations that no hello and no DNS answer explain. See [naming a connection](../how-it-works/architecture.md#naming-a-connection).
 
-### untested
-
-(autonomy) The verdict of a machine rule whose trial reached 14 days without two TV hours with demand, or whose three days before the block held nothing to compare with. The rule stays in place, is judged for harm every hour, never passes on its own, and is listed in the brief every day as `on probation, untested` until the owner keeps it, adopts it into the profile or undoes it. See [design decision 41](../history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided).
-
 ### upload budget
 
 (budget) A fixed ceiling on what the TV sends one destination outside the profile's expected categories in one clock hour beyond what came back on the same connections, set once by the hourly ingest from the gateway's own clean history, never over a cap that keeps an hour of LG's screen recognition twice over it, and changed only by the owner (`UPLOAD_CEILING`). Count-only: an hour over it is a `would have capped` row in the brief, and nothing is capped. See [the upload budget](brief-sections.md#upload-budget).
@@ -425,10 +383,6 @@ The way the TV's traffic leaves the gateway, set by `UPLINK`. `direct` sends it 
 nginx on the gateway in front of LG's file service. AdGuard Home answers the file-service names with the gateway's address, and nginx forwards each request or returns 403 when its URL matches the profile's `block_regex`. See [the URL filter](../../deploy/nginx/README.md).
 
 ## V
-
-### verifier
-
-Another name for the second model. See [second model](#second-model).
 
 ### verify
 

@@ -26,7 +26,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from tvgw import (
-    autoblock,
     backup,
     cast,
     config,
@@ -121,12 +120,12 @@ SERVICES = (
     "tvgw-backup.timer",
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
-    "tvgw-autoblock.timer",
+    "tvgw-pause-fallback.timer",  # (pause) the pause's second way back
 )
 # (decision 92) the services those timers run. `services` asks whether a timer is active, and a timer stays
 # active whatever its service's last run did. tvgw-verify is not here: it exits 1 whenever a check fails
 JOBS = (
-    "tvgw-autoblock",
+    "tvgw-pause-fallback",
     "tvgw-analyze",
     "tvgw-backup",
     "tvgw-prune",
@@ -135,7 +134,6 @@ JOBS = (
     "tvgw-analyst",
     "tvgw-analyst-weekly",
 )
-JUDGE_JOB = "tvgw-autoblock"  # the hourly check that judges and reverts the machine's own blocks
 # exits 1 for as long as it holds a refresh back (decision 68); `doh4_held` reports that and says what to do
 DOH_JOB = "tvgw-doh-update"
 JOBS_SHOW = ("systemctl", "show", "-p", "Id,LoadState,Result", "--", *map("{}.service".format, JOBS))
@@ -847,7 +845,7 @@ def _depth(c: _Run) -> Iterator[Check]:
     the TV's port (design decision 65)."""
     s, r, run, read, recorded = c.s, c.r, c.run, c.read, c.record
     yield store_version_check(recorded)
-    yield jobs_check(run, recorded, doh_held=bool(r.doh_hold))
+    yield jobs_check(run, doh_held=bool(r.doh_hold))
     r.router = router_look(s, run, read, r.t)
     since = installed_at(recorded, c.mtime(CONF), r.t, s.db_days)
     yield Check("disk", *held("disk", *disk_level(s.state_dir, c.statvfs)))
@@ -1777,10 +1775,11 @@ def must_allow_check(
 # check's worst finding takes once promoted; PROMOTED lists the checks whose promotion has merged. (decision
 # 137) Thirteen were promoted at once, after 8 days of the reference's runs with none failing, each named in
 # the changelog, once an update was put back only for a check it broke: before, a full disk or a silent
-# router would have undone every night's update. dnsgate_inpath and tv_probe wait for the end of their
-# counts. Until it is promoted, a check's finding of FAIL level says so in its detail (HELD). Every detail
-# here is built from counts, check names, interface names, paths of tvgw's own and fixed words: never an
-# address, a MAC or a host name: a detail is printed where others may read it.
+# router would have undone every night's update. (decision 142) `jobs` left them, since it can only warn.
+# dnsgate_inpath and tv_probe wait for the end of their counts. Until it is promoted, a check's finding of
+# FAIL level says so in its detail (HELD). Every detail here is built from counts, check names, interface
+# names, paths of tvgw's own and fixed words: never an address, a MAC or a host name: a detail is printed
+# where others may read it.
 OK, WARN, FAIL = "ok", "warn", "fail"
 # (decision 114) a check's level as a recorded run keeps it: HELD_BACK is a finding of FAIL level that held()
 # keeps a warning (Check.held)
@@ -1815,9 +1814,9 @@ FAIL_AFTER: dict[str, str] = {
     # (cast) with CAST=airplay, no record of the TV's, no avahi, or an announcement that is not the record
     "cast": FAIL,
     "updates": WARN,  # (updates) never more (design decision 77): an update that waits is not an outage
-    # (decision 92) the hourly judge's last run failed while the record holds rules it watches; any other
-    # failed job is a WARN
-    "jobs": FAIL,
+    # (decision 92) never more since decision 142: a failed job is a WARN, and the hourly judge, whose
+    # failing over a rule it watched was the one FAIL, is gone
+    "jobs": WARN,
     # (bounds) lookups from another address on the TV's side in the last day, which the record does not hold
     "tv_side_others": FAIL,
     # (decision 114) the home router answered neither a ping nor with its neighbour entry, in this recorded
@@ -1833,7 +1832,7 @@ FAIL_AFTER: dict[str, str] = {
 PROMOTED: frozenset[str] = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "jobs", "tv_side_others",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others",
     }
 )  # fmt: skip
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -1858,11 +1857,6 @@ META_KEYS += (ingest.OTHERS_KEY,)
 # check the store recorded (its verify table, which tvgw-verify.timer writes from minutes after the
 # install on) and of the newest copy in the backup directory, from its UTC name
 FIRST_CHECK, NEWEST_COPY = "first_check_t", "newest_copy_t"
-# (decision 92) and what the hourly check has to do: how many of the machine's rules it judges, and
-# whether a revert has still to reach AdGuard. Each key is there only when it says so, and JUDGE_WORK
-# has the words the `jobs` check uses for it
-WATCHED, PUSH_OWED = "watched_rules", "push_owed"
-JUDGE_WORK = {WATCHED: "blocks of the gateway's own to judge", PUSH_OWED: "a revert AdGuard has not taken"}
 
 
 def held(name: str, level: str, detail: str) -> tuple[bool, str, bool]:
@@ -1880,11 +1874,10 @@ def held(name: str, level: str, detail: str) -> tuple[bool, str, bool]:
 def store_meta(
     db_path: str, keys: tuple[str, ...] = META_KEYS, backup_dir: str | None = None
 ) -> dict[str, str] | None:
-    """What the depth checks read of the record: the store's meta values, from a read-only connection,
-    with FIRST_CHECK, WATCHED and PUSH_OWED when the hourly check has that to do and, given `backup_dir`,
-    NEWEST_COPY. An empty record when there is no store yet (a new gateway's first recorded check
-    creates it; none is created here); None when the store is there but cannot be read (no permission,
-    still locked after 10 seconds). Never raises."""
+    """What the depth checks read of the record: the store's meta values, from a read-only connection, with
+    FIRST_CHECK and, given `backup_dir`, NEWEST_COPY. An empty record when there is no store yet (a new
+    gateway's first recorded check creates it; none is created here); None when the store is there but cannot
+    be read (no permission, still locked after 10 seconds). Never raises."""
     out: dict[str, str] = {}
     if os.path.exists(db_path):
         try:
@@ -1896,11 +1889,6 @@ def store_meta(
                     first = conn.execute("SELECT MIN(t) FROM verify").fetchone()[0]
                 except sqlite3.OperationalError:  # a store from before the verify table: no first check
                     first = None
-                try:
-                    watched = autoblock.watched_count(conn)
-                except sqlite3.OperationalError:  # a store from before the machine's rules: none to judge
-                    watched = 0
-                owed = autoblock.push_owed(conn)
             finally:
                 conn.close()
         except sqlite3.Error:
@@ -1908,10 +1896,6 @@ def store_meta(
         out = {str(k): str(v) for k, v in rows}
         if _number(first) is not None:
             out[FIRST_CHECK] = repr(float(first))
-        if watched:
-            out[WATCHED] = str(watched)
-        if owed:
-            out[PUSH_OWED] = "1"
     newest = backup.newest_copy(backup_dir) if backup_dir else None
     if newest is not None:
         out[NEWEST_COPY] = repr(newest)
@@ -2515,16 +2499,13 @@ def installed_at(
 
 
 # ---- (reliability) the store's version and the gateway's own health (design decision 73) ----------------
-def jobs_check(run: Runner, meta: dict[str, str] | None, doh_held: bool = False) -> Check:
+def jobs_check(run: Runner, doh_held: bool = False) -> Check:
     """(decision 92) The last run of each service a timer runs (JOBS), as systemd reports it, from one
     `systemctl show`. A unit that is not loaded is skipped: this gateway does not have it. So is one
     with no result to show, and the DoH refresh while it holds a refresh back (`doh_held`): that job
     exits 1 by design then, and `doh4_held` says so and what to do. A WARN names each job whose last
-    run failed. It is of FAIL level when the hourly judge is one of them while the record says it has
-    something to do (JUDGE_WORK: a block to judge, a revert AdGuard has not taken), or cannot be read
-    to say: a block that harms would then stay. The detail says what the judge has to do and not why
-    it failed, which this check cannot know. No answer from systemd (a container, a test) reads as not
-    asked."""
+    run failed, and not why, which this check cannot know. No answer from systemd (a container, a test)
+    reads as not asked."""
     shown = guard.show_blocks(run(list(JOBS_SHOW)))
     if not shown:
         return Check("jobs", True, "not asked: systemd gave no answer")
@@ -2538,14 +2519,7 @@ def jobs_check(run: Runner, meta: dict[str, str] | None, doh_held: bool = False)
     ]
     if not failed:
         return Check("jobs", True)
-    undone = ""  # what a failed judge leaves undone, when it has something to do
-    if JUDGE_JOB in failed:
-        if meta is None:
-            undone = f"the record could not be read to say what {JUDGE_JOB} has to do"
-        elif work := [words for key, words in JUDGE_WORK.items() if key in meta]:
-            undone = f"{JUDGE_JOB} has " + " and ".join(work)
-    detail = "the last run failed: " + ", ".join(failed) + (f"; {undone}" if undone else "")
-    return Check("jobs", *held("jobs", FAIL if undone else WARN, detail))
+    return Check("jobs", *held("jobs", WARN, "the last run failed: " + ", ".join(failed)))
 
 
 def store_version_check(meta: dict[str, str] | None) -> Check:
@@ -3569,7 +3543,7 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "One of the gateway's scheduled jobs failed the last time it ran. "
         "Its name is on this check's line in the output of sudo tvgw verify.",
         "Nothing on the TV. What the job keeps up stops being kept up: the daily brief, the copies of "
-        "the record, the lists, or the hourly judging of a block the gateway made on its own.",
+        "the record, or the lists.",
         "See why with journalctl -u <name> -n 20, then run it again with sudo systemctl start <name>.",
     ),
     "disk": (

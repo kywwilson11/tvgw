@@ -960,30 +960,9 @@ def _samples(rows: list[dict], late: bool = True):
 
 
 def _brief_machine(o: dict):
-    """Server names against the filter's answers, the rules the gateway added on its own, and what the lists'
-    own updates changed."""
+    """Server names against the filter's answers, and what the lists' own updates changed."""
     # (namebound) a row nothing here wrote must not cost the rest of the brief
     yield _shield("Server names", lambda out: render_names(o.get("names"), out))
-    auto = o.get("autonomous") or {}
-    # (autonomy) a rule on probation untested is listed every day until the owner decides, and the
-    # blocks waiting their turn are named
-    if auto.get("blocked") or auto.get("decided") or auto.get("untested") or auto.get("queued"):
-        from tvgw import autoblock
-
-        yield "\nRules the gateway added on its own (design decision 20; `tvgw undo` takes the newest out):"
-        seen: set[str] = set()
-        rows = []
-        for r in auto.get("blocked", []) + auto.get("decided", []) + auto.get("untested", []):
-            if r["rule"] in seen:
-                continue
-            seen.add(r["rule"])
-            why = clean(r["reason"] or r["verifier_reason"] or "")[:70]
-            rows.append((r["rule"], ts(r["added_t"], "%m-%d %H:%M"), autoblock.state_label(r), why))
-        rows += [
-            (q["rule"], ts(q["queued_t"], "%m-%d %H:%M"), "queued", "waits for the trial in progress")
-            for q in auto.get("queued", [])
-        ]
-        yield _table(rows, ["machine rule", "added", "verdict", "why"])
     yield lambda out: render_list_changes(o.get("list_changes") or {}, out)  # (lists)
     yield lambda out: render_list_guard(o.get("list_guard"), out)  # (listguard)
 
@@ -1232,7 +1211,7 @@ def print_plain(lines: list[str], out=None) -> None:
 
 def cmd_brief(a, s, prof) -> int:
     conn = _ro(s)
-    kw = {"ledger_on": s.ledger == "on", "clean_hours": s.judge2_clean_hours}  # (ledger)
+    kw = {"ledger_on": s.ledger == "on"}  # (ledger)
     kw["upload_ceiling"] = s.upload_ceiling  # (budget)
     kw["uplink_if"] = s.wan_if  # (uplink quality) a cable's speed is read at report time
     # (app in front) the interactive brief shows the viewing sessions; the persisted report (tvgw-analyze)
@@ -1762,109 +1741,11 @@ def cmd_analyst(a, s, prof) -> int:
     )
 
 
-def cmd_undo(a, s, prof) -> int:
-    from tvgw import analyst, autoblock
-
-    conn = db.connect(s.db_path)
-    try:
-        gone = analyst.undo(conn, s, prof, everything=a.all)
-    except Exception as e:  # the file is already changed; AdGuard is not
-        print(
-            f"tvgw undo: the rules file was changed but AdGuard was not re-applied ({type(e).__name__}: {e})"
-        )
-        print("tvgw undo: the next hourly check applies it again; to do it now, run `tvgw adguard apply`")
-        return 1
-    else:
-        # how this undo's push ended is its own last `apply` row, the last row this connection wrote; the
-        # store's debt is no guide, since a revert the hourly check made meanwhile owes a push as well
-        (ended,) = autoblock.decisions(conn, "id = last_insert_rowid()") if gone else ({},)
-    finally:
-        conn.close()
-    if ended.get("outcome") == autoblock.DEFERRED:
-        # (fin-release) AdGuard held its restart back because the upstreams are down: the revert stands
-        # in the file and the record, and the next hourly check pushes it
-        print(
-            f"tvgw undo: {', '.join(gone)} removed from the rules file; AdGuard held its restart back"
-            " (deferred: upstream down) and the next hourly check re-applies it"
-        )
-        return DEFERRED_EXIT
-    if (ended.get("outcome"), ended.get("reason")) == (autoblock.REAPPLY_FAILED, autoblock.STALE_PUSH):
-        # (decision 91) the push took, but its plan was made before another revert and may still hold
-        # that revert's rule: the push is owed again
-        print(
-            f"tvgw undo: {', '.join(gone)} removed from the rules file; another change to the rules"
-            " came while AdGuard was being re-applied, so the next hourly check applies it again"
-            " (to do it now: sudo tvgw adguard apply)"
-        )
-        return DEFERRED_EXIT
-    print(
-        "tvgw undo: "
-        + (", ".join(gone) + " removed and AdGuard re-applied" if gone else "no machine rule to remove")
-    )
-    return 0
-
-
-def cmd_autoblock(a, s, prof) -> int:
-    from tvgw import analyst, autoblock
-
-    conn = db.connect(s.db_path)
-    try:
-        if a.action == "calibrate":  # (ledger) placebo trials over the store's history, read-only
-            return _calibrate(a, s, prof, conn)
-        if a.action == "check":
-            # (pause) the second way back: a pause past its end that nothing ended, before anything else;
-            # it takes the lock below itself, and a failure here never stops the judging
-            pause_failed = _pause_fallback(s, prof)
-            # (autonomy) one check at a time, and never beside the analyst's apply: both watch canaries
-            with autoblock.exclusive(s.state_dir) as free:
-                if not free:
-                    print(
-                        "tvgw autoblock: another check or the analyst's trial is running; the next run judges"
-                    )
-                    return 0
-                decisions = analyst.check(conn, s, prof, watch=not a.no_watch)
-            for d in decisions:  # (fin-release) rule None: an owed push alone, which names no rule
-                rule = "" if d["rule"] is None else f" {d['rule']}"
-                print(f"tvgw autoblock: {d['verdict']}{rule} ({d['reason']})")
-            if not decisions:
-                print(
-                    f"tvgw autoblock: {len(autoblock.pending(conn))} rule(s) on probation, nothing to decide"
-                )
-            sys.stdout.flush()
-            # (ledger) judge v2 beside the shipped judge, after it has decided: a slow or failing shadow
-            # pass can never keep a revert from running
-            _shadow(conn, s, prof)
-            if any(d.get("reapply_failed") for d in decisions):
-                print(
-                    "tvgw autoblock: WARNING: a reverted rule is still in AdGuard; run `tvgw adguard apply`"
-                )
-                return 1
-            return 1 if pause_failed else 0
-        table(
-            [
-                (
-                    r["rule"],
-                    ts(r["added_t"]),
-                    autoblock.state_label(r),  # (autonomy) untested and an armed canary are named
-                    clean(r["reason"] or r["verifier_reason"] or "")[:60],
-                )
-                for r in autoblock.rows(conn)
-            ]
-            + [  # (autonomy) the blocks waiting their turn
-                (q["rule"], ts(q["queued_t"]), "queued", "waits for the trial in progress")
-                for q in autoblock.queued(conn)
-            ],
-            ["machine rule", "added", "verdict", "why"],
-        )
-        return 0
-    finally:
-        conn.close()
-
-
 def _pause_fallback(s, prof) -> bool:
-    """(pause) End a pause past its end that its timer did not end (`listpause.fallback`), print what it did
-    and the report, and say whether it failed for any reason but the upstreams being down, which the
-    next hour tries again. Nothing it raises reaches the hourly check."""
+    """(pause) `tvgw pause --fallback`, the hourly check tvgw-pause-fallback.timer runs: end a pause past its
+    end that its timer did not end (`listpause.fallback`), print what it did and the report, and say
+    whether it failed for any reason but the upstreams being down, which the next hour tries again.
+    Whatever it raises is said, never left unsaid."""
     from tvgw import listpause
 
     try:
@@ -1878,59 +1759,9 @@ def _pause_fallback(s, prof) -> bool:
                 print(clean(line))
         sys.stdout.flush()
         return done.code == listpause.REFUSED
-    except Exception as e:  # the judge that reverts a bad block must run whatever this did
-        print(f"tvgw autoblock: WARNING: the end of a pause past its end failed: {type(e).__name__}: {e}")
+    except Exception as e:  # said in the unit's journal; the next hour tries again
+        print(f"tvgw pause: WARNING: the end of a pause past its end failed: {type(e).__name__}: {e}")
         return True
-
-
-SHADOW_BUDGET = 120.0  # seconds: the shadow pass's share of tvgw-autoblock's 10-minute TimeoutStartSec
-
-
-def _shadow(conn, s, prof, now: float | None = None, budget: float = SHADOW_BUDGET, clock=None) -> None:
-    """(ledger) Judge v2's verdicts beside the shipped judge's, in judge_shadow. It runs after the
-    shipped judge has decided and within a time budget; it decides nothing, so a failure here is
-    reported and the hourly check's result stands."""
-    if s.ledger != "on":
-        return
-    from tvgw import judge2
-
-    now = now if now is not None else time.time()
-    try:
-        todo = len(judge2.rows_to_shadow(conn, now))
-        k = s.judge2_clean_hours
-        done = judge2.shadow(conn, prof, now=now, k=k, after_check=True, budget=budget, clock=clock)
-        if len(done) < todo:
-            print(
-                f"tvgw autoblock: judge v2 (shadow) stopped after {budget:g} s with"
-                f" {todo - len(done)} of {todo} rule(s) left for the next hour"
-            )
-    except Exception as e:
-        conn.rollback()
-        print(f"tvgw autoblock: judge v2 (shadow) failed: {type(e).__name__}: {e}", file=sys.stderr)
-
-
-def _calibrate(a, s, prof, conn) -> int:
-    """(ledger) `tvgw autoblock calibrate`: the false-revert rate of each judge design, measured."""
-    from tvgw import judge2
-
-    try:
-        arms = judge2.parse_arms(a.arms)
-        if not 1 <= a.days <= 400 or not 0 <= a.breakage < 1:
-            raise ValueError("--days must be 1 to 400 and --breakage at least 0 and under 1")
-    except ValueError as e:
-        print(f"tvgw autoblock: error: {e}", file=sys.stderr)
-        return 2
-    result = judge2.calibrate(
-        conn, prof, days=a.days, arms=arms, k=s.judge2_clean_hours, breakage=a.breakage, by_class=a.by_class
-    )
-    for line in judge2.summary_lines(result):
-        print(line)
-    try:
-        print(f"tvgw autoblock calibrate: written to {judge2.write_report(result, s.reports_dir)}")
-    except OSError as e:
-        print(f"tvgw autoblock calibrate: could not write the report: {e}", file=sys.stderr)
-        return 1
-    return 0
 
 
 def cmd_changes(a, s, prof) -> int:
@@ -2311,32 +2142,6 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("--dry-run", action="store_true", help="write the pack and prompt, send nothing")
     an.add_argument("--show", action="store_true", help="print the newest proposals")
     an.add_argument("--force", action="store_true", help="ask even when nothing new happened")
-    un = sub.add_parser(
-        "undo", help="revert the newest rule the gateway added on its own (design decision 20)"
-    )
-    un.add_argument("--all", action="store_true", help="revert every machine rule")
-    un.set_defaults(fn=cmd_undo)
-    ab = sub.add_parser(
-        "autoblock", help="the rules the gateway added on its own: check (hourly re-judgement) or list"
-    )
-    ab.add_argument("action", choices=["check", "list", "calibrate"])
-    ab.add_argument(
-        "--no-watch",
-        action="store_true",
-        help="check: judge only, never run an armed canary (the TV is not watched; the hardware suite)",
-    )
-    # (ledger) calibrate: placebo trials of each judge design over the store's history (read-only)
-    ab.add_argument("--days", type=int, default=60, help="with calibrate: days of history (default 60)")
-    ab.add_argument(
-        "--arms",
-        default="A,B,C,D",
-        help="with calibrate: A shipped, B clean hours, C judge v2 prorated, D judge v2 end-time (shadow)",
-    )
-    ab.add_argument("--by-class", action="store_true", help="with calibrate: add the per-hour classes")
-    ab.add_argument(
-        "--breakage", type=float, default=0.3, help="with calibrate: the byte scale power is measured at"
-    )
-    ab.set_defaults(fn=cmd_autoblock)
     # (ledger) the change ledger (design decision 48)
     ch = sub.add_parser("changes", help="the change ledger: what changed on the gateway, and when")
     ch.add_argument(
@@ -2856,6 +2661,7 @@ def _add_pause_parser(sub) -> None:
     )
     pa.add_argument("--yes", action="store_true", help="pause without the question")
     pa.add_argument("--timer", action="store_true", help=argparse.SUPPRESS)  # the end the timer runs
+    mode.add_argument("--fallback", action="store_true", help=argparse.SUPPRESS)  # the hourly unit's check
     pa.set_defaults(fn=cmd_pause)
 
 
@@ -2870,11 +2676,13 @@ def cmd_pause(a, s, prof) -> int:
             print(clean(line))
         return done.code
 
-    extra = (a.end or a.status or a.report) and (a.minutes is not None or a.yes)
+    extra = (a.end or a.status or a.report or a.fallback) and (a.minutes is not None or a.yes)
     if extra or (a.timer and not a.end):
         return _usage("MINUTES and --yes go with a start alone, --timer with --end", "pause")
     if a.status:
         return show(listpause.status(s))
+    if a.fallback:  # the hourly unit's, as root; the unit's journal has no terminal
+        return 1 if _pause_fallback(s, prof) else 0
     if os.geteuid() != 0:
         what = "--end" if a.end else "--report" if a.report else str(a.minutes or listpause.DEFAULT_MINUTES)
         print("tvgw pause: it changes AdGuard Home's lists or asks it with its password; run it with sudo:")
@@ -4092,7 +3900,7 @@ def cmd_report(a, s, prof) -> int:
     if since >= until:
         return _usage("--since must be before --until")
     conn = _ro(s)
-    kw = {"gw_ip": s.gw_ip, "ledger_on": s.ledger == "on", "clean_hours": s.judge2_clean_hours}  # (ledger)
+    kw = {"gw_ip": s.gw_ip, "ledger_on": s.ledger == "on"}  # (ledger)
     kw["upload_ceiling"] = s.upload_ceiling  # (budget)
     kw["uplink_if"] = s.wan_if  # (uplink quality)
     if a.week:

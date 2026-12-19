@@ -1101,7 +1101,7 @@ def test_take_over_goes_with_apply_alone(foreign, capsys):
 
 
 def test_allow_and_block_cannot_take_it_over_either(foreign, gateway):
-    """`tvgw allow`, `tvgw block` and the autonomy's reverts apply through analyst.adguardcfg_apply."""
+    """`tvgw allow`, `tvgw block` apply through analyst.adguardcfg_apply."""
     _, applied, _ = foreign
     s = dataclasses.replace(gateway, profile="lg-webos")
     with pytest.raises(

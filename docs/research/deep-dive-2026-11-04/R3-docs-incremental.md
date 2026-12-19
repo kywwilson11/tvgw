@@ -312,7 +312,7 @@ Each item gives the page and section, what the reader meets today, the change (r
 
 #### 31. Raise the contrast of the "let through" bars
 
-- **Where:** `docs/diagrams/fig-21-tv-day.html` (on `docs/tv/lg-cx-measured.md`).
+- **Where:** `docs/diagrams/fig-18-tv-day.html` (on `docs/tv/lg-cx-measured.md`).
 - **Today:** Measured on the PNGs: the grey "let through" bar fill is 1.29:1 against the dark background (outline 1.95:1), and 1.14:1 in light (outline 1.49:1). The legend swatch matches the fill. WCAG 1.4.11 asks 3:1 for a graphical object. The labels carry every number, so nothing is lost, but the Streaming and LG core bars almost vanish in dark mode.
 - **Change:** A stronger grey outline token for the "let through" series in `diagram.css`, at 3:1 or more in both themes, then rebuild.
 - **Effort:** 30 minutes. **Kind:** code (figure style and render).

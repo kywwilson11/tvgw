@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Two ways in, one installer</title>
+<title>The packet path</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,43 +898,45 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-11-install-paths" data-audience="engineer">
-  <div class="stage" data-size="960x664" style="width:960px;height:664px">
-    <div class="card" data-id="ws" style="left:32px;top:48px;width:576px;height:88px">
-      <div class="glyph"><svg class="i"><use href="#i-laptop"/></svg></div>
-      <div class="body"><div class="title">Your workstation</div><div class="id">make deploy PI=&lt;host&gt;</div></div>
+<figure class="fig" id="fig-3-packet-path" data-audience="engineer">
+  <div class="stage" data-size="960x528" style="width:960px;height:528px">
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:48px;top:24px;width:104px;height:69px"><use href="#art-tv"/></svg>
+    <div class="art-caption left" style="left:176px;top:40px;width:200px"><div class="title">The TV</div><div class="sub">every packet it sends</div></div>
+
+    <!-- Row 1: before the routing decision, the decision, and the gateway's own branch (y 128-264) -->
+    <div class="card stage-card" data-id="pre" style="left:32px;top:128px;width:280px;height:136px">
+      <div class="title">Before routing</div><div class="id">tvgw_l2, ct_events, pre_nat</div><div class="drop">drops IPv6</div><div class="pass" style="margin-top:2px">marks new connections for the flow log; DNS for anywhere goes to the gateway</div>
     </div>
-    <div class="card" data-id="deb" style="left:672px;top:48px;width:256px;height:88px">
-      <div class="glyph"><svg class="i"><use href="#i-package"/></svg></div>
-      <div class="body"><div class="title">The .deb</div><div class="id">apt install ./tvgw_*.deb</div></div>
+    <div class="card stage-card" data-id="route" style="left:360px;top:128px;width:200px;height:136px">
+      <div class="title">Routing</div><div class="id">ip rule 60</div><div class="pass">to the gateway, or onward</div>
+    </div>
+    <div class="card stage-card" data-id="input" style="left:688px;top:128px;width:240px;height:136px">
+      <div class="title">The gateway</div><div class="id">input</div><div class="pass">DNS, DHCP, nginx, pings</div><div class="drop" style="margin-top:2px">drops the rest</div>
     </div>
 
-    <div class="card gate" data-id="sync" style="left:32px;top:224px;width:576px;height:80px">
-      <div class="glyph"><svg class="i"><use href="#i-lock"/></svg></div>
-      <div class="body"><div class="title">sync-install.sh</div><div class="sub">takes the install lock, copies the tree into <span class="id" style="display:inline">/opt/tvgw/src</span></div></div>
+    <!-- Row 2: onward, then the guard, then out (y 344-496) -->
+    <div class="card stage-card" data-id="fwd" style="left:32px;top:344px;width:280px;height:152px">
+      <div class="title">Onward</div><div class="id">forward, tv_out, tvgw_gate</div><div class="drop">drops invalid and off-subnet packets, the LAN, DoT, DoQ, QUIC, known DoH, adtech ports</div><div class="pass" style="margin-top:2px">the gate counts, never drops</div>
     </div>
-    <div class="card gate" data-id="post" style="left:672px;top:224px;width:256px;height:80px">
-      <div class="glyph"><svg class="i"><use href="#i-package"/></svg></div>
-      <div class="body"><div class="title">postinst</div><div class="sub">after the preinst check</div></div>
+    <div class="card stage-card" data-id="guard" style="left:360px;top:344px;width:240px;height:152px">
+      <div class="title">Guard</div><div class="id">inet tvgw_guard</div><div class="drop">closes the gateway and the LAN, firewall loaded or not</div>
     </div>
+    <div class="card stage-card" data-id="nat" style="left:648px;top:344px;width:128px;height:152px">
+      <div class="title">NAT</div><div class="id">post_nat</div><div class="pass">masquerade</div>
+    </div>
+    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:824px;top:384px;width:96px;height:62px"><use href="#art-router"/></svg>
+    <div class="art-caption" style="left:800px;top:456px;width:144px"><div class="title">Home router</div></div>
 
-    <div class="card gate focus" data-id="install" style="left:32px;top:392px;width:896px;height:80px">
-      <div class="glyph"><svg class="i"><use href="#i-list-checks"/></svg></div>
-      <div class="body"><div class="title">install.sh</div><div class="sub">the same 20 steps; only step 5 differs: pip installs the checkout, or the .deb's wheelhouse offline, by hash</div></div>
-    </div>
-
-    <svg class="art" data-id="gw" viewBox="0 0 200 112" style="left:408px;top:560px;width:144px;height:81px"><use href="#art-gateway"/></svg>
-    <div class="art-caption left" style="left:568px;top:568px;width:360px">
-      <div class="title">The same gateway</div><div class="sub">whichever way it came</div>
-    </div>
-
-    <div class="wire strong" data-from="ws@b" data-to="sync@t" data-align="from" data-label-at="right">rsync over ssh</div>
-    <div class="wire strong" data-from="deb@b" data-to="post@t" data-align="from" data-label-at="right">dpkg</div>
-    <div class="wire accent" data-from="sync@b" data-to="install@t" data-align="from" data-label-at="right">runs it, lock held</div>
-    <div class="wire accent" data-from="post@b" data-to="install@t" data-align="from" data-label-at="right">runs it</div>
-    <div class="wire accent" data-from="install@b" data-to="@480,569" data-align="from" data-label-at="right">exec tvgw verify<span class="sub">its verdict is the exit status</span></div>
+    <div class="wire accent" data-from="tv@b" data-to="pre@t" data-align="from"></div>
+    <div class="wire accent" data-from="pre@r" data-to="route@l"></div>
+    <div class="wire" data-from="route@r" data-to="input@l" data-label-at="above">for the gateway</div>
+    <div class="wire accent" data-from="route@b" data-to="fwd@t" data-via="460,304 172,304" data-label-seg="1">onward<span class="sub">only while the switch is on</span></div>
+    <div class="wire" data-from="input@b" data-to="guard@t:56" data-via="808,320 536,320" data-label-seg="1">accepted<span class="sub">then the gateway's services</span></div>
+    <div class="wire accent" data-from="fwd@r" data-to="guard@l"></div>
+    <div class="wire accent" data-from="guard@r" data-to="nat@l"></div>
+    <div class="wire accent" data-from="nat@r" data-to="@826,420"></div>
   </div>
-  <figcaption class="fig-caption"><b>Two ways in, one installer.</b> A deploy from the workstation goes through <code>sync-install.sh</code> under the install lock, the .deb's postinst runs the same <code>install.sh</code>, and both routes end with <code>tvgw verify</code>, whose verdict is the exit status.</figcaption>
+  <figcaption class="fig-caption"><b>The packet path.</b> Where a packet from the TV can end: before routing it loses IPv6, its new connections are marked and its DNS goes to the gateway; routing sends it to the gateway's own services or, only while the forwarding switch is on, onward, and each stage says what it drops. The guard runs after the firewall on both paths and keeps the gateway and the home LAN closed if the firewall is gone. The order of every chain is the numbered list above the figure.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

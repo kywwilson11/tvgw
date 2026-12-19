@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from conftest import NOW
 
-from tvgw import autoblock, cli, db, queries
+from tvgw import analyst, cli, db, queries
 
 LIST = 1792975976  # a list's id as AdGuard numbers user-added lists
 OTHER_LIST = 1792975977
@@ -162,8 +162,8 @@ def test_a_quiet_store_has_no_list_changes(conn, lg):
 
 
 def test_the_content_limits_are_decision_20_s():
-    assert queries.LIST_CONTENT_TOTAL == autoblock.MAX_TOTAL_DOWN
-    assert queries.LIST_CONTENT_MEDIAN == autoblock.MAX_MEDIAN_DOWN
+    assert queries.LIST_CONTENT_TOTAL == analyst.MAX_TOTAL_DOWN
+    assert queries.LIST_CONTENT_MEDIAN == analyst.MAX_MEDIAN_DOWN
 
 
 def test_the_queries_use_the_indexes(conn):

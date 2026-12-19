@@ -197,20 +197,15 @@ def test_no_unattended_reading_asks_the_tv_anything_without_a_key(monkeypatch, t
     """The library registers on every connection, and a registration without a key is the pairing
     prompt on the TV's screen: once an hour, after a pairing the owner declined. Every path that runs
     with nobody at the keyboard reads through `read()`, or through the key reader the live reading
-    checks before every attempt: the hourly reading, the canary's sample, the live reading."""
-    from tvgw import analyst, autoblock
-    from tvgw.config import Settings
-
+    checks before every attempt: the hourly reading, the live reading."""
     tv, counts = counting_lgtv()
     fake_lgtv(monkeypatch, tv)
     hellos = []
     monkeypatch.setattr(lgwebos, "handshake", lambda *a, **kw: hellos.append(a))
-    monkeypatch.setattr(autoblock, "read_tx_bytes", lambda tv_if: 0)
     keys = tmp_path / "lgtv-keys.sqlite"
     NO_KEY[shape](keys, monkeypatch)
     argv = ["--conf", conf(tmp_path), "tvcheck", "--key-file", str(keys)]
     assert cli.main(argv) == 4 and capsys.readouterr().out.startswith("TV not paired:")  # the hourly reading
-    assert analyst.live_sample(Settings(tv_ip=TV, state_dir=str(tmp_path))).power == "unknown"
     assert lgwebos._stored_key(str(keys), TV) is None  # the live reading's key: "not paired", no attempt
     assert calls(counts) == (0, 0, 0, 0) and hellos == [] and keys.exists() == (shape != "no file")
 

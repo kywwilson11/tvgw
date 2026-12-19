@@ -693,7 +693,8 @@ DPKG_BROKEN = (
 # the jobs that write the store, each a timer's oneshot (install.sh enables every timer): with the timers
 # and the services stopped, no scheduled writer opens the store while a rollback puts it back
 STORE_WRITERS = (
-    "tvgw-analyze", "tvgw-verify", "tvgw-autoblock", "tvgw-analyst", "tvgw-analyst-weekly", "tvgw-backup",
+    "tvgw-analyze", "tvgw-verify", "tvgw-pause-fallback", "tvgw-analyst", "tvgw-analyst-weekly",
+    "tvgw-backup",
 )  # fmt: skip
 SYSTEMCTL_TIMEOUT = 300  # a writer stopped mid-run has its own TimeoutStopSec, 90 seconds by default
 PRE_UPDATE = "pre-update-{version}.db"  # in the backup directory, for the length of one swap
