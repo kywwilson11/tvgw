@@ -78,9 +78,6 @@ class Settings:
     # change spool and derives the ledger (design decision 48); off: neither (the shell scripts still
     # append their one line each to the spool)
     ledger: str = "on"
-    # (budget) the upload budget's ceiling, count-only (design decision 66): auto is the one the hourly
-    # ingest sets once from the gateway's clean history (the floor until then); a size is the owner's
-    upload_ceiling: str = "auto"
     profile: str = "lg-webos"
     # (listguard) the share of the last DoH list refresh taken, in percent, a refresh may drop:
     # tvgw-doh-update holds a refresh that would drop more back (design decision 68); 100 takes every one
@@ -191,10 +188,6 @@ class Settings:
     web_key: str = "/etc/tvgw/web-key.pem"
     web_password: str = "/etc/tvgw/web-password"
     # ---- (web) end
-    # (trials) record: the hourly ingest draws a keyed coin for each viewing day before it begins and
-    # measures each day's app starts once settled, refusing nothing (design decision 98); off: nothing is
-    # drawn. A later stage's word (one, several) is refused until that stage has landed
-    trial: str = "off"
     # (admit) report: every apply of AdGuardHome.yaml first asks what AdGuard would answer before and after
     # the change, and writes what it would refuse the change for to the change ledger and the brief, then
     # applies as before (design decision 104); off: nothing is asked. No value refuses anything
@@ -257,7 +250,6 @@ CONF_KEYS = {
     "ANALYST_WEEKLY_SCHEDULE": "analyst_weekly_schedule",
     "AUTO_RULES": "auto_rules",
     "LEDGER": "ledger",  # (ledger)
-    "UPLOAD_CEILING": "upload_ceiling",  # (budget)
     # (reserved) checked by load(); nothing reads them yet
     "BRIEF_STYLE": "brief_style",  # (plain) read by tvgw brief and tvgw-analyze since the plain brief
     "UPDATE_CHECK": "update_check",  # (updates) read by tvgw updates and install.sh since decision 77
@@ -283,7 +275,6 @@ CONF_KEYS = {
     "WEB_PORT": "web_port",
     "WEB_BIND": "web_bind",
     "REVERT_SUPPORTED": "revert_supported",  # (revert) read by tvgw-apply; verify reads the hold it leaves
-    "TRIAL": "trial",  # (trials) read by the hourly ingest and tvgw trial
     "ADMIT": "admit",  # (admit) read by every apply of AdGuardHome.yaml
     "UPLINK_REJOIN": "uplink_rejoin",  # (decision 114) read by tvgw verify --record
 }
@@ -331,13 +322,10 @@ MODES = {
     "VPN_DNS_SEAL": ("off", "on"),  # (reliability) read by tvgw seal; the dispatcher reads `on` alone
     "WEB": ("off", "on"),  # (web) read by tvgw web serve, tvgw verify and install.sh
     "WEB_BIND": ("uplink", "loopback"),  # (web)
-    "TRIAL": ("off", "record"),  # (trials) read by the hourly ingest and tvgw trial; nothing refuses
     "ADMIT": ("off", "report"),  # (admit) read by every apply of AdGuardHome.yaml; nothing refuses
     "UPLINK_REJOIN": ("off", "on"),  # (decision 114) read by tvgw verify --record
     "HOME_WALL": ("off", "on"),  # (home) read by install.sh and tvgw home; install.sh refuses it as here
 }
-# (trials) the trial's later stages, each refused by name until it has landed: they would refuse
-TRIAL_LATER = ("one", "several")
 # (web) the page's port: no capability in its unit, so at least 1024
 WEB_PORTS = range(1024, 65536)
 # (updates) a GitHub repository as owner/name: the update check puts it into an API path, so nothing
@@ -432,7 +420,6 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
         )
     if s.ledger not in LEDGER_MODES:  # (ledger)
         raise ValueError(f"LEDGER={s.ledger!r} in tvgw.conf: expected one of {', '.join(LEDGER_MODES)}")
-    upload_ceiling_bytes(s.upload_ceiling)  # (budget) refused here, before a brief reads it
     # (record) the minimization switches and the journal's span
     for key, value, allowed in (
         ("URI_VALUES", s.uri_values, URI_MODES),
@@ -473,11 +460,6 @@ def _check_reserved(s: Settings) -> None:
     """(reserved) The keys nothing reads yet, refused on the same terms as the rest: a near miss
     (`TV_DHCP=Pinned`) must fail at the first command, not stay quiet until the change that reads the
     key ships and then mean something else."""
-    if s.trial in TRIAL_LATER:
-        raise ValueError(
-            f"TRIAL={s.trial!r} in tvgw.conf: its stage has not landed, and only it may refuse; expected one"
-            f" of {', '.join(MODES['TRIAL'])}"
-        )
     for key, allowed in MODES.items():
         value = getattr(s, CONF_KEYS[key])
         if value not in allowed:
@@ -617,30 +599,6 @@ def _check_adguard_keys(s: Settings) -> None:
                 f"DNS_FALLBACK={item!r} in tvgw.conf: {host} is already an upstream; the fallback must be"
                 " a second operator"
             )
-
-
-# (budget) UPLOAD_CEILING's sizes: digits and an optional K, M or G, in powers of 1024 as the brief prints
-# them, from 64K to 1G. Below 64K an hour of a few dozen handshakes to one destination would pass it,
-# and every busy destination-hour would read as an event; above 1G none ever would
-UPLOAD_CEILING_RANGE = (64 * 1024, 1024**3)
-_SIZE = re.compile(r"([1-9][0-9]{0,9})([KMG]?)")
-_UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3}
-
-
-def upload_ceiling_bytes(value: str) -> int | None:
-    """(budget) UPLOAD_CEILING as bytes of payload in a destination-hour, or None for `auto`: the ceiling
-    the hourly ingest sets once from the gateway's own clean history. A near miss is refused, never
-    read as `auto`."""
-    if value == "auto":
-        return None
-    m = _SIZE.fullmatch(value)
-    n = int(m.group(1)) * _UNITS[m.group(2)] if m else 0
-    low, high = UPLOAD_CEILING_RANGE
-    if not low <= n <= high:
-        raise ValueError(
-            f"UPLOAD_CEILING={value!r} in tvgw.conf: expected auto, or a size from 64K to 1G such as 4M"
-        )
-    return n
 
 
 def _int(key: str, value: str) -> int:

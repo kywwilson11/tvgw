@@ -13,6 +13,13 @@
 - **What you must do.** Nothing. Remove `ATTENTION_WALL` from `/etc/tvgw/tvgw.conf` when you like.
 - For developers: `src/tvgw/attention.py`, `tests/unit/test_attention.py`, `deploy/nftables/apply/attention.sh` and `deploy/systemd/tvgw-attention.service` are removed; `dnsmsg.qname` is gone and the in-path filler's `Job`, `Adder` and status file lose their essentials; `tests/unit/test_doctor.py` and `test_counting.py` hold the retired key and the retired run; [design decision 144](docs/design-decisions.md#144-the-attention-count-is-removed).
 
+### The upload budget and the trial record are removed (2026-12-18)
+
+- **What went wrong.** Two counts only counted and have run their time. The upload budget listed every hour in which the TV sent one service more than a ceiling the gateway had set once from its own record; nothing has been over it since 11 November, and no published work separates tracking from ordinary use by how much is uploaded. The trial record flipped a keyed coin at each app start for an experiment that was never switched on and will not be. Each cost an ingest step, a command and a line in `tvgw status` and the brief, for numbers that led nowhere.
+- **Now.** The budget, `tvgw budget`, the `Uploads:` line, the brief's Upload budget section, `tvgw trial` and the settings `UPLOAD_CEILING` and `TRIAL` are gone, and the counting list has two lines fewer. The brief still shows the connections that sent the most, and `tvgw experiment acr` measures as before.
+- **What you must do.** Nothing. A settings file that still has either setting loads, and `tvgw doctor` says once that it is no longer read. The old rows stay in the store until `tvgw forget` removes them.
+- For developers: `src/tvgw/budget.py`, `src/tvgw/trials.py` and their tests are gone, `net_up()` is in `experiments.py`, and `counting.judge` and `counting.status` take no ceiling; [design decision 143](docs/design-decisions.md#143-the-upload-budget-and-the-trial-record-are-removed-two-counts-that-refuse-nothing-and-have-run-their-time).
+
 ### The analyst only proposes: the gateway no longer adds or takes out a block on its own (2026-12-18)
 
 - **What went wrong.** With `ANALYST_APPLY=auto` the gateway could add a block at night and take it out again an hour later, without you, behind a second model's judgement. The setting has been `off` by default since 2026-11-11, yet `tvgw-autoblock.timer` still ran its hourly check on every gateway. It was the only code that could change what the filter refuses without you.

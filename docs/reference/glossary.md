@@ -76,7 +76,7 @@ The line near the top of the brief that says, per source, how many rows landed i
 
 ### decisions table
 
-The append-only `decisions` table. An older version wrote one row per step of a block it added on its own; (trials) the trial record writes its viewing days there now. A trigger refuses any update, and `tvgw forget` empties it. See [the tables](data-model.md#tables).
+The append-only `decisions` table. An older version wrote one row per step of a block it added on its own, and (stage `trial`) the viewing days of the trial record; nothing writes it now. A trigger refuses any update, and `tvgw forget` empties it. See [the tables](data-model.md#tables).
 
 ### DNS-gated egress, gate and gate sample
 
@@ -369,10 +369,6 @@ A systemd service or timer from `deploy/systemd/`; tvgw runs as twenty-three ser
 ### Unresolved
 
 The brief's category for flows that no TLS hello named, often only until the next ingest names them. The brief's Unresolved flows section is stricter: TCP destinations that no hello and no DNS answer explain. See [naming a connection](../how-it-works/architecture.md#naming-a-connection).
-
-### upload budget
-
-(budget) A fixed ceiling on what the TV sends one destination outside the profile's expected categories in one clock hour beyond what came back on the same connections, set once by the hourly ingest from the gateway's own clean history, never over a cap that keeps an hour of LG's screen recognition twice over it, and changed only by the owner (`UPLOAD_CEILING`). Count-only: an hour over it is a `would have capped` row in the brief, and nothing is capped. See [the upload budget](brief-sections.md#upload-budget).
 
 ### uplink
 

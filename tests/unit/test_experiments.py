@@ -14,10 +14,13 @@ import acr_synth as synth
 import pytest
 from appfront_store import DAY, H0, HDMI, HOUR, YT, Store, app, down, evening, power, up
 
-from tvgw import appfront, budget, cli, experiments, queries
+from tvgw import appfront, cli, experiments, queries
 from tvgw import profile as profile_mod
 
 GW = "10.10.10.1"
+# the net of IMC 2024's quietest published LG hour: 4,125 KB of Ethernet frames, 7 times up to down, every
+# frame full-size and the whole down side taken off the up side, rounded down to 10 KB
+ACR_HOUR_NET = 2_930_000
 
 
 @pytest.fixture()
@@ -340,13 +343,35 @@ def test_the_meter_reads_nothing_without_hours_on_and_says_so(store, lg):
     assert "the meter has no rate" in text and "a zero below says nothing about the TV" in text
 
 
-def test_the_positive_control_reads_the_hour_the_budget_s_estimate_rests_on(lg):
+def test_the_positive_control_reads_the_quietest_published_hour_at_its_smallest_net(lg):
     ctl = experiments.positive_control(lg)
     assert ctl["hours_on"] == 1 and ctl["shaped_findings"] == 1
-    # the corner of budget.ACR_HOUR_NET, counted with conntrack's 40-byte headers: a little above it
-    assert budget.ACR_HOUR_NET <= ctl["net_per_hour"] <= budget.ACR_HOUR_NET * 1.05
-    assert ctl["net_per_hour"] > budget.BUDGET_CAP
+    # the corner of ACR_HOUR_NET, counted with conntrack's 40-byte headers: a little above it
+    assert ACR_HOUR_NET <= ctl["net_per_hour"] <= ACR_HOUR_NET * 1.05
     assert experiments.positive_control(lg) == ctl  # the same on every run
+
+
+def test_the_net_is_what_one_connection_sent_beyond_what_came_back():
+    assert experiments.net_up(10_000 + 40 * 10, 10, 2_000 + 40 * 5, 5) == 8_000
+    assert experiments.net_up(1_000 + 40 * 10, 10, 9_000 + 40 * 5, 5) == 0  # never below zero
+    assert experiments.net_up(2_000_000, None, None, None) == 2_000_000  # no counts: the bytes whole
+    assert experiments.net_up(2_000_000, None, 300_000, None) == 1_700_000
+
+
+def test_the_control_net_is_the_published_hours_corner_net():
+    net = 4_125_000 * (7 / 8 * 1448 / 1514 - 1 / 8)
+    assert int(net // 10_000 * 10_000) == ACR_HOUR_NET
+
+
+@pytest.mark.parametrize("seed", range(1, 9))
+def test_the_synthetic_hour_is_imc_2024s_published_lg_hour(seed):
+    """IMC 2024's tables are Ethernet frames, both ways, per one-hour run (deep dive 13, 1.3): the
+    fixture's hour lands inside the US LG's 4,125 to 4,948 KB, on one destination and one port."""
+    flows = synth.imc_fingerprint_hour(random.Random(seed), 0.0)
+    low, high = synth.IMC_HOUR_FRAMES
+    assert low <= synth.frame_bytes(flows) <= high
+    assert {f.dport for f in flows} == {synth.ACR_PORT} and all(f.sni in synth.ACR_NAMES for f in flows)
+    assert all(0 <= f.t_start < 3600 for f in flows)
 
 
 def test_the_control_is_the_test_generator_s_corner_hour(store, lg):
@@ -366,7 +391,7 @@ def test_an_hour_of_fingerprinting_moves_the_meter_and_a_streaming_day_does_not(
     hdmi_hour(store, hour)
     synth.insert(store.conn, synth.imc_fingerprint_hour(rng, hour))
     r = experiments.acr_meter(store.conn, lg, H0, H0 + DAY)
-    assert r["named"]["connections"] == 60 and r["named"]["net_up"] > budget.BUDGET_CAP
+    assert r["named"]["connections"] == 60 and r["named"]["net_up"] > ACR_HOUR_NET // 2
     assert r["named"]["by_state"][experiments.INPUT_STATE] == r["named"]["net_up"]
     assert r["net_per_hour"] == round(r["named"]["net_on"] / r["hours_on"]) and r["named"]["net_outside"] == 0
     assert r["record"]["connections"] == 60 and r["record"]["hellos"] == 60

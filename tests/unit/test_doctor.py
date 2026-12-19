@@ -157,17 +157,30 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
             "ATTENTION_WALL=count\n",
             "ATTENTION_WALL is no longer read: the attention count was removed (design decision 144).",
         ),
-        ("MINT=off\nTHREAT_LISTS=off\nATTENTION_WALL=off\n", None),
-        ("MINT=\nTHREAT_LISTS=\nATTENTION_WALL=\n", None),
+        (
+            "UPLOAD_CEILING=4M\n",
+            "UPLOAD_CEILING is no longer read: the upload budget was removed (design decision 143).",
+        ),
+        (
+            "TRIAL=record\n",
+            "TRIAL is no longer read: the trial record was removed (design decision 143).",
+        ),
+        # TRIAL=one was once refused when the settings loaded
+        (
+            "TRIAL=one\n",
+            "TRIAL is no longer read: the trial record was removed (design decision 143).",
+        ),
+        ("MINT=off\nTHREAT_LISTS=off\nUPLOAD_CEILING=auto\nTRIAL=off\nATTENTION_WALL=off\n", None),
+        ("MINT=\nTHREAT_LISTS=\nUPLOAD_CEILING=\nTRIAL=\nATTENTION_WALL=\n", None),
         ("", None),
     ],
 )
 def test_a_settings_file_that_still_sets_a_removed_key_loads_and_the_doctor_says_once_that_it_is_not_read(
     tmp_path, lg, line, said
 ):
-    """Design decisions 123, 141 and 144 removed the made-up-address count, the threat lists and the
-    attention count: a settings file that still asks for one loads as before, and the doctor says so
-    once, before the way back."""
+    """Design decisions 123, 141, 143 and 144 removed the made-up-address count, the threat lists, the
+    upload budget, the trial record and the attention count: a settings file that still asks for one loads
+    as before, and the doctor says so once, before the way back."""
     conf = tmp_path / "tvgw.conf"
     conf.write_text(line, encoding="utf-8")
     assert config.load(conf) == config.Settings()

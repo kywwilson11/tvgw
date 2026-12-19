@@ -31,7 +31,7 @@ The same record names a connection that carried no hello (a UDP flow, a missed h
 question answered with its address in the window, but only when every question answered with that
 address there sits under one registrable domain. An address answered for names under SHARED_FROM or
 more domains names nothing. A name found this way is labelled as such and stays out of everything that
-decides: the categories, the upload budget and the analyst's pack read only names the
+decides: the categories and the analyst's pack read only names the
 TV's own packets carried (design decision 12).
 
 Stage 2, the live count beside it, is `tvgw.nametap`.

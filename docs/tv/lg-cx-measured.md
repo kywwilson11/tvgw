@@ -158,6 +158,8 @@ Both are upload-heavy telemetry, not screen recognition. They went to port 443: 
 
 ## The upload budget, measured on its own record
 
+The upload budget was removed in 0.9.0: it refused nothing, and nothing had been over it. What follows is how it was tried on this TV's record, kept as a measurement.
+
 The gateway holds what the TV uploads each hour to a service outside its everyday ones to a budget. Before the budget went in, its first design was run on this TV's own record of 12 days, on 2026-11-05. That run changed the design.
 
 Counted by the bytes the TV sent, the biggest upload of the 12 days went to a live-video host of the NFL app's player. It was one connection with a very large download, and 56 MB counted as sent. Those 56 MB were the TV's own replies saying what it had received. A budget of ten times that hour would have been 559 MB, and would never have caught anything.

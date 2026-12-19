@@ -6,8 +6,7 @@ decision 58), with a `Not checked:` line after the Action for each sentence of a
 `not_checked` list. It reads nothing but its arguments and (companies) the snapshot of AdGuard's companies
 database shipped in the package, which names the company behind a new service where it knows it, so
 the same day gives the same lines. After the TV notes come (tripwire) a `While off:` line on a day the
-TV went online between two readings that found it off, and (budget) an `Uploads:` line on a day with an
-hour over the upload budget (design decision 66), and (uplink quality) an `Uplink:` line on a day the
+TV went online between two readings that found it off, and (uplink quality) an `Uplink:` line on a day the
 gateway's link to the router had a finding (design decision 78), and (ports) a `Clock:` line on a day the
 closed clock port refused the TV's clock requests (design decision 71); (units) a `Resolver:` line on a day
 the TV aimed lookups at another resolver, a `Sent:` line on a day one connection sent far more than it
@@ -743,7 +742,6 @@ def plain_brief(
         *_not_checked(o),
         *_tv_notes(o),
         *_off_note(o),  # (tripwire)
-        *_upload_note(o),  # (budget)
         *_starts_note(o),  # (did it work)
         *_counting_note(o),  # (counting)
         *_names_note(o),  # (namebound)
@@ -759,7 +757,7 @@ def plain_brief(
 
 
 def _mb(n: int) -> str:
-    """(budget) A size in plain words, MB of 1024 x 1024 bytes as the brief counts them."""
+    """(units) A size in plain words, MB of 1024 x 1024 bytes as the brief counts them."""
     return f"{n / 1024**2:.1f} MB"
 
 
@@ -770,7 +768,7 @@ def _names(found: list[str]) -> str:
 
 
 def _repeats(run: int) -> str:
-    """(tripwire, budget) The once-only sentence of a line on its REPEAT_DAYS-th day running."""
+    """(tripwire) The once-only sentence of a line on its REPEAT_DAYS-th day running."""
     if run != REPEAT_DAYS:
         return ""
     return (
@@ -807,37 +805,6 @@ def _off_note(o: dict) -> list[str]:
         "  While off: Between two hourly checks that found it switched off, the TV went online:"
         f" {' and '.join(parts)}{shown}.{why}{_repeats(run)}"
     ]
-
-
-def _upload_note(o: dict) -> list[str]:
-    """(budget) The destination-hours over the upload budget's ceiling, late ones included, in one line:
-    what the TV sent beyond what came back on the same connections, in how many clock hours, to which
-    services, and why when the TV's own uploads reached the cap. Left out after REPEAT_DAYS days running
-    with no new service; count-only, never an action (design decision 66)."""
-    sec = o.get("upload_budget") or {}
-    late = sec.get("late") or []
-    events = (sec.get("events") or []) + late
-    run = sec.get("days_running") or 1
-    if not events or (run > REPEAT_DAYS and not sec.get("new_keys")):
-        return []
-    limit = f"the {_mb(sec['ceiling'])} upload budget for services outside its everyday ones"
-    keys = list(dict.fromkeys(e["key"] for e in events))
-    hours = len({e["hour"] for e in events})
-    if len(events) == 1:
-        e = events[0]
-        said = f"In one hour the TV sent {e['key']} {_mb(e['net_up'])}"
-        said += " more than came back on the same connections"
-    else:
-        when = "one hour" if hours == 1 else f"{hours} hours"
-        to = keys[0] if len(keys) == 1 else f"{len(keys)} services ({_names(keys)})"
-        said = f"In {when} the TV sent {to} more than came back on the same connections"
-    said += f", over {limit}. Nothing was stopped."
-    if late:
-        said += " Part of it is from an earlier day: connections that ended only now."
-    if (sec.get("fixed") or {}).get("at_cap"):
-        said += " The TV's own uploads reached this size in the two weeks the budget was set from,"
-        said += " so such hours are listed."
-    return [f"  Uploads: {said}{_repeats(run)}"]
 
 
 def _names_note(o: dict) -> list[str]:

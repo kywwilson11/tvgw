@@ -29,7 +29,6 @@ from dataclasses import asdict, dataclass, field
 from tvgw import (
     activity,
     adguard,
-    budget,
     conntrack,
     db,
     flowlog,
@@ -1344,20 +1343,9 @@ def run(
         step("minimize", minimized)  # (record)
         step("forgotten", lambda: forget.drop_late(conn))  # (record) late evidence of a forgotten time
         step("hosts", lambda: setattr(stats, "hosts", refresh_hosts(conn, profile)))  # counts tls and http
-        # (budget) the upload budget's ceiling, set once from the clean history (design decision 66)
-        step("budget", lambda: budget.fix(conn, profile, t0, s.db_days))
         # (listguard) the subscribed lists against the TV's own rules, and a preview of each list's update,
         # from the files AdGuard already downloaded (design decision 68)
         step("lists", lambda: listguard.run(conn, s, profile, t0))
-        if s.trial == "record":  # (trials) the coins and the measured days, refusing nothing (decision 98)
-            from tvgw import trials  # here: only a gateway that keeps the record needs it
-
-            def trial_record() -> None:
-                got = trials.hourly(conn, s, t0)
-                if "waiting" in got:  # no key: nothing drawn, and the owner is told why
-                    warn(f"trials: {got['waiting']}")
-
-            step("trials", trial_record)
         step(
             "prune",
             lambda: setattr(

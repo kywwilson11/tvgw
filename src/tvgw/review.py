@@ -85,8 +85,7 @@ class Period:
     names: bool = False
     uplink: str = "direct"  # UPLINK: the VPN's minutes are counted only when it is "vpn"
     reports_dir: str = ""  # REPORTS_DIR: the hourly report's daily files, for `said`
-    profile: Profile | None = None  # the must-allow names and the upload budget's categories
-    upload_ceiling: str = "auto"  # UPLOAD_CEILING
+    profile: Profile | None = None  # the must-allow names
 
     @property
     def days(self) -> list[str]:
@@ -402,28 +401,6 @@ def counts(conn: sqlite3.Connection, p: Period) -> Section:
     return Section("counts", "what each count counted, per day", ("day", "count", "series", "n"), rows, notes)
 
 
-# ---- budget ----------------------------------------------------------------------------------------------
-
-
-def budget_days(conn: sqlite3.Connection, p: Period) -> Section:
-    from tvgw import budget
-
-    stored = budget.load(conn)
-    title = "the upload budget and the days it was exceeded"
-    if p.profile is None:
-        return Section("budget", title, notes=[] if stored is None else [f"Stored state: {stored['state']}."])
-    rep = budget.report(conn, p.start, p.end, p.profile, p.upload_ceiling)
-    over = Counter(day_of(e["hour"]) for e in rep["events"] + rep["late"])
-    if stored is None and not over:
-        return Section("budget", title)
-    notes = [f"Ceiling {rep['ceiling']} bytes net per destination-hour, from {rep['source']}."]
-    if stored is not None:
-        notes.insert(0, f"Stored state: {stored['state']}.")
-    return Section(
-        "budget", title, ("day", "destination-hours over the ceiling"), sorted(over.items()), notes
-    )
-
-
 # ---- lookups ---------------------------------------------------------------------------------------------
 
 
@@ -699,7 +676,6 @@ SPECS = (
     Spec("ledger", ledger_rows, ("changes",), "the change ledger's rows by kind"),
     Spec("walls", wall_counts, ("fw_counters",), "the firewall's counters that moved"),
     Spec("counts", counts, (), "what each count counted, per day"),
-    Spec("budget", budget_days, ("flows", "meta"), "the upload budget and the days it was exceeded"),
     Spec("lookups", lookups, ("dns",), "lookups asked and refused"),
     Spec("said", said, ("verify",), "what the brief's first line said against what the checks held"),
     Spec("tv", tv, ("tv_events",), "the live reading's rows, gaps and hours"),

@@ -515,7 +515,7 @@ def test_brief_has_every_section_and_quiet_ones_are_empty(conn, lg):
         "rule_changes", "red_lines", "capture_counters",
         "vpn_leaks", "flowlog_drops",  # (events)
         "changes_in_effect", "consent_flips",  # (ledger)
-        "standby_names", "standby_notice", "upload_budget",  # (tripwire), (budget)
+        "standby_names", "standby_notice",  # (tripwire)
         "has_live_record",  # (app in front) the cheap flag the plain brief's pointer reads
         "failed_starts",  # (did it work) counts only in every report; lines only in an interactive one
         "counting",  # (counting) every count-only mechanism, since when, when its two weeks end
@@ -794,7 +794,7 @@ def test_a_try_is_a_lookup_and_its_twins_under_a_quarter_second_after_the_one_be
 
 def test_the_connections_that_sent_most_are_listed_by_net_whatever_their_name(conn, lg):
     """(decision 115) One connection to a streaming service's own name stayed open a whole evening and sent
-    10.0 MB while it received 0.4 MB, and no report named it: the upload budget sees only destinations
+    10.0 MB while it received 0.4 MB, and no report named it: the tables beside it list only destinations
     outside the expected categories."""
     conn.execute(
         "INSERT INTO tls(t, dst, dport, sport, sni) VALUES (?, '198.51.100.7', 443, 7, 'x.alphonso.tv')",

@@ -251,7 +251,6 @@ ingest.run(
 | `test_supply_chain.py` | The repository's automation as a system: what no job can be trusted to check about itself. |
 | `test_sync_bench.py` | tools/sync_bench.py, the measure behind the store's synchronous=EXTRA. |
 | `test_tizen.py` | The Samsung reader (src/tvgw/tizen.py): one GET to a fake TV on 127.0.0.1, never anything else; what a reading keeps and what it never keeps; the replies it refuses. |
-| `test_trials.py` | The trial record: a keyed coin for each viewing day, committed before the day begins, and what each app start showed, with nothing refused. |
 | `test_tshark.py` | tshark rows into TLS hellos (named, nameless, partial, QUIC, with JA4 from the fields), HTTP requests and SYNs; the sandbox's properties; repeats dropped; and `extract` against a scripted tshark. |
 | `test_tv_quiet.py` | `tvgw tv quiet` on a fake store, reading history and port counters. |
 | `test_tv_side.py` | The TV side templated (packaging, R&D §8.4.1): TV_IF, TV_NET and GW_IP come from the settings file everywhere, with the shipped values as defaults. |
@@ -261,7 +260,6 @@ ingest.run(
 | `test_updates_safe.py` | Design decision 109: a restart only on proof, a new tvgw judged or put back whatever ends its check, and a store that goes back with the package. |
 | `test_uplink.py` | Is the gateway why the TV buffered? |
 | `test_uplink_router.py` | Does the home router answer the gateway? |
-| `test_upload_budget.py` | The upload budget: the net measure and why the gross bound cannot be it. |
 | `test_user_pages.py` | The user pages read as plain words: the front page, the landing page, what it stops, and the pages under docs/install/, docs/use/ and docs/tv/ (A13 of docs/project/writing-docs.md). |
 | `test_lg_depth.py` | LG depth across webOS generations: the key store's manifest and refusal records, the handshake that reads the TV's release and checks the stored key. |
 | `test_receipt.py` | `tvgw receipt`: the evening screen, the receipt, the picture, the replay and why, over the six evenings of test_appeval's store. |
