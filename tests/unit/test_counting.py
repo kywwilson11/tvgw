@@ -96,14 +96,14 @@ def test_a_run_is_renewed_broken_after_run_gap_and_begun_again_after_a_clock_set
     assert counting.load(conn)["ntp"] == {"since": later - 3600, "last": later - 3600}
 
 
-@pytest.mark.parametrize("key", ["mint", "budget"])
+@pytest.mark.parametrize("key", ["mint", "budget", "trials"])
 def test_the_run_an_older_version_kept_for_a_removed_count_is_read_past_in_the_store_and_in_the_file(
     conn, lg, key
 ):
-    """Design decisions 123 and 143 removed the made-up-address count and the upload budget. The run an
-    older version kept for one of them, judged and looked past, stays in the meta row to age and is never
-    an error: no report or look lists it, the other runs go on as before, and its line in `tvgw status`'s
-    file is skipped."""
+    """Design decisions 123 and 143 removed the made-up-address count, the upload budget and the trial
+    record. The run an older version kept for one of them, judged and looked past, stays in the meta row to
+    age and is never an error: no report or look lists it, the other runs go on as before, and its line in
+    `tvgw status`'s file is skipped."""
     judged = {"since": T0, "j": {"clean": None, "found": "2 connections", "said": "2 connections"}}
     after = {"t": T0 + 20 * DAY, "events": None, "found": "", "said": ""}
     gone = {"since": T0, "last": T0 + 20 * DAY, "judged": judged, "after": after}
@@ -203,7 +203,6 @@ SWITCHED_OFF = [  # (key, a look that sees it counting, a look whose settings no
     ("attention", obs(LIVE, ATTENTION), obs(Settings(), ATTENTION)),
     ("probe", obs(Settings(tv_probe="on"), probed=True), obs(Settings())),  # verify probes only with it on
     ("live", obs(LIVE), obs(Settings())),
-    ("trials", obs(Settings(trial="record")), obs(Settings())),
 ]
 SWITCHES = [
     "CLOCK_PORT_USED=none",
@@ -214,7 +213,6 @@ SWITCHES = [
     "LIVE_READING=off, for the attention count",
     "TV_PROBE=off",
     "LIVE_READING=off",
-    "TRIAL=off",
 ]
 
 
@@ -1028,7 +1026,6 @@ def test_the_file_holds_keys_states_dates_and_counts_only_and_status_reads_it(co
         "attention off - - - -",
         "probe off - - - -",
         "live counting 2026-11-17 2026-12-01 - -",
-        "trials off - - - -",
     ]
     assert counting.status_lines(text, T0 + 15 * DAY) == [
         NO_WALL,
@@ -1144,8 +1141,8 @@ def test_the_file_round_trips_every_state_and_count(state, events, after):
 
 def test_what_tvgw_status_says_on_a_gateway_like_the_reference():
     """The reference gateway when decision 112 was made: the clock port closed (the count's run ended at the
-    first look), the address check reached with 7 and 116, the probe with 0 and 6, the live reading and the trial record reached with no count of their own, and the name and
-    attention counts just begun."""
+    first look), the address check reached with 7 and 116, the probe with 0 and 6, the live reading reached with no count of its own, and the name and attention
+    counts just begun."""
     text = (
         "ntp stopped 2026-11-07 2026-11-21 0 -\n"
         "inpath reached 2026-11-08 2026-11-22 7 116\n"
@@ -1154,7 +1151,6 @@ def test_what_tvgw_status_says_on_a_gateway_like_the_reference():
         "attention counting 2026-12-05 2026-12-19 - -\n"
         "probe reached 2026-11-08 2026-11-22 0 6\n"
         "live reached 2026-11-08 2026-11-22 - -\n"
-        "trials reached 2026-11-14 2026-11-28 - -\n"
     )
     assert counting.status_lines(text, NOW) == [
         NO_WALL,
@@ -1164,7 +1160,6 @@ def test_what_tvgw_status_says_on_a_gateway_like_the_reference():
         "  connections outside the TV's essentials with the screen saver on, an input in front or live TV in"
         " front: since 5 December; its two weeks end on 19 December",
         "  which app is in front, as the TV reports it: since 8 November; its two weeks ended on 22 November",
-        "  coin flips and app starts, nothing refused: since 14 November; its two weeks ended on 28 November",
         WALL,
         f"{PROBE} 8 November; 0 failed in its first two weeks, 6 failed since{REVERT}",
     ]

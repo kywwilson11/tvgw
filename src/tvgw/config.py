@@ -209,10 +209,6 @@ class Settings:
     web_key: str = "/etc/tvgw/web-key.pem"
     web_password: str = "/etc/tvgw/web-password"
     # ---- (web) end
-    # (trials) record: the hourly ingest draws a keyed coin for each viewing day before it begins and
-    # measures each day's app starts once settled, refusing nothing (design decision 98); off: nothing is
-    # drawn. A later stage's word (one, several) is refused until that stage has landed
-    trial: str = "off"
     # (admit) report: every apply of AdGuardHome.yaml first asks what AdGuard would answer before and after
     # the change, and writes what it would refuse the change for to the change ledger and the brief, then
     # applies as before (design decision 104); off: nothing is asked. No value refuses anything
@@ -306,7 +302,6 @@ CONF_KEYS = {
     "WEB_PORT": "web_port",
     "WEB_BIND": "web_bind",
     "REVERT_SUPPORTED": "revert_supported",  # (revert) read by tvgw-apply; verify reads the hold it leaves
-    "TRIAL": "trial",  # (trials) read by the hourly ingest and tvgw trial
     "ADMIT": "admit",  # (admit) read by every apply of AdGuardHome.yaml
     "UPLINK_REJOIN": "uplink_rejoin",  # (decision 114) read by tvgw verify --record
 }
@@ -360,12 +355,9 @@ MODES = {
     "THREAT_LISTS": ("off", "count"),  # (threats) read by tvgw threats, the hourly ingest and tvgw check
     "WEB": ("off", "on"),  # (web) read by tvgw web serve, tvgw verify and install.sh
     "WEB_BIND": ("uplink", "loopback"),  # (web)
-    "TRIAL": ("off", "record"),  # (trials) read by the hourly ingest and tvgw trial; nothing refuses
     "ADMIT": ("off", "report"),  # (admit) read by every apply of AdGuardHome.yaml; nothing refuses
     "UPLINK_REJOIN": ("off", "on"),  # (decision 114) read by tvgw verify --record
 }
-# (trials) the trial's later stages, each refused by name until it has landed: they would refuse
-TRIAL_LATER = ("one", "several")
 # (web) the page's port: no capability in its unit, so at least 1024
 WEB_PORTS = range(1024, 65536)
 # (updates) a GitHub repository as owner/name: the update check puts it into an API path, so nothing
@@ -517,11 +509,6 @@ def _check_reserved(s: Settings) -> None:
     """(reserved) The keys nothing reads yet, refused on the same terms as the rest: a near miss
     (`TV_DHCP=Pinned`) must fail at the first command, not stay quiet until the change that reads the
     key ships and then mean something else."""
-    if s.trial in TRIAL_LATER:
-        raise ValueError(
-            f"TRIAL={s.trial!r} in tvgw.conf: its stage has not landed, and only it may refuse; expected one"
-            f" of {', '.join(MODES['TRIAL'])}"
-        )
     for key, allowed in MODES.items():
         value = getattr(s, CONF_KEYS[key])
         if value not in allowed:

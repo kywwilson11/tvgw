@@ -91,7 +91,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `receipt.py` | `tvgw receipt`: what the TV talked to, by the app that was in front. | `cli` (`tvgw receipt`), `queries` (the brief's section) |
 | `threats.py` | Does the TV talk to known-bad servers? | `ingest` (its `threats` step), `queries`, `plain`, `cli` (`threats`), `namecheck`, `doctor`, `config` (`THREAT_LIST_URLS`) |
 | `tizen.py` | Samsung Tizen's REST interface (tcp/8001): read a Samsung TV every hour without pairing. | `cli` (`tvcheck` for `samsung-tizen` only), `discover` |
-| `trials.py` | The trial record: a keyed coin for each viewing day, committed before the day begins, and what each app start showed, with nothing refused. | `ingest`, `counting` (the `trials` mechanism), `cli` (`tvgw trial`) |
 | `tvlive.py` | The live reading: one read-only session to an LG TV, held only while the TV is on. | `cli` (`tvgw tvlive`), `lgwebos` (the reading counts its attempts), `ingest` (the events file's name) |
 | `tshark.py` | tshark field extraction from the gateway's pcaps. | `ingest` |
 | `uplink.py` | Is the gateway why the TV buffered? | `queries` (the brief's `uplink`), `plain` (`uplink_items()`, (decision 114) `uplink_dead()`), `verify` (`uplink_quality`), `cli` (`tvgw uplink`), (decision 114) `status` (its plain words for a silent router) |

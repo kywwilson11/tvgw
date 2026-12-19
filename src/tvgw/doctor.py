@@ -101,6 +101,7 @@ LISTS_DOWN = "The blocklist service could not be reached"
 RETIRED = {
     "MINT": "the made-up-address count was removed (design decision 123)",
     "UPLOAD_CEILING": "the upload budget was removed (design decision 143)",
+    "TRIAL": "the trial record was removed (design decision 143)",
 }
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")

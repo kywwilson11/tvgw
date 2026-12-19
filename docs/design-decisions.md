@@ -155,24 +155,28 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - With no unit asking for it, systemd no longer switches the `io` controller on for `system.slice` at the next start of a tvgw service. The controller was on only for numbers no one reads; a gateway that has it on keeps it until the next boot.
 - Not built: anything that switches the controller off on a running gateway.
 
-## 143. The upload budget is removed: a count that refuses nothing and has run its time
+## 143. The upload budget and the trial record are removed: two counts that refuse nothing and have run their time
 
-*2026-12-18. Package RE. It removes what [decision 66](history/design-decisions-1-95.md#66-an-upload-budget-with-a-ceiling-set-once-count-only-and-the-names-of-a-tv-that-goes-online-while-off) built.*
+*2026-12-18. Package RE. It removes what [decision 66](history/design-decisions-1-95.md#66-an-upload-budget-with-a-ceiling-set-once-count-only-and-the-names-of-a-tv-that-goes-online-while-off) and [decision 98](history/design-decisions-96-125.md#98-the-trial-record-a-keyed-coin-for-each-viewing-day-drawn-before-it-begins-and-what-each-app-start-showed-with-nothing-refused) built.*
 
-**Context.** The upload budget set a ceiling, once, from the gateway's own clean history, on what the TV sends one destination in a clock hour beyond what came back, and listed every hour over it. It never capped anything. Nothing has been over it since 11 November 2026, and no published work was found that separates tracking from ordinary use by upload size, so a larger ceiling is no evidence of either. What each service was sent stays in the receipt and in the brief's own upload lines (Top upload and Sent most), which do not use the ceiling.
+**Context.** Both are counts that refuse nothing and have run their time.
+
+- The upload budget set a ceiling, once, from the gateway's own clean history, on what the TV sends one destination in a clock hour beyond what came back, and listed every hour over it. Nothing has been over it since 11 November 2026, and no published work was found that separates tracking from ordinary use by upload size, so a larger ceiling is no evidence of either. What each service was sent stays in the receipt and in the brief's own upload lines (Top upload and Sent most), which do not use the ceiling.
+- The trial record was a keyed coin flipped at each app start and recorded, for an experiment (refusing by the flip) that was never switched on and will not be: `TRIAL` only ever took `off` and `record`, and the two values that would refuse (`one`, `several`) were refused by name until the stage landed. The reference gateway holds 71 recorded decisions.
 
 **Decision.**
 
 - **The budget is removed whole.** `src/tvgw/budget.py` and its tests go, with the command `tvgw budget`, the ingest's `budget` step, the review's `budget` section, the brief's Upload budget section and its `upload_budget` key, the short brief's `Uploads:` line, the counting mechanism (the counting list in `tvgw status` and the brief has one line fewer), the `waiting` state only it had, and the setting `UPLOAD_CEILING`. So does `tvgw host`'s reading of a registrable domain or a /24, which only the budget printed as a destination.
+- **The trial record is removed whole.** `src/tvgw/trials.py` and its tests go, with the command `tvgw trial`, the ingest's `trials` step, the counting mechanism and the setting `TRIAL`, with `TRIAL_LATER`. `tvgw receipt --replay` is the receipt's own and stays.
 - **The ACR meter keeps its measure.** `net_up()`, what one connection sent beyond what came back on it, moves into `experiments.py` unchanged; `tvgw experiment acr` is the only thing that used it besides the budget.
-- **An old settings file loads.** `config.load` reads past `UPLOAD_CEILING`; with any value but `auto`, `tvgw doctor` says once that it is no longer read.
-- **The store is not touched.** The budget kept one row in `meta`, `upload_budget`; nothing writes or reads it now, `tvgw forget` still removes it, and no table is involved. A budget run kept in `meta.counting`, and its line in `counting.txt`, are read past.
+- **An old settings file loads.** `config.load` reads past `UPLOAD_CEILING` and `TRIAL` (`TRIAL=one` and `several`, once refused, load too); with any value but the default, `tvgw doctor` says once that the key is no longer read.
+- **The store is not touched.** The budget kept one row in `meta`, `upload_budget`, and the record kept `decisions` rows of stage `trial` and `trial.key` in the name-key directory; nothing writes or reads them now, `tvgw forget` still removes them, and the retention of `decisions` is unchanged. A budget or trial run kept in `meta.counting`, and its line in `counting.txt`, are read past. The tables stay as `db.py` has them.
 
 **Consequences.**
 
-- An owner who set `UPLOAD_CEILING` loses the list of hours over it; the doctor says so once. The hours the TV sent most are still in Top upload and Sent most.
-- Nothing on the gateway changes at install: no unit, timer or firewall line belonged to the budget.
-- Not built: a replacement count of uploads.
+- An owner who set `UPLOAD_CEILING` loses the list of hours over it, and one who set `TRIAL=record` loses the coins and `tvgw trial`; the doctor says so once. The hours the TV sent most are still in Top upload and Sent most, and the app starts the live reading heard are still in the receipt.
+- Nothing on the gateway changes at install: no unit, timer or firewall line belonged to either, and the next ingest no longer runs two steps.
+- Not built: a replacement count of uploads, a coin-flip experiment, or anything that deletes the old rows and the key.
 
 ## Owner decisions pending (2026-11-01)
 

@@ -2,12 +2,11 @@
 and the earliest day its two weeks end (design decision 72).
 
 A new wall counts for two weeks before it may refuse anything (design decision 17's two clean weeks, the
-rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Eight
-mechanisms count today (`MECHANISMS`): the clock servers the TV asks (the NTP count),
-the address gate's in-path filler, the live name count and the attention count (design decision 112),
-(byname) admission by name (design decision 116), the probe from the TV's position, the live reading of
-the app in front, and the trial record's coins and app starts (design decision 98). A later one adds one
-`Mechanism` to the tuple.
+rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Seven
+mechanisms count today (`MECHANISMS`): the clock servers the TV asks (the NTP count), the address gate's
+in-path filler, the live name count and the attention count (design decision 112), (byname) admission by
+name (design decision 116), the probe from the TV's position, and the live reading of the app in front. A
+later one adds one `Mechanism` to the tuple.
 Only two have a wall built that a setting switches on (`Mechanism.wall`): the clock port and the probe's
 undo of a failed apply. The others only count, whatever the owner decides.
 
@@ -458,39 +457,6 @@ def _attention_judge(conn, since, until, profile) -> Judgement:
     return Judgement(None, words, words)
 
 
-def _trials_active(o: Observation) -> bool:
-    return getattr(o.s, "trial", "off") == "record"
-
-
-def _trials_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float] | None:
-    """(trials) The trial record's run is its own rows': from its first to its newest."""
-    from tvgw import trials
-
-    first, newest = conn.execute(
-        "SELECT MIN(t), MAX(t) FROM decisions WHERE stage = ? AND t <= ?", (trials.STAGE, now)
-    ).fetchone()
-    return None if first is None else (first, newest)
-
-
-def _trials_judge(conn, since, until, profile) -> Judgement:
-    """(trials) The record is the owner's to read: what it measured, never a day's arm."""
-    from tvgw import trials
-
-    # the days whole inside the window: one that ends after it is not measured when its two weeks are kept
-    days = [
-        d
-        for d in trials.record(conn)
-        if since <= trials.day_start(d.day) and trials.day_start(d.day + 1) <= until
-    ]
-    starts, bad = sum(d.exposed for d in days), sum(d.bad for d in days)
-    recorded = "1 day was" if len(days) == 1 else f"{len(days)} days were"
-    return Judgement(
-        None,
-        f"{_n(len(days), 'day')} measured, {_n(starts, 'app start')}, {_n(bad, 'day')} with a failed start",
-        f"{recorded} recorded and nothing was refused",
-    )
-
-
 def _live_judge(conn, since, until, profile) -> Judgement:
     return Judgement(
         None,
@@ -634,19 +600,6 @@ MECHANISMS: tuple[Mechanism, ...] = (
         "",
         "Whether an app rule could be tried: sudo tvgw receipt --replay.",
         breaks=_live_ends,
-    ),
-    Mechanism(
-        "trials",
-        "Trial record (coin flips and app starts; nothing is refused)",
-        "The trial record",
-        "coin flips and app starts, nothing refused",
-        "TRIAL=record",
-        _trials_active,
-        _trials_backfill,
-        _trials_judge,
-        "",
-        "What it says so far: sudo tvgw trial aa.",
-        breaks=_unless("trial", "record"),
     ),
 )
 

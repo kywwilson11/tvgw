@@ -158,7 +158,7 @@ Both are upload-heavy telemetry, not screen recognition. They went to port 443: 
 
 ## The upload budget, measured on its own record
 
-The upload budget was removed in 0.9.0 (design decision 143): it refused nothing and nothing had been over it. What follows is the record of how it was tried on this TV, kept as a measurement.
+The upload budget was removed in 0.9.0: it refused nothing, and nothing had been over it. What follows is how it was tried on this TV's record, kept as a measurement.
 
 The gateway holds what the TV uploads each hour to a service outside its everyday ones to a budget. Before the budget went in, its first design was run on this TV's own record of 12 days, on 2026-11-05. That run changed the design.
 

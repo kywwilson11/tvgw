@@ -140,6 +140,7 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
 RETIRED_SENTENCES = {
     "MINT": "MINT is no longer read: the made-up-address count was removed (design decision 123).",
     "UPLOAD_CEILING": "UPLOAD_CEILING is no longer read: the upload budget was removed (design decision 143).",
+    "TRIAL": "TRIAL is no longer read: the trial record was removed (design decision 143).",
 }
 
 
@@ -153,13 +154,17 @@ RETIRED_SENTENCES = {
         ("UPLOAD_CEILING=auto\n", "UPLOAD_CEILING", 0),
         ("UPLOAD_CEILING=\n", "UPLOAD_CEILING", 0),
         ("", "UPLOAD_CEILING", 0),
+        ("TRIAL=record\n", "TRIAL", 1),
+        ("TRIAL=one\n", "TRIAL", 1),
+        ("TRIAL=off\n", "TRIAL", 0),
     ],
 )
 def test_a_settings_file_that_still_sets_a_removed_key_loads_and_the_doctor_says_once_that_it_is_not_read(
     tmp_path, lg, line, key, said
 ):
-    """Design decisions 123 and 143 removed the made-up-address count and the upload budget: a settings
-    file that still asks for either loads as before, and the doctor says so once, before the way back."""
+    """Design decisions 123 and 143 removed the made-up-address count, the upload budget and the trial
+    record: a settings file that still asks for one loads as before (`TRIAL=one` was once refused), and the
+    doctor says so once, before the way back."""
     conf = tmp_path / "tvgw.conf"
     conf.write_text(line, encoding="utf-8")
     assert config.load(conf) == config.Settings()
