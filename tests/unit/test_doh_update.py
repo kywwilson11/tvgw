@@ -63,13 +63,20 @@ def run(
     stub(root, root / "bin", "chgrp")
     stub(root, root / "usr" / "local" / "sbin", "tvgw-apply", f"exit {apply_exit}")
     if as_service:
-        stub(root, root / "bin", "awk", f'echo "tvgw: this run wrote $(grep -c tvgw-apply {root / "calls"}) bytes to disk"')
+        stub(
+            root,
+            root / "bin",
+            "awk",
+            f'echo "tvgw: this run wrote $(grep -c tvgw-apply {root / "calls"}) bytes to disk"',
+        )
     script = root / "tvgw-doh-update"
     script.write_text(moved(SCRIPT.read_text(encoding="utf-8"), root), encoding="utf-8")
     env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_LIST": str(root / "download.txt")}
     # exec keeps the pid, so SYSTEMD_EXEC_PID is the script's own, as systemd sets it for a service's command
     argv = [BASH, "-c", 'SYSTEMD_EXEC_PID=$$ exec "$0" "$@"', BASH] if as_service else [BASH]
-    return subprocess.run([*argv, str(script), *args], env=env, capture_output=True, text=True, encoding="utf-8")
+    return subprocess.run(
+        [*argv, str(script), *args], env=env, capture_output=True, text=True, encoding="utf-8"
+    )
 
 
 def calls(root: Path) -> list[str]:
@@ -94,7 +101,9 @@ def test_a_resolver_list_is_filtered_written_and_applied(tmp_path):
 def test_a_list_that_changed_says_what_the_apply_wrote_and_ends_with_the_applys_status(tmp_path, apply_exit):
     """The last line was `exec tvgw-apply`, and a shell that execs runs no EXIT trap: the run that writes most
     said nothing."""
-    out = run(tmp_path, "\n".join(f"203.0.113.{i}" for i in range(1, 61)), apply_exit=apply_exit, as_service=True)
+    out = run(
+        tmp_path, "\n".join(f"203.0.113.{i}" for i in range(1, 61)), apply_exit=apply_exit, as_service=True
+    )
     assert out.returncode == apply_exit, out.stderr
     assert out.stderr.splitlines()[-1] == "tvgw: this run wrote 1 bytes to disk"
 
