@@ -241,4 +241,6 @@ chmod 640 "$tmp"
 mv -f "$tmp" /var/lib/tvgw/doh4.txt
 rm -f "$held" "$base"
 echo "tvgw: $n DoH IPs loaded"
-exec /usr/local/sbin/tvgw-apply
+# not `exec`: a shell that execs runs no EXIT trap, and this is the path that writes most. The apply's own
+# writes join this process's count as it ends, and, as the last command, its exit status is the job's.
+/usr/local/sbin/tvgw-apply
