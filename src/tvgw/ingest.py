@@ -43,7 +43,6 @@ from tvgw import (
     namebound,
     onscreen,
     pcaps,
-    threats,
     tshark,
 )
 from tvgw.config import Settings, decisions_days
@@ -1312,10 +1311,6 @@ def run(
         minimize.rewrite_stored(conn, s, names)
         names.retire()
 
-    def threat_match() -> None:  # (threats) each settled day's names against the lists' local copies, once
-        for w in threats.step(conn, s, profile, t0):
-            warn(f"threats: {w}")
-
     def rules() -> None:
         current, readable = current_rules(s, warn)
         stats.rules_added, stats.rules_removed = ingest_rules(conn, current, readable)
@@ -1368,7 +1363,6 @@ def run(
         # (listguard) the subscribed lists against the TV's own rules, and a preview of each list's update,
         # from the files AdGuard already downloaded (design decision 68)
         step("lists", lambda: listguard.run(conn, s, profile, t0))
-        step("threats", threat_match)  # (threats) design decision 80
         if s.trial == "record":  # (trials) the coins and the measured days, refusing nothing (decision 98)
             from tvgw import trials  # here: only a gateway that keeps the record needs it
 

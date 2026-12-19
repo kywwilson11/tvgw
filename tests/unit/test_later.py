@@ -88,7 +88,7 @@ def test_the_names_cli_and_lgwebos_read_later_are_still_the_modules_under_their_
 # ---- what a start reads ---------------------------------------------------------------------------------
 START = {"cli", "config", "db", "later", "profile"}  # `import tvgw.cli`
 PARSER = {"listpause", "onscreen", "quiet"}  # build_parser() reads three modules for their constants
-SETTINGS = {"names", "profiles", "threats"}  # config.load() checks the threat lists' URLs; the profile's data
+SETTINGS = {"names", "profiles"}  # the profile's data
 MAIN = START | PARSER | SETTINGS
 # queries, read for its constants by appfront, nametap and tvlive, and what its own head reads
 QUERIES = {"queries", "activity", "adguard", "coverage", "dnsmsg", "flowlog", "gfts", "health", "lgkeys"}

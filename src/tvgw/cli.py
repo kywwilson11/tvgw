@@ -914,8 +914,6 @@ def _brief_names(o: dict):
         ],
         ["name", "category", "dns", "tls", "http", "state", ""],
     )
-    # (threats) a row nothing here wrote must not cost the rest of the brief
-    yield _shield("Known-bad names", lambda out: render_threats(o.get("threats"), out))
 
 
 def _brief_filter(o: dict):
@@ -1190,86 +1188,6 @@ BRIEF_PARTS = (
     _brief_tv,
     _brief_rules,
 )
-
-
-THREAT_KINDS = {"tif": "threat", "nrd": "newly registered"}  # (threats) a list's kind as the tables print it
-
-
-def _threat_note(h: dict) -> str:
-    """(threats) A hit's note: the list's entry when it is a domain above the name, why the list is more
-    likely wrong than the TV (`threats.why()`), and a newly-registered band by the day of its copy."""
-    from tvgw import threats
-
-    notes = [f"under {clean(h['entry'])}"] if h.get("entry") and h["entry"] != h["name"] else []
-    if h.get("doubt"):
-        notes.append(threats.why(h))
-    if h.get("list") == threats.NRD and h.get("copy"):
-        notes.append(threats.band_words(h.get("band"), h["copy"]))
-    return ", ".join(notes)
-
-
-def _threat_lists(copies: list[dict]) -> str:
-    """(threats) The copies a match read, by label, day and size."""
-    return "; ".join(f"{clean(c['source'])} (copy of {c['copy']}, {c['names']:,} names)" for c in copies)
-
-
-def render_threats(sec: dict | None, out=None) -> None:
-    """(threats) Known-bad names, then Newly registered names (design decision 80): each name of the window
-    a threat list, then a newly-registered list, covers, with its lookups and how many the filter answered
-    with a public address. Nothing on a gateway that never matched the lists, so a brief there is what it
-    was; the second section only where a newly-registered list is matched or has a hit."""
-    if not sec:
-        return
-    out = out or sys.stdout
-    hits = sec.get("hits") or []
-    tif = [h for h in hits if h["list"] == "tif"]
-    nrd = [h for h in hits if h["list"] == "nrd"]
-    copies = sec.get("copies") or []
-    head = "\nKnown-bad names (count-only; matched on the gateway against downloaded lists):"
-    if not sec.get("matched") and not hits:
-        print(f"{head} not matched yet; each day is matched once, 3 h after it ends", file=out)
-        return
-    print(head + (f" {len(tif)} on a threat list" if tif else " none on a threat list"), file=out)
-    if copies:
-        print(f"  lists: {_threat_lists(copies)}", file=out)
-    unmatched = [d for d in sec.get("days") or [] if d not in (sec.get("matched") or [])]
-    if unmatched and sec.get("matched"):
-        print(
-            f"  not matched yet: {', '.join(unmatched)} (each day is matched once, 3 h after it ends)",
-            file=out,
-        )
-    if sec.get("stale"):
-        oldest = min(c["copy"] for c in copies)
-        print(
-            f"  the oldest copy is from {oldest}, over a week old: sudo tvgw threats --update fetches them",
-            file=out,
-        )
-    _threat_table(tif, out)
-    if nrd or any(c["list"] == "nrd" for c in copies):
-        print(
-            "\nNewly registered names (count-only; a new domain is not a known-bad one):"
-            + (f" {len(nrd)} on a list of newly registered domains" if nrd else " none"),
-            file=out,
-        )
-        _threat_table(nrd, out)
-
-
-def _threat_table(hits: list[dict], out) -> None:
-    if not hits:
-        return
-    table(
-        [
-            (h["name"], h["lookups"], h["answered"], ts(h["first"]), ts(h["last"]), _threat_note(h))
-            for h in hits[:SHOWN_THREATS]
-        ],
-        ["name", "lookups", "answered", "first", "last", "note"],
-        out,
-    )
-    if len(hits) > SHOWN_THREATS:
-        print(f"  and {len(hits) - SHOWN_THREATS} more: tvgw threats", file=out)
-
-
-SHOWN_THREATS = 20  # (threats) rows the brief's Known-bad names lists before "and N more"
 
 
 def cmd_ingest(a, s, prof) -> int:
@@ -1691,96 +1609,6 @@ def cmd_lists(a, s, prof) -> int:
         _print_list_use(use)
     worst = [f for f in state.get("findings") or [] if f.get("kind") in ("lifts", "exposes")]
     return 1 if worst else 0
-
-
-def cmd_threats(a, s, prof) -> int:
-    """(threats) The names the TV looked up that a downloaded list covers, since SINCE (adm). As root,
-    --update downloads the lists and --match DAY matches one day now (design decision 80)."""
-    from tvgw import threats
-
-    if (a.update or a.match) and os.geteuid() != 0:
-        what = "--update writes the list copies" if a.update else "--match writes the store"
-        print(f"tvgw threats: {what}; run it with sudo")
-        return 2
-    if a.update:
-        done = threats.update(s.state_dir, s.threat_lists, s.threat_list_urls)
-        for line in done.lines:
-            print(clean(line))
-        return done.code
-    if a.match:
-        return _threat_match(a.match, s, prof)
-    conn = _ro(s)
-    found = threats.rows(conn, a.since, float("inf"))
-    meta = threats.load_meta(conn)
-    newest = meta[max(meta)] if meta else {}
-    if a.json:
-        print(
-            json.dumps(
-                {"rows": found, "matched": sorted(meta), "copies": newest.get("copies") or []}, indent=1
-            )
-        )
-        return 0
-    if not found and not meta:
-        if s.threat_lists != "count":
-            print("tvgw threats: THREAT_LISTS is off, so no name is matched (docs/reference/settings.md)")
-        else:
-            print("tvgw threats: no day has been matched yet; each day is matched once, 3 h after it ends")
-        return 0
-    if found:
-        table(
-            [
-                (
-                    r["day"],
-                    r["name"],
-                    THREAT_KINDS.get(r["list"], r["list"]),
-                    r["lookups"],
-                    r["answered"],
-                    ts(r["first"]),
-                    ts(r["last"]),
-                    _threat_note(r),
-                )
-                for r in found
-            ],
-            ["day", "name", "list", "lookups", "answered", "first", "last", "note"],
-        )
-    else:
-        print(f"tvgw threats: no name the TV looked up since {ts(a.since, '%Y-%m-%d %H:%M')} is on the lists")
-    copies = [
-        dict(zip(("list", "file", "copy", "names", "source"), c[:5], strict=True))
-        for c in newest.get("copies") or []
-        if isinstance(c, list) and len(c) >= 5
-    ]
-    if copies:
-        print(f"lists: {_threat_lists(copies)}; matched up to {max(meta)}")
-    return 0
-
-
-def _threat_match(day: str, s, prof) -> int:
-    """(threats) `sudo tvgw threats --match DAY`: match one day now, under the ingest's lock. A day not
-    yet settled is matched but not marked, so the hourly ingest still matches it once it is."""
-    import fcntl
-
-    from tvgw import threats
-
-    if s.threat_lists != "count":
-        print("tvgw threats: THREAT_LISTS is off, so nothing is matched (docs/reference/settings.md)")
-        return 2
-    sources = threats.parse_urls(s.threat_list_urls)
-    found_in = threats.copies(s.state_dir, sources)
-    if not found_in:
-        print("tvgw threats: no list copy yet: sudo tvgw threats --update downloads them")
-        return 1
-    now = time.time()
-    settled = queries.day_bounds(day)[1] <= now - threats.SETTLE
-    with open(os.path.join(s.state_dir, ".ingest.lock"), "w", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        conn = db.connect(s.db_path)
-        n = threats.match_day(conn, day, prof, found_in, now, record=settled)
-        conn.commit()
-        conn.close()
-    later = "" if settled else "; the day is not over, so the hourly ingest matches it again once it is"
-    print(f"tvgw threats: {day}: {n} name{'' if n == 1 else 's'} on the lists{later}")
-    return 0
 
 
 APPLIED = "/run/tvgw/settings.applied"  # (ports) what the last apply used and built
@@ -2775,7 +2603,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--since", default="7d", type=_when, help="refusals since 2h, 1d, 7d or an ISO time (default 7d)"
     )
     li.set_defaults(fn=cmd_lists)
-    _add_threats_parser(sub)  # (threats) design decision 80
     po = sub.add_parser(  # (ports) design decision 71
         "ports", help="whether STRICT_PORTS and the clock port's narrowing have two clean weeks to refuse on"
     )
@@ -2822,19 +2649,6 @@ def build_parser() -> argparse.ArgumentParser:
     gd.add_argument("--avahi-conf", default="/etc/avahi/avahi-daemon.conf", help=argparse.SUPPRESS)
     gd.set_defaults(fn=cmd_guard)
     return p
-
-
-def _add_threats_parser(sub) -> None:
-    """(threats) `tvgw threats [SINCE]`: the TV's names on the downloaded lists (design decision 80)."""
-    th = sub.add_parser("threats", help="names the TV looked up that a threat or new-domain list covers")
-    th.add_argument(
-        "since", nargs="?", default="7d", type=_when, help="2h, 1d, 7d or an ISO time (default 7d)"
-    )
-    act = th.add_mutually_exclusive_group()
-    act.add_argument("--json", action="store_true")
-    act.add_argument("--update", action="store_true", help="download the lists now (root)")
-    act.add_argument("--match", metavar="DAY", type=_day, help="match one day's names now (root)")
-    th.set_defaults(fn=cmd_threats)
 
 
 def _add_tv_parser(sub) -> None:

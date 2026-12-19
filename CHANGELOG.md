@@ -13,6 +13,13 @@
 - **What you must do.** Nothing: it stays off. To use it, list your other programs' ports in `HOME_PORTS` first (a file share, a remote desktop), then set `HOME_WALL=on`, run the installer, and try it: [close the gateway to your home network](docs/use/home-side-wall.md) walks through it.
 - For developers: `deploy/nftables/home.nft.template`, `deploy/install.sh`'s `(home)` blocks, `src/tvgw/homewall.py`, `deploy/systemd/tvgw-home.service`, a `home_wall` kind in the change ledger, the `home_wall` check in `src/tvgw/verify.py`, `listeners`' reading moved to `guard.home_listeners`, the wall in `packaging/scripts/prerm`, `home.confirmed` kept by `tvgw forget` (`src/tvgw/forget.py`), `tests/unit/test_homewall.py`, `tests/virtual/test_virtual_home.py` (the wall on a kernel, beside `inet tvgw` and the guard); [design decision 140](docs/design-decisions.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection).
 
+### The threat lists are removed (2026-12-18)
+
+- **What went wrong.** The threat lists were off unless you switched them on, and when on they only counted: a name on a list was never refused. On the reference gateway they matched nothing, and the filter's own lists already block the names such lists hold. They cost 900 lines of code, a daily download, a unit, a command and two sections of the brief.
+- **Now.** `THREAT_LISTS` and `THREAT_LIST_URLS`, `tvgw threats`, the daily download and its timer, the brief's Known-bad names and Newly registered names, the New line's tag, the two red lines about them and the lines of `tvgw check` are gone. A settings file that still has either key loads, and `tvgw doctor` says once that `THREAT_LISTS` is no longer read. The install stops and removes the timer, its unit and the downloaded copies. The store keeps its table of matches, which nothing reads or writes.
+- **What you must do.** Nothing. Remove `THREAT_LISTS` and `THREAT_LIST_URLS` from `/etc/tvgw/tvgw.conf` when you like.
+- For developers: `src/tvgw/threats.py`, `tests/unit/test_threats.py` and `deploy/systemd/tvgw-threat-update.*` are removed; `tests/unit/test_doctor.py` holds the retired-key cases; [design decision 141](docs/design-decisions.md#141-the-threat-lists-are-removed).
+
 ### The 10-minute check writes less: its store drops an index, and its journal keeps only what did not pass (2026-12-18)
 
 - **What went wrong.** The 10-minute check was the tvgw job that wrote most to the system disk every day: 138 MB in 114 runs on the reference gateway. Part of it was an index of the firewall counters by series, which took a page of its own for each of 83 series on every run, twice, and was larger than the table it served.

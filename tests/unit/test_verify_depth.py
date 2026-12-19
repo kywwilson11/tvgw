@@ -953,7 +953,7 @@ def test_a_legacy_iptables_table_or_variant_is_a_warning_before_a_kernel_upgrade
 # ---- (decision 92) the timers' services, and a held finding ------------------------------------------
 TO_JUDGE = "; tvgw-autoblock has blocks of the gateway's own to judge"
 TO_PUSH = "a revert AdGuard has not taken"
-THE_NINE = (
+THE_EIGHT = (
     "autoblock",
     "analyze",
     "backup",
@@ -962,7 +962,6 @@ THE_NINE = (
     "update",
     "analyst",
     "analyst-weekly",
-    "threat-update",
 )
 
 
@@ -977,7 +976,6 @@ THE_NINE = (
             "WARN jobs: the last run failed: tvgw-backup, tvgw-prune",
         ),
         (last_runs(tvgw_update=("not-found", "exit-code"), tvgw_analyst=("masked", "")), {}, "OK   jobs"),
-        (last_runs(tvgw_threat_update=("loaded", None)), {}, "OK   jobs"),
         ("LoadState=loaded\nResult=exit-code", {}, "WARN jobs: the last run failed: ?"),
         (
             last_runs(tvgw_autoblock="exit-code"),
@@ -1012,7 +1010,6 @@ THE_NINE = (
         "no systemd to ask",
         "two failed, with rules on trial that the judge still judges",
         "a job this gateway does not have, and one masked",
-        "a job with no result to show",
         "a unit systemd did not name",
         "the judge failed with nothing to do",
         "the judge failed with a rule to judge",
@@ -1032,12 +1029,12 @@ def test_a_job_whose_last_run_failed_is_named_and_the_judge_failing_over_a_rule_
     asked = []
     check = verify.jobs_check(lambda cmd: asked.append(cmd) or answer, meta)
     assert (check.ok, check.held) == (not line.startswith("FAIL"), False)
-    # one command for the nine services, and not tvgw-verify, which exits 1 whenever a check fails
+    # one command for the eight services, and not tvgw-verify, which exits 1 whenever a check fails
     show = ["systemctl", "show", "-p", "Id,LoadState,Result", "--"]
-    assert asked == [show + [f"tvgw-{job}.service" for job in THE_NINE]]
-    # and the nine are every service a timer of this repository runs, but the checks' own
+    assert asked == [show + [f"tvgw-{job}.service" for job in THE_EIGHT]]
+    # and the eight are every service a timer of this repository runs, but the checks' own
     # (cast) and not tvgw-cast, which runs only with CAST=airplay and whose work the cast check reads
-    assert {f"tvgw-{job}" for job in THE_NINE} == {t.stem for t in UNITS.glob("*.timer")} - {
+    assert {f"tvgw-{job}" for job in THE_EIGHT} == {t.stem for t in UNITS.glob("*.timer")} - {
         "tvgw-verify",
         "tvgw-cast",
     }
