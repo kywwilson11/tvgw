@@ -1,0 +1,10 @@
+[Unit]
+Description=LG TV gateway: hourly end of a pause of the tracker lists past its end
+
+[Timer]
+# five minutes after the hourly ingest (:20); catches up after downtime
+OnCalendar=*-*-* *:25:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -239,8 +239,8 @@ def test_size_output(conf, capsys):
         "rules               5",
         "auto_rules          0",
         "judgments           0",
-        "decisions           0",  # (autonomy) schema 9
-        "auto_queue          0",  # (autonomy) schema 9
+        "decisions           0",  # schema 9
+        "auto_queue          0",  # schema 9
         "verify              0",
         "fw_counters         0",
         "pcaps_done          1",
@@ -254,7 +254,7 @@ def test_size_output(conf, capsys):
 
 
 def test_size_counts_every_table_but_the_bookkeeping(tmp_path):
-    """Reproduced: the DNS gate's samples (schema 5) and the autonomous blocks' record (schema 6) were
+    """Reproduced: the DNS gate's samples (schema 5) and the machine rules' record (schema 6) were
     left out of `tvgw size` although the README promises a row count per table."""
     conn = db.connect(str(tmp_path / "s.db"))
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}

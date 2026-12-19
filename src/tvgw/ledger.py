@@ -80,7 +80,7 @@ CONTENTION_FLOOR = 125_000  # bytes per second (1 Mbit/s): below it the Pi's upl
 LOST_SPAN = 2 * 3600
 MIN_STARTS = 3  # expected-category flow starts in the hour that make it a demand hour
 MIN_LOOKUPS = 3  # expected-category lookups (allowed) in the hour that make it a demand hour
-# apps whose hour carries no streaming by construction: the launcher (autoblock.HOME_APPS) and the TV's
+# apps whose hour carries no streaming by construction: the launcher (activity.HOME_APPS) and the TV's
 # own inputs. The input ids are those LG integrations use; whether this CX reports them so is checked
 # with `tvgw sql "select app, count(*) from tvstate group by 1"` (section 16, open question 2)
 NO_DEMAND_APPS = ("", "com.webos.app.home", "com.webos.app.launcher")
@@ -1040,7 +1040,7 @@ class HourFacts:
     lookups: int
     bytes_end: float  # expected-category bytes down of flows that ended in the hour
     bytes_prorated: float  # the same, each flow's bytes spread over its lifetime
-    readings_active: int  # 'Active' readings: the TV hours autoblock.streaming_rate counts
+    readings_active: int  # 'Active' readings in the hour
     # (activity) a streaming interval of the TV port's counters overlaps the hour, counted only on a
     # gateway whose TV gives no readings at all (activity.streaming_hours)
     streaming: bool = False

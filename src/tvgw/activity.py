@@ -41,6 +41,10 @@ CALIBRATION_LOW = 0.90  # and its Wilson lower bound (evidencekit.CONF), so that
 STREAMING, AWAKE, QUIET = "streaming", "awake", "quiet"
 ON = (STREAMING, AWAKE)
 OFF_READING = "unreachable"  # what tvgw-analyze records when the TV does not answer: off, or asleep
+HOME_APPS = ("", "com.webos.app.home", "com.webos.app.launcher")
+# apps that show an input, not a stream: a reading on one is no demand. The identifiers are the ones LG
+# integrations use; not yet seen on this TV, and an app missing here only counts as demand
+INPUT_APP_PREFIXES = ("com.webos.app.hdmi", "com.webos.app.livetv")
 
 
 @dataclass(frozen=True)
@@ -129,6 +133,11 @@ def _at(found: list[Interval], starts: list[float], t: float) -> Interval | None
     return found[i] if i >= 0 and found[i].start <= t < found[i].end else None
 
 
+def demand_app(app: str | None) -> bool:
+    """An app in front that could be streaming: not the launcher, not an input (HDMI, live TV)."""
+    return bool(app) and app not in HOME_APPS and not app.startswith(INPUT_APP_PREFIXES)
+
+
 def calibrate(
     conn: sqlite3.Connection,
     until: float,
@@ -142,7 +151,7 @@ def calibrate(
     each with its Wilson lower bound. `met` when both shares reach `bar` and both lower bounds `low`: a
     share of a few readings meets nothing however well they agree. A reading no interval covers (no
     samples then) counts in neither."""
-    from tvgw import autoblock, evidencekit  # here: autoblock imports queries, which imports this
+    from tvgw import evidencekit
 
     a = until - days * 86400
     found = buckets(conn, a, until)
@@ -151,7 +160,7 @@ def calibrate(
     for t, power, app in conn.execute(
         "SELECT t, power, app FROM tvstate WHERE t >= ? AND t < ? ORDER BY t", (a, until)
     ):
-        if power == "Active" and autoblock.demand_app(app):
+        if power == "Active" and demand_app(app):
             iv = _at(found, starts, t)
             if iv is None:
                 uncovered += 1

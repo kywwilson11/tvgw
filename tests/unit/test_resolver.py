@@ -916,8 +916,8 @@ def test_a_lock_held_elsewhere_changes_nothing(site, lg):
     assert Path(conf).read_text(encoding="utf-8") == CONF and gw.asked == [] and gw.applies == []
 
 
-def test_set_holds_the_install_lock_then_the_autonomys_and_waits_a_while_for_it(site, monkeypatch):
-    from tvgw import autoblock
+def test_set_holds_the_install_lock_then_the_rules_lock_and_waits_a_while_for_it(site, monkeypatch):
+    from tvgw import localrules
 
     s, _ = site
     held, free = [], iter([False, False, True])
@@ -930,24 +930,24 @@ def test_set_holds_the_install_lock_then_the_autonomys_and_waits_a_while_for_it(
     @contextlib.contextmanager
     def exclusive(state_dir):
         got = next(free)
-        held.append(("autonomy", got))
+        held.append(("rules", got))
         yield got
 
     monkeypatch.setattr(setup, "install_lock", install_lock)
-    monkeypatch.setattr(autoblock, "exclusive", exclusive)
+    monkeypatch.setattr(localrules, "exclusive", exclusive)
     monkeypatch.setattr(resolver.time, "sleep", lambda sec: None)
     with resolver._held(s) as busy:
         assert busy is None
     assert held == [
         ("install", resolver.INSTALL_LOCK_WAIT),
-        ("autonomy", False),
-        ("autonomy", False),
-        ("autonomy", True),
+        ("rules", False),
+        ("rules", False),
+        ("rules", True),
     ]
     free = iter([False] * 100)
     monkeypatch.setattr(resolver, "LOCK_WAIT", 0.0)
     with resolver._held(s) as busy:
-        assert busy == "the gateway's hourly check or the analyst is changing rules right now"
+        assert busy == "the gateway's hourly check is changing rules right now"
 
     @contextlib.contextmanager
     def taken(wait, say):

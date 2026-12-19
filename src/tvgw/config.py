@@ -65,20 +65,13 @@ class Settings:
     analyst_weekly_model: str = "claude-fable-5-1"  # the weekly pass over the whole week; off disables it
     analyst_weekly_effort: str = "high"
     analyst_weekly_schedule: str = "Mon 04:10"  # Day HH:MM | a systemd calendar expression
-    analyst_apply: str = "off"  # off | auto: vetted, verified block proposals are applied on their own
-    analyst_verifier_model: str = (
-        "claude-fable-5-1"  # the second key: tries to refute each block before it lands
-    )
-    analyst_verifier_effort: str = "xhigh"
     auto_rules: str = (
         "/var/lib/tvgw/auto.rules"  # the machine-owned rules file; the profile's .rules is never touched
     )
-    # (ledger) on: `tvgw verify --record` samples the gateway's own counters, the ingest loads the change
-    # spool and derives the ledger, and the hourly check runs judge v2 in shadow (design decision 48);
-    # off: none of the three (the shell scripts still append their one line each to the spool)
+    # (ledger) on: `tvgw verify --record` samples the gateway's own counters, and the ingest loads the
+    # change spool and derives the ledger (design decision 48); off: neither (the shell scripts still
+    # append their one line each to the spool)
     ledger: str = "on"
-    # (ledger) clean demand TV hours judge v2 needs before it may pass a rule (shadow only for now)
-    judge2_clean_hours: int = 6
     # (budget) the upload budget's ceiling, count-only (design decision 66): auto is the one the hourly
     # ingest sets once from the gateway's clean history (the floor until then); a size is the owner's
     upload_ceiling: str = "auto"
@@ -117,9 +110,6 @@ class Settings:
     querylog_days: int = 90  # (lists) AdGuard's querylog.interval, in days (1 to 365)
     stats_days: int = 90  # (lists) AdGuard's statistics.interval, in days (1 to 365)
     db_days: int = 365
-    # (autonomy) days of `decisions` rows the store keeps: `keep` (the default) keeps every one, as
-    # auto_rules and judgments are kept; a whole number prunes older rows at the hourly ingest
-    decisions_days: str = "keep"
     # (record) minimization at ingest (src/tvgw/minimize.py, docs/how-it-works/privacy-and-retention.md):
     # keep the query values of http.uri, or store each one's length; tag title-bearing names with a
     # keyed HMAC
@@ -255,7 +245,6 @@ CONF_KEYS = {
     "ADGUARD_LISTEN": "adguard_listen",  # (adguard)
     "ADGUARD_TAKE_OVER": "adguard_take_over",  # (adguard)
     "DB_DAYS": "db_days",
-    "DECISIONS_DAYS": "decisions_days",  # (autonomy)
     "URI_VALUES": "uri_values",  # (record)
     "NAME_HMAC": "name_hmac",  # (record)
     "JOURNAL_DAYS": "journal_days",  # (record)
@@ -276,12 +265,8 @@ CONF_KEYS = {
     "ANALYST_WEEKLY_MODEL": "analyst_weekly_model",
     "ANALYST_WEEKLY_EFFORT": "analyst_weekly_effort",
     "ANALYST_WEEKLY_SCHEDULE": "analyst_weekly_schedule",
-    "ANALYST_APPLY": "analyst_apply",
-    "ANALYST_VERIFIER_MODEL": "analyst_verifier_model",
-    "ANALYST_VERIFIER_EFFORT": "analyst_verifier_effort",
     "AUTO_RULES": "auto_rules",
     "LEDGER": "ledger",  # (ledger)
-    "JUDGE2_CLEAN_HOURS": "judge2_clean_hours",  # (ledger)
     "UPLOAD_CEILING": "upload_ceiling",  # (budget)
     "THREAT_LISTS": "threat_lists",  # (threats) read by tvgw threats and the hourly ingest
     "THREAT_LIST_URLS": "threat_list_urls",  # (threats)
@@ -317,9 +302,7 @@ CONF_KEYS = {
 # switches tvgw-apply reads with an exact `case`; a near miss (`Yes`, `on`) must fail here, not there
 # the analyst's reasoning depth, checked here (tvgw-apply never reads it, so it is not in CHOICES)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-APPLY_MODES = ("off", "auto")
 LEDGER_MODES = ("on", "off")  # (ledger)
-JUDGE2_MAX_CLEAN_HOURS = 14 * 24  # (ledger) every hour of judge v2's 14-day ceiling
 # (record) checked here: tvgw-apply never reads them, so they are not in CHOICES
 URI_MODES = ("keep", "lengths")
 HMAC_MODES = ("off", "on")
@@ -450,7 +433,6 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
     for key, effort in (
         ("ANALYST_EFFORT", s.analyst_effort),
         ("ANALYST_WEEKLY_EFFORT", s.analyst_weekly_effort),
-        ("ANALYST_VERIFIER_EFFORT", s.analyst_verifier_effort),
     ):
         if effort not in EFFORTS:
             raise ValueError(f"{key}={effort!r} in tvgw.conf: expected one of {', '.join(EFFORTS)}")
@@ -462,22 +444,8 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
         raise ValueError(
             f"ANALYST_WEEKLY_MODEL={s.analyst_weekly_model!r} in tvgw.conf: not a model id (or off)"
         )
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{2,60}", s.analyst_verifier_model):
-        raise ValueError(f"ANALYST_VERIFIER_MODEL={s.analyst_verifier_model!r} in tvgw.conf: not a model id")
-    if s.analyst_apply not in APPLY_MODES:
-        raise ValueError(
-            f"ANALYST_APPLY={s.analyst_apply!r} in tvgw.conf: expected one of {', '.join(APPLY_MODES)}"
-        )
-    # (autonomy) keep, or a whole number of days from 1 to 36500: a typo must never become "keep nothing"
-    d = s.decisions_days
-    if d != "keep" and not (re.fullmatch(r"\d{1,5}", d) and 1 <= int(d) <= 36500):
-        raise ValueError(f"DECISIONS_DAYS={d!r} in tvgw.conf: expected keep or a whole number of days")
     if s.ledger not in LEDGER_MODES:  # (ledger)
         raise ValueError(f"LEDGER={s.ledger!r} in tvgw.conf: expected one of {', '.join(LEDGER_MODES)}")
-    if not 1 <= s.judge2_clean_hours <= JUDGE2_MAX_CLEAN_HOURS:  # (ledger) at most the 14-day ceiling
-        raise ValueError(
-            f"JUDGE2_CLEAN_HOURS={s.judge2_clean_hours} in tvgw.conf: expected 1 to {JUDGE2_MAX_CLEAN_HOURS}"
-        )
     upload_ceiling_bytes(s.upload_ceiling)  # (budget) refused here, before a brief reads it
     from tvgw import threats  # here: the module imports the store and the profile, which need no settings
 
@@ -650,11 +618,6 @@ def _check_adguard_keys(s: Settings) -> None:
                 f"DNS_FALLBACK={item!r} in tvgw.conf: {host} is already an upstream; the fallback must be"
                 " a second operator"
             )
-
-
-def decisions_days(s: Settings) -> int | None:
-    """(autonomy) DECISIONS_DAYS as days, or None for `keep`."""
-    return None if s.decisions_days == "keep" else int(s.decisions_days)
 
 
 # (budget) UPLOAD_CEILING's sizes: digits and an optional K, M or G, in powers of 1024 as the brief prints

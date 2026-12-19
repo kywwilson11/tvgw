@@ -175,7 +175,7 @@ def test_a_highlight_wrapped_onto_a_second_line_is_refused():
         ("conntrack events now feed the brief", "conntrack"),
         ("the nftables guard is reloaded", "nftables"),
         ("set TV_IF to your port", "TV_IF"),
-        ("ANALYST_APPLY=auto blocks on its own", "ANALYST_APPLY"),
+        ("DB_DAYS=30 keeps a month", "DB_DAYS"),
         ("design decision 20 is amended", "design decision 20"),
         ("nginx filters LG's file service", "nginx"),
         ("works behind WireGuard", "WireGuard"),

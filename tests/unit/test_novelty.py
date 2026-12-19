@@ -6,7 +6,7 @@ import dataclasses
 
 from ledger_store import H0, HOUR
 
-from tvgw import analyst, autoblock, db
+from tvgw import analyst, db
 from tvgw.config import Settings
 
 DAY = 86400
@@ -75,11 +75,11 @@ def the_pack(tmp_path, lg, extra=()):
 
 
 def test_seventeen_video_nodes_and_one_tracker_buy_one_reason(tmp_path, lg):
-    """Design section 9, W14: the pack's shapes are autoblock.shapes()'s own (total_down, median_down),
+    """Design section 9, W14: the pack's shapes are analyst.shapes()'s own (total_down, median_down),
     so the exemption reads the fields the code writes."""
     p = the_pack(tmp_path, lg)
     assert {"total_down", "median_down"} <= set(next(iter(p["shapes"].values())))
-    assert set(dataclasses.asdict(autoblock.Shape(0, 0, 0, 0, 0, 0.0, 0, [], 0))) >= {
+    assert set(dataclasses.asdict(analyst.Shape(0, 0, 0, 0, 0, 0.0, 0, [], 0))) >= {
         "total_down",
         "median_down",
     }

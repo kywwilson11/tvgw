@@ -497,10 +497,10 @@ def _state_with(prof: Profile) -> Callable[[Settings], str]:
 
 @contextlib.contextmanager
 def _held(s: Settings) -> Iterator[str | None]:
-    """The install lock (a deploy or setup writes the settings and applies under it) and the autonomy's
-    lock (the hourly check and the analyst apply AdGuard under it), in that order. Yields None when
-    both are held, or the reason they could not be had."""
-    from tvgw import autoblock, setup
+    """The install lock (a deploy or setup writes the settings and applies under it) and the rules lock
+    (`localrules.exclusive`: the owner's rules and a pause apply AdGuard under it), in that order. Yields
+    None when both are held, or the reason they could not be had."""
+    from tvgw import localrules, setup
 
     with contextlib.ExitStack() as stack:
         try:
@@ -516,12 +516,12 @@ def _held(s: Settings) -> Iterator[str | None]:
         deadline = time.monotonic() + LOCK_WAIT
         while True:
             inner = contextlib.ExitStack()
-            if inner.enter_context(autoblock.exclusive(s.state_dir)):
+            if inner.enter_context(localrules.exclusive(s.state_dir)):
                 stack.enter_context(inner)
                 break
             inner.close()
             if time.monotonic() >= deadline:
-                yield "the gateway's hourly check or the analyst is changing rules right now"
+                yield "the gateway's hourly check is changing rules right now"
                 return
             time.sleep(1.0)
         yield None

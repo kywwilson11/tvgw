@@ -153,6 +153,28 @@ def test_a_settings_file_that_still_sets_mint_loads_and_the_doctor_says_once_tha
     assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
 
 
+RETIRED_142 = (
+    "ANALYST_APPLY=auto\nANALYST_VERIFIER_MODEL=claude-opus-5-5\nANALYST_VERIFIER_EFFORT=max\n"
+    "DECISIONS_DAYS=30\nJUDGE2_CLEAN_HOURS=9\n"
+)
+
+
+@pytest.mark.parametrize(("line", "said"), [(RETIRED_142, 1), ("ANALYST_APPLY=off\n", 0), ("", 0)])
+def test_a_settings_file_that_still_asks_the_analyst_to_apply_loads_and_the_doctor_says_so_once(
+    tmp_path, lg, line, said
+):
+    """Design decision 142 removed the analyst's own applies and their four settings: a settings file that
+    still sets them loads as before, and the doctor says once that ANALYST_APPLY is not read."""
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text(line, encoding="utf-8")
+    assert config.load(conf) == config.Settings()
+    fake = Fake([OK_RUN])
+    env = dataclasses.replace(fake.env(), notes=doctor.live_env(S, lg, str(conf)).notes)
+    assert doctor.main(S, lg, env) == 0
+    sentence = "ANALYST_APPLY is no longer read: the analyst no longer applies a rule on its own (design decision 142)."
+    assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
+
+
 def test_each_finding_is_explained_in_plain_words_then_asked(lg):
     fake = Fake([result(Check("forwarding", False, "ip_forward=0 (TV offline)")), OK_RUN], answers=[True])
     assert doc(fake, lg) == 0

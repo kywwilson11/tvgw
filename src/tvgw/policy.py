@@ -2,12 +2,12 @@
 104): what AdGuard would answer before and after the change, for the names the TV must reach and the names
 it used, against what the change says it does.
 
-Four pieces of code keep the promise that the filter never blocks a must-allow host, the clock, the store
-or streaming (`Profile.lint`, `localrules`, the analyst's vetting, the autonomy's gate), and each reads the
-text of a rule. Between each two there was a gap: a parent of a never-block zone, a rule wider than the name
-it was proposed for, a regex Python and Go read differently. This check asks what AdGuard would answer
-instead, with the model of AdGuard's precedence the list guard uses (`listguard.Engine`), so how a rule is
-spelt makes no difference.
+Four pieces of code kept the promise that the filter never blocks a must-allow host, the clock, the store
+or streaming (`Profile.lint`, `localrules`, the analyst's vetting and, until design decision 142, the
+machine's own gate), and each reads the text of a rule. Between each two there was a gap: a parent of a
+never-block zone, a rule wider than the name it was proposed for, a regex Python and Go read differently.
+This check asks what AdGuard would answer instead, with the model of AdGuard's precedence the list guard uses
+(`listguard.Engine`), so how a rule is spelt makes no difference.
 
 - `adguardcfg.apply` writes AdGuardHome.yaml for every change, and each path to it says what it means to
   change (`Declared`): the name a machine rule, a revert or an undo acts on, or `tvgw allow` and `block`

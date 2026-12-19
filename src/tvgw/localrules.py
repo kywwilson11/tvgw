@@ -22,9 +22,13 @@ to it. An allow of a whole registered domain that the profile files under tracki
 fingerprinting, ACR) is taken only with `--force`, after the command says what it unblocks.
 
 `tvgw adguard apply` puts the file between the profile and the machine: profile rules (generated and
-written), then these, then the machine's (`adguardcfg.rule_groups`). A local allow keeps the machine
-from proposing or applying a block under it (`autoblock.gate`), and a local block stays when the machine
-reverts its own copy of it. `tvgw forget` keeps the file: it is policy, not a viewing record.
+written), then these, then the machine's (`adguardcfg.rule_groups`). A local allow keeps the analyst from
+proposing a block under it, and takes out a machine rule it covers (`allow`). `tvgw forget` keeps the
+file: it is policy, not a viewing record.
+
+The machine's file (`AUTO_RULES`, design decision 20) is read here too. Nothing writes a rule into it any
+more (design decision 142); a rule an older version put there stays in force, and leaves it when the
+owner's allow covers it or the owner edits the file and runs `sudo tvgw adguard apply`.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ import re
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
@@ -58,7 +62,7 @@ HEADER = (
 COMMENT_PREFIXES = ("!", "#")  # AdGuard's comment and the hosts-file one: neither reaches AdGuard
 REASON_CAP = 200  # characters of --reason kept in the comment line
 MODE = 0o640  # root:adm, as the settings file: the admin group may read what the owner decided
-LOCK_WAIT = 30.0  # seconds the command waits for the hourly check or the analyst to finish a step
+LOCK_WAIT = 30.0  # seconds the command waits for the hourly check to finish a step
 # exit statuses: done (or nothing to do), refused or failed with nothing changed, AdGuard held its restart
 # back because the upstreams are down (cli.DEFERRED_EXIT) with nothing changed
 OK, REFUSED, DEFERRED = 0, 1, 3
@@ -367,13 +371,11 @@ def _default_apply(s: Settings, prof: Profile, host: str) -> Callable[[], object
 
 
 def _locked(run: _Run, body: Callable[[], Outcome]) -> Outcome:
-    """`body` under the autonomy's lock (`autoblock.exclusive`), waiting up to `run.wait` seconds for
-    the hourly check or the analyst to finish the step they hold it for."""
-    from tvgw import autoblock
-
+    """`body` under the rules lock (`exclusive`), waiting up to `run.wait` seconds for the hourly check
+    or another change to the rules to finish the step it holds it for."""
     deadline = time.monotonic() + run.wait
     while True:
-        with autoblock.exclusive(run.s.state_dir) as free:
+        with exclusive(run.s.state_dir) as free:
             if free:
                 try:
                     return body()
@@ -383,8 +385,8 @@ def _locked(run: _Run, body: Callable[[], Outcome]) -> Outcome:
             return Outcome(
                 REFUSED,
                 [
-                    f"tvgw {run.verb}: the gateway's hourly check or the analyst is changing rules right"
-                    " now; nothing changed; run it again in a few minutes"
+                    f"tvgw {run.verb}: the gateway's hourly check is changing rules right now; nothing"
+                    " changed; run it again in a few minutes"
                 ],
             )
         run.sleep(1.0)
@@ -395,7 +397,7 @@ def _commit(
 ) -> Outcome:
     """Write `after` (and take `machine`'s rules out of the machine's file), apply AdGuard, and on any
     failure put both files back as they were: all or nothing."""
-    from tvgw import adguardcfg, autoblock, ledger
+    from tvgw import adguardcfg, ledger
 
     path, auto_before = run.s.local_rules, None
     try:
@@ -403,7 +405,7 @@ def _commit(
             auto_before = read_text(run.s.auto_rules)
         write(path, after)
         for r in machine or []:
-            autoblock.remove_rule(run.s.auto_rules, r)
+            remove_machine_rule(run.s.auto_rules, r)
     except OSError as e:
         _restore(run, before, auto_before)
         return Outcome(REFUSED, [f"tvgw {run.verb}: cannot write {path} ({e}); run it with sudo"])
@@ -435,8 +437,88 @@ def _restore(run: _Run, before: str | None, auto_before: str | None) -> None:
 
 
 def write_auto(path: str, text: str) -> None:
-    """The machine's file put back as it was, as autoblock writes it: 0640, whole (durable.replace)."""
+    """The machine's file put back as it was, as `remove_machine_rule` writes it: 0640, whole
+    (durable.replace)."""
     durable.replace(path, text, 0o640)
+
+
+# ---- the machine's rules file (AUTO_RULES, design decision 20) ------------------------------------------
+MACHINE_HEADER = "! rules added by tvgw itself (design decision 20); delete this file to undo them all"
+
+
+def machine_rules(path: str) -> list[str]:
+    """The machine's rules, one per line; comments (`!`) and blanks dropped."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except FileNotFoundError:
+        return []
+    return [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("!")]
+
+
+def machine_admissible(path: str, prof: Profile) -> tuple[list[str], list[str]]:
+    """(rules that pass the profile's lint beside its own rules, rules refused with the reason). A
+    machine rule that would cover a must-allow host is dropped here, whatever wrote it. (decision 102) The
+    lint is the strict one, and only what the rule itself adds counts: a custom profile with a problem of
+    its own does not make every machine rule fall with it."""
+    ok, refused = [], []
+    for rule in machine_rules(path):
+        problems = prof.added_problems(rule)
+        if problems:
+            refused.append(f"{rule}: {problems[0]}")
+        else:
+            ok.append(rule)
+    return ok, refused
+
+
+def remove_machine_rule(path: str, rule: str) -> bool:
+    """Take `rule` out of the machine's file, with the note line before it, and write the file whole:
+    written, fsynced and renamed over the old file, the directory fsynced (durable.replace), so a power
+    cut cannot leave it empty or bring the rule back. True when the rule was there."""
+    lines: list[str] = []
+    with contextlib.suppress(FileNotFoundError), open(path, encoding="utf-8") as fh:
+        lines = [ln for ln in fh.read().splitlines() if ln.strip() and ln.strip() != MACHINE_HEADER]
+    out, removed = [], False
+    for ln in lines:
+        if ln.strip() == rule:
+            if out and out[-1].startswith("! "):
+                out.pop()  # the note line before a rule belongs to it
+            removed = True
+            continue
+        out.append(ln)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    durable.replace(path, MACHINE_HEADER + "\n" + "\n".join(out) + ("\n" if out else ""), 0o640)
+    return removed
+
+
+# ---- one at a time: the lock every change to AdGuard's rules is made under ---------------------------
+LOCK_NAME = "rules.lock"  # in STATE_DIR
+
+
+@contextlib.contextmanager
+def exclusive(state_dir: str) -> Iterator[bool]:
+    """Hold the rules lock (`<state_dir>/rules.lock`, flock) for the block: True when this process holds
+    it, False when another does (it never waits). `tvgw allow`, `block`, `unallow` and `unblock`, a
+    pause's start and end, and `tvgw resolver set` each rewrite AdGuard's plan under it, so two of them
+    never overwrite each other's apply. A lock file that cannot be opened yields True: a pause's end,
+    which puts protection back, must not stop for want of a lock, and the store it writes sits in the
+    same directory."""
+    import fcntl
+
+    try:
+        fd = os.open(os.path.join(state_dir, LOCK_NAME), os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        yield True
+        return
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(fd)
 
 
 def _start(
@@ -473,8 +555,7 @@ def allow(
 ) -> Outcome:
     """`tvgw allow NAME`: let the name (and every name under it) through, whatever a list or the machine
     blocks. Replaces the owner's own block of the same name. A whole registered domain of tracking takes
-    --force. A machine rule the allow covers leaves the machine's file in the same step, so the record
-    shows it reverted by the owner at the next hourly check rather than judged while it does nothing."""
+    --force. A machine rule the allow covers leaves the machine's file in the same step."""
     try:
         host = host_of(name)
     except ValueError as e:
@@ -498,8 +579,6 @@ def allow(
             return Outcome(REFUSED, lines)
 
     def body() -> Outcome:
-        from tvgw import autoblock
-
         before = read_text(s.local_rules)
         found = entries_of(before) if before is not None else []
         if any(e.rule == rule for e in found):
@@ -514,7 +593,7 @@ def allow(
         refused = [why for text, why in problems([e.line for e in new], prof) if text == rule.text]
         if refused:
             return Outcome(REFUSED, [*lines, f"tvgw allow: refused: {refused[0]}; nothing changed"])
-        machine = [r for r in autoblock.read_rules(s.auto_rules) if _machine_target(r, host)]
+        machine = [r for r in machine_rules(s.auto_rules) if _machine_target(r, host)]
         done = _commit(run, before, render(new), host, machine)
         if done.code != OK:
             return Outcome(done.code, [*lines, *done.lines])
@@ -525,10 +604,7 @@ def allow(
             for b in held_blocks(host, prof)
         ]
         out += [f"tvgw allow: your block of {e.rule.host} is gone" for e in replaced if e.rule]
-        out += [
-            f"tvgw allow: the gateway's own rule {r} is out too; the hourly check records it as undone by you"
-            for r in machine
-        ]
+        out += [f"tvgw allow: the gateway's own rule {r} is out too" for r in machine]
         out += [
             f"tvgw allow: {host} is allowed for the TV (in {s.local_rules}); AdGuard Home re-applied",
             f"tvgw allow: to undo it: sudo tvgw unallow {host}",

@@ -120,11 +120,11 @@ def test_the_oneshot_list_is_what_the_tree_holds():
         "tvgw-analyst-weekly.service",
         "tvgw-analyst.service",
         "tvgw-analyze.service",
-        "tvgw-autoblock.service",
         "tvgw-backup.service",
         "tvgw-cast.service",  # (cast)
         "tvgw-doh-update.service",
         "tvgw-guard.service",  # (guard)
+        "tvgw-pause-fallback.service",  # (pause)
         "tvgw-prune.service",
         "tvgw-threat-update.service",  # (threats)
         "tvgw-update-boot.service",  # (updates)

@@ -31,8 +31,8 @@ and the rule is the same whatever the arm. A day the ingest did not cover whole,
 lookups or connections, or drawn under another key, is `unmeasured`, with why.
 
 **Kept.** One row a subject and day: a day number, the arm, counts and two medians; no time of day, no
-app, no name. The rows are kept as `DECISIONS_DAYS` says and deleted by `tvgw forget`, and the analyst's
-pack reads none of them.
+app, no name. The rows are kept until `tvgw forget` deletes them, and the analyst's pack reads none of
+them.
 
 Nothing here can refuse: the module reads the store, writes `decisions` rows and its key, and calls
 nothing that writes AdGuard, the firewall or the TV.
@@ -52,11 +52,16 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from tvgw import appfront, autoblock, didit, evidencekit, minimize, receipt
+from tvgw import appfront, didit, evidencekit, minimize, receipt
 from tvgw import coverage as cover
 from tvgw.config import Settings
 
 STAGE = "trial"  # the decisions rows' stage
+# the `decisions` table's columns (schema 9), which this module alone still writes
+DECISION_COLS = (
+    "id", "t", "stage", "outcome", "rule", "name", "source", "trial_id", "reason", "margins", "model",
+    "effort", "usage",
+)  # fmt: skip
 ALL = "all"  # the subject whose exposure is every app start: the one a wall on trial would have
 SUBJECTS = (ALL,)  # what is drawn for; a name of its own is a later stage's
 UNIT = "day"  # the unit a coin is drawn for: the viewing day
@@ -78,6 +83,46 @@ LOSSES = ("flows:", "dns:", "tvlive:")
 
 
 # ---- the key and the coin ---------------------------------------------------------------------------------
+def log_decision(
+    conn: sqlite3.Connection,
+    stage: str,
+    outcome: str,
+    now: float,
+    rule: str | None = None,
+    name: str | None = None,
+    reason: str = "",
+    margins: dict | None = None,
+) -> int:
+    """One more row in `decisions`, and its id. A row is never updated (the table's trigger refuses
+    it): a later outcome is a new row, so a subject measured twice keeps every measure."""
+    cur = conn.execute(
+        "INSERT INTO decisions(t, stage, outcome, rule, name, reason, margins) VALUES (?,?,?,?,?,?,?)",
+        (
+            now,
+            stage,
+            outcome,
+            rule,
+            name,
+            reason[:1000],
+            json.dumps(margins, sort_keys=True) if margins is not None else None,
+        ),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def decisions(conn: sqlite3.Connection, where: str = "1=1", args: tuple = ()) -> list[dict]:
+    """Rows of `decisions` in the order they were written, `margins` and `usage` parsed."""
+    out = []
+    sql = f"SELECT {', '.join(DECISION_COLS)} FROM decisions WHERE {where} ORDER BY id"
+    for r in conn.execute(sql, args):
+        row = dict(zip(DECISION_COLS, r, strict=True))
+        for k in ("margins", "usage"):
+            row[k] = json.loads(row[k]) if row[k] else None
+        out.append(row)
+    return out
+
+
 def key_path(state_dir: str) -> str:
     return os.path.join(minimize.key_dir(state_dir), KEY_FILE)
 
@@ -265,7 +310,7 @@ def hourly(conn: sqlite3.Connection, s: Settings, now: float) -> dict:
     if k is None:
         return {"waiting": "the trial key could not be read or made"}
     today = appfront.viewing_day(now)
-    rows = autoblock.decisions(conn, "stage = ?", (STAGE,))
+    rows = decisions(conn, "stage = ?", (STAGE,))
     drawn = {(r["name"], r["margins"]["day"]): r["margins"] for r in rows if r["outcome"] == "drawn"}
     done = {(r["name"], r["margins"]["day"]) for r in rows if r["outcome"] in ("measured", "unmeasured")}
     out = {"drawn": 0, "measured": 0, "unmeasured": 0}
@@ -283,21 +328,19 @@ def hourly(conn: sqlite3.Connection, s: Settings, now: float) -> dict:
             else:
                 why = _not_whole(conn, a, b, now)
             if why:
-                autoblock.log_decision(
-                    conn, STAGE, "unmeasured", now, name=subject, margins={"day": day, "why": why}
-                )
+                log_decision(conn, STAGE, "unmeasured", now, name=subject, margins={"day": day, "why": why})
                 out["unmeasured"] += 1
                 continue
             got = {"day": day, "arm": int(coin(k, subject, day)), "reader": _reader(conn, a, b)}
             got |= measure(stays(conn, s.gw_ip, a, b, now))
-            autoblock.log_decision(conn, STAGE, "measured", now, name=subject, margins=got)
+            log_decision(conn, STAGE, "measured", now, name=subject, margins=got)
             out["measured"] += 1
         if (subject, today + 1) not in drawn:
             margins = {
                 "day": today + 1, "unit": UNIT, "share": SHARE,
                 "commit": commitment(k, subject, today + 1), "key": fingerprint(k),
             }  # fmt: skip
-            autoblock.log_decision(conn, STAGE, "drawn", now, name=subject, margins=margins)
+            log_decision(conn, STAGE, "drawn", now, name=subject, margins=margins)
             out["drawn"] += 1
     return out
 
@@ -326,9 +369,7 @@ def record(conn: sqlite3.Connection, subject: str = ALL) -> list[Day]:
     fields = Day.__dataclass_fields__
     days = {
         r["margins"]["day"]: Day(subject, **{f: r["margins"].get(f) for f in fields if f != "subject"})
-        for r in autoblock.decisions(
-            conn, "stage = ? AND outcome = 'measured' AND name = ?", (STAGE, subject)
-        )
+        for r in decisions(conn, "stage = ? AND outcome = 'measured' AND name = ?", (STAGE, subject))
     }
     return [days[d] for d in sorted(days)]
 
@@ -336,7 +377,7 @@ def record(conn: sqlite3.Connection, subject: str = ALL) -> list[Day]:
 def counts(conn: sqlite3.Connection, subject: str = ALL) -> dict[str, int]:
     """How many days `subject` has drawn, measured and left unmeasured, and why each was."""
     out: dict[str, int] = {}
-    for r in autoblock.decisions(conn, "stage = ? AND name = ?", (STAGE, subject)):
+    for r in decisions(conn, "stage = ? AND name = ?", (STAGE, subject)):
         key_ = r["outcome"] if r["outcome"] != "unmeasured" else f"unmeasured: {r['margins'].get('why')}"
         out[key_] = out.get(key_, 0) + 1
     return out

@@ -109,9 +109,9 @@ SESSION, GAP, NONE = "session", "gap", "none"
 LIVE, HOURLY = "live", "hourly"
 # kinds of app: what a session of each can claim
 APP, HOME, INPUT, CAST = "app", "home", "input", "cast"
-HOME_APPS = ("", "com.webos.app.home", "com.webos.app.launcher")  # as autoblock.HOME_APPS
+HOME_APPS = ("", "com.webos.app.home", "com.webos.app.launcher")  # as activity.HOME_APPS
 # an input shows another device's picture and needs no internet; the identifiers are the ones LG
-# integrations use (autoblock.INPUT_APP_PREFIXES), none seen on the reference TV yet
+# integrations use (activity.INPUT_APP_PREFIXES, and the external input), none seen on the reference TV yet
 INPUT_APP_PREFIXES = ("com.webos.app.hdmi", "com.webos.app.livetv", "com.webos.app.externalinput")
 # a cast receiver shows what a phone sends it: the session is the receiver's, what was cast is not
 # visible here (REPORTED identifiers, not seen on the reference TV)

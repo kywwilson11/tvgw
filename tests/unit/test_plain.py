@@ -656,8 +656,8 @@ def suggest(conn, day: str, *kinds: str) -> None:
     ],
 )
 def test_a_day_the_analyst_suggests_a_change_has_one_line(tmp_path, kinds, rules, words):
-    """(decision 118) The analyst made 8 suggestions in 18 days and no brief showed one: with ANALYST_APPLY=off
-    its proposals are files nobody opens."""
+    """(decision 118) The analyst made 8 suggestions in 18 days and no brief showed one: its proposals
+    were files nobody opened."""
     conn = db.connect(str(tmp_path / "s.db"))
     suggest(conn, "2026-11-04", *kinds)
     conn.executemany(

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tvgw import analyst, autoblock, cli, db, lgwebos, minimize, queries
+from tvgw import analyst, cli, db, lgwebos, minimize, queries
 from tvgw.config import Settings
 
 DAY = "2026-10-26"
@@ -446,9 +446,8 @@ def test_vet_refuses_modifiers_that_bend_or_remove_policy(lg):
 
 
 def test_vet_refuses_a_rule_for_another_name_than_its_heading(lg):
-    """The owner reads `## n. block: name`, and the autonomous gate judges that name's traffic shape:
-    a rule for another host under the heading would pass both (the firmware host the URL filter serves
-    is refused earlier, by the strict lint). The rule must act on the name; a wildcard or a parent zone does."""
+    """The owner reads `## n. block: name`: a rule for another host under the heading would pass unseen
+    (the firmware host the URL filter serves is refused earlier, by the strict lint). The rule must act on the name; a wildcard or a parent zone does."""
     current = lg.adguard_rules("10.10.10.1", "10.10.10.17")
 
     def verdict(kind, name, rule):
@@ -617,74 +616,6 @@ def test_a_stop_for_the_context_window_is_billed_and_recorded_not_parsed(setting
     assert "model_context_window_exceeded" in record["summary"]
 
 
-# ---- (autonomy) no automatic block for a TV nothing reads (L5-7, decision 102) -------------------------
-@pytest.mark.parametrize(
-    ("prof", "rows", "watched"),
-    [
-        ("lg-webos", True, True),
-        ("samsung-tizen", True, True),
-        ("lg-webos", False, False),  # never paired: the reader exists and has read nothing
-        ("roku", True, False),  # no reader for it
-        ("vizio-smartcast", False, False),
-        ("generic-tv", False, False),
-    ],
-)
-def test_a_tv_is_watched_when_its_profile_has_a_reader_and_the_store_has_readings(
-    settings, prof, rows, watched
-):
-    import sqlite3
-    from dataclasses import replace
-
-    conn = sqlite3.connect(settings.db_path)
-    if not rows:  # what a gateway that never paired stores: an hourly line with no power state
-        conn.execute("UPDATE tvstate SET power = 'unknown'")
-    s = replace(settings, profile=prof)
-    assert analyst.watched(conn, s, midday(DAY) + 86400) is watched
-    assert not analyst.watched(conn, s, midday(DAY) - 3600)  # the readings come after the window
-    assert not analyst.watched(conn, s, midday(DAY) + 4 * 86400)  # and these are more than three days old
-
-
-@pytest.mark.parametrize(("prof", "drained"), [("lg-webos", 1), ("roku", 0)])
-def test_a_quiet_day_moves_the_queue_only_for_a_tv_that_is_watched(
-    settings, lg, tmp_path, monkeypatch, prof, drained
-):
-    from dataclasses import replace
-
-    calls = []
-    monkeypatch.setattr(analyst, "novelty", lambda p, review=False: [])
-    monkeypatch.setattr(analyst, "_drain_quiet", lambda *a, **k: calls.append(1) or [])
-    s = replace(settings, analyst_apply="auto", profile=prof)
-    assert analyst.run(s, lg, DAY, make_client=lambda k: None, key_path=str(tmp_path / "k")) == 0
-    assert len(calls) == drained
-
-
-def test_autonomy_is_off_for_a_tv_nothing_reads_and_the_run_says_so(
-    settings, lg, tmp_path, capsys, monkeypatch
-):
-    """`ANALYST_APPLY=auto` on a TV without hourly readings left the canary blind and the judge without
-    demand hours, so a block that stopped everything would have stayed. The proposals are written as ever."""
-    from dataclasses import replace
-
-    key = tmp_path / "k"
-    key.write_text("sk-ant-test\n")
-    key.chmod(0o600)
-    answer = {"summary": "quiet", "nothing_to_do": True, "proposals": []}
-    client = FakeClient(message(json.dumps(answer)))
-    ran = []
-    monkeypatch.setattr(analyst, "autonomous", lambda *a, **k: ran.append(1) or [])
-    s = replace(settings, analyst_apply="auto", profile="roku")
-    assert analyst.run(s, lg, DAY, make_client=lambda k: client, key_path=str(key), force=True) == 0
-    assert analyst.BLIND in capsys.readouterr().out and ran == []
-    record = json.loads((tmp_path / "reports" / "proposals" / f"{DAY}.json").read_text())
-    assert record["autonomy_off"] == analyst.BLIND and record["autonomous"] == []
-    off = FakeClient(message(json.dumps(answer)))
-    analyst.run(
-        replace(s, analyst_apply="off"), lg, DAY, make_client=lambda k: off, key_path=str(key), force=True
-    )
-    assert analyst.BLIND not in capsys.readouterr().out
-    assert "autonomy_off" not in json.loads((tmp_path / "reports" / "proposals" / f"{DAY}.json").read_text())
-
-
 def test_a_refused_rerun_replaces_the_record_and_keeps_its_spend(settings, lg, tmp_path):
     """A second run of a day the model then declines must not leave the first run's proposals beside
     a file that says it declined, and the declined request was billed too."""
@@ -721,22 +652,20 @@ def test_run_dry_run_sends_nothing_and_writes_what_would_leave(settings, lg, tmp
 def test_the_pack_shows_real_verdicts_first_and_keeps_the_whole_judged_set_for_itself(settings, lg):
     import sqlite3
 
-    from tvgw import autoblock, db
+    from tvgw import db
 
     conn = db.connect(settings.db_path)
     a, b, label, _ = analyst.window(settings, DAY, None)
-    autoblock.remember(
-        conn, [{"name": "watched.example", "kind": "watch", "reason": "r"}], "x", b - 5 * 86400
-    )
-    autoblock.remember_quiet(conn, [f"quiet{i}.example" for i in range(45)], "y", b - 3600)
+    analyst.remember(conn, [{"name": "watched.example", "kind": "watch", "reason": "r"}], "x", b - 5 * 86400)
+    analyst.remember_quiet(conn, [f"quiet{i}.example" for i in range(45)], "y", b - 3600)
     conn.close()
     conn = sqlite3.connect(f"file:{settings.db_path}?mode=ro", uri=True)
     p = analyst.pack(conn, a, b, label, lg, settings)
     conn.close()
     shown = p["previous_judgments"]
     assert len(shown) == 40 and shown[0]["name"] == "watched.example" and shown[0]["kind"] == "watch"
-    assert all(j["kind"] == autoblock.QUIET for j in shown[1:])
-    assert len(p["_judged"]) == 46 and p["_judged"]["quiet44.example"] == autoblock.QUIET
+    assert all(j["kind"] == analyst.QUIET for j in shown[1:])
+    assert len(p["_judged"]) == 46 and p["_judged"]["quiet44.example"] == analyst.QUIET
     assert "_judged" not in analyst.public(p) and "_judged" not in analyst.user_message(p)
     assert all("blocked" in x for x in p["dns_anomalies"])
     # the 46th name is judged for the novelty check even though the model is shown 40
@@ -761,9 +690,9 @@ def test_run_without_a_key_says_so_and_refuses_a_loose_key(settings, lg, tmp_pat
 def test_pack_and_vet_see_every_rule_in_place(settings, lg, tmp_path):
     """The model is told never to re-propose a rule in place and the vet refuses one, so both need the
     whole list, past the pack's list cap, the machine's own rules (design decision 20) included."""
-    from tvgw import autoblock
-
-    autoblock.add_rule(settings.auto_rules, "||machine.example^", "test")
+    os.makedirs(os.path.dirname(settings.auto_rules), exist_ok=True)
+    with open(settings.auto_rules, "w", encoding="utf-8") as fh:
+        fh.write("! test\n||machine.example^\n")
     rules = lg.adguard_rules(settings.gw_ip, settings.tv_ip)
     assert len(rules) > analyst.LIST_CAP + 1
     hidden = rules[-1]  # past the cap
@@ -1005,29 +934,6 @@ def test_weekly_pass_uses_its_own_model_window_and_switch(settings, lg, tmp_path
     assert analyst.last_week(midday("2026-10-28")) == "2026-W43"
 
 
-def test_apply_mode_and_verifier_settings_are_checked(tmp_path):
-    from tvgw import config
-
-    conf = tmp_path / "tvgw.conf"
-    conf.write_text(
-        "ANALYST_APPLY=auto\nANALYST_VERIFIER_MODEL=claude-opus-5-5\nANALYST_VERIFIER_EFFORT=max\n"
-    )
-    s = config.load(str(conf))
-    assert (s.analyst_apply, s.analyst_verifier_model, s.analyst_verifier_effort) == (
-        "auto",
-        "claude-opus-5-5",
-        "max",
-    )
-    for bad in (
-        "ANALYST_APPLY=yes\n",
-        "ANALYST_VERIFIER_MODEL=no model\n",
-        "ANALYST_VERIFIER_EFFORT=turbo\n",
-    ):
-        conf.write_text(bad)
-        with pytest.raises(ValueError, match="ANALYST_"):
-            config.load(str(conf))
-
-
 def test_the_pack_may_carry_the_tvs_network_path_values():
     """Design decision 40: a radio coming on is a settings change the analyst must see with its value."""
     from tvgw.lgwebos import PATH_KEYS
@@ -1035,7 +941,7 @@ def test_the_pack_may_carry_the_tvs_network_path_values():
     assert set(PATH_KEYS) <= analyst.PACK_SETTINGS
 
 
-# ---- (autonomy) design decision 41 ------------------------------------------------------------------------
+# ---- design decision 41: what a model reads ------------------------------------------------------------------------
 HIDDEN = (
     "​",  # zero-width space (Cf)
     "‍",  # zero-width joiner (Cf)
@@ -1129,19 +1035,14 @@ def test_what_leaves_is_the_pack_without_its_private_keys_and_with_identifiers_a
     assert [h["name"] for h in sent["new_hosts"] if "iot.example" in h["name"]] == ["<id32-1>.iot.example"]
     assert device not in json.dumps({k: v for k, v in sent.items() if k != "profile"})
     assert "`<id32-1>` stands for a long identifier the gateway withheld" in " ".join(analyst.SYSTEM.split())
-    assert "`<id32-1>` in a name stands for a long identifier" in " ".join(autoblock.VERIFIER_SYSTEM.split())
 
 
 def test_the_system_prompt_tells_the_truth_about_what_is_applied():
-    assert "You never apply anything" not in analyst.SYSTEM
-    assert "applied at once, on probation and" in analyst.SYSTEM and "the owner can undo it" in analyst.SYSTEM
-    # (decision 91) and of the rule forms it teaches, which one
-    assert "Only the first form, for exactly the name the proposal is headed with, can be" in " ".join(
-        analyst.SYSTEM.split()
-    )
-    from tvgw import autoblock
-
-    assert "case is not shown to you" in autoblock.VERIFIER_SYSTEM
+    """(decision 142) Nothing the model proposes is applied, and the prompt says so: no sentence of it
+    promises an apply on probation, or a rule form that could be applied without the owner."""
+    text = " ".join(analyst.SYSTEM.split())
+    assert "Nothing you propose takes effect on its own: the owner reads your proposals once a day" in text
+    assert "applied at once" not in text and "without the owner" not in text and "undo" not in text
 
 
 def test_screen_off_is_awake_for_the_pack_and_the_brief(settings, lg):
@@ -1174,17 +1075,3 @@ def test_screen_off_is_awake_for_the_pack_and_the_brief(settings, lg):
         "bytes_up": 0,
     }
     conn.close()
-
-
-def test_decisions_days_is_keep_or_a_whole_number_of_days(tmp_path):
-    from tvgw import config
-
-    conf = tmp_path / "tvgw.conf"
-    assert config.load(conf).decisions_days == "keep" and config.decisions_days(config.load(conf)) is None
-    for good, days in (("keep", None), ("30", 30), ("36500", 36500)):
-        conf.write_text(f"DECISIONS_DAYS={good}\n", encoding="utf-8")
-        assert config.decisions_days(config.load(conf)) == days
-    for bad in ("0", "-1", "forever", "36501", "1.5"):
-        conf.write_text(f"DECISIONS_DAYS={bad}\n", encoding="utf-8")
-        with pytest.raises(ValueError, match="DECISIONS_DAYS"):
-            config.load(conf)

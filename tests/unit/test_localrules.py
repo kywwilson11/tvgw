@@ -2,7 +2,6 @@
 write them, and where they sit in AdGuard's plan."""
 
 import dataclasses
-import json
 import os
 import stat
 from pathlib import Path
@@ -10,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tvgw import adguardcfg, analyst, autoblock, cli, db, forget, ledger, localrules
+from tvgw import adguardcfg, analyst, cli, db, forget, ledger, localrules
 from tvgw.config import Settings
 
 NOW = 1793020000.0  # 2026-10-26, the fixtures' day
@@ -124,17 +123,25 @@ def test_an_allow_of_a_whole_tracking_domain_needs_force_and_a_single_name_does_
 
 
 # ---- the plan --------------------------------------------------------------------------------------------
+def machine(site, rule: str, note: str) -> None:
+    """One more rule in the machine's file, as an older version wrote it: its note line, then the rule."""
+    path = Path(site.auto_rules)
+    before = path.read_text() if path.exists() else localrules.MACHINE_HEADER + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(before + f"! {note}\n{rule}\n")
+
+
 def old_rules(lg, s) -> list[str]:
     """The custom rules as `desired` composed them before site rules existed: the profile's, then the
     machine's that pass the lint."""
     rules = lg.adguard_rules(s.gw_ip, s.tv_ip)
-    return rules + [r for r in autoblock.admissible(s.auto_rules, lg)[0] if r not in rules]
+    return rules + [r for r in localrules.machine_admissible(s.auto_rules, lg)[0] if r not in rules]
 
 
 def test_without_a_site_rules_file_the_plan_is_byte_identical(lg, site):
     """The owner's gateway has no LOCAL_RULES file: its plan, and so its AdGuardHome.yaml, must be what
     it was before this change, with and without machine rules, and the same for a file of comments."""
-    Path(site.auto_rules).write_text(f"{autoblock.HEADER}\n! note\n||tracker.example^\n")
+    Path(site.auto_rules).write_text(f"{localrules.MACHINE_HEADER}\n! note\n||tracker.example^\n")
     stock = {"schema_version": 34, "user_rules": ["||old.example^"]}
     before = dataclasses.replace(adguardcfg.desired(lg, site), user_rules=tuple(old_rules(lg, site)))
     assert not os.path.exists(site.local_rules)
@@ -166,7 +173,7 @@ def test_the_plan_lists_the_profile_then_the_owner_then_the_machine(lg, site):
         )
         + "\n"
     )
-    Path(site.auto_rules).write_text(f"{autoblock.HEADER}\n||voice.example^\n||tracker.example^\n")
+    Path(site.auto_rules).write_text(f"{localrules.MACHINE_HEADER}\n||voice.example^\n||tracker.example^\n")
     groups = adguardcfg.rule_groups(lg, site)
     assert groups["profile"] == lg.adguard_rules(site.gw_ip, site.tv_ip)
     assert groups["local"] == ["@@||ibs.lgappstv.com^$important", "||voice.example^"]
@@ -203,13 +210,13 @@ def test_an_unreadable_site_rules_file_stops_the_plan(lg, site, monkeypatch):
     assert analyst.rules_in_place(lg, site) == old_rules(lg, site)
 
 
-def test_a_local_block_stays_when_the_machine_reverts_its_own_copy(lg, site):
+def test_a_local_block_stays_when_the_machines_copy_leaves(lg, site):
     os.makedirs(os.path.dirname(site.local_rules))
     Path(site.local_rules).write_text("||tracker.example^\n")
-    autoblock.add_rule(site.auto_rules, "||tracker.example^", "2026-10-26 03:50 2026-10-25: tracker.example")
+    machine(site, "||tracker.example^", "2026-10-26 03:50 2026-10-25: tracker.example")
     assert adguardcfg.rule_groups(lg, site)["local"] == ["||tracker.example^"]
     assert adguardcfg.rule_groups(lg, site)["machine"] == []  # held once, by the owner
-    assert autoblock.remove_rule(site.auto_rules, "||tracker.example^")
+    assert localrules.remove_machine_rule(site.auto_rules, "||tracker.example^")
     assert "||tracker.example^" in adguardcfg.desired(lg, site).user_rules
 
 
@@ -358,36 +365,33 @@ def test_block_and_allow_replace_each_other_and_the_un_commands_take_them_out(lg
 def test_an_apply_that_is_deferred_or_fails_leaves_both_files_as_they_were(lg, site, fail, code, said):
     os.makedirs(os.path.dirname(site.local_rules))
     Path(site.local_rules).write_text("! mine\n||voice.example^\n")
-    autoblock.add_rule(site.auto_rules, "||x.ads.example^", "2026-10-26 03:50 2026-10-25: x.ads.example")
-    machine = Path(site.auto_rules).read_text()
+    machine(site, "||x.ads.example^", "2026-10-26 03:50 2026-10-25: x.ads.example")
+    before = Path(site.auto_rules).read_text()
     done = localrules.allow(site, lg, "ads.example", apply_fn=Applies(site, lg, fail), now=NOW)
     assert done.code == code and done.lines[-1].startswith(said)
     assert done.lines[-1].endswith("your rules are as they were")
-    assert text(site) == "! mine\n||voice.example^\n" and Path(site.auto_rules).read_text() == machine
+    assert text(site) == "! mine\n||voice.example^\n" and Path(site.auto_rules).read_text() == before
     assert spool(site) == []
 
 
-def test_an_allow_takes_the_machines_block_under_it_out_for_the_hourly_check_to_record(lg, site):
-    autoblock.add_rule(site.auto_rules, "||x.ads.example^", "2026-10-26 03:50 2026-10-25: x.ads.example")
+def test_an_allow_takes_the_machines_block_under_it_out(lg, site):
+    machine(site, "||x.ads.example^", "2026-10-26 03:50 2026-10-25: x.ads.example")
     typed = "||y.ads.example^$dnstype=HTTPS|SVCB"  # withholds records only: the allow lifts it too
-    autoblock.add_rule(site.auto_rules, typed, "2026-10-26 03:50 2026-10-25: y.ads.example")
-    autoblock.add_rule(site.auto_rules, "||tracker.example^", "2026-10-26 03:50 2026-10-25: tracker.example")
+    machine(site, typed, "2026-10-26 03:50 2026-10-25: y.ads.example")
+    machine(site, "||tracker.example^", "2026-10-26 03:50 2026-10-25: tracker.example")
     apply = Applies(site, lg)
     done = localrules.allow(site, lg, "ads.example", apply_fn=apply, now=NOW)
     assert done.code == 0
     for rule in ("||x.ads.example^", typed):
-        assert (
-            f"tvgw allow: the gateway's own rule {rule} is out too; the hourly check records it as"
-            " undone by you" in done.lines
-        )
+        assert f"tvgw allow: the gateway's own rule {rule} is out too" in done.lines
         assert rule not in apply.seen[-1]
-    assert autoblock.read_rules(site.auto_rules) == ["||tracker.example^"]
+    assert localrules.machine_rules(site.auto_rules) == ["||tracker.example^"]
 
 
-def test_the_commands_wait_for_the_autonomys_lock_and_give_up_with_nothing_changed(lg, site):
+def test_the_commands_wait_for_the_rules_lock_and_give_up_with_nothing_changed(lg, site):
     import fcntl
 
-    fd = os.open(os.path.join(site.state_dir, autoblock.LOCK_NAME), os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(os.path.join(site.state_dir, localrules.LOCK_NAME), os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX)
     try:
         slept = []
@@ -436,20 +440,7 @@ def test_the_cli_needs_root_and_lists_the_owners_rules(lg, site, tmp_path, monke
 
 
 # ---- the machine, the record and forget -------------------------------------------------------------
-def test_the_gate_and_the_vetting_refuse_a_name_the_owner_allowed(lg):
-    p = {"kind": "block", "name": "x.ads.example", "rule": "||x.ads.example^", "vetted": "ok", "risk": "low"}
-    shape = {"days_seen": 5, "conns": 3, "median_down": 10, "total_down": 30}
-    reach = {"names": 1, "expected": {}, "total_down": 30, "median_down": 10}
-    assert autoblock.gate(p, shape, [], 0, reach=reach) == "ok"
-    assert (
-        autoblock.gate(p, shape, [], 0, owner_allows=("ads.example",), reach=reach) == autoblock.OWNER_ALLOWED
-    )
-    # a rule that acts on an allowed name under another heading is caught by its target too
-    other = {**p, "name": "x.other.example", "rule": "||ads.example^"}
-    assert (
-        autoblock.gate(other, shape, [], 0, owner_allows=("ads.example",), reach=reach)
-        == autoblock.OWNER_ALLOWED
-    )
+def test_the_vetting_refuses_a_name_the_owner_allowed(lg):
     result = {
         "proposals": [{"kind": "block", "name": "x.ads.example", "rule": "||x.ads.example^", "risk": "low"}]
     }
@@ -457,44 +448,6 @@ def test_the_gate_and_the_vetting_refuse_a_name_the_owner_allowed(lg):
     assert vetted["vetted"] == "refused: allowed by the owner (local.rules)"
     (plain,) = analyst.vet(result, lg, lg.adguard_rules())["proposals"]
     assert plain["vetted"] == "ok"
-
-
-def test_an_autonomous_block_under_an_owners_allow_is_never_applied(lg, tmp_path, monkeypatch):
-    """The analyst's run reads the owner's file at the gate: the block is refused with the owner named,
-    and nothing reaches the machine's file or AdGuard."""
-    from test_autoblock import DAY, FakeClient, agree, block, message, proposals, steady_sampler, store
-
-    key = tmp_path / "k"
-    key.write_text("sk-ant-test\n")
-    key.chmod(0o600)
-    local = tmp_path / "local.rules"
-    local.write_text("@@||tracker.example^$important\n")
-    s = Settings(
-        tv_mac="b4:b2:91:aa:bb:cc",
-        state_dir=str(tmp_path),
-        db_path=store(tmp_path),
-        reports_dir=str(tmp_path / "reports"),
-        auto_rules=str(tmp_path / "auto.rules"),
-        local_rules=str(local),
-        analyst_apply="auto",
-    )
-    applies = []
-    hooks = {
-        "call": agree,
-        "apply": lambda: applies.append(1),
-        "sampler": steady_sampler(),
-        "sleep": lambda x: None,
-    }
-    client = FakeClient(message(proposals(block("tracker.example"))))
-    assert analyst.run(s, lg, DAY, make_client=lambda k: client, key_path=str(key), hooks=hooks) == 0
-    md = (tmp_path / "reports" / "proposals" / f"{DAY}.md").read_text()
-    assert "- Applied: no: allowed by the owner (local.rules)" in md
-    assert applies == [] and autoblock.read_rules(s.auto_rules) == []
-    record = json.loads((tmp_path / "reports" / "proposals" / f"{DAY}.json").read_text())
-    assert [x["outcome"] for x in record["autonomous"]] == ["refused"]
-    # the model was shown the owner's allow among the rules in place
-    sent = client.calls[0]["messages"][0]["content"]
-    assert "@@||tracker.example^$important" in json.dumps(sent)
 
 
 def test_an_owner_spool_line_is_an_owner_rule_change(site):

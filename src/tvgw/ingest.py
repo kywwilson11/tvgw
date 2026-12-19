@@ -46,7 +46,7 @@ from tvgw import (
     threats,
     tshark,
 )
-from tvgw.config import Settings, decisions_days
+from tvgw.config import Settings
 from tvgw.logtail import TailState, read_new_lines, renamed_away
 from tvgw.names import is_local_address, is_public_name, normalize
 from tvgw.profile import Profile
@@ -1178,7 +1178,6 @@ def prune(
     days: int,
     now: float | None = None,
     pcap_dir: str | None = None,
-    decisions_days: int | None = None,
     tv_events_days: int | None = None,
 ) -> int:
     now = now or time.time()
@@ -1194,14 +1193,6 @@ def prune(
         n += conn.execute(
             "DELETE FROM fw_counters WHERE rule LIKE ? AND t < ?",
             (f"{attention.RULE_PREFIX}%", now - tv_events_days * 86400),
-        ).rowcount
-    if decisions_days is not None:  # (autonomy) DECISIONS_DAYS; None keeps every row (the default)
-        from tvgw import autoblock
-
-        # (fin-release) an owed push to AdGuard lives only in its deferral row: that one is kept
-        owed = autoblock.owed_push_id(conn) or 0
-        n += conn.execute(
-            "DELETE FROM decisions WHERE t < ? AND id != ?", (now - decisions_days * 86400, owed)
         ).rowcount
     n += namebound.prune(conn, now, days)  # (namebound) its own span, ANSWER_IP_DAYS at most
     for table, col in (
@@ -1387,7 +1378,6 @@ def run(
                     conn,
                     s.db_days,
                     pcap_dir=s.pcap_dir,
-                    decisions_days=decisions_days(s),
                     tv_events_days=s.tv_events_days,
                 ),
             ),

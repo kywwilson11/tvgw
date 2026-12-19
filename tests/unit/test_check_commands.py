@@ -167,7 +167,7 @@ TREE = {
         "brief": {"options": {"--json": False}, "subcommands": {}},
         "setup": {"options": {"--answers": True, "--yes": False, "--dry-run": False}, "subcommands": {}},
         "adguard": {"options": {"--dry-run": False}, "subcommands": {"diff": LEAF, "apply": LEAF}},
-        "autoblock": {"options": {"--days": True}, "subcommands": {"check": LEAF, "list": LEAF}},
+        "rules": {"options": {"--days": True}, "subcommands": {"check": LEAF, "list": LEAF}},
         "tv": {
             "options": {},
             "subcommands": {"quiet": {"options": {"--wait": True}, "subcommands": {}}},
@@ -192,7 +192,7 @@ def problems(text):
         "`tvgw --conf /etc/tvgw/tvgw.conf verify`",
         "`tvgw --version`",
         "`sudo tvgw adguard apply --dry-run`",
-        "`sudo tvgw autoblock --days 30 check`",
+        "`sudo tvgw rules --days 30 check`",
         "`tvgw tv quiet --wait 0`",
         "`sudo tvgw setup --answers=/root/a.conf --yes`",
         "`tvgw brief [DAY] [--json]`",

@@ -9,7 +9,7 @@ import stat
 
 import pytest
 
-from tvgw import autoblock, durable, localrules, tvlive
+from tvgw import durable, localrules, tvlive
 
 
 class Recorder:
@@ -91,8 +91,8 @@ def test_the_order_is_what_the_module_says_it_is(tmp_path, monkeypatch):
 
 
 def test_a_rename_without_the_fsync_before_it_is_caught(tmp_path, monkeypatch):
-    """The rule broken on purpose: the old autoblock writer's order, written out, fails the check the
-    durable one passes."""
+    """The rule broken on purpose: the machine's rules file's old writer's order, written out, fails the
+    check the durable one passes."""
 
     def old_writer(path, text):
         tmp = path + ".tmp"
@@ -145,10 +145,10 @@ def writes_through_durable(monkeypatch) -> list[tuple[str, int]]:
 
 def test_the_machines_rules_file_is_written_through_it(tmp_path, monkeypatch):
     seen = writes_through_durable(monkeypatch)
-    path = str(tmp_path / "auto.rules")
-    autoblock.add_rule(path, "||tracker.example^", "tvgw autoblock 2026-11-08: a tracker")
-    assert autoblock.remove_rule(path, "||tracker.example^")
-    assert seen == [("auto.rules", 0o640), ("auto.rules", 0o640)]
+    path = tmp_path / "auto.rules"
+    path.write_text(f"{localrules.MACHINE_HEADER}\n! a tracker\n||tracker.example^\n", encoding="utf-8")
+    assert localrules.remove_machine_rule(str(path), "||tracker.example^")
+    assert seen == [("auto.rules", 0o640)]
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o640
 
 

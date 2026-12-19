@@ -599,6 +599,10 @@ install -D -m 644 sysctl/60-tvgw.conf /etc/sysctl.d/60-tvgw.conf # (events) conn
 # (edges) dumpcap's ring from PCAP_DAYS and PCAP_MAX_GB (design decision 108), worked out before the units
 # that need it are installed: a refused settings file stops the install with the old units and drop-ins
 RING=$(tvgw pcap-ring)
+# (decision 142) the hourly judge of the gateway's own rules is gone: its timer and its service leave
+# an installed gateway; tvgw-pause-fallback.timer runs the pause's hourly check it also ran
+systemctl disable --now tvgw-autoblock.timer tvgw-autoblock.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/tvgw-autoblock.timer /etc/systemd/system/tvgw-autoblock.service
 install -m 644 systemd/*.service systemd/*.timer /etc/systemd/system/
 # (packaging) the capture's TV side: systemd reads this as root and fills in dumpcap's interface and
 # filter; the capture user cannot read the settings file, and the values passed tv_side above
@@ -829,7 +833,7 @@ else
 	systemctl restart tvgw.service
 fi
 restart_dnsmasq # (guard) with the hardening drop-in and the health check that can take it out
-systemctl enable --now tvgw-flowlog.service tvgw-pcap.service tvgw-dnsgate.service tvgw-tvlive.service tvgw-prune.timer tvgw-doh-update.timer tvgw-analyze.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-autoblock.timer tvgw-threat-update.timer tvgw-attention.service
+systemctl enable --now tvgw-flowlog.service tvgw-pcap.service tvgw-dnsgate.service tvgw-tvlive.service tvgw-prune.timer tvgw-doh-update.timer tvgw-analyze.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-pause-fallback.timer tvgw-threat-update.timer tvgw-attention.service
 # A long-running unit keeps what it read when it started: its unit file, the flow log the TV's address
 # as well, and the DNS-gate feeder the settings and the package it runs. Each is restarted when that
 # differs from the stamp written here after its last restart, so a changed TV_IP or a feeder fix

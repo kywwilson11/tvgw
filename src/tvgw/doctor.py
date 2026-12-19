@@ -98,7 +98,10 @@ AGH_DOWN = "AdGuard Home is not answering"
 LISTS_DOWN = "The blocklist service could not be reached"
 # (retired) settings an older tvgw read and this one reads past, each with what went with it (design
 # decision 123): config.load reads only the keys it knows, so a settings file that still sets one loads
-RETIRED = {"MINT": "the made-up-address count was removed (design decision 123)"}
+RETIRED = {
+    "MINT": "the made-up-address count was removed (design decision 123)",
+    "ANALYST_APPLY": "the analyst no longer applies a rule on its own (design decision 142)",
+}
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # a candidate IPv6 address (with a zone, such as fe80::1%eth0); ipaddress decides, so a time such as

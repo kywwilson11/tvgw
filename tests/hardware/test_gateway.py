@@ -68,7 +68,7 @@ ENABLED = (
     "tvgw-backup.timer",
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
-    "tvgw-autoblock.timer",
+    "tvgw-pause-fallback.timer",  # (pause)
     "tvgw-threat-update.timer",  # (threats)
 )
 # rules whose text must be in the live table, as `nft list table` prints them; the deploy lint checks
@@ -1501,32 +1501,18 @@ def test_analyst_timer_follows_the_conf_schedule():
     assert expected.replace(" ", "") in shown.replace(" ", ""), (expected, shown)
 
 
-def test_autoblock_file_record_and_resolver_tell_one_story():
-    """The machine's rules file, the store's record and the live resolver must agree (design decision
-    20), and the hourly check must run clean: it is what reverts a bad block while the owner sleeps."""
-    from tvgw import analyst, autoblock
+def test_the_machines_rules_file_passes_the_lint_and_only_the_pause_check_writes_adguard():
+    """Every rule an older version left in the machine's file passes the lint beside the profile (design
+    decision 20); nothing adds to it any more (design decision 142). The pause's hourly check re-applies
+    AdGuard from inside its sandbox, so AdGuard's directory is writable there, and no longer in the
+    analyst's units, which only propose."""
+    from tvgw import localrules
 
-    prof = profile.load(S.profile)
-    ok, refused = autoblock.admissible(S.auto_rules, prof)
+    _, refused = localrules.machine_admissible(S.auto_rules, profile.load(S.profile))
     assert refused == [], refused
-    conn = _store()
-    try:
-        assert {r["rule"] for r in autoblock.active(conn)} == set(ok)
-    finally:
-        conn.close()
-    # --no-watch: the suite must never watch the TV (an armed canary runs about 11 minutes) nor revert
-    # a rule from a watch; the timer's own check, under the same lock, does that
-    out = subprocess.run(
-        ["tvgw", "autoblock", "check", "--no-watch"], capture_output=True, text=True, timeout=900
-    )
-    assert out.returncode == 0, out.stdout + out.stderr
-    out = subprocess.run(["tvgw", "autoblock", "list"], capture_output=True, text=True, timeout=120)
-    assert out.returncode == 0, out.stdout + out.stderr
-    if S.analyst_apply == "auto":
-        assert analyst.verifier_for(S, S.analyst_model) != S.analyst_model
-    # a revert re-applies AdGuard from inside the sandbox: its config must be writable there
-    for unit in ("tvgw-autoblock.service", "tvgw-analyst.service", "tvgw-analyst-weekly.service"):
-        assert "/opt/AdGuardHome" in Path("/etc/systemd/system", unit).read_text(), unit
+    assert "/opt/AdGuardHome" in Path("/etc/systemd/system/tvgw-pause-fallback.service").read_text()
+    for unit in ("tvgw-analyst.service", "tvgw-analyst-weekly.service"):
+        assert "/opt/AdGuardHome" not in Path("/etc/systemd/system", unit).read_text(), unit
 
 
 def test_the_guard_is_loaded_enabled_and_cannot_be_stopped():

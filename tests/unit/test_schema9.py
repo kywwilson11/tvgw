@@ -6,7 +6,7 @@ an 8 store goes to the current schema in one open, and a schema 9 store with sam
 import os
 import sqlite3
 
-from tvgw import autoblock, db
+from tvgw import db
 
 HERE = os.path.dirname(__file__)
 V8_TABLES = (
@@ -64,9 +64,9 @@ def test_a_populated_schema_8_store_migrates_to_9_once(tmp_path):
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert names >= NEW_TABLES and set(db.TABLES) == names - {"meta", "ingest_state"}
     assert all(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0 for t in NEW_TABLES)
-    rows = {r["rule"]: r for r in autoblock.rows(conn)}
-    assert set(rows) == {"auto_rules-rule", "||b.example^"}
-    assert all(r["canary"] is None and r["trial_id"] is None for r in rows.values())
+    rows = conn.execute("SELECT rule, canary, trial_id FROM auto_rules").fetchall()
+    assert {r[0] for r in rows} == {"auto_rules-rule", "||b.example^"}
+    assert all(r[1] is None and r[2] is None for r in rows)
     conn.close()
     # the migrated store has exactly the shape of one created at 9
     fresh = db.connect(str(tmp_path / "new.db"))
