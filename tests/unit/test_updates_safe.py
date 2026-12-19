@@ -103,7 +103,7 @@ def test_a_failed_system_step_and_a_failed_check_hold_the_restart_back_and_say_w
     env = sound_night(
         tmp_path,
         answers={updates.UNATTENDED: (1, "dpkg: error processing package libc6 (--configure)")},
-        verify=lambda: ["ruleset", "resolver_must_allow"],
+        verify=judged([], ["ruleset", "resolver_must_allow"]),
         reboot=lambda: pytest.fail("restarted"),
     )
     run = updates.install(replace(S, update_install="security", state_dir=str(tmp_path)), env, "night")
@@ -393,7 +393,7 @@ def test_anything_the_check_after_the_swap_raises_puts_the_kept_package_back_and
     """L4-6 (pass 5's H1): verify raised after the new package was installed, the step became "failed" in
     _guarded, and the lines that put the kept package back never ran: a release that never had its check
     stayed on the gateway."""
-    env = package(tmp_path, verify=judged(raised, []))
+    env = package(tmp_path, verify=judged([], raised, []))
     run = updates.install(all_mode(tmp_path), env, "night")
     new, back = apt_installs(env)
     assert "--allow-downgrades" not in new and "--allow-downgrades" in back
@@ -409,10 +409,12 @@ def test_an_interrupt_while_the_new_tvgw_is_judged_puts_it_back_stores_why_and_s
     tmp_path, stop, back, outcome
 ):
     apt = {"apt-get install -y": lambda argv: (back if "--allow-downgrades" in argv else 0, "")}
-    env = package(tmp_path, verify=judged(stop), answers=apt, files={updates.REBOOT_FLAG: ""})
+    env = package(tmp_path, verify=judged([], stop), answers=apt, files={updates.REBOOT_FLAG: ""})
     with pytest.raises(stop):
         updates.install(all_mode(tmp_path), env, "night")
-    (run,) = updates.load_runs(env.conn)  # stored before the interrupt went on; verify was asked once
+    (run,) = updates.load_runs(
+        env.conn
+    )  # stored before the interrupt went on; verify was asked once after the install
     assert run["tvgw"]["outcome"] == outcome and run["tvgw"]["why"].startswith(
         f"the check after the install stopped: {stop.__name__}: ; "
     )
@@ -494,7 +496,7 @@ def unreadable(path: str) -> None:
 
 def gateway(tmp_path, swap=None, store: bool = True, **kw) -> tuple[Settings, updates.Env]:
     """0.3.2's package and, with `store`, a store it wrote; the new package's install does `swap` to the
-    store. verify fails the new package and passes the kept one."""
+    store. verify passes before the install, fails the new package twice and passes the kept one."""
     s = all_mode(tmp_path)
     os.makedirs(s.state_dir)
     if store:
@@ -509,7 +511,10 @@ def gateway(tmp_path, swap=None, store: bool = True, **kw) -> tuple[Settings, up
 
     answers = {"apt-get install -y": apt, **kw.pop("answers", {})}
     return s, package(
-        tmp_path / "env", verify=kw.pop("verify", judged(["ruleset"], [])), answers=answers, **kw
+        tmp_path / "env",
+        verify=kw.pop("verify", judged([], ["ruleset"], ["ruleset"], [])),
+        answers=answers,
+        **kw,
     )
 
 
@@ -559,7 +564,7 @@ def test_a_store_the_new_tvgw_made_where_there_was_none_is_set_aside_for_the_wri
 
 
 def test_a_rollback_with_no_schema_change_does_not_touch_the_store(tmp_path):
-    s, env = gateway(tmp_path, verify=judged(["ruleset"], ["services"]))
+    s, env = gateway(tmp_path, verify=judged([], ["ruleset"], ["ruleset"], ["services"]))
     before = (os.stat(s.db_path).st_ino, Path(s.db_path).read_bytes())
     run = updates.install(s, env, "night")
     assert (
@@ -676,7 +681,7 @@ def test_a_store_that_cannot_be_copied_installs_no_tvgw_and_the_system_still_is(
 def test_a_successful_update_removes_the_copy_and_every_store_an_earlier_attempt_left(tmp_path):
     """Review S1: a copy an earlier attempt left, when its way back failed, is named for the version that
     ran then, and no later success removed it."""
-    s, env = gateway(tmp_path, migrated, verify=judged([]))
+    s, env = gateway(tmp_path, migrated, verify=judged([], []))
     os.makedirs(backup.directory(s.state_dir))
     earlier = ("tvgw.db.from-0.3.9-20261020T090000Z", "tvgw.db.from-0.3.9-20261020T090000Z-journal")
     for name in (*earlier, "backup/pre-update-0.3.1.db"):

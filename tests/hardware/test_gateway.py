@@ -931,8 +931,9 @@ def test_the_quiet_check_prints_one_line_that_agrees_with_its_exit():
 
 def test_the_new_checks_log_their_verdicts_and_none_fails_on_the_reference(capsys):
     """(depth) The checks of the gateway's blind spots (verify.FAIL_AFTER) are WARN at most while they are
-    new, whatever they find. Each one's verdict is written to the job's log by name and level only, never
-    its detail, so the log of this public job shows when a check has been OK long enough to promote."""
+    new, whatever they find, and (decision 137) a promoted one fails at its worst. Each one's verdict is
+    written to the job's log by name and level only, never its detail, so the log of this public job shows
+    when a check has been OK long enough to promote, and that none fails on the reference."""
     out = subprocess.run(
         ["/usr/local/bin/tvgw", "verify", "--json"], capture_output=True, text=True, timeout=120
     )

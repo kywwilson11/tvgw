@@ -861,6 +861,8 @@ def tvgw_step(s: Settings, env: Env, workdir: Path, conn_check: Callable[[dict],
     checked against SHA256SUMS and GitHub's digest, the running version's package at hand to go back to
     (kept from the last install, or fetched from its own release and checked), installed with apt, then
     judged by verify once the settling checks have had their time; a failure reinstalls the kept package.
+    (decision 137) Only a check the install broke counts: one that held right before it and fails after
+    it, twice (blamed). A check that was failing before keeps the update, and is said in its reason.
     A gateway that runs from a source checkout is updated from that checkout and skipped.
     (updates) Design decision 109: a checked copy of the store comes before the swap, or nothing is
     installed; from the swap on, anything that ends the judgment, an exception or an interrupt, is a
@@ -904,15 +906,16 @@ def tvgw_step(s: Settings, env: Env, workdir: Path, conn_check: Callable[[dict],
         copy = store_copy(s, env, old)
     except (backup.NoSpace, backup.CheckFailed, sqlite3.Error, OSError) as e:
         return Step(SKIPPED, f"not installed: the store could not be copied first ({e})"[:200], old, new)
+    # (decision 137) read last, so nothing between this reading and the install can change what fails
+    before = failing_now(env)
     stop: BaseException | None = None
+    note = ""  # (decision 137) a kept install's reason
     try:
         rc, _ = env.run(_apt_install(newpath), timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
         if rc != 0:
             why = f"apt stopped with status {rc}"
-        elif failing := env.verify():
-            why = "verify failed: " + ", ".join(failing)
         else:
-            why = ""
+            why, note = blamed(env, before)
     except BaseException as e:  # nothing may leave the new package unjudged, not even an interrupt
         why = f"the check after the install stopped: {type(e).__name__}: {str(e)[:120]}"
         stop = None if isinstance(e, Exception) else e
@@ -926,7 +929,7 @@ def tvgw_step(s: Settings, env: Env, workdir: Path, conn_check: Callable[[dict],
         # each the whole record (a copy is named for the version that ran then, so the pattern takes them all)
         copies = os.path.join(glob.escape(backup.directory(s.state_dir)), PRE_UPDATE.format(version="*"))
         _discard(*glob.glob(glob.escape(s.db_path) + ASIDE + "*"), *glob.glob(copies))
-        return Step(INSTALLED, before=old, after=new)
+        return Step(INSTALLED, note, before=old, after=new)
     rc2, _ = env.run(_apt_install(kept, downgrade=True), timeout=APT_INSTALL_TIMEOUT, env=NONINTERACTIVE)
     if rc2 != 0:  # the copy stays where it is: with the kept package, the way back for the owner
         return Step(FAILED, f"{why}; putting {old} back also failed", old, new, interrupt=stop)
@@ -938,6 +941,59 @@ def tvgw_step(s: Settings, env: Env, workdir: Path, conn_check: Callable[[dict],
     after = f"; after it, verify fails: {', '.join(still)}" if still else ""
     outcome = ROLLED_BACK if ok else FAILED  # a store left as the kept version cannot write is no rollback
     return Step(outcome, f"{why}; {old} was put back{store}{after}", old, new, interrupt=stop)
+
+
+def failing_now(env: Env) -> set[str] | None:
+    """(decision 137) The checks that fail before an install, or None when they cannot be read (verify
+    raised, or printed nothing to read): then every check that fails after it counts, as it always had."""
+    try:
+        failing = env.verify()
+    except Exception:
+        return None
+    return None if failing == ["verify"] else set(failing)
+
+
+def blamed(env: Env, before: set[str] | None) -> tuple[str, str]:
+    """(decision 137) After tvgw's install: why its package goes back ("" to keep it), and the reason a kept
+    install records. Only a check that held `before` and fails now counts, and only when it still fails
+    asked once more: a full disk, an unsynced clock or a silent router that failed before as after would
+    otherwise undo every night's update that broke nothing. The checks that failed before are named, never
+    counted."""
+    failing = env.verify()
+    if before is None:
+        return ("verify failed: " + ", ".join(failing) if failing else ""), ""
+    old = [c for c in failing if c in before]
+    broke = [c for c in failing if c not in before]
+    if broke:  # a check that fails once and holds when asked again was not broken by the install
+        again = env.verify()  # one that cannot be read holds nothing: the checks it was asked of still count
+        broke = [c for c in broke if c in again or again == ["verify"]]
+    if broke:
+        also = f" (failing before the install too, and not counted: {', '.join(old)})" if old else ""
+        return "verify failed: " + ", ".join(broke) + also, ""
+    return (
+        "",
+        f"{', '.join(old)} failed before the install as after it, so the update was kept" if old else "",
+    )
+
+
+AS_BEFORE = "as before: "  # (decision 137) a run's `verify` when only checks failing before fail after
+
+
+def system_verdict(failing: list[str], before: set[str] | None) -> dict:
+    """(decision 137) The run's `verify` after the system's updates: `held`; `failed: a, b` for the checks
+    that held before them (every failing one when `before` could not be read), with `failing_before` naming
+    the others; or `as before: c, d` when every failing check failed before too."""
+    if not failing:
+        return {"verify": "held"}
+    old = [c for c in failing if before is not None and c in before]
+    broke = [c for c in failing if c not in old]
+    if not broke:
+        return {"verify": AS_BEFORE + ", ".join(old)}
+    return {"verify": "failed: " + ", ".join(broke), **({"failing_before": old} if old else {})}
+
+
+def as_before_words(verify: str) -> str:
+    return f"the gateway's checks were failing before the updates as after them ({verify[len(AS_BEFORE) :]})"
 
 
 def _apt_install(path: Path, downgrade: bool = False) -> list[str]:
@@ -1103,7 +1159,9 @@ def may_reboot(run: dict, env: Env) -> tuple[bool, str]:
     tvgw = (run.get("tvgw") or {}).get("outcome")
     if system not in (INSTALLED, NOTHING):
         return False, f"the system's updates did not finish ({system or 'not run'})"
-    if verify not in (None, "held"):
+    if verify not in (None, "held"):  # (decision 137) a gateway failing before them cannot be judged either
+        if verify.startswith(AS_BEFORE):
+            return False, as_before_words(verify)
         return False, f"the gateway's checks failed after the updates ({verify.removeprefix('failed: ')})"
     if tvgw in (ROLLED_BACK, FAILED):
         return False, "tvgw's own update was put back" if tvgw == ROLLED_BACK else "tvgw's own update failed"
@@ -1197,6 +1255,8 @@ def install(s: Settings, env: Env, trigger: str, owed_since: float | None = None
         lists = system_lists(env) if guarded else None
         if lists is not None and (why := guard_save(s, env, parse_apt_sim(lists[1])[0])) is not None:
             run["guard"] = why
+        # (decision 137) what fails before the system's updates, so that what fails after them is told apart
+        before = failing_now(env) if env.exists(UNATTENDED) else None
         system = _guarded(lambda: system_step(env, lists))
         run["system"] = system.as_dict()
         _spool_step(env, "system", system)
@@ -1207,8 +1267,7 @@ def install(s: Settings, env: Env, trigger: str, owed_since: float | None = None
             run["adguard"] = adguard.as_dict()
             _spool_step(env, "adguard", adguard)
         if system.outcome in (INSTALLED, FAILED) and system.count:
-            failing = env.verify()
-            run["verify"] = "held" if not failing else "failed: " + ", ".join(failing)
+            run.update(system_verdict(env.verify(), before))
     # tvgw last and outside the lock: its package's own install takes the lock, and from here on this
     # process may run beside a newer tvgw on disk, so it only runs commands and writes the store
     stop = None
@@ -2200,8 +2259,8 @@ def run_sentence(run: dict, head: str | None = None) -> str:
         parts.append(f"{n} system update{'s' if n != 1 else ''}{why}")
     if agh.get("outcome") == INSTALLED:
         parts.append(f"AdGuard Home {agh.get('after')}")
-    if tv.get("outcome") == INSTALLED:
-        parts.append(f"tvgw {tv.get('after')}")
+    if tv.get("outcome") == INSTALLED:  # (decision 137) with the checks it found failing before, if any
+        parts.append(f"tvgw {tv.get('after')}" + (f" ({tv['why']})" if tv.get("why") else ""))
     out = []
     if parts:
         out.append("the gateway installed " + _and(parts))
@@ -2215,8 +2274,12 @@ def run_sentence(run: dict, head: str | None = None) -> str:
     if sysd.get("outcome") == FAILED:
         out.append(f"the system's updates stopped: {sysd.get('why')}")
     v = run.get("verify")
-    if v and v != "held":
-        out.append(f"afterwards the gateway's checks found trouble ({v[8:]})")
+    if isinstance(v, str) and v.startswith(AS_BEFORE):  # (decision 137)
+        out.append(as_before_words(v))
+    elif v and v != "held":
+        too = run.get("failing_before")
+        too = f"; {', '.join(too)} failing before the updates too" if isinstance(too, list) and too else ""
+        out.append(f"afterwards the gateway's checks found trouble ({v[8:]}{too})")
     elif v == "held" and parts:
         out.append("its checks held afterwards")
     reboot = run.get("reboot")

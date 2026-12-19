@@ -104,7 +104,7 @@ def gw(tmp_path):
             for up in sorted(verify.NEIGH_STATES)
         ),
         (router(["FAILED"], SILENT), files(), verify.SILENT, "WARN uplink_router: the home router did not answer"),
-        (router(ping=""), files(kept=F), verify.SILENT, "WARN uplink_router: the home router has not answered since 13:53" + verify.HELD),
+        (router(ping=""), files(kept=F), verify.SILENT, "FAIL uplink_router: the home router has not answered since 13:53"),
     ],
     ids=["no-link", "no-router", "answers", "busybox", "delay", "reachable", "stale", "silent-once", "silent-twice"],
 )  # fmt: skip
@@ -112,8 +112,7 @@ def test_the_check_asks_the_router_once_and_says_what_it_found_without_its_addre
     found = verify.router_look(S, run, read, F + 600)
     c = result(found, F + 600).checks[0]
     assert found.state == state and (line is None or c.line() == line) and ROUTER not in c.line()
-    assert c.ok, "a new check is a warning at most"
-    assert c.held == (found.level == verify.FAIL)
+    assert (c.ok, c.held) == (found.level != verify.FAIL, False)  # promoted (decision 137)
 
 
 def test_with_no_router_known_nothing_is_sent():
@@ -182,8 +181,8 @@ def test_the_outage_has_a_start_and_an_end_in_the_ledger(gw):
         ["uplink", "back", "303", "no_address"],
     ]
     assert [ln for ln in lines if ln[0] == "level"] == [
-        ["level", "uplink_router", "warn", "held"],
-        ["level", "uplink_router", "held", "ok"],  # the lease ran out: not asked
+        ["level", "uplink_router", "warn", "fail"],
+        ["level", "uplink_router", "fail", "ok"],  # the lease ran out: not asked
     ]
     rows = [ledger._spool_row(ln, gw, None) for ln in spooled(gw)]
     dead, bare, back, dressed = (r for r in rows if r.kind.startswith("uplink_"))
@@ -206,18 +205,21 @@ def test_status_says_since_when_the_tv_has_had_no_internet_and_what_to_do(gw, st
     recorded(gw, F + 600, router(["FAILED"], SILENT), verify.Check("tv_route", True))
     out = []
     assert status.main(str(status_file), now=F + 660, out=out.append) == status.DOCTOR_EXIT
-    assert out == [
-        "tvgw: the protection held at 14:03, but 1 of the 2 checks found something that needs a look: uplink_router.",
+    assert out == [  # (decision 137) a router silent twice fails, and is the only check that does
+        "tvgw: 1 check failed at 14:03: uplink_router.",
         "The checks run every 10 minutes; this one is under a minute old.",
         "The TV has had no internet since 13:53: your router is not answering the gateway.",
-        "The gateway's own checks pass.",
+        status.OWN_CHECKS_PASS,
         "Restart your router. If the TV is still offline after that, restart the gateway.",
     ]  # fmt: skip
     assert verify.read_file(verify.beside(verify.NOTES)) == f"uplink_router {F}\n"
     recorded(gw, F + 1200, router(["FAILED"], SILENT), verify.Check("tv_route", False, "via nothing"))
     out = []
     status.main(str(status_file), now=F + 1260, out=out.append)
-    assert out[0] == "tvgw: 1 check failed at 14:13: tv_route." and status.OWN_CHECKS_PASS not in out
+    assert (
+        out[0] == "tvgw: 2 checks failed at 14:13: tv_route, uplink_router."
+        and status.OWN_CHECKS_PASS not in out
+    )
     assert out[2:] == [uplink.SINCE["silent"].format("13:53"), uplink.RESTART_ROUTER]
 
 
@@ -536,6 +538,29 @@ def test_with_both_notes_only_the_lost_address_is_said(status_file, failed):
 
 
 @pytest.mark.parametrize(
+    ("note", "failed", "says"),
+    [
+        ("uplink_router", "uplink_router", True),
+        ("uplink_no_address", "uplink_ipv4", True),
+        ("uplink_no_address", "uplink_ipv4 uplink_router", True),
+        ("uplink_router", "uplink_router disk", False),
+        ("uplink_no_address", "uplink_ipv4 disk", False),
+        ("uplink_router", "disk", False),
+    ],
+    ids=["silent", "no-address", "both-router-checks", "silent-and-disk", "no-address-and-disk", "disk-only"],
+)
+def test_the_gateways_own_checks_pass_when_only_the_routers_checks_failed(status_file, note, failed, says):
+    """Promoting the two checks to FAIL made any silent router a failed run, and the sentence it was written
+    for (the router's doing, not the gateway's) went missing."""
+    now = NIGHT + 7200
+    status_file.write_text(f"fail {now - 120:.0f} {failed}\n", encoding="utf-8")
+    (status_file.parent / verify.NOTES).write_text(f"{note} {NIGHT}\n", encoding="utf-8")
+    out: list[str] = []
+    assert status.main(str(status_file), now=now, out=out.append) == status.DOCTOR_EXIT
+    assert (status.OWN_CHECKS_PASS in out) is says and out[-1] == uplink.RESTART_ROUTER
+
+
+@pytest.mark.parametrize(
     ("back", "item", "report"),
     [
         (
@@ -638,7 +663,7 @@ def test_a_change_of_level_stays_out_of_the_brief(store, lg):
     [
         (verify.Check("disk", True, "fine"), "ok"),
         (verify.Check("disk", True, "low", warn=True), "warn"),
-        (verify.Check("disk", *verify.held("disk", verify.FAIL, "full")), "held"),
+        (verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed")), "held"),
         (verify.Check("disk", False, "full"), "fail"),
     ],
 )
@@ -696,7 +721,8 @@ def week(tmp_path) -> Synth:
     return synth
 
 
-def test_levels_says_how_long_each_check_spent_at_each_level_and_which_were_quiet(tmp_path):
+def test_levels_says_how_long_each_check_spent_at_each_level_and_which_were_quiet(tmp_path, monkeypatch):
+    monkeypatch.setattr(verify, "PROMOTED", frozenset({"clock_synced"}))  # quiet, and promoted: not listed
     synth = week(tmp_path)
     said = verify.levels_report(synth.conn, WEEK_END - 7 * DAY, WEEK_END)
     by_name = dict(line.split(": ", 1) for line in said[:-1])
@@ -705,7 +731,11 @@ def test_levels_says_how_long_each_check_spent_at_each_level_and_which_were_quie
     assert by_name["clock_synced"] == "ok; quiet the whole 7 days"
     assert by_name["jobs"] == "held; held for 2.0 days, kept since 2026-10-31"
     assert by_name["store_backup"] == "ok; quiet the whole 7 days"  # nothing kept, kept since before the week
-    quiet = [n for n in verify.PLAIN if verify.FAIL_AFTER.get(n) == verify.FAIL and n not in ("disk", "jobs")]
+    quiet = [
+        n
+        for n in verify.PLAIN
+        if verify.FAIL_AFTER.get(n) == verify.FAIL and n not in ("disk", "jobs", "clock_synced")
+    ]
     assert said[-1] == f"Quiet for 7 days and not yet promoted: {', '.join(quiet)}"
     assert "uplink_quality" not in said[-1]  # a warning for good is no promotion to wait for
     shorter = verify.levels_report(synth.conn, WEEK_END - 6 * 3600, WEEK_END)[-1]
