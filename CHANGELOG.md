@@ -6,6 +6,13 @@
 
 ### Status
 
+### The attention count is removed (2026-12-18)
+
+- **What went wrong.** With the live reading on, the gateway counted what the TV reached while its screen saver was on, an input was in front or live TV was in front. It refused nothing, and its refusing mode was never allowed on a live gateway. No filter anywhere changes what it refuses by what is on screen, a wall on it would risk apps' background updates, and it only worked with an LG TV. It cost a service, a firewall table, a check, a setting, two commands and a section of the brief.
+- **Now.** `ATTENTION_WALL`, `tvgw attention`, `tvgw attention-hold`, `tvgw-attention.service`, the table `inet tvgw_attn`, the `attention` check, the brief's Attention section and the short brief's `Screen saver and inputs:` line are gone. The DNS gate's fillers add nothing for it, and every answer is held and written as it was with `ATTENTION_WALL=off`. The live reading stays, and `tvgw receipt` and the brief still say which app was in front. A settings file that still has the key loads, and `tvgw doctor` says once that `ATTENTION_WALL` is no longer read. The install stops and removes the holder, and the next apply deletes the table. The store keeps its samples, which nothing writes, until they age out.
+- **What you must do.** Nothing. Remove `ATTENTION_WALL` from `/etc/tvgw/tvgw.conf` when you like.
+- For developers: `src/tvgw/attention.py`, `tests/unit/test_attention.py`, `deploy/nftables/apply/attention.sh` and `deploy/systemd/tvgw-attention.service` are removed; `dnsmsg.qname` is gone and the in-path filler's `Job`, `Adder` and status file lose their essentials; `tests/unit/test_doctor.py` and `test_counting.py` hold the retired key and the retired run; [design decision 144](docs/design-decisions.md#144-the-attention-count-is-removed).
+
 ### The threat lists are removed (2026-12-18)
 
 - **What went wrong.** The threat lists were off unless you switched them on, and when on they only counted: a name on a list was never refused. On the reference gateway they matched nothing, and the filter's own lists already block the names such lists hold. They cost 900 lines of code, a daily download, a unit, a command and two sections of the brief.

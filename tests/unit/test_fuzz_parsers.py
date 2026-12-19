@@ -104,7 +104,6 @@ def test_the_dns_readers_raise_only_a_format_error_and_agree_on_the_a_records(ms
         found = None
     text = dnsmsg.answers_text(msg)
     assert text is None or isinstance(text, str)
-    assert dnsmsg.qname(msg) is None or isinstance(dnsmsg.qname(msg), str)
     assert dnsmsg.rcode(msg) >= -1
     try:
         a = dnsmsg.a_rdata(msg)

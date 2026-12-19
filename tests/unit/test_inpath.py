@@ -1123,7 +1123,7 @@ def test_a_committed_transaction_costs_one_read_and_a_refused_one_too():
 def test_what_an_earlier_transaction_left_unread_decides_nothing():
     """A transaction of several messages the kernel refuses is answered with an error for each; the first
     decides, and the rest are read past by the next transaction, whose numbers they do not carry."""
-    parts = [nfnl.set_flush_part("tvgw_attn", "idle4"), nfnl.set_flush_part("tvgw_attn", "app4")]
+    parts = [nfnl.set_flush_part("tvgw_test", "one4"), nfnl.set_flush_part("tvgw_test", "two4")]
     sock = Scripted([ack_bytes(2, errno.ENOENT), ack_bytes(3, errno.ENOENT)], [ack_bytes(7)], [])
     nft = inpath.NftSocket(sock, wait=0.0)
     assert nft.transact(lambda seq: nfnl.transaction(seq, parts), 2) == errno.ENOENT and sock.reads == 1

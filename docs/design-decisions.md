@@ -236,6 +236,26 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - An owner who switched the lists on loses the red line for a name on a public malware list and the two sections. The filter's lists still block those names, and the brief still shows each new name the TV used. A trail of the names matched stays in `threat_hits` until the store is pruned or forgotten.
 - Not built: a second source of the same check; a table of retired keys, which the doctor's one already serves.
 
+## 144. The attention count is removed
+
+*2026-12-18. Package RF. The owner agreed to the removal on 2026-12-17. It changes [decision 69](history/design-decisions-1-95.md#69-the-tvs-own-state-held-by-entries-that-expire-and-a-count-of-what-a-wall-keyed-to-it-would-refuse).*
+
+**Context.** The attention count (`ATTENTION_WALL=count`, the default) counted the TV's connections outside a short list of essentials while nobody was watching, by what the live reading said was on screen. It refused nothing: its refusing mode, `refuse`, was never allowed on a live gateway. In 0.9.0's review of every count, no filter was found, in products or in published work, that changes what it refuses by the app in front or the screen's state. What recognizes what is on screen is known by name, and the name walls refuse it whatever is on screen. A wall here would risk the background updates of apps. The count needed the LG live reading, so it could never serve a second TV system.
+
+**Decision.**
+
+- **The feature goes.** `src/tvgw/attention.py` and its tests, the setting `ATTENTION_WALL`, `tvgw attention` and `tvgw attention-hold`, `tvgw-attention.service`, the table `inet tvgw_attn` and its script, the `attention` check, the count's place in `tvgw status`'s list of counts, the hourly ingest's `attention` step, the brief's Attention section and the plain brief's `Screen saver and inputs:` line, and the review's attention series.
+- **The DNS gate's fillers add nothing for it.** The in-path filler and the passive feeder no longer add an essential's addresses to the count's set. For every answer, what they write to the gate's set, the verdict and its time are what they were with `ATTENTION_WALL=off`; the in-path filler's status file loses `essential_hold_us`, `essentials`, `essentials_failed` and `held_essentials`.
+- **The live reading stays.** `LIVE_READING` and `tvgw-tvlive` still record each change of power state and app for `tvgw receipt` and the brief. It no longer writes the state to `/run/tvgw-tvlive/attention`, and its unit no longer has a runtime directory.
+- **A settings file that still has the key loads.** `config.load` reads past a key it does not know. With `ATTENTION_WALL` set to anything but `off`, `tvgw doctor` says once that it is no longer read.
+- **An installed gateway is cleaned.** `install.sh` stops and disables the holder and removes its unit file, its runtime directory and the live reading's, `/run/tvgw-tvlive`. The next apply quiets the in-path queue and deletes `inet tvgw_attn` where an older version loaded it; that one line may go a release after 0.9.0.
+- **The store keeps its layout.** The table `attention` and the counters named `attention:` stay, `tvgw forget` and the prune still treat them, and the brief still keeps those counters out of Firewall held while they age out. A run of the count that `meta.counting` holds is read past. One later release drops every dead table in one step.
+
+**Consequences.**
+
+- An owner who read the Attention section loses the count of what the TV reached with its screen saver on, an input in front or live TV in front. The brief still shows each service the TV reached and, with the live reading on, which app was in front.
+- Not built: a wall keyed to the screen's state, a second source of the same count, a table of retired counts.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

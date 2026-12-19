@@ -37,7 +37,6 @@ NEW = (
     "names_tap",  # (namebound) design decision 70: a WARN at most, always; its own tests are in test_nametap.py
     "web",  # (web) the page on the home network: its own tests are in test_web.py and test_web_verify.py
     "cast",  # (cast) the cast door's announcement: its own tests are in test_cast.py
-    "attention",  # (attention) design decision 69: its own tests are in test_attention.py
     "updates",  # (updates) design decision 77: its own tests are in test_updates.py
     "jobs",  # (decision 92) the timers' services: below
     "tv_side_others",  # (bounds) design decision 107: below
@@ -204,14 +203,12 @@ def broken_host():
 
 def test_whatever_they_find_only_the_promoted_new_checks_fail_and_none_carries_an_identifier(lg):
     # (inpath) with DNSGATE_FILL=inpath, so the in-path filler's check has something to find; (namebound)
-    # and NAME_BINDING=count, so the live name count's has too; (attention) and the live reading on, so the
-    # attention count's check has its table to miss
+    # and NAME_BINDING=count, so the live name count's has too
     s = dataclasses.replace(
         S,
         tv_mac=TV_MAC,
         dnsgate_fill="inpath",
         name_binding="count",
-        live_reading="on",
         update_check="weekly",
         cast="airplay",  # (cast) and the door open, so the cast check runs and finds no record
     )

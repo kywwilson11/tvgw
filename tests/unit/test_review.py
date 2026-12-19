@@ -133,10 +133,6 @@ def build(path: str, reports: str) -> None:
         "INSERT INTO gate_inpath(t, proto, dst, dport, raw) VALUES (?, 'tcp', '203.0.113.7', 443, '')",
         [(at(D2, "09:00:00"),)],
     )
-    x(
-        "INSERT INTO attention(t, state, proto, dst, sport, dport) VALUES (?, ?, 'tcp', '203.0.113.7', 4000, 443)",
-        [(at(D1, "10:00:00"), "idle"), (at(D1, "10:01:00"), "idle"), (at(D1, "10:02:00"), "input")],
-    )
     conn.execute(
         "INSERT INTO tls(t, dst, dport, sport, sni) VALUES (?, '203.0.113.7', 443, 4000, 'hello.example')",
         (at(D1, "10:00:00"),),
@@ -294,8 +290,6 @@ EXPECTED = {
     ],
     "counts": [
         (D1, "address gate", "gate", 2),
-        (D1, "attention", "idle", 2),
-        (D1, "attention", "input", 1),
         (D1, "mint shadow", "shadowed", 1),
         (D1, "name binding", "TLS connections name-bound", 7),
         (D2, "address gate", "in-path", 1),
@@ -339,7 +333,6 @@ def test_the_notes_say_what_the_tables_cannot(conn, store, lg):
     ]  # edge.example, refused 300 times, is not over 300
     assert notes["counts"] == [
         f"address gate: above zero on 2 of 3 days; in the record since {D1}.",
-        f"attention: above zero on 1 of 3 days; in the record since {D1}.",
         # a firewall counter is in the record from its first snapshot, which came before the period
         "mint shadow: above zero on 1 of 3 days; in the record since 2026-11-09.",
         "name binding: above zero on 2 of 3 days; in the record since 2026-11-09.",
@@ -458,7 +451,6 @@ def test_a_day_with_no_row_is_still_a_day_of_the_period():
     ("dropped", "changed"),
     [
         ("tv_events", {"tv"}),
-        ("attention", {"counts"}),
         ("hosts", {"lookups"}),
         ("gate", {"counts"}),
         ("fw_counters", {"walls", "counts"}),
@@ -527,7 +519,6 @@ NAMED = [
     ("lookups", "Names that were both refused and answered:\n  flip.example"),
     ("lookups", "Must-allow names refused: 1 (2 lookups): needed.example."),
     ("ledger", f"{D1} 06:00  owner_rule_change (owner)  tracker.example"),
-    ("counts", "       3  hello.example  203.0.113.7:443"),
     ("said", f"  {D1}  {ACTION}"),
     ("tv", f"{D1} 10:20 to {D1} 11:00  40 min"),
 ]

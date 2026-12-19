@@ -18,7 +18,7 @@ This folder holds everything that runs on the gateway outside the Python package
 | [`nftables/`](nftables/README.md) | `tvgw-apply`, the two address lists it reads, and the guard's template. | `/usr/local/sbin/tvgw-apply`, `/etc/tvgw/`, `/etc/tvgw/guard.nft` |
 | [`nginx/`](nginx/README.md) | The URL filter, the TLS passthrough, and nginx's sandbox lines. | `/etc/nginx/conf.d/tvgw-gfts.conf`, `/etc/nginx/tvgw/stream.conf`, `/etc/systemd/system/nginx.service.d/tvgw.conf` |
 | [`sysctl/`](sysctl/README.md) | The conntrack switches the flow log needs from boot. | `/etc/sysctl.d/60-tvgw.conf` |
-| [`systemd/`](systemd/README.md) | Twenty-three services and ten timers. | `/etc/systemd/system/` |
+| [`systemd/`](systemd/README.md) | Twenty-two services and ten timers. | `/etc/systemd/system/` |
 
 ## How a change reaches the gateway
 

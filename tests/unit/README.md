@@ -188,7 +188,6 @@ ingest.run(
 | `test_ingest.py` | End-to-end ingest on the fake gateway: counts, idempotency, rotation, hosts, rules, pruning, broken sources. |
 | `test_ingest_gaps.py` | Ingest behaviours the first suite never pinned: persisted keys, cursors, limits, boundaries, locking. |
 | `test_inpath.py` | The DNS gate's in-path filler without a kernel. |
-| `test_attention.py` | The attention count without a kernel. |
 | `test_inpath_record.py` | What the gateway records of the DNS gate's in-path filler and what it ships to run it. |
 | `test_install_passes.py` | install.sh's two setup passes, run whole against stub commands with every path it touches moved under tmp_path (the stub pattern of test_packaging.py). |
 | `test_killed_writers.py` | Writers killed at a random instant. |

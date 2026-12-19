@@ -18,7 +18,7 @@ import tvgw
 from tvgw import cli, later, lgwebos
 
 SRC = os.path.dirname(os.path.dirname(tvgw.__file__))
-NINE = ("attention", "budget", "coverage", "ingest", "ledger", "namebound", "pcaps", "queries", "uplink")
+EIGHT = ("budget", "coverage", "ingest", "ledger", "namebound", "pcaps", "queries", "uplink")
 
 
 @pytest.fixture()
@@ -73,7 +73,7 @@ def test_a_module_that_does_not_exist_fails_at_its_first_use_not_where_it_is_nam
 
 
 def test_the_names_cli_and_lgwebos_read_later_are_still_the_modules_under_their_old_names():
-    for name in NINE:
+    for name in EIGHT:
         stand_in = vars(cli)[name]
         assert isinstance(stand_in, later._Later), name
         assert getattr(cli, name).__name__ == f"tvgw.{name}"
@@ -93,8 +93,6 @@ MAIN = START | PARSER | SETTINGS
 # queries, read for its constants by appfront, nametap and tvlive, and what its own head reads
 QUERIES = {"queries", "activity", "adguard", "coverage", "dnsmsg", "flowlog", "gfts", "health", "lgkeys"}
 QUERIES |= {"lgwebos"}
-# the attention count's test of a name (attention.platform_check), which both fillers run for every answer
-ESSENTIALS = {"attention", "appfront", "companies", "nfnl"} | QUERIES
 FILLER = {"inpath", "dnsgate", "dnsmsg", "nfnl"}
 NAMES = {"nametap", "namebound", "clienthello", "dnsq", "probe", "minimize"} | FILLER | QUERIES
 STANDS_DOWN = "DNSGATE=off\nNAME_BINDING=off\nLIVE_READING=off\n"
@@ -108,31 +106,20 @@ STARTS = {
     "the parser": (None, "tvgw.cli.build_parser()", START | PARSER, set()),
     "tvgw sql": (["sql", "SELECT 1"], "", MAIN, set()),
     "tvgw pcap-ring": (["pcap-ring"], "", MAIN | {"pcaps"}, set()),
-    "the in-path filler": (
-        ["dnsgate-inpath"],
-        "from tvgw import attention",
-        MAIN | FILLER | ESSENTIALS,
-        set(),
-    ),
-    "the passive feeder": (
-        ["dnsgate-feed"],
-        "from tvgw import attention",
-        MAIN | {"dnsgate", "dnsmsg"} | ESSENTIALS,
-        set(),
-    ),
-    "the attention holder": (
-        ["attention-hold"],
-        "from tvgw import inpath",
-        MAIN | FILLER | ESSENTIALS,
-        set(),
-    ),
+    "the in-path filler": (["dnsgate-inpath"], "", MAIN | FILLER, set()),
+    "the passive feeder": (["dnsgate-feed"], "", MAIN | {"dnsgate", "dnsmsg"}, set()),
     "the name count": (
         ["names-tap"],
         "from tvgw import minimize, queries",
         MAIN | NAMES,
         {"ssl"},
     ),
-    "the live reading": (["tvlive"], "", MAIN | {"tvlive", "durable"} | ESSENTIALS, {"asyncio", "ssl"}),
+    "the live reading": (
+        ["tvlive"],
+        "",
+        MAIN | {"tvlive", "durable", "appfront", "companies"} | QUERIES,
+        {"asyncio", "ssl"},
+    ),
 }
 CHILD = """
 import contextlib, json, os, sys

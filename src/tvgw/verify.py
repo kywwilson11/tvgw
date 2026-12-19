@@ -26,7 +26,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from tvgw import (
-    attention,
     autoblock,
     backup,
     cast,
@@ -789,7 +788,7 @@ def _gate(c: _Run) -> Iterator[Check]:
     TV on would mean the feeder sees nothing, which verify cannot tell from a TV that is off, so the address
     count is the detail and the structure is the check. Then, each OK when not in use and a WARN at most:
     7c2. (inpath) the gate's in-path filler (design decision 64); 7c3. (namebound) the live name count
-    (design decision 70) and (attention) the attention count (design decision 69). 7d. The capture: exactly
+    (design decision 70). 7d. The capture: exactly
     one of the two units, and in headers mode the rule that feeds it."""
     s, run, read, now = c.s, c.run, c.read, c.r.t
     if s.dnsgate != "off":
@@ -810,7 +809,6 @@ def _gate(c: _Run) -> Iterator[Check]:
     yield fill
     names, c.names_series = names_check(s, run, read, now)
     yield names
-    yield attention_check(s, run, read, now)
     yield capture_check(s, run)
 
 
@@ -887,8 +885,6 @@ def _counters(c: _Run) -> None:
         tables.append(("inet", "tvgw_capture"))
     if nametap.wanted(s):  # (namebound) the copies its three rules made, and only then
         tables.append(NAMES_TABLE)
-    if attention.wanted(s):  # (attention) the table exists only where the live reading runs
-        tables.append(("inet", attention.TABLE))
     tables.append(("inet", "tvgw_guard"))  # (guard)
     known = {("netdev", "tvgw_l2"): c.l2, ("inet", "tvgw_guard"): c.guard_json}
     for table in tables:
@@ -1713,45 +1709,6 @@ def names_check(
     return Check("names_tap", True, detail), series
 
 
-# (attention) what tvgw-apply's attention block loads into inet tvgw_attn, as the listing prints it
-ATTENTION_NEEDLES = (
-    (f"set {attention.PLATFORM_SET}", "the essentials' set"),
-    *((f"set {attention.STATE_SETS[st]}", f"the {st} entry") for st in attention.STATES),
-    *((attention.RULES[st], f"the {st} count") for st in attention.COUNTED),
-)
-ATTENTION_UNIT = "tvgw-attention"
-
-
-def attention_check(s: Settings, run: Runner, read: Callable[[str], str], now: float) -> Check:
-    """(attention) The attention count (design decision 69). OK, saying so, where it is not in use (the
-    live reading off, another profile, ATTENTION_WALL=off). Where it is: its table holds the essentials'
-    set, the four dead-man entries' sets and the three counting rules, and its holder wrote its status in
-    the last minute. Never an outage: without the holder the entries expire and nothing is counted, so
-    every finding is a WARN. The detail never says which state the TV is in (it reaches the public
-    hardware log, and the state is the live record's)."""
-    why = attention.not_in_use(s)
-    if why is not None:
-        return Check("attention", True, f"not in use ({why}): nothing is counted by the TV's state")
-    listing = run(["nft", "list", "table", "inet", attention.TABLE])
-    missing = [what for needle, what in ATTENTION_NEEDLES if needle not in listing]
-    if missing:
-        detail = "missing: " + ", ".join(missing) + "; nothing is counted (sudo tvgw-apply)"
-        return Check("attention", *held("attention", WARN, detail))
-    doc = _json(read(attention.STATUS))
-    written = _number(doc.get("t")) if isinstance(doc, dict) else None
-    if written is None or not 0 <= now - written <= attention.STATUS_STALE:
-        age = "missing" if written is None else f"{_ago(max(now - written, 0))} old"
-        detail = (
-            f"its holder's status is {age}: the TV is in no state, and nothing is counted"
-            f" (systemctl status {ATTENTION_UNIT})"
-        )
-        return Check("attention", *held("attention", WARN, detail))
-    detail = f"loaded, and its holder runs, up {_ago(max(now - (_number(doc.get('started')) or now), 0))}"
-    if s.attention_wall == "refuse":
-        detail += "; ATTENTION_WALL=refuse counts, as count: it is not supported on a live gateway yet"
-    return Check("attention", True, detail + "; its counts are in the store (tvgw brief --full)")
-
-
 def set_fill(listing: str | dict) -> tuple[int, int]:
     """(elements, size) of an `nft -j list set` listing; the size is GATE_SIZE when it is not printed."""
     doc = _json(listing) or {}
@@ -1855,7 +1812,6 @@ FAIL_AFTER: dict[str, str] = {
     "web": FAIL,  # (web) the page listens on every address, GW_IP or TV_NET; every other finding is a WARN
     # (cast) with CAST=airplay, no record of the TV's, no avahi, or an announcement that is not the record
     "cast": FAIL,
-    "attention": WARN,  # (attention) never more: the attention count refuses nothing (design decision 69)
     "updates": WARN,  # (updates) never more (design decision 77): an update that waits is not an outage
     # (decision 92) the hourly judge's last run failed while the record holds rules it watches; any other
     # failed job is a WARN
@@ -3278,8 +3234,8 @@ def router_answers(s: Settings, run: Runner = run_cmd, read: Callable[[str], str
 
 
 # (counting) the file in STATE_DIR whose presence says the live reading stood down: tvlive.STOOD_DOWN_FILE,
-# named here as attention.PROFILE names tvlive.PROFILE, so that a recorded run does not read the TV's
-# client and an event loop for a file name (tests/unit/test_counting.py holds the two equal)
+# named here so that a recorded run does not read the TV's client and an event loop for a file name
+# (tests/unit/test_counting.py holds the two equal)
 LIVE_STOOD_DOWN = "tvlive-stood-down"
 
 
@@ -3512,14 +3468,6 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "gateway's record each hour.",
         "Run sudo tvgw-apply, then sudo systemctl restart tvgw-names. "
         "If the warning stays, see why with journalctl -u tvgw-names -n 20.",
-    ),
-    "attention": (
-        "The gateway's count of what the TV reaches while its screen saver is on, or an input is in front, "
-        "is switched on in the settings but is not working.",
-        "Nothing on the TV: nothing is stopped either way. "
-        "The brief's Attention section is missing or short meanwhile.",
-        "Run sudo tvgw-apply, then sudo systemctl restart tvgw-attention. "
-        "If the warning stays, see why with journalctl -u tvgw-attention -n 20.",
     ),
     "capture": (
         "The recording of the TV's traffic is set up wrong: two recorders run at once, "
@@ -3774,8 +3722,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "dnsgate_inpath",  # (inpath)
         "names_tap",  # (namebound)
     ),
-    # (attention) attention; (bounds) tv_side_others
-    "recording what the TV does": ("capture", "flowlog_events", "tv_side_others", "attention"),
+    # (bounds) tv_side_others
+    "recording what the TV does": ("capture", "flowlog_events", "tv_side_others"),
     "every service is running": (
         "services",
         "store_version",  # (reliability)

@@ -1179,12 +1179,11 @@ def test_the_live_reading_is_read_only_and_never_prompts():
 def test_no_table_or_unit_of_the_removed_count_by_screen_state_stands():
     """(decision 144) The count keyed to what is on screen is gone. On a gateway where 0.8.0 or an older
     version loaded its table and installed its holder, the next apply took the table away and install.sh
-    the unit: neither stands, nor the holder's runtime directory."""
+    the unit: neither stands, nor the holder's runtime directory, nor the live reading's that held its word."""
     tables = sh("nft", "list", "tables").splitlines()
     assert "table inet tvgw_attn" not in tables, "an older version's table stands (sudo tvgw-apply)"
-    left = [
-        p for p in ("/etc/systemd/system/tvgw-attention.service", "/run/tvgw-attention") if os.path.exists(p)
-    ]
+    gone = ("/etc/systemd/system/tvgw-attention.service", "/run/tvgw-attention", "/run/tvgw-tvlive")
+    left = [p for p in gone if os.path.exists(p)]
     assert not left, f"an older version's holder left {left} (sudo deploy/install.sh)"
 
 

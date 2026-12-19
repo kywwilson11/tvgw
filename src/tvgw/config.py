@@ -135,10 +135,6 @@ class Settings:
     # (app in front) days of that finer record the store keeps (1 to 365); the hourly readings are kept
     # for DB_DAYS as before
     tv_events_days: int = 14
-    # (attention) where the live reading runs: count, the default, counts the TV's connections outside its
-    # essentials while its screen saver is on or an input is in front (design decision 69); refuse is the
-    # wall for later, refused on a live gateway (tvgw-apply's ATTENTION_REFUSE_SUPPORTED); off renders none
-    attention_wall: str = "count"
     # (reserved) Keys accepted and checked before anything reads them. Each default is the value a file
     # without the key gets, and is how the gateway behaves today; a new key never changes what an old
     # key's value means. The values each one selects are in docs/reference/settings.md.
@@ -255,7 +251,6 @@ CONF_KEYS = {
     "REPORTS_DIR": "reports_dir",
     "LIVE_READING": "live_reading",  # (app in front)
     "TV_EVENTS_DAYS": "tv_events_days",  # (app in front)
-    "ATTENTION_WALL": "attention_wall",  # (attention) read by tvgw-apply, tvgw-attention and tvlive
     "ANALYST_MODEL": "analyst_model",
     "ANALYST_EFFORT": "analyst_effort",
     "ANALYST_WINDOW": "analyst_window",

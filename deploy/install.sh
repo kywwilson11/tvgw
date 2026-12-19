@@ -602,10 +602,13 @@ RING=$(tvgw pcap-ring)
 install -m 644 systemd/*.service systemd/*.timer /etc/systemd/system/
 # (decision 144) retired: the holder of the TV's state, tvgw-attention, is gone with the count it fed. A
 # gateway that 0.8.0 or an older version installed it on stops and disables it here, and loses its unit
-# file, its restart stamp and its runtime directory. These lines may go a release after 0.9.0.
+# file, its restart stamp and its runtime directory. The live reading's runtime directory held only the
+# word it wrote for the holder; its unit no longer declares one, so its restart would not remove it, and
+# a write the old reading still makes there before that restart fails quietly. These lines may go a
+# release after 0.9.0.
 systemctl disable --now tvgw-attention.service >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/tvgw-attention.service /var/lib/tvgw/.unit-stamps/tvgw-attention
-rm -rf /run/tvgw-attention
+rm -rf /run/tvgw-attention /run/tvgw-tvlive
 # (threats) the threat lists are removed (design decision 141): a gateway that ran their timer stops it
 # and loses its units and the copies it downloaded; the next daemon-reload forgets the units
 systemctl disable --now tvgw-threat-update.timer >/dev/null 2>&1 || true

@@ -2,12 +2,11 @@
 and the earliest day its two weeks end (design decision 72).
 
 A new wall counts for two weeks before it may refuse anything (design decision 17's two clean weeks, the
-rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Nine
+rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Eight
 mechanisms count today (`MECHANISMS`): the clock servers the TV asks (the NTP count), the upload budget,
-the address gate's in-path filler, the live name count and the attention count (design decision 112),
-(byname) admission by name (design decision 116), the probe from the TV's position, the live reading of
-the app in front, and the trial record's coins and app starts (design decision 98). A later one adds one
-`Mechanism` to the tuple.
+the address gate's in-path filler, the live name count (design decision 112), (byname) admission by name
+(design decision 116), the probe from the TV's position, the live reading of the app in front, and the
+trial record's coins and app starts (design decision 98). A later one adds one `Mechanism` to the tuple.
 Only two have a wall built that a setting switches on (`Mechanism.wall`): the clock port and the probe's
 undo of a failed apply. The others only count, whatever the owner decides.
 
@@ -23,7 +22,7 @@ start from its own record (`Mechanism.backfill`): the first snapshot of its curr
 gw_samples, or, for the upload budget, the time its ceiling was set, which is always its start while the
 gateway's own ceiling is the one in use. The live reading has none: its record is the TV's own events, whose
 times say when the TV was watched, so its run starts at the first `verify --record` that sees it on; the name
-count and the attention count take none either. The NTP count shows only while the last apply left the clock
+count takes none either. The NTP count shows only while the last apply left the clock
 port open (`Observation.clock`): a closed port keeps the count's table loaded, but its wall then stands, and
 the first look that reads it closed ends the count's run.
 
@@ -37,7 +36,7 @@ Two weeks are clean only with no event, the exposure on at least `evidencekit.MI
 bound of at least 1 in CLEAN_ONE_IN; short of that the owner judges, and the words say what they hold
 ("14 starts on 1 day of 15"). The probe also needs a passing run on every day (a run that could not judge
 is no evidence either way). The in-path count's misses, the name count's mismatches, (byname) what a wall
-admitting by name would refuse, the attention count's samples and the live reading's bar are the owner's
+admitting by name would refuse and the live reading's bar are the owner's
 to judge: each miss and refusal needs a cause, and decision 67's bar is what `tvgw receipt --replay`
 reports. Those say they have counted two weeks and where the numbers are, never that they are clean.
 (byname) Admission by name is judged by the apps that were in front while it counted (`apps_in_front`),
@@ -91,6 +90,9 @@ SINCE_LOOK = 3 * 86400.0  # how long after them the plain brief says a reached r
 AFTER_EVERY = 3600.0  # seconds the recorded check keeps its look at what came after the two weeks
 META_KEY = "counting"  # the meta row: {key: {"since": t, "last": t, ...}} for every mechanism seen counting
 FILE = "counting.txt"  # beside verify.STATUS
+# tvgw.tvlive.PROFILE, the one profile the live reading reads, named here so that a look does not load the
+# TV's client and an event loop for a name (tests/unit/test_counting.py holds the two equal)
+LIVE_PROFILE = "lg-webos"
 COUNTING, REACHED, STOPPED, WAITING, OFF = "counting", "reached", "stopped", "waiting", "off"
 STATES = (COUNTING, REACHED, STOPPED, WAITING, OFF)
 
@@ -183,7 +185,7 @@ def _probe_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float]
 def _no_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float] | None:
     """The live reading's own record is the TV's events, whose times say when the TV was watched: its run
     is never read from them, and starts at the first `verify --record` that sees the reading on. The name
-    count's, (byname) admission by name's and the attention count's runs start so too."""
+    count's and (byname) admission by name's runs start so too."""
     return None
 
 
@@ -249,24 +251,10 @@ def _byname_active(o: Observation) -> bool:
     return dict(nametap.SERIES)["byname_same"] in o.counters
 
 
-def _attention_active(o: Observation) -> bool:
-    """The setting with the live reading on, and the attention table's rules among the counters (the record
-    lists that table only where `attention.wanted`)."""
-    from tvgw import attention
-
-    return (
-        getattr(o.s, "attention_wall", "off") == "count"
-        and getattr(o.s, "live_reading", "off") == "on"
-        and set(attention.RULES.values()) <= o.counters
-    )
-
-
 def _live_active(o: Observation) -> bool:
-    from tvgw import attention  # its PROFILE is tvlive's, without the TV's client and its event loop
-
     return (
         getattr(o.s, "live_reading", "") == "on"
-        and getattr(o.s, "profile", "") == attention.PROFILE
+        and getattr(o.s, "profile", "") == LIVE_PROFILE
         and not o.stood_down
     )
 
@@ -283,10 +271,6 @@ def _unless(setting: str, value: str) -> Callable[[Observation], bool]:
         return getattr(o.s, setting, None) != value
 
     return ends
-
-
-def _attention_ends(o: Observation) -> bool:
-    return _unless("attention_wall", "count")(o) or _unless("live_reading", "on")(o)
 
 
 def _budget_active(o: Observation) -> bool:
@@ -528,17 +512,6 @@ def _byname_judge(conn, since, until, profile, ceiling) -> Judgement:
     )
 
 
-def _attention_judge(conn, since, until, profile, ceiling) -> Judgement:
-    """What the attention count sampled: the samples the hourly ingest copied into the store's `attention`
-    table, the owner's to judge. It states no events."""
-    (n,) = conn.execute("SELECT COUNT(*) FROM attention WHERE t >= ? AND t < ?", (since, until)).fetchone()
-    words = (
-        f"{n} connections sampled outside the TV's essentials with the screen saver on, an input in front or"
-        " live TV in front"
-    )
-    return Judgement(None, words, words)
-
-
 def _trials_active(o: Observation) -> bool:
     return getattr(o.s, "trial", "off") == "record"
 
@@ -688,20 +661,6 @@ MECHANISMS: tuple[Mechanism, ...] = (
         "",
         "Whether such a wall is built is your decision; sudo tvgw brief --full lists the refused ones.",
         breaks=_unless("name_binding", "count"),
-    ),
-    Mechanism(
-        "attention",
-        "Attention count",
-        "The attention count",
-        "connections outside the TV's essentials with the screen saver on, an input in front or live TV in"
-        " front",
-        "ATTENTION_WALL=count",
-        _attention_active,
-        _no_backfill,
-        _attention_judge,
-        "",
-        "tvgw brief --full names the services they reached.",
-        breaks=_attention_ends,
     ),
     Mechanism(
         "probe",
