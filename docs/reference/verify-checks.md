@@ -24,7 +24,7 @@ This page owns every check `sudo tvgw verify` runs: what each one proves, what i
 | `web` | FAIL | FAIL |
 | `cast` | FAIL | FAIL |
 | `tv_side_others` | FAIL | FAIL |
-| `jobs` | FAIL | FAIL |
+| `jobs` | WARN at most | WARN at most |
 | `disk` | FAIL | FAIL |
 | `clock_synced` | FAIL | FAIL |
 | `store_backup` | FAIL | FAIL |
@@ -154,7 +154,7 @@ The settling checks, which may fail for a few minutes after an install or a rest
 | `flowlog_events` | The gateway's log of the TV's connections is not recording, or it hears every connection on this computer instead of the TV's alone. | Nothing on the TV. The brief misses connections, or the log can lose some when this computer is busy. | Run `sudo tvgw-apply`, then `sudo systemctl start tvgw-flowlog`. Check again with `sudo tvgw verify`: this check needs root. |
 | `tv_side_others` | Another device on the TV's cable, or the TV under a second address, looked up names through the gateway in the last day. The record keeps none of those lookups. | Nothing on the TV. The daily brief does not show what that device or address looked up. | Check that only the TV is plugged in on the gateway's TV side. If it is, restart the TV, so that it asks the gateway for its address again. |
 | `store_version` | The gateway's record was written by a newer version of tvgw than the one installed now, so this version records nothing more in it. | Nothing on the TV: it keeps its filtering. The daily brief stops at the day of the change. | Install the newer version of tvgw again. If you went back on purpose, put back a copy of the record made before the newer version, as the backup steps describe. |
-| `jobs` | One of the gateway's scheduled jobs failed the last time it ran. Its name is on this check's line in the output of `sudo tvgw verify`. | Nothing on the TV. What the job keeps up stops being kept up: the daily brief, the copies of the record, the lists, or the hourly judging of a block the gateway made on its own. | See why with `journalctl -u <name> -n 20`, then run it again with `sudo systemctl start <name>`. |
+| `jobs` | One of the gateway's scheduled jobs failed the last time it ran. Its name is on this check's line in the output of `sudo tvgw verify`. | Nothing on the TV. What the job keeps up stops being kept up: the daily brief, the copies of the record, or the lists. | See why with `journalctl -u <name> -n 20`, then run it again with `sudo systemctl start <name>`. |
 | `disk` | The disk where the gateway keeps its record is nearly full, or it can no longer be written to. | Nothing on the TV at first. When the disk is full, the record and the daily brief stop. | Run `sudo tvgw doctor`, which can delete old recordings and old copies of the record. If the disk cannot be written to at all, the memory card or disk may be failing. |
 | `clock_synced` | This computer's clock is not set from the internet, so it may be wrong. | The TV may lose its lookups: with a wrong clock the gateway cannot check its secure connections. The brief's times may be off. | Check that the gateway is online: the clock sets itself within a few minutes once it is. Then check again with `sudo tvgw verify`. |
 | `store_backup` | The daily copy of the gateway's record is missing, old, or failed its check. | Nothing on the TV. Without a recent copy, a failing disk would take the record with it. | Run `sudo tvgw backup`, and read what it prints. If it says the copy did not pass its check, the record itself may be damaged: ask for help on the project's issue tracker. |

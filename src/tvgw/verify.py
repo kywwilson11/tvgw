@@ -1820,10 +1820,11 @@ def must_allow_check(
 # check's worst finding takes once promoted; PROMOTED lists the checks whose promotion has merged. (decision
 # 137) Thirteen were promoted at once, after 8 days of the reference's runs with none failing, each named in
 # the changelog, once an update was put back only for a check it broke: before, a full disk or a silent
-# router would have undone every night's update. dnsgate_inpath and tv_probe wait for the end of their
-# counts. Until it is promoted, a check's finding of FAIL level says so in its detail (HELD). Every detail
-# here is built from counts, check names, interface names, paths of tvgw's own and fixed words: never an
-# address, a MAC or a host name: a detail is printed where others may read it.
+# router would have undone every night's update. (decision 142) `jobs` left them, since it can only warn.
+# dnsgate_inpath and tv_probe wait for the end of their counts. Until it is promoted, a check's finding of
+# FAIL level says so in its detail (HELD). Every detail here is built from counts, check names, interface
+# names, paths of tvgw's own and fixed words: never an address, a MAC or a host name: a detail is printed
+# where others may read it.
 OK, WARN, FAIL = "ok", "warn", "fail"
 # (decision 114) a check's level as a recorded run keeps it: HELD_BACK is a finding of FAIL level that held()
 # keeps a warning (Check.held)
@@ -1859,8 +1860,9 @@ FAIL_AFTER: dict[str, str] = {
     "cast": FAIL,
     "attention": WARN,  # (attention) never more: the attention count refuses nothing (design decision 69)
     "updates": WARN,  # (updates) never more (design decision 77): an update that waits is not an outage
-    # (decision 92) every failed job is a WARN since the hourly judge went (design decision 142)
-    "jobs": FAIL,
+    # (decision 92) never more since decision 142: a failed job is a WARN, and the hourly judge, whose
+    # failing over a rule it watched was the one FAIL, is gone
+    "jobs": WARN,
     # (bounds) lookups from another address on the TV's side in the last day, which the record does not hold
     "tv_side_others": FAIL,
     # (decision 114) the home router answered neither a ping nor with its neighbour entry, in this recorded
@@ -1873,7 +1875,7 @@ FAIL_AFTER: dict[str, str] = {
 PROMOTED: frozenset[str] = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "jobs", "tv_side_others",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others",
     }
 )  # fmt: skip
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -3583,7 +3585,7 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "One of the gateway's scheduled jobs failed the last time it ran. "
         "Its name is on this check's line in the output of sudo tvgw verify.",
         "Nothing on the TV. What the job keeps up stops being kept up: the daily brief, the copies of "
-        "the record, the lists, or the hourly judging of a block the gateway made on its own.",
+        "the record, or the lists.",
         "See why with journalctl -u <name> -n 20, then run it again with sudo systemctl start <name>.",
     ),
     "disk": (

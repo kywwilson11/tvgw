@@ -48,7 +48,7 @@ NEW = (
 PROMOTED = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "jobs", "tv_side_others",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others",
     }
 )  # fmt: skip
 TV_MAC = "00:00:5e:00:53:17"  # documentation MACs (RFC 7042)
@@ -80,12 +80,13 @@ def level(c: verify.Check) -> str:
 
 
 # ---- the promotion rule ---------------------------------------------------------------------------------
-def test_every_new_check_names_the_level_it_is_promoted_to_and_thirteen_are_promoted():
+def test_every_new_check_names_the_level_it_is_promoted_to_and_twelve_are_promoted():
     """(decision 137) Promoted together once an update was put back only for a check it broke. The two
     counts' checks wait for the end of their counts, and a check of WARN level never becomes more."""
     assert tuple(verify.FAIL_AFTER) == NEW
     assert set(verify.FAIL_AFTER.values()) <= {verify.WARN, verify.FAIL}
     assert verify.FAIL_AFTER["tv_port_neighbours"] == verify.WARN  # never more (design 4.6)
+    assert verify.FAIL_AFTER["jobs"] == verify.WARN and "jobs" not in verify.PROMOTED  # (decision 142)
     assert verify.PROMOTED == PROMOTED and all(verify.FAIL_AFTER[n] == verify.FAIL for n in PROMOTED)
     assert {n for n in NEW if n not in PROMOTED and verify.FAIL_AFTER[n] == verify.FAIL} == {
         "dnsgate_inpath",

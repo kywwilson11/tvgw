@@ -238,6 +238,7 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - An owner who ran `ANALYST_APPLY=auto` loses the blocks the gateway would have added at night, the canary's watch and the hourly revert. A rule already in the machine's file stays in force until the owner takes it out as above.
 - `tvgw undo` is gone; `sudo tvgw allow NAME` is the way back for a machine rule.
 - The ledger still reads `auto_rules` and `judge_shadow`, so a store written by an older version keeps its history in `tvgw changes` and the brief.
+- The `jobs` check, whose one FAIL was the hourly judge failing over a rule it watched, can no longer fail: `FAIL_AFTER["jobs"]` is `WARN` and `jobs` leaves `PROMOTED`, which holds the twelve others of [decision 137](design-decisions.md#137-an-update-answers-only-for-a-check-it-broke-and-thirteen-checks-are-promoted).
 - Not built: a move of the machine's rules into `/etc/tvgw/local.rules`, and a removal of the tables.
 
 ## Owner decisions pending (2026-11-01)
