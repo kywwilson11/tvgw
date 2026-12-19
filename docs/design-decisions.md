@@ -176,6 +176,7 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - It filters nothing going out, nothing forwarded and nothing on the TV's side. A device on the home network can still reach ssh, and the page with `WEB=on`.
 - The owner's other programs (a file share, a remote desktop) are refused on the home network until `HOME_PORTS` lists them.
 - A rendering that changed since the confirmation (a new ssh port, a setting) is written and not loaded, and is not loaded at the next start either, until the owner tries and confirms it again.
+- The owner's page is [close the gateway to your home network](use/home-side-wall.md).
 - The list `try` prints names system services only: a program a login started by hand has no unit to name, and is refused without being named.
 - Not built: a wall on by default, and a list of who may connect.
 

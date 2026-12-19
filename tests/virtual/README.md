@@ -8,6 +8,7 @@ This folder holds a copy of the gateway built from Linux network namespaces: a n
 |---|---|
 | `test_virtual_rulesets.py` | `nft -c` on every ruleset tvgw-apply can produce, before any of them reaches the Pi (R&D section 11). |
 | `test_virtual_guard.py` | The guard in the namespace gateway: 11 F6's acceptance test, run on a kernel. |
+| `test_virtual_home.py` | (home) The home-side wall in the namespace gateway beside `inet tvgw` and the guard: from the home side ssh's, `HOME_PORTS`' and the page's ports answer and the rest ends at its final drop, a connection open before the load lives through it, the gateway keeps its address and answers a ping, the TV's side is as it was, and deleting the table opens the home side again. |
 | `test_virtual_checks.py` | Two of verify's new checks on a kernel: `disk` on a filesystem that really fills, and `forward_policy` and `input_policy` against another firewall's drop policy in the namespace gateway. |
 | `test_virtual_gate.py` | The DNS gate's set on a real kernel: an address answered again starts its day again. |
 | `test_virtual_ntp.py` | The count of the clock servers the TV sends NTP to, on a kernel. |

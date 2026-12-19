@@ -26,6 +26,7 @@ These pages show how to install tvgw, use it day to day and set up your TV, then
 | [Turn on the analyst](use/analyst.md) | add the optional Claude analyst, and decide whether it may block on its own |
 | [Your household's privacy](use/privacy.md) | keep less of the record, delete it, find the privacy switches in each service's own account, and tell your household what it holds |
 | [Casting from your phone](use/casting.md) | switch on AirPlay from a phone to the TV, and see what it costs |
+| [Close the gateway to your home network](use/home-side-wall.md) | let your home network reach only ssh and what you choose on the gateway, and get back in if something goes wrong |
 | [See what the TV reached while each app was in front](use/receipt.md) | read an evening's receipt: which app was in front, and what the TV reached meanwhile |
 | [Keep it running](use/maintenance.md) | upgrade, back up, restore, see what wears the SD card, or remove tvgw |
 
