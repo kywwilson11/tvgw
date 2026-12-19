@@ -1,0 +1,3 @@
+[1796116480.250000]	[DESTROY] ipv4     2 tcp      6 TIME_WAIT src=10.10.10.17 dst=203.0.113.10 sport=40001 dport=443 packets=9 bytes=2259 src=203.0.113.10 dst=192.0.2.48 sport=443 dport=40001 packets=11 bytes=10742 [ASSURED] delta-time=12
+[1796116486.500000]	[DESTROY] ipv4     2 udp      17 src=10.10.10.17 dst=203.0.113.53 sport=40002 dport=53 packets=9 bytes=64 src=203.0.113.53 dst=192.0.2.48 sport=53 dport=40002 packets=11 bytes=145 delta-time=1
+[1796116537.750000]	[DESTROY] ipv4     2 tcp      6 TIME_WAIT src=10.10.10.17 dst=198.51.100.20 sport=40003 dport=443 packets=9 bytes=5120 src=198.51.100.20 dst=192.0.2.48 sport=443 dport=40003 packets=11 bytes=48212 [ASSURED] delta-time=40

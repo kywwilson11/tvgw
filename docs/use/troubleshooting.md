@@ -29,6 +29,8 @@ If the TV still has no internet: move its cable from the gateway to your router;
 
 The doctor runs the same checks as `sudo tvgw verify`, which prints one `OK`, `WARN` or `FAIL` line per check. [What tvgw verify checks](../reference/verify-checks.md) says what each check proves.
 
+A setting in your settings file that this version no longer reads never stops the gateway: the doctor says in one sentence which one it is and why ([the settings](../reference/settings.md#every-key)), and you can remove the line.
+
 A `RED LINE:` in the brief has its own fix in [the red lines](daily-brief.md#red-lines).
 
 ## If the TV still has no internet

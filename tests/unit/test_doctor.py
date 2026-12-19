@@ -150,8 +150,8 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
         ),
         # the list URLs were checked when the settings loaded: an address that check refused loads now
         (
-            "THREAT_LIST_URLS=tif=ftp://example.test/list\nTHREAT_LISTS=count\n",
-            "THREAT_LISTS is no longer read: the threat lists were removed (design decision 141).",
+            "THREAT_LIST_URLS=tif=ftp://example.test/list\n",
+            "THREAT_LIST_URLS is no longer read: the threat lists were removed (design decision 141).",
         ),
         (
             "ATTENTION_WALL=count\n",
@@ -236,6 +236,64 @@ def test_a_settings_file_that_still_asks_the_analyst_to_apply_loads_and_the_doct
     assert doctor.main(S, lg, env) == 0
     sentence = "ANALYST_APPLY is no longer read: the analyst no longer applies a rule on its own (design decision 142)."
     assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
+
+
+# The settings the published 0.8.0 read: the names in its `config.CONF_KEYS` (git show v0.8.0:src/tvgw/config.py).
+# Nothing may be added to or taken from this list: it is what an owner's old settings file can hold.
+V080_CONF_KEYS = frozenset(
+    """
+    TV_IP TV_MAC TV_NAME TV_COUNTRY GW_IP TV_IF TV_NET WAN_IF UPLINK VPN_IF BLOCK_QUIC STRICT_PORTS
+    DNSGATE DNSGATE_FILL NAME_BINDING CAST CAPTURE_MODE CO_TENANT_UNITS ADTECH_PORT_WALL CLOCK_PORT
+    PROFILE DOH_DROP_MAX DNS_UPSTREAMS DNS_BOOTSTRAP DNS_FALLBACK ADGUARD_LISTEN ADGUARD_TAKE_OVER
+    DB_DAYS DECISIONS_DAYS URI_VALUES NAME_HMAC JOURNAL_DAYS PCAP_DAYS PCAP_MAX_GB QUERYLOG_DAYS
+    STATS_DAYS STATE_DIR DB_PATH REPORTS_DIR LIVE_READING TV_EVENTS_DAYS ATTENTION_WALL ANALYST_MODEL
+    ANALYST_EFFORT ANALYST_WINDOW ANALYST_SCHEDULE ANALYST_WEEKLY_MODEL ANALYST_WEEKLY_EFFORT
+    ANALYST_WEEKLY_SCHEDULE ANALYST_APPLY ANALYST_VERIFIER_MODEL ANALYST_VERIFIER_EFFORT AUTO_RULES
+    LEDGER JUDGE2_CLEAN_HOURS UPLOAD_CEILING THREAT_LISTS THREAT_LIST_URLS BRIEF_STYLE UPDATE_CHECK
+    UPDATE_REPO UPDATE_INSTALL LOCAL_RULES TV_PAIR_MANIFEST TV_DHCP BACKUP_KEEP WAN_GW_MODE
+    TV_PORT_MANAGER NETWATCH DEPLOY_WINDOW TV_PROBE TV_PROBE_IP TV_PROBE_TARGET APPLY_CONFIRM
+    VPN_DNS_SEAL BACKUP_RECIPIENT WEB WEB_PORT WEB_BIND REVERT_SUPPORTED TRIAL ADMIT UPLINK_REJOIN
+    """.split()  # noqa: SIM905 (a list of eighty-three quoted names is harder to check against git)
+)
+
+
+# the 0.8.0 default of each retired key whose default was not off or empty, the three paths aside (their own
+# sentence, FIXED_PATHS): a file that only repeats it asked for nothing. ATTENTION_WALL=count is told all the
+# same (design decision 144 says so: the count ran by default), and ANALYST_APPLY was off.
+V080_RETIRED_DEFAULTS = {
+    "UPLOAD_CEILING": "auto",
+    "ATTENTION_WALL": "count",
+    "ANALYST_VERIFIER_MODEL": "claude-fable-5-1",
+    "ANALYST_VERIFIER_EFFORT": "xhigh",
+    "DECISIONS_DAYS": "keep",
+    "JUDGE2_CLEAN_HOURS": "6",
+    "THREAT_LIST_URLS": "tif=https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.mini.txt",
+    "TV_PAIR_MANIFEST": "auto",
+    "TV_DHCP": "open",
+    "BACKUP_KEEP": "7",
+    "TV_PORT_MANAGER": "auto",
+    "NETWATCH": "auto",
+}
+
+
+def test_every_setting_0_8_0_read_is_still_read_or_retired():
+    """Design decisions 141 to 145 retired a feature's main switch and left its other keys out of both lists,
+    so an old settings file that set one was ignored in silence. The doctor now names every key it dropped."""
+    dropped = V080_CONF_KEYS - config.CONF_KEYS.keys()
+    assert dropped, "the 0.8.0 list must still hold keys this release dropped"
+    assert dropped <= doctor.RETIRED.keys(), sorted(dropped - doctor.RETIRED.keys())
+    assert doctor.RETIRED.keys().isdisjoint(config.CONF_KEYS), "a key that is read again is no longer retired"
+    told_at_default = {"ATTENTION_WALL"}
+    expected = {k: v for k, v in V080_RETIRED_DEFAULTS.items() if k not in told_at_default}
+    assert expected == doctor.RETIRED_DEFAULTS
+
+
+@pytest.mark.parametrize("key", sorted(doctor.RETIRED_DEFAULTS))
+def test_a_retired_key_set_to_its_old_default_is_not_told_and_set_to_anything_else_is(key):
+    """A file that only repeats the default asked for nothing, so the doctor says nothing about it."""
+    default = doctor.RETIRED_DEFAULTS[key]
+    assert doctor.retired_notes(f"{key}={default}\n") == []
+    assert doctor.retired_notes(f"{key}=other\n") == [f"{key} is no longer read: {doctor.RETIRED[key]}."]
 
 
 def test_each_finding_is_explained_in_plain_words_then_asked(lg):

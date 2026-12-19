@@ -1,0 +1,175 @@
+"""The Python steps of the upgrade check (packaging/upgrade_check.py, docs/project/packaging.md#the-upgrade-check).
+
+The container run needs the published 0.8.0 and a built package, so CI and the release run it; here the
+comparison that decides is held to cases of its own: a row lost, a row changed, a table dropped, a column
+added, and a setting the doctor does not name."""
+
+import importlib.util
+import json
+import sqlite3
+import sys
+
+import pytest
+from conftest import ROOT
+
+from tvgw import db, doctor
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("upgrade_check", ROOT / "packaging" / "upgrade_check.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["upgrade_check"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+uc = load()
+
+
+def table(columns, rows):
+    return {"columns": columns, "rows": rows}
+
+
+BEFORE = {
+    "dns": table(["t", "qname"], [[1, "a.example"], [2, "b.example"]]),
+    "old_feature": table(["x"], [[7]]),
+    "meta": table(["key", "value"], [["schema", "17"], ["last_run", "5"]]),
+}
+
+
+@pytest.mark.parametrize(
+    ("after", "found", "kept", "dropped", "said"),
+    [
+        # the same rows, the layout's version moved, a table gone, a column added
+        (
+            {
+                "dns": table(["t", "qname", "extra"], [[2, "b.example", None], [1, "a.example", None]]),
+                "meta": table(["key", "value"], [["last_run", "5"], ["schema", "18"]]),
+            },
+            [],
+            2,
+            1,
+            ["dropped: old_feature (1 rows)", "the new layout added the column extra"],
+        ),
+        # a row lost
+        (
+            {"dns": table(["t", "qname"], [[1, "a.example"]]), "meta": BEFORE["meta"]},
+            ["dns held 2"],
+            1,
+            1,
+            [],
+        ),
+        # a row changed
+        (
+            {"dns": table(["t", "qname"], [[1, "a.example"], [2, "B.example"]]), "meta": BEFORE["meta"]},
+            ["dns held 2"],
+            1,
+            1,
+            [],
+        ),
+        # a column dropped: the rows are compared on the columns both layouts have
+        (
+            {"dns": table(["t"], [[1], [2]]), "meta": BEFORE["meta"]},
+            [],
+            2,
+            1,
+            ["the new layout dropped the column qname"],
+        ),
+        # a row of meta other than the layout's version lost
+        (
+            {"dns": BEFORE["dns"], "meta": table(["key", "value"], [["schema", "18"]])},
+            ["meta held 1"],
+            1,
+            1,
+            [],
+        ),
+    ],
+    ids=["kept", "row lost", "row changed", "column dropped", "meta row lost"],
+)
+def test_the_comparison_names_a_table_whose_rows_changed_and_every_table_dropped(
+    capsys, after, found, kept, dropped, said
+):
+    problems: list[str] = []
+    assert uc.compare(BEFORE, after, problems) == (kept, dropped)
+    assert all(any(f in p for p in problems) for f in found) and len(problems) == len(found)
+    out = capsys.readouterr().out
+    assert all(s in out for s in said)
+
+
+def test_every_table_still_empty_gets_one_row_of_typed_placeholders_and_a_table_that_refuses_is_named(capsys):
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        "CREATE TABLE full(a INTEGER PRIMARY KEY, b TEXT);"
+        "INSERT INTO full VALUES (5, 'kept');"
+        "CREATE TABLE empty(id INTEGER PRIMARY KEY, t REAL, name TEXT, raw BLOB, n INTEGER NOT NULL);"
+        "CREATE TABLE picky(n INTEGER CHECK (n > 100));"
+        "CREATE TABLE child(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES full(a));"
+    )
+    uc.fill_empty_tables(conn)
+    assert conn.execute("SELECT * FROM full").fetchall() == [(5, "kept")]
+    assert conn.execute("SELECT * FROM empty").fetchall() == [(1, 1.5, "x2", b"x", 1)]
+    assert conn.execute("SELECT COUNT(*) FROM picky").fetchone() == (0,)
+    assert uc.row_counts(conn) == {"child": 0, "empty": 1, "full": 1, "picky": 0}
+    out = capsys.readouterr().out
+    assert "picky left empty" in out and "child left empty" in out
+
+
+@pytest.fixture()
+def upgraded(tmp_path, monkeypatch):
+    """A store the current code made and dumped (the old store), a settings file that sets a retired switch
+    on, and the work folder the check reads: the check's own open then finds nothing to change."""
+    store = tmp_path / "tvgw.db"
+    db.connect(str(store)).close()
+    conn = sqlite3.connect(store)
+    conn.execute("INSERT INTO dns(t, qname, qtype, blocked) VALUES (1.5, 'a.example', 'A', 0)")
+    conn.commit()
+    conn.close()
+    (tmp_path / "before.json").write_text(json.dumps(uc.dump_store(str(store))), encoding="utf-8")
+    (tmp_path / "tvgw.conf").write_text('THREAT_LISTS="count"\nTV_IF="eth1"\n', encoding="utf-8")
+    (tmp_path / "chosen.json").write_text(json.dumps({"THREAT_LISTS": "count", "TV_IF": "eth1"}))
+    monkeypatch.setattr(uc, "STORE", str(store))
+    return tmp_path
+
+
+def test_the_check_passes_an_upgrade_that_kept_every_row_and_counts_what_it_kept(upgraded, capsys):
+    assert uc.check(upgraded) == 0
+    kept, dropped = (upgraded / "counts").read_text(encoding="utf-8").split()
+    assert int(kept) > 20 and dropped == "0"
+    assert "FAIL" not in capsys.readouterr().err
+
+
+def test_the_check_fails_when_a_row_is_gone_after_the_upgrade(upgraded, capsys):
+    conn = sqlite3.connect(uc.STORE)
+    conn.execute("DELETE FROM dns")
+    conn.commit()
+    conn.close()
+    assert uc.check(upgraded) == 1
+    assert "FAIL: dns held 1 rows before the upgrade" in capsys.readouterr().err
+
+
+def test_the_check_fails_when_the_doctor_does_not_name_a_setting_the_owner_chose(
+    upgraded, capsys, monkeypatch
+):
+    monkeypatch.delitem(doctor.RETIRED, "THREAT_LISTS")
+    assert uc.check(upgraded) == 1
+    assert (
+        "FAIL: THREAT_LISTS=count is no longer read, and tvgw doctor does not say so"
+        in capsys.readouterr().err
+    )
+
+
+def test_the_check_fails_when_opening_the_store_a_second_time_changes_it(upgraded, capsys, monkeypatch):
+    opened = db.connect
+    calls = []
+
+    def second_open_rewrites(path, *args, **kwargs):
+        conn = opened(path, *args, **kwargs)
+        calls.append(path)
+        if len(calls) == 2:
+            conn.execute("UPDATE dns SET qname = 'changed.example'")
+            conn.commit()
+        return conn
+
+    monkeypatch.setattr(db, "connect", second_open_rewrites)
+    assert uc.check(upgraded) == 1
+    assert "FAIL: opening the store a second time changed it: dns" in capsys.readouterr().err

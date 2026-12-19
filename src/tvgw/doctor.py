@@ -98,7 +98,12 @@ LISTS_DOWN = "The blocklist service could not be reached"
 RETIRED = {
     "MINT": "the made-up-address count was removed (design decision 123)",
     "THREAT_LISTS": "the threat lists were removed (design decision 141)",
+    "THREAT_LIST_URLS": "the threat lists were removed (design decision 141)",
     "ANALYST_APPLY": "the analyst no longer applies a rule on its own (design decision 142)",
+    "ANALYST_VERIFIER_MODEL": "the analyst's second model for a block was removed (design decision 142)",
+    "ANALYST_VERIFIER_EFFORT": "the analyst's second model for a block was removed (design decision 142)",
+    "DECISIONS_DAYS": "the decisions record was removed with the autonomy (design decision 142)",
+    "JUDGE2_CLEAN_HOURS": "the second judge was removed with the autonomy (design decision 142)",
     "UPLOAD_CEILING": "the upload budget was removed (design decision 143)",
     "TRIAL": "the trial record was removed (design decision 143)",
     "ATTENTION_WALL": "the attention count was removed (design decision 144)",
@@ -122,8 +127,21 @@ RETIRED |= {
     for key, (_, what) in FIXED_PATHS.items()
 }
 # (retired) a retired key whose default was not off, with that default: a file that keeps it asked for
-# nothing, so the owner is not told; auto for any other key (ANALYST_APPLY=auto) is still told
-RETIRED_DEFAULTS = {"UPLOAD_CEILING": "auto"}
+# nothing, so the owner is not told. Not listed, and so told, are ATTENTION_WALL=count (design decision 144)
+# and ANALYST_APPLY=auto: the first was a count that ran by default, the second an opt-in
+RETIRED_DEFAULTS = {
+    "UPLOAD_CEILING": "auto",
+    "ANALYST_VERIFIER_MODEL": "claude-fable-5-1",
+    "ANALYST_VERIFIER_EFFORT": "xhigh",
+    "DECISIONS_DAYS": "keep",
+    "JUDGE2_CLEAN_HOURS": "6",
+    "THREAT_LIST_URLS": "tif=https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.mini.txt",
+    "TV_PAIR_MANIFEST": "auto",
+    "TV_DHCP": "open",
+    "BACKUP_KEEP": "7",
+    "TV_PORT_MANAGER": "auto",
+    "NETWATCH": "auto",
+}
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # a candidate IPv6 address (with a zone, such as fe80::1%eth0); ipaddress decides, so a time such as

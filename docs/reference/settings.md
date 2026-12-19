@@ -15,6 +15,8 @@ Two kinds of reader see it, and they read it differently:
 
 Every key, in the order of `config.CONF_KEYS`, then the three keys only the shell side reads. The state directory, the store and the reports are not settings: tvgw keeps them in `/var/lib/tvgw`, `/var/lib/tvgw/tvgw.db` and `/var/lib/tvgw/reports`, where the units and scripts hold them, and `tvgw doctor` and `install.sh` say when a settings file still moves one.
 
+A key an older tvgw read and this one does not read is never an error: the file still loads, and `tvgw doctor` says in one sentence, for each such key that is set to anything but its old default, that it is no longer read and why (`doctor.RETIRED` in src/tvgw/doctor.py; a test keeps every key tvgw 0.8.0 read either read or named there).
+
 | Key | Default | Read by | Meaning | After a change |
 |---|---|---|---|---|
 | `TV_IP` | `10.10.10.17` | `install.sh`, `tvgw-apply`, `tvgw-flowlog.service`, Python | The TV's fixed address, pinned by DHCP. Every source keeps only the rows from it. `install.sh` requires an address in `10.10.10.0/24`. Once `TV_MAC` is known, `tvgw-apply` forwards only from this address (and, until the TV's lease moves to it, from the address its older lease names) ([the forward chain](../../deploy/nftables/README.md#forward)). | Re-run `install.sh`: `tvgw-flowlog` and `tvgw-dnsgate` read it when they start, and the installer restarts both when it changed (step 18), and re-applies the firewall. |
