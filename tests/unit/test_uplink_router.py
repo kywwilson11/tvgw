@@ -205,10 +205,11 @@ def test_status_says_since_when_the_tv_has_had_no_internet_and_what_to_do(gw, st
     recorded(gw, F + 600, router(["FAILED"], SILENT), verify.Check("tv_route", True))
     out = []
     assert status.main(str(status_file), now=F + 660, out=out.append) == status.DOCTOR_EXIT
-    assert out == [  # (decision 137) a router silent twice fails
+    assert out == [  # (decision 137) a router silent twice fails, and is the only check that does
         "tvgw: 1 check failed at 14:03: uplink_router.",
         "The checks run every 10 minutes; this one is under a minute old.",
         "The TV has had no internet since 13:53: your router is not answering the gateway.",
+        status.OWN_CHECKS_PASS,
         "Restart your router. If the TV is still offline after that, restart the gateway.",
     ]  # fmt: skip
     assert verify.read_file(verify.beside(verify.NOTES)) == f"uplink_router {F}\n"
@@ -534,6 +535,29 @@ def test_with_both_notes_only_the_lost_address_is_said(status_file, failed):
         *([] if failed else [status.OWN_CHECKS_PASS]),
         uplink.RESTART_ROUTER,
     ]
+
+
+@pytest.mark.parametrize(
+    ("note", "failed", "says"),
+    [
+        ("uplink_router", "uplink_router", True),
+        ("uplink_no_address", "uplink_ipv4", True),
+        ("uplink_no_address", "uplink_ipv4 uplink_router", True),
+        ("uplink_router", "uplink_router disk", False),
+        ("uplink_no_address", "uplink_ipv4 disk", False),
+        ("uplink_router", "disk", False),
+    ],
+    ids=["silent", "no-address", "both-router-checks", "silent-and-disk", "no-address-and-disk", "disk-only"],
+)
+def test_the_gateways_own_checks_pass_when_only_the_routers_checks_failed(status_file, note, failed, says):
+    """Promoting the two checks to FAIL made any silent router a failed run, and the sentence it was written
+    for (the router's doing, not the gateway's) went missing."""
+    now = NIGHT + 7200
+    status_file.write_text(f"fail {now - 120:.0f} {failed}\n", encoding="utf-8")
+    (status_file.parent / verify.NOTES).write_text(f"{note} {NIGHT}\n", encoding="utf-8")
+    out: list[str] = []
+    assert status.main(str(status_file), now=now, out=out.append) == status.DOCTOR_EXIT
+    assert (status.OWN_CHECKS_PASS in out) is says and out[-1] == uplink.RESTART_ROUTER
 
 
 @pytest.mark.parametrize(

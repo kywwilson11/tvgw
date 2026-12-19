@@ -160,7 +160,7 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - A check that fails once and holds when asked again keeps the update; the second answer is not kept in the record.
 - The change ledger and `tvgw status` say nothing new: the ledger keeps no update's reason (`since.update_words` never quotes one), and `tvgw status` reads no run's `verify`.
 - A promoted check's failure now makes `tvgw verify` exit 1, so `install.sh` and the package's postinst report it (exit 76), `tvgw status` names it as failed, and the night's restart is held while it fails. On the reference none of the thirteen failed in 1,126 runs, so nothing is expected to change there.
-- `tvgw status` leaves out "The gateway's own checks pass." while the home router is silent, since the run now has a failed check, `uplink_router`, though every check of the gateway's own may pass.
+- `tvgw status` still says "The gateway's own checks pass." while the home router is silent or has given no address, when the only failed checks are `uplink_router` and `uplink_ipv4`; a run that failed any other check leaves it out.
 - Not built: a second ask after the system's updates, which put nothing back, so one reading after them is enough.
 
 ## Owner decisions pending (2026-11-01)
