@@ -14,7 +14,7 @@ from datetime import datetime
 import pytest
 from conftest import pin_paths
 
-from tvgw import budget, cli, db, ledger, review
+from tvgw import cli, db, ledger, review
 
 D1, D2, D3, D4 = "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"
 # everything a reader of the store could not be told without --names
@@ -134,10 +134,6 @@ def build(path: str, reports: str) -> None:
         "INSERT INTO gate_inpath(t, proto, dst, dport, raw) VALUES (?, 'tcp', '203.0.113.7', 443, '')",
         [(at(D2, "09:00:00"),)],
     )
-    x(
-        "INSERT INTO attention(t, state, proto, dst, sport, dport) VALUES (?, ?, 'tcp', '203.0.113.7', 4000, 443)",
-        [(at(D1, "10:00:00"), "idle"), (at(D1, "10:01:00"), "idle"), (at(D1, "10:02:00"), "input")],
-    )
     conn.execute(
         "INSERT INTO tls(t, dst, dport, sport, sni) VALUES (?, '203.0.113.7', 443, 4000, 'hello.example')",
         (at(D1, "10:00:00"),),
@@ -190,7 +186,6 @@ def build(path: str, reports: str) -> None:
         [(at(D2, "14:00:00"), at(D2, "14:01:00"))],
     )
     meta = {
-        "upload_budget": {"state": budget.PENDING, "due": None, "why": "db_days"},
         "system_updates": {"t": at(D3), "waiting": 4, "security": 1},
         "update_runs": [
             {"t": at(D1) - 60, "result": "installed"},
@@ -296,14 +291,11 @@ EXPECTED = {
     ],
     "counts": [
         (D1, "address gate", "gate", 2),
-        (D1, "attention", "idle", 2),
-        (D1, "attention", "input", 1),
         (D1, "mint shadow", "shadowed", 1),
         (D1, "name binding", "TLS connections name-bound", 7),
         (D2, "address gate", "in-path", 1),
         (D3, "name binding", "TLS connections name-bound", 2),
     ],
-    "budget": [(D2, 1)],
     "lookups": [(D1, 310, 306), (D2, 306, 303), (D3, 2, 2)],
     "said": [
         (D1, "held most of the day (2 of 3 checks failed).", 3, 2, 3, 2, "yes"),
@@ -341,14 +333,9 @@ def test_the_notes_say_what_the_tables_cannot(conn, store, lg):
     ]  # edge.example, refused 300 times, is not over 300
     assert notes["counts"] == [
         f"address gate: above zero on 2 of 3 days; in the record since {D1}.",
-        f"attention: above zero on 1 of 3 days; in the record since {D1}.",
         # a firewall counter is in the record from its first snapshot, which came before the period
         "mint shadow: above zero on 1 of 3 days; in the record since 2026-11-09.",
         "name binding: above zero on 2 of 3 days; in the record since 2026-11-09.",
-    ]
-    assert notes["budget"] == [
-        "Stored state: pending.",
-        f"Ceiling {budget.BUDGET_FLOOR} bytes net per destination-hour, from floor.",
     ]
     assert notes["said"] == [f"Days an action line was raised: 1 of 2: {D1}."]
     assert notes["tv"] == ["The live reading was silent for more than 25 minutes 1 times."]
@@ -460,7 +447,6 @@ def test_a_day_with_no_row_is_still_a_day_of_the_period():
     ("dropped", "changed"),
     [
         ("tv_events", {"tv"}),
-        ("attention", {"counts"}),
         ("hosts", {"lookups"}),
         ("gate", {"counts"}),
         ("fw_counters", {"walls", "counts"}),
@@ -530,7 +516,6 @@ NAMED = [
     ("lookups", "Names that were both refused and answered:\n  flip.example"),
     ("lookups", "Must-allow names refused: 1 (2 lookups): needed.example."),
     ("ledger", f"{D1} 06:00  owner_rule_change (owner)  tracker.example"),
-    ("counts", "       3  hello.example  203.0.113.7:443"),
     ("said", f"  {D1}  {ACTION}"),
     ("tv", f"{D1} 10:20 to {D1} 11:00  40 min"),
 ]

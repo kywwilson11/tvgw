@@ -102,10 +102,10 @@ RANDOM_LABEL = (16, 3.6)  # a label at least this long with this many bits/char 
 FANOUT = 200  # distinct names under one registrable domain per day; scaled by the window length
 STALE = 7200  # a source not read for this long is "not assessed", not "quiet"
 STANDBY_GAP = 5400  # readings are hourly; two readings further apart hide a missed reading, not an off hour
-# power readings of a TV that is on: a screen saver is the TV idle with its app still in front (Peacock
-# stayed behind one all night on the gateway), not asleep. (autonomy) Screen Off is the TV on with its
-# panel dark, an app or its sound still running: the brief, the pack, the judge and the canary all read
-# this one set, so a dark-panel evening is neither "talks while off" nor a TV hour that never happened
+# power readings of a TV that is on: a screen saver is the TV idle with its app still in front (Peacock stayed
+# behind one all night on the gateway), not asleep. Screen Off is the TV on with its panel dark, an app or its
+# sound still running: the brief and the pack both read this one set, so a dark-panel evening is neither
+# "talks while off" nor a TV hour that never happened
 AWAKE = ("Active", "Screen Off", "Screen Saver")
 # (tripwire) power readings that say nothing about the TV, so neither on nor off: `unknown` is a TV that
 # answered without a power state, or one nothing was asked of (not paired, or its key refused), which may
@@ -113,7 +113,7 @@ AWAKE = ("Active", "Screen Off", "Screen Saver")
 NO_POWER = ("unknown", "")
 STANDBY_NAMES = 5  # (tripwire) the names the While off/asleep line gives behind its counts
 # (tripwire) a plain-brief line that has come this many calendar days running says so once, then stays out
-# of the plain brief until it changes (the engineering brief keeps it); budget.REPEAT_DAYS is this one
+# of the plain brief until it changes (the engineering brief keeps it)
 REPEAT_DAYS = 3
 HEADER_BYTES = 40  # IPv4 + TCP headers conntrack counts on every packet, payload or not
 PERIODIC_JITTER = 0.15  # MAD/median of the intervals below this is a timer, not a person
@@ -1194,7 +1194,7 @@ def standby_port(conn: sqlite3.Connection, pieces: list[tuple[float, float]]) ->
     were wrong), `quiet` when every overlapping interval carried less, `unsampled` when none covers them
     (no samples, as with LEDGER=off). The evidence the plain brief's While off line needs (design
     decision 66)."""
-    from tvgw import activity  # here, not at module level: activity's calibration imports autoblock
+    from tvgw import activity
 
     if not pieces:
         return "unsampled"
@@ -1252,7 +1252,7 @@ def _streaming_while_off(conn: sqlite3.Connection, offs: list[tuple[float, float
     the CALIBRATION_DAYS before `until`; until then, none."""
     if not offs:
         return []
-    from tvgw import activity  # here, not at module level: activity's calibration imports autoblock
+    from tvgw import activity
 
     found = [
         (iv.start, iv.end)
@@ -1398,9 +1398,9 @@ INPATH_RULE = "in-path:"
 # (namebound) the prefix of the live name count's rules and series (nametap.RULE_PREFIX): kept out of
 # "Firewall held", shown in the names section
 NAMES_RULE = "names:"
-# (attention) the prefix of the attention count's counters (attention.RULE_PREFIX, design decision 69): what a
-# wall keyed to the TV's own state would have refused, which nothing refused. Kept out of the firewall's
-# activity, and so out of the analyst's pack, and shown in the brief's Attention section
+# (attention) the prefix of the counters an older version's attention count stored (design decision 144
+# removed it): they stay in the store until TV_EVENTS_DAYS has passed, and stay out of the firewall's
+# activity, and so out of the analyst's pack, as they always were
 ATTENTION_RULE = "attention:"
 # seconds: a gate sample this soon after an answer naming its address is the feeder arriving after the
 # TV's connect (it adds an address once the answer has left the Pi), not a forgotten lookup or a bypass
@@ -1652,7 +1652,7 @@ def tls_noname(
 LIST_USED_BEFORE = 30 * 86400  # answered lookups this long before the first list block: the TV used it
 LIST_SHAPE_DAYS = 14  # the traffic shape a newly blocked name is judged on, before its first block
 # a name that carried this much was content, not telemetry: decision 20's payload gate, read in reverse
-# (autoblock.MAX_TOTAL_DOWN and MAX_MEDIAN_DOWN; tests/unit/test_list_changes.py keeps them equal)
+# (analyst.MAX_TOTAL_DOWN and MAX_MEDIAN_DOWN; tests/unit/test_list_changes.py keeps them equal)
 LIST_CONTENT_TOTAL = 2 * 1024 * 1024
 LIST_CONTENT_MEDIAN = 16 * 1024
 # an answer that carried an address: AAAA lookups come back empty here (aaaa_disabled), and an empty
@@ -1878,17 +1878,14 @@ def window_report(
     gw_ip: str = "10.10.10.1",
     label: str = "",
     ledger_on: bool | None = None,
-    clean_hours: int | None = None,
-    upload_ceiling: str | None = None,
     app_in_front: bool = False,
     uplink_if: str | None = None,
 ) -> dict:
     """Everything worth a look for the window [a, b), as plain data. `brief`, `weekly` and `latest`
-    are the three shapes of it the gateway writes. `ledger_on` and `clean_hours` are LEDGER and
-    JUDGE2_CLEAN_HOURS from the caller's Settings; None is the default (on, 6). (budget)
-    `upload_ceiling` is UPLOAD_CEILING; None is its default, auto. `app_in_front` adds the minute-level
-    viewing sessions (`app_sessions`): True only for the interactive brief and receipt, never for a
-    persisted report, so that finer record stays root-only in the store (design decision 67). (uplink
+    are the three shapes of it the gateway writes. `ledger_on` is LEDGER from the caller's Settings; None
+    is the default, on. `app_in_front` adds the minute-level viewing sessions (`app_sessions`): True only
+    for the interactive brief and receipt, never for a persisted report, so that finer record stays
+    root-only in the store (design decision 67). (uplink
     quality) `uplink_if` is WAN_IF, for a cable's speed; None judges the samples alone."""
     now = now or time.time()
     o: dict = {"label": label or f"{_fmt(a)} .. {_fmt(b)}", "since": a, "until": b, "generated": now}
@@ -2001,7 +1998,7 @@ def window_report(
     # (namebound) and the live name count's copies and counts measure that count (design decision 70): its
     # own line in the names section, read from the series themselves
     activity = {r: n for r, n in activity.items() if not r.startswith(NAMES_RULE)}
-    # (attention) nor the attention count's: what nothing refused (design decision 69); its section reads it
+    # (attention) nor an older version's attention counters: what nothing refused (design decision 144)
     activity = {r: n for r, n in activity.items() if not r.startswith(ATTENTION_RULE)}
     ranked = sorted(activity.items(), key=lambda kv: (-kv[1], kv[0]))
     rows = [({"rule": r, "packets": n}, r.startswith(CAPTURE_RULE)) for r, n in ranked]
@@ -2075,9 +2072,6 @@ def window_report(
     o["list_changes"] = list_changes(conn, a, b)  # (lists)
     o["ech"] = ech_seen(conn, a, b)
     o["tls_noname"] = tls_noname(conn, a, b)  # (extractor) schema 8
-    from tvgw import autoblock  # here, not at module level: autoblock imports this module
-
-    o["autonomous"] = autoblock.summary(conn, a, b)
     o["analyst"] = analyst_suggestion(conn, b)  # (decision 118) counts and kinds, never a name
     o["gate"] = {
         "new_connections": next(
@@ -2089,13 +2083,11 @@ def window_report(
     fill = gate_inpath(conn, a, b, inpath_counted)  # (inpath) only when the window has the second count
     if fill is not None:
         o["gate"]["inpath"] = fill
-    _ledger_keys(o, conn, a, b, profile, now, ledger_on, clean_hours)  # (ledger)
-    _budget_key(o, conn, a, b, profile, upload_ceiling)  # (budget)
+    _ledger_keys(o, conn, a, b, profile, now, ledger_on)  # (ledger)
     _guard_keys(o, conn, a, b)  # (listguard) design decision 68
     _admit_key(o, conn, a, b)  # (admit) design decision 104
     _names_key(o, conn, a, b, profile, gw_ip, times=app_in_front)  # (namebound) times only when interactive
     _uplink_key(o, conn, a, b, ledger_on, uplink_if, now)  # (uplink quality)
-    _attention_key(o, conn, a, b, profile, app_in_front)  # (attention)
     o["has_live_record"] = _has_live_record(conn, a, b)  # (app in front) the cheap flag the pointer reads
     o["gateway_health"] = _gateway_health(conn, a, b)  # (reliability) the gateway's own hardware
     # (reliability) does every refused QUIC attempt fall back? With the QUIC rule's own count beside it: a
@@ -2106,7 +2098,7 @@ def window_report(
     # (app in front) interactive only; never persisted
     rec = _app_sessions(o, conn, a, b, profile, now, gw_ip) if app_in_front else None
     _failed_starts(o, conn, a, b, profile, now, gw_ip, app_in_front, rec)  # (did it work)
-    _counting_key(o, conn, b, profile, now, upload_ceiling)  # (counting)
+    _counting_key(o, conn, b, profile, now)  # (counting)
     o["red_lines"] = red_lines(o)
     return o
 
@@ -2201,20 +2193,6 @@ def _gateway_health(conn: sqlite3.Connection, a: float, b: float) -> dict | None
         return health.summarize(conn, a, b).as_dict()
     except sqlite3.Error:
         return None
-
-
-def _budget_key(
-    o: dict, conn: sqlite3.Connection, a: float, b: float, profile: Profile, setting: str | None
-) -> None:
-    """(budget) The brief's "Upload budget" (design decision 66). Count-only and never a red line, so it
-    may not stop the report: a failure is a warning in the report and the key is None."""
-    from tvgw import budget  # here, not at module level: budget imports this module
-
-    try:
-        o["upload_budget"] = budget.report(conn, a, b, profile, setting or "auto")
-    except Exception as e:
-        o["upload_budget"] = None
-        o.setdefault("warnings", []).append(f"upload budget: {type(e).__name__}: {e}")
 
 
 # (listguard) the newly blocked names of a list-update preview whose 14-day shape the brief reads, per update:
@@ -2320,33 +2298,12 @@ def _uplink_key(
     failure is a warning in the report and the key is None."""
     from tvgw import uplink  # here, not at module level: uplink imports ledger, which imports this module
 
-    on, _ = _ledger_conf(ledger_on, None)
+    on = _ledger_conf(ledger_on)
     try:
         o["uplink"] = uplink.judge(conn, a, b, ledger_on=on, uplink_if=uplink_if, now=now)
     except Exception as e:
         o["uplink"] = None
         o.setdefault("warnings", []).append(f"uplink: {type(e).__name__}: {e}")
-
-
-def _attention_key(
-    o: dict, conn: sqlite3.Connection, a: float, b: float, profile: Profile, times: bool = False
-) -> None:
-    """(attention) The brief's "Attention" section (design decision 69), only where the window holds the
-    attention count: every other gateway's report has no such key, and its JSON is what it was. The time
-    the TV spent in each state comes from the live record, so it is computed for an interactive run only
-    (`times`, the interactive brief's app_in_front), never for a persisted report, which would keep it
-    past TV_EVENTS_DAYS (design decision 67). Count-only and never a red line, so a failure is a warning
-    in the report and the key is None."""
-    from tvgw import attention  # here, not at module level: attention imports this module
-
-    try:
-        found = attention.report(conn, a, b, profile, times=times)
-    except Exception as e:
-        o["attention"] = None
-        o.setdefault("warnings", []).append(f"attention: {type(e).__name__}: {e}")
-        return
-    if found is not None:
-        o["attention"] = found
 
 
 def _updates_key(o: dict, conn: sqlite3.Connection, a: float, b: float) -> None:
@@ -2423,32 +2380,26 @@ def _failed_starts(
         o["failed_starts"]["lines"] = [didit.describe(f) for f in found]
 
 
-def _counting_key(
-    o: dict, conn: sqlite3.Connection, b: float, profile: Profile, now: float, setting: str | None
-) -> None:
+def _counting_key(o: dict, conn: sqlite3.Connection, b: float, profile: Profile, now: float) -> None:
     """(counting) What is counting as of `now` (design decision 72): each count-only mechanism, since when,
     and when its two weeks end; one whose two weeks ended by the window's end `b` is judged over them.
     Count-only and never a red line: a failure is a warning in the report and the key is None."""
     from tvgw import counting  # here, not at module level: counting's mechanisms import this module
 
     try:
-        rows = counting.status(conn, now, until=b, profile=profile, upload_ceiling=setting or "auto")
+        rows = counting.status(conn, now, until=b, profile=profile)
         o["counting"] = [r.as_dict() for r in rows]
     except Exception as e:
         o["counting"] = None
         o.setdefault("warnings", []).append(f"counting: {type(e).__name__}: {str(e)[:120]}")
 
 
-def _ledger_conf(ledger_on: bool | None, clean_hours: int | None) -> tuple[bool, int]:
-    """(ledger) LEDGER and JUDGE2_CLEAN_HOURS as the caller passed them, else their defaults: like every
-    setting, they come from the caller's Settings and never from a file read here."""
+def _ledger_conf(ledger_on: bool | None) -> bool:
+    """(ledger) LEDGER as the caller passed it, else its default: like every setting, it comes from the
+    caller's Settings and never from a file read here."""
     from tvgw import config
 
-    d = config.Settings()
-    return (
-        d.ledger == "on" if ledger_on is None else ledger_on,
-        d.judge2_clean_hours if clean_hours is None else clean_hours,
-    )
+    return config.Settings().ledger == "on" if ledger_on is None else ledger_on
 
 
 def _ledger_keys(
@@ -2459,18 +2410,16 @@ def _ledger_keys(
     profile: Profile,
     now: float,
     ledger_on: bool | None,
-    clean_hours: int | None,
 ) -> None:
-    """(ledger) The brief's "Changes in effect" and the consent flips. Neither may stop the report: the
-    shipped judge reads `must_allow_blocked` and `clock` from this same report, so a failure here
-    becomes a warning in the report and the key is None (design decision 48)."""
-    on, k = _ledger_conf(ledger_on, clean_hours)
+    """(ledger) The brief's "Changes in effect" and the consent flips. Neither may stop the report, so a
+    failure here becomes a warning in the report and the key is None (design decision 48)."""
+    on = _ledger_conf(ledger_on)
     o["changes_in_effect"] = None
     if on:
         from tvgw import ledger  # here, not at module level: ledger imports this module
 
         try:
-            o["changes_in_effect"] = ledger.section(conn, profile, a, b, now, k=k)  # None before the ledger
+            o["changes_in_effect"] = ledger.section(conn, profile, a, b, now)  # None before the ledger
         except Exception as e:
             o.setdefault("warnings", []).append(f"changes in effect: {type(e).__name__}: {e}")
     try:
@@ -2516,8 +2465,7 @@ def brief(
     gw_ip: str = "10.10.10.1",
     **ledger_kw,
 ) -> dict:
-    """One calendar day. `ledger_kw` is window_report's `ledger_on`, `clean_hours`, (budget)
-    `upload_ceiling` and (uplink quality) `uplink_if`."""
+    """One calendar day. `ledger_kw` is window_report's `ledger_on` and (uplink quality) `uplink_if`."""
     a, b = day_bounds(day)
     return {"day": day, **window_report(conn, a, b, profile, now, gw_ip, label=day, **ledger_kw)}
 
@@ -2654,7 +2602,7 @@ def categories(
     return sorted(agg.values(), key=lambda r: order.get(r["category"], len(order)))
 
 
-# ---- (units) what the upload budget, the TV line and the New line did not say (design decision 115) -------
+# ---- (units) what the TV line and the New line did not say (design decision 115) -------
 SENT_FLOOR = 1_000_000  # bytes up: a connection that sent less is not among those that sent most
 SENT_SHOWN = 3  # connections the engineering brief lists
 NO_NAME = "an address with no name"  # a connection no hello named, as the brief names it
@@ -2667,7 +2615,7 @@ UA_PRODUCT = re.compile(r"([A-Za-z0-9_-]{1,32})/([^ (-]+)")
 # products that name a browser engine, a system or a library, which every app shares
 GENERIC_PRODUCTS = ("Mozilla", "Mozila", "Linux", "Dalvik", "okhttp", "curl", "Wget", "python-requests")
 # (decision 118) the analyst's verdicts that ask the owner to change something: `watch`, `question` and
-# the remembered `quiet` and `held` propose nothing (analyst.KINDS, autoblock.QUIET and HELD)
+# the remembered `quiet` and `held` propose nothing (analyst.KINDS, QUIET and HELD)
 SUGGESTIONS = ("block", "allow", "unblock")
 
 
@@ -2678,7 +2626,7 @@ def sent_most(
     received, the largest net first, at most SENT_SHOWN, whatever their name or category: `name` (the
     connection's TLS name, or NO_NAME), `seconds` open, `bytes_up`, `bytes_down` and `category`, as By
     category files it. One row per flow: a continuation conntrack opened mid-stream inherits its name
-    (FLOW_NAME) but is a row of its own, as in the upload budget."""
+    (FLOW_NAME) but is a row of its own."""
     rows = conn.execute(
         f"""SELECT {FLOW_NAME}, f.dst, f.t_end - COALESCE(f.t_start, f.t_end), f.bytes_up, f.bytes_down
             FROM flows f WHERE f.t_end >= ? AND f.t_end < ? AND f.bytes_up >= ?

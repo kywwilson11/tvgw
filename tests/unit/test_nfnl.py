@@ -262,11 +262,10 @@ def test_a_transaction_is_committed_only_when_its_end_is_acknowledged():
 
 
 def test_a_transaction_of_several_messages_numbers_each_and_is_committed_by_its_last_ack():
-    """(attention) The dead-man entries move the TV from one state's set to another in one transaction
-    (design decision 69): begin, each part, end, numbered from seq, the end alone asking for an
-    acknowledgement."""
-    one = nfnl.set_flush_part("tvgw_attn", "idle4")
-    two = nfnl.setelem_add_part("tvgw_attn", "app4", [bytes([10, 10, 10, 17])], 8)
+    """A transaction of several messages: begin, each part, end, numbered from seq, the end alone asking
+    for an acknowledgement."""
+    one = nfnl.set_flush_part("tvgw_test", "one4")
+    two = nfnl.setelem_add_part("tvgw_test", "two4", [bytes([10, 10, 10, 17])], 8)
     data = nfnl.transaction(40, [one, two])
     msgs = list(nfnl.messages(data))
     assert [m.seq for m in msgs] == [40, 41, 42, 43]

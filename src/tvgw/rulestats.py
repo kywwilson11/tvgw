@@ -358,11 +358,11 @@ def owner_texts(s: Settings, conn: sqlite3.Connection, notes: list[str]) -> list
 def machine_texts(s: Settings, conn: sqlite3.Connection, notes: list[str]) -> list[str]:
     """Every rule the machine applied: its file now, and every one the store records (reverted ones
     included)."""
-    from tvgw import autoblock
+    from tvgw import localrules
 
     out: list[str] = []
     try:
-        out += autoblock.read_rules(s.auto_rules)
+        out += localrules.machine_rules(s.auto_rules)
     except OSError as e:
         notes.append(
             f"The gateway's own rules file could not be read ({type(e).__name__}), so the record alone"

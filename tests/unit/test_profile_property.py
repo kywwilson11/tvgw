@@ -154,12 +154,12 @@ def test_a_regex_that_go_reads_as_a_posix_class_is_refused(lg, rule):
 def test_a_machine_rule_the_owner_could_not_write_is_dropped(tmp_path, name, rule, why):
     """`sudo tvgw block` refuses each of these (localrules); the machine's file must not get them through
     either: one lint for every writer (design decision 102)."""
-    from tvgw import autoblock
+    from tvgw import localrules
 
     prof = profile.load(name)
     path = tmp_path / "auto.rules"
-    path.write_text(f"{autoblock.HEADER}\n{rule}\n")
-    ok, refused = autoblock.admissible(str(path), prof)
+    path.write_text(f"{localrules.MACHINE_HEADER}\n{rule}\n")
+    ok, refused = localrules.machine_admissible(str(path), prof)
     assert ok == [] and len(refused) == 1 and why in refused[0], (ok, refused)
 
 
@@ -228,13 +228,13 @@ def test_the_strict_lint_adds_nothing_to_the_apex_the_lint_already_refuses(lg):
 def test_a_custom_profile_with_a_problem_of_its_own_still_keeps_a_good_machine_rule(tmp_path, lg):
     """A machine rule is refused for what it adds, not for a problem its profile already had: otherwise
     one strict problem in an owner's profile would drop every machine rule and refuse every proposal."""
-    from tvgw import analyst, autoblock
+    from tvgw import analyst, localrules
 
     own = dataclasses.replace(lg, custom_rules=(*lg.custom_rules, "||net^"))  # `||net^` is strict-only
     assert own.lint() == [] and own.lint(strict=True)
     path = tmp_path / "auto.rules"
-    path.write_text(f"{autoblock.HEADER}\n||tracker.example^\n||tv^\n")
-    ok, refused = autoblock.admissible(str(path), own)
+    path.write_text(f"{localrules.MACHINE_HEADER}\n||tracker.example^\n||tv^\n")
+    ok, refused = localrules.machine_admissible(str(path), own)
     assert ok == ["||tracker.example^"] and len(refused) == 1 and refused[0].startswith("||tv^")
     verdict = analyst._verdict(
         {"kind": "block", "name": "tracker.example", "rule": "||tracker.example^"}, own, own.adguard_rules()

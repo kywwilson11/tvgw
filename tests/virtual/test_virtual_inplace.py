@@ -31,12 +31,11 @@ pytestmark = pytest.mark.virtual
 
 SCENARIOS = {s.name: s.settings for s in vnet.parse_matrix(vnet.MATRIX.read_text(encoding="utf-8"))}
 DIRECT = SCENARIOS["direct"]
-COUNTING = {  # every table of a counting switch: the in-path half, the capture, the names, attention
+COUNTING = {  # every table of a counting switch: the in-path half, the capture, the names
     **DIRECT,
     "DNSGATE_FILL": "inpath",
     "CAPTURE_MODE": "headers",
     "NAME_BINDING": "count",
-    "LIVE_READING": "on",
 }
 # (old, new, whether the second apply changes every table that stands in place: only a table whose chains
 # it defines otherwise, inet tvgw with the probe's, is made again)
@@ -49,6 +48,18 @@ PAIRS = {
     "every counting table, again": (COUNTING, COUNTING, True),
     "every counting table taken away": (COUNTING, DIRECT, True),
     "every counting table made": (DIRECT, COUNTING, True),
+    "a table an older version left, taken away": (DIRECT, DIRECT, True),
+}
+# (decision 144) a table that 0.8.0 or an older version loaded and this one does not, made by hand between
+# the pair's two applies with a hook of its own, as that version made it: the second apply takes it away
+LEFT = {
+    "a table an older version left, taken away": (
+        "table inet tvgw_attn {\n"
+        "\tchain forward {\n"
+        "\t\ttype filter hook forward priority filter + 15; policy accept;\n"
+        "\t}\n"
+        "}\n"
+    ),
 }
 OURS = ("tvgw", "tvgw_l2", "tvgw_gate", "tvgw_ntp", "tvgw_attn", "tvgw_capture", "tvgw_names")
 LOADED = ("tvgw", "tvgw_l2", "tvgw_capture", "tvgw_names")  # the tables load_table loads
@@ -63,15 +74,6 @@ RUNTIME = {  # (table, set): what fills it as the gateway runs
     ("tvgw_gate", "inpath_live"): "tvgw-dnsgate-inpath, its port once its queue is bound",
     ("tvgw_gate", "ntp_ok4"): "the clock port's rule, each server it admitted",
     ("tvgw_ntp", "ntp4"): "the NTP count's rule, each server",
-    ("tvgw_attn", "platform4"): "the in-path filler or the passive feeder, the TV's essentials",
-    ("tvgw_attn", "idle4"): "tvgw-attention",
-    ("tvgw_attn", "input4"): "tvgw-attention",
-    ("tvgw_attn", "livetv4"): "tvgw-attention",
-    ("tvgw_attn", "app4"): "tvgw-attention",
-    ("tvgw_attn", "conn4"): "the attention rules, each counted tuple",
-    ("tvgw_attn", "idle_seen4"): "the attention rules' samples",
-    ("tvgw_attn", "input_seen4"): "the attention rules' samples",
-    ("tvgw_attn", "livetv_seen4"): "the attention rules' samples",
 }
 
 
@@ -173,6 +175,8 @@ def test_one_apply_after_another_ends_as_a_fresh_load_ends(gw, fresh, pair):
     clear(net)
     run_dir = Path(tempfile.mkdtemp(dir=net.sandbox))
     apply(net, old, run_dir, f"{tag}-old")
+    if pair in LEFT:
+        net.ns(net.gw, "nft", "-f", "-", input=LEFT[pair])
     before = handles(net)
     second = apply(net, new, run_dir, f"{tag}-new")
     got = ruleset(net)

@@ -1,0 +1,26 @@
+[Unit]
+Description=LG TV gateway: hourly end of a pause of the tracker lists that its own timer did not end
+After=tvgw-analyze.service
+
+[Service]
+# Python reads, writes and prints UTF-8 whatever the system locale says (the Pi's was en_US with no
+# charset, which is latin-1, and the first ellipsis in the analyst's own text crashed a run)
+Environment=PYTHONUTF8=1
+Type=oneshot
+# a oneshot has no start timeout unless given one; a store read and, for a pause past its end, the
+# wait for the rules lock and an AdGuard apply
+TimeoutStartSec=25min
+ExecStart=/usr/local/bin/tvgw pause --fallback
+UMask=0027
+Nice=10
+# reads the store and, for a pause past its end, writes it and AdGuard's config (restarting it); not
+# inside tvgw-analyze, whose read-only system would make the apply fail
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tvgw /opt/AdGuardHome
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -17,8 +17,8 @@ In 24 hours the TV made 4,595 lookups of 96 distinct names. The filter blocked 4
 The four blocked categories are LG ads, LG telemetry, LG fingerprint and third-party ads. Between them the TV made 3,983 lookups, every one was refused, and none led to a connection.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-21-tv-day.dark.png">
-  <img alt="One bar per category of the LG CX's lookups in the 24 hours to 2026-11-01, on one scale from 0, the refused part in brick and the part let through in grey. Ad and tracking companies: 2,743 lookups, all refused. Device fingerprinting: 1,056, all refused. Streaming: 441, 8 refused. LG usage reports: 155, all refused. LG's core services: 85, none refused. Not classified: 80, 38 refused. LG ads: 29, all refused. Network basics: 6, none refused. A card says what got through: 813 connections and 62.1 GB down, 59.4 GB of it streaming and 2.7 GB to the 28 names no category covers." src="../diagrams/fig-21-tv-day.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-18-tv-day.dark.png">
+  <img alt="One bar per category of the LG CX's lookups in the 24 hours to 2026-11-01, on one scale from 0, the refused part in brick and the part let through in grey. Ad and tracking companies: 2,743 lookups, all refused. Device fingerprinting: 1,056, all refused. Streaming: 441, 8 refused. LG usage reports: 155, all refused. LG's core services: 85, none refused. Not classified: 80, 38 refused. LG ads: 29, all refused. Network basics: 6, none refused. A card says what got through: 813 connections and 62.1 GB down, 59.4 GB of it streaming and 2.7 GB to the 28 names no category covers." src="../diagrams/fig-18-tv-day.light.png" width="960">
 </picture>
 
 *Every lookup of the known tracking categories was refused, and what got through was the streaming, LG's core services and names no category covers.*
@@ -157,6 +157,8 @@ RED LINE: ACR-shaped upload: amazon.com:443 sent 1.1 MB up (16.3x down) in 17 co
 Both are upload-heavy telemetry, not screen recognition. They went to port 443: one to an analytics service, one to Amazon, where Prime Video's client telemetry was that day's biggest non-video upload (961 KB in 9 connections). Live Plus read off throughout. The test fires on this shape whatever the name: the line says what it saw, and you decide. Both names are blocked now, and the 24-hour brief lists them under "Blocked and still retried".
 
 ## The upload budget, measured on its own record
+
+The upload budget was removed in 0.9.0: it refused nothing, and nothing had been over it. What follows is how it was tried on this TV's record, kept as a measurement.
 
 The gateway holds what the TV uploads each hour to a service outside its everyday ones to a budget. Before the budget went in, its first design was run on this TV's own record of 12 days, on 2026-11-05. That run changed the design.
 

@@ -154,6 +154,23 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
             "THREAT_LISTS is no longer read: the threat lists were removed (design decision 141).",
         ),
         (
+            "ATTENTION_WALL=count\n",
+            "ATTENTION_WALL is no longer read: the attention count was removed (design decision 144).",
+        ),
+        (
+            "UPLOAD_CEILING=4M\n",
+            "UPLOAD_CEILING is no longer read: the upload budget was removed (design decision 143).",
+        ),
+        (
+            "TRIAL=record\n",
+            "TRIAL is no longer read: the trial record was removed (design decision 143).",
+        ),
+        # TRIAL=one was once refused when the settings loaded
+        (
+            "TRIAL=one\n",
+            "TRIAL is no longer read: the trial record was removed (design decision 143).",
+        ),
+        (
             "TV_DHCP=pinned\n",
             "TV_DHCP is no longer read: nothing read it; DHCP answers any device on the TV's port.",
         ),
@@ -177,16 +194,17 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
             "DB_PATH=/srv/tvgw.db in /etc/tvgw/tvgw.conf is no longer read: tvgw keeps the store in"
             " /var/lib/tvgw/tvgw.db, where the units and scripts always had it. Remove the line.",
         ),
-        ("MINT=off\nTHREAT_LISTS=off\n", None),
-        ("MINT=\nTHREAT_LISTS=\n", None),
+        ("MINT=off\nTHREAT_LISTS=off\nUPLOAD_CEILING=auto\nTRIAL=off\nATTENTION_WALL=off\n", None),
+        ("MINT=\nTHREAT_LISTS=\nUPLOAD_CEILING=\nTRIAL=\nATTENTION_WALL=\n", None),
         ("", None),
     ],
 )
 def test_a_settings_file_that_still_sets_a_removed_key_loads_and_the_doctor_says_once_that_it_is_not_read(
     tmp_path, lg, line, said
 ):
-    """Design decisions 123 and 141 removed the made-up-address count and the threat lists: a settings file
-    that still asks for one loads as before, and the doctor says so once, before the way back."""
+    """Design decisions 123, 141, 143 and 144 removed the made-up-address count, the threat lists, the
+    upload budget, the trial record and the attention count: a settings file that still asks for one loads
+    as before, and the doctor says so once, before the way back."""
     conf = tmp_path / "tvgw.conf"
     conf.write_text(line, encoding="utf-8")
     assert config.load(conf) == config.Settings()
@@ -196,6 +214,28 @@ def test_a_settings_file_that_still_sets_a_removed_key_loads_and_the_doctor_says
     assert sum(" is no longer read: " in line for line in fake.said) == (said is not None)
     assert said is None or fake.said.count(said) == 1
     assert fake.said[-1] == doctor.BYPASS
+
+
+RETIRED_142 = (
+    "ANALYST_APPLY=auto\nANALYST_VERIFIER_MODEL=claude-opus-5-5\nANALYST_VERIFIER_EFFORT=max\n"
+    "DECISIONS_DAYS=30\nJUDGE2_CLEAN_HOURS=9\n"
+)
+
+
+@pytest.mark.parametrize(("line", "said"), [(RETIRED_142, 1), ("ANALYST_APPLY=off\n", 0), ("", 0)])
+def test_a_settings_file_that_still_asks_the_analyst_to_apply_loads_and_the_doctor_says_so_once(
+    tmp_path, lg, line, said
+):
+    """Design decision 142 removed the analyst's own applies and their four settings: a settings file that
+    still sets them loads as before, and the doctor says once that ANALYST_APPLY is not read."""
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text(line, encoding="utf-8")
+    assert config.load(conf) == config.Settings()
+    fake = Fake([OK_RUN])
+    env = dataclasses.replace(fake.env(), notes=doctor.live_env(S, lg, str(conf)).notes)
+    assert doctor.main(S, lg, env) == 0
+    sentence = "ANALYST_APPLY is no longer read: the analyst no longer applies a rule on its own (design decision 142)."
+    assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
 
 
 def test_each_finding_is_explained_in_plain_words_then_asked(lg):

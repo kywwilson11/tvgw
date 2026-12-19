@@ -29,8 +29,6 @@ from dataclasses import asdict, dataclass, field
 from tvgw import (
     activity,
     adguard,
-    attention,
-    budget,
     conntrack,
     db,
     flowlog,
@@ -45,7 +43,7 @@ from tvgw import (
     pcaps,
     tshark,
 )
-from tvgw.config import Settings, decisions_days
+from tvgw.config import Settings
 from tvgw.logtail import TailState, read_new_lines, renamed_away
 from tvgw.names import is_local_address, is_public_name, normalize
 from tvgw.profile import Profile
@@ -153,7 +151,6 @@ class Stats:
     adport: int = 0  # (acr)
     gate_inpath: int = 0  # (inpath)
     answer_ip: int = 0  # (namebound) stored lookups the backfill read this run
-    attention: int = 0  # (attention) design decision 69
     rules_added: int = 0
     rules_removed: int = 0
     hosts: int = 0
@@ -1177,7 +1174,6 @@ def prune(
     days: int,
     now: float | None = None,
     pcap_dir: str | None = None,
-    decisions_days: int | None = None,
     tv_events_days: int | None = None,
 ) -> int:
     now = now or time.time()
@@ -1186,21 +1182,13 @@ def prune(
     if tv_events_days is not None:  # (app in front) the finer record of the app in front, its own span
         with contextlib.suppress(sqlite3.OperationalError):  # a store from before schema 12
             n += conn.execute("DELETE FROM tv_events WHERE t < ?", (now - tv_events_days * 86400,)).rowcount
-        # (attention) the attention count's samples and counters say when the TV was idle or on an input:
-        # kept as long as the live record they come from, never past it (design decision 69)
+        # (attention) the samples and counters an older version's attention count stored (design decision
+        # 144 removed it) say when the TV was idle or on an input: kept as long as the live record they came
+        # from, never past it (design decision 69)
         with contextlib.suppress(sqlite3.OperationalError):  # a store from before schema 14
             n += conn.execute("DELETE FROM attention WHERE t < ?", (now - tv_events_days * 86400,)).rowcount
         n += conn.execute(
-            "DELETE FROM fw_counters WHERE rule LIKE ? AND t < ?",
-            (f"{attention.RULE_PREFIX}%", now - tv_events_days * 86400),
-        ).rowcount
-    if decisions_days is not None:  # (autonomy) DECISIONS_DAYS; None keeps every row (the default)
-        from tvgw import autoblock
-
-        # (fin-release) an owed push to AdGuard lives only in its deferral row: that one is kept
-        owed = autoblock.owed_push_id(conn) or 0
-        n += conn.execute(
-            "DELETE FROM decisions WHERE t < ? AND id != ?", (now - decisions_days * 86400, owed)
+            "DELETE FROM fw_counters WHERE rule LIKE 'attention:%' AND t < ?", (now - tv_events_days * 86400,)
         ).rowcount
     n += namebound.prune(conn, now, days)  # (namebound) its own span, ANSWER_IP_DAYS at most
     for table, col in (
@@ -1349,29 +1337,15 @@ def run(
         step("gate_inpath", lambda: setattr(stats, "gate_inpath", ingest_gate_inpath(conn, inpath_lines)))
         # (namebound) the answers stored before answer_ip existed, a slice an hour (design decision 70)
         step("answer_ip", lambda: setattr(stats, "answer_ip", namebound.backfill(conn, t0)))
-        # (attention) the attention count's samples, from the kernel's own sets (design decision 69); none
-        # where its table is not loaded
-        step("attention", lambda: setattr(stats, "attention", attention.ingest_samples(conn)))
         step("rules", rules)
         step("changes", lambda: ledger.ingest(conn, s, _tail, warn))  # (ledger) design decision 48
         step("pcaps", read_pcaps)
         step("minimize", minimized)  # (record)
         step("forgotten", lambda: forget.drop_late(conn))  # (record) late evidence of a forgotten time
         step("hosts", lambda: setattr(stats, "hosts", refresh_hosts(conn, profile)))  # counts tls and http
-        # (budget) the upload budget's ceiling, set once from the clean history (design decision 66)
-        step("budget", lambda: budget.fix(conn, profile, t0, s.db_days))
         # (listguard) the subscribed lists against the TV's own rules, and a preview of each list's update,
         # from the files AdGuard already downloaded (design decision 68)
         step("lists", lambda: listguard.run(conn, s, profile, t0))
-        if s.trial == "record":  # (trials) the coins and the measured days, refusing nothing (decision 98)
-            from tvgw import trials  # here: only a gateway that keeps the record needs it
-
-            def trial_record() -> None:
-                got = trials.hourly(conn, s, t0)
-                if "waiting" in got:  # no key: nothing drawn, and the owner is told why
-                    warn(f"trials: {got['waiting']}")
-
-            step("trials", trial_record)
         step(
             "prune",
             lambda: setattr(
@@ -1381,7 +1355,6 @@ def run(
                     conn,
                     s.db_days,
                     pcap_dir=s.pcap_dir,
-                    decisions_days=decisions_days(s),
                     tv_events_days=s.tv_events_days,
                 ),
             ),

@@ -174,9 +174,7 @@ def _name(text: str) -> bytes:
     return text.encode("ascii") + b"\x00"
 
 
-# (attention) one message of a transaction, before its sequence number is known: (kind, flags, family,
-# attributes). The dead-man entries of design decision 69 move the TV from one state's set to another's in
-# one transaction, so that the kernel never holds it in two states, nor drops it while it moves
+# one message of a transaction, before its sequence number is known: (kind, flags, family, attributes)
 Part = tuple[int, int, int, bytes]
 
 

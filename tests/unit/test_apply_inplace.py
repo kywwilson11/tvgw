@@ -27,8 +27,7 @@ from test_fwcheck import COUNTING, SETTINGS, WALLS, vnet
 # text when it deletes that table, and is added to it otherwise. Three files make it fail as nft can: a
 # script that matches a line of `refuse` is refused, as the kernel refuses a transaction, and leaves a
 # `#refused` line after its call; with `unlisted` the tables cannot be listed, and with
-# `unlistable.<family>.<table>` that table cannot. `set.<table>.<set>` is that set's terse listing, and
-# (attention) the attention table's terse listing holds each of its sets as that listing has it.
+# `unlistable.<family>.<table>` that table cannot. `set.<table>.<set>` is that set's terse listing.
 REMEMBERING_NFT = r"""#!/bin/sh
 printf '%s\n' "$*" >>"$STUB_DIR/nft.calls"
 named() {
@@ -65,10 +64,6 @@ case "$*" in
 		END { exit !on }' "$STUB_DIR/table.$3.$4" ;;
 "delete table "*) rm "$STUB_DIR/table.$3.$4" 2>/dev/null ;;
 "-t list set "*) cat "$STUB_DIR/set.$5.$6" 2>/dev/null || true ;;
-"-t list table inet tvgw_attn")
-	echo 'table inet tvgw_attn {'
-	for f in "$STUB_DIR"/set.tvgw_attn.*; do [ ! -e "$f" ] || sed '1d;$d' "$f"; done
-	echo '}' ;;
 "-j -t list table "*) echo '{"nftables": []}' ;;
 *) printf '%s\n' "$*" | tr ';' '\n' | sed 's/^ *//' | remember ;;
 esac
@@ -540,9 +535,8 @@ def test_a_version_that_changes_a_chain_or_a_set_remakes_its_table_and_says_why(
     ("table", "listed"),
     [
         ("tvgw_ntp", "table inet tvgw_ntp {\n\tset ntp4 {\n\t\ttype ipv4_addr\n\t\tsize 64\n\t}\n}\n"),
-        ("tvgw_attn", "table inet tvgw_attn {\n\tset idle4 {\n\t\ttype ipv4_addr\n\t\tsize 64\n\t}\n}\n"),
     ],
-    ids=["the NTP count", "the attention count"],
+    ids=["the NTP count"],
 )
 def test_a_count_with_a_set_of_other_properties_goes_after_the_queue_is_quieted(tmp_path, table, listed):
     """Its `add set` would fail the whole load, so the table is made again, empty: a hook goes."""
@@ -591,6 +585,28 @@ def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_q
     assert (("inet", "tvgw_mint") in gw.kernel.tables) is (stands and not goes)
     # (ledger) a table taken away is a change, and so is a settings.applied other than this apply writes
     assert step.word == ("unchanged" if line == "" else "in place")
+
+
+@pytest.mark.parametrize("stands", [True, False], ids=["the table there", "no table"])
+def test_the_attention_table_an_older_version_loaded_goes_once_and_after_the_queue_is_quieted(
+    tmp_path, stands
+):
+    """(decision 144) The attention count is gone. A gateway where 0.8.0 or an older version loaded its
+    table loses it at the next apply, the in-path queue quieted first, as every table an apply takes away;
+    on any other the apply deletes nothing and runs exactly the commands it ran before."""
+    gw = Gateway(tmp_path)
+    gw.apply(COUNTING)
+    unchanged = gw.apply(COUNTING).calls
+    if stands:
+        gw.nft("add", "table", "inet", "tvgw_attn")
+    step = gw.apply(COUNTING)
+    calls = step.calls[1 if stands else 0 :]  # the apply's own, after the one typed by hand
+    assert [c for c in calls if "tvgw_attn" in c] == ["delete table inet tvgw_attn"] * stands
+    if stands:
+        assert step.at(DRAIN) < step.at("delete table inet tvgw_attn")
+    else:
+        assert calls == unchanged
+    assert ("inet", "tvgw_attn") not in gw.kernel.tables
 
 
 # ---- (ledger) an apply says when it changed nothing (design decision 136) -------------------------------
@@ -674,16 +690,16 @@ def test_an_apply_in_place_that_may_have_changed_something_does_not_say_unchange
     assert gw.apply(ALL_ON, script).word == "unchanged"  # and the next apply of the same is unchanged
 
 
-# each a setting an apply records in settings.applied: those that feed only the gate's, the attention's
-# and the NTP count's tables, which load with `add` and leave no record of their own, and (cast) the door's
+# each a setting an apply records in settings.applied: those that feed only the gate's and the NTP count's
+# tables, which load with `add` and leave no record of their own, LIVE_READING, which feeds none, and (cast)
+# the door's
 DIRECT = {**ALL_ON, "UPLINK": "direct"}  # the cast door opens only on the direct uplink
 
 
 RECORDED = [
     (ALL_ON, "NAME_BINDING", "off"),
     (ALL_ON, "CLOCK_PORT", "any"),
-    (ALL_ON, "LIVE_READING", "off"),
-    (ALL_ON, "ATTENTION_WALL", "refuse"),
+    (ALL_ON, "LIVE_READING", "on"),
     (ALL_ON, "DNSGATE_FILL", "passive"),
     (DIRECT, "CAST", "airplay"),
 ]
@@ -692,7 +708,7 @@ RECORDED = [
 @pytest.mark.parametrize(("settings", "key", "value"), RECORDED, ids=[f"{k}={v}" for _, k, v in RECORDED])
 def test_an_apply_after_a_recorded_setting_changed_never_says_unchanged(tmp_path, settings, key, value):
     """The ledger's read of commit 90ba0438: `unchanged` rested on the four recorded tables and the
-    inputs, and an apply after only the clock port's key or the attention wall changed said `unchanged`,
+    inputs, and an apply after only the clock port's key or another recorded setting changed said `unchanged`,
     which the review then counted as an apply that changed nothing. Now the settings the apply records
     are part of what must be as they were."""
     gw = Gateway(tmp_path)

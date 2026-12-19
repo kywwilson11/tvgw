@@ -57,7 +57,7 @@ AWAKE = ("Active", "Screen Off", "Screen Saver")  # queries.AWAKE, the readings 
 PREFIXES = {"dns": ("dns: ", "adguard: "), "flows": ("flows: ",)}
 LOSS = ("log rotated or truncated", "conntrack lost events", "event socket dropped")
 # (bounds) the words of the ingest's warning for answers stored to their first records: every lookup is in
-# the record, so the evidence pack and the trial record read it as no loss either
+# the record, so the evidence pack reads it as no loss either
 CUT = "records; cut"
 SKIPPED = ("malformed", CUT, "on the TV's side")
 READ, LOST = "read", "lost"

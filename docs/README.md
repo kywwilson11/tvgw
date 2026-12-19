@@ -52,7 +52,7 @@ For the curious, and for anyone checking that tvgw does what it says. You do not
 | [The firewall](../deploy/nftables/README.md) | read the firewall rule by rule |
 | [AdGuard Home](how-it-works/adguard.md) | see how the resolver is installed, configured, watched and upgraded |
 | [The capture](how-it-works/capture.md) and [the extractor](how-it-works/extractor.md) | see what is recorded from the TV's traffic and how each connection gets its name |
-| [The analyst and autonomous blocking](how-it-works/analyst-and-autonomy.md) | see every gate and watch a machine-made block passes |
+| [The analyst](how-it-works/analyst-and-autonomy.md) | see what the analyst sends, what it proposes and how a proposal is vetted |
 | [The app in front](how-it-works/app-in-front.md) | see how a connection is matched to the app that was in front, and the rules the live reading keeps |
 | [The experiments](how-it-works/experiments.md) | see what the gateway measures before a new rule is built, and what it keeps for you to show or send |
 | [Privacy and retention](how-it-works/privacy-and-retention.md) | audit every file the gateway keeps, where, for how long, and what leaves it |
@@ -93,6 +93,6 @@ For contributors and the maintainer.
 |---|---|
 | Setting up a gateway | [What it stops, and what it cannot](what-it-stops.md), [Install tvgw](install/README.md), [your TV's page](tv/README.md), then [Read your daily brief](use/daily-brief.md) the next day |
 | Running one | [Read your daily brief](use/daily-brief.md) each day, [the red lines](use/daily-brief.md#red-lines) when one appears, and [Fix a problem](use/troubleshooting.md) when something breaks |
-| Checking that it is safe | [What it stops, and what it cannot](what-it-stops.md), [How tvgw works](how-it-works/README.md), [Your household's privacy](use/privacy.md), [Privacy and retention](how-it-works/privacy-and-retention.md), [The analyst and autonomous blocking](how-it-works/analyst-and-autonomy.md), then the [design decisions](design-decisions.md) |
+| Checking that it is safe | [What it stops, and what it cannot](what-it-stops.md), [How tvgw works](how-it-works/README.md), [Your household's privacy](use/privacy.md), [Privacy and retention](how-it-works/privacy-and-retention.md), [The analyst](how-it-works/analyst-and-autonomy.md), then the [design decisions](design-decisions.md) |
 | Looking for a TV that is not listed | [Which TVs work](tv/README.md), then [Add a profile for another TV](project/adding-a-profile.md) |
 | Changing the code | [CONTRIBUTING.md](../CONTRIBUTING.md), [Architecture](how-it-works/architecture.md), [Working on tvgw](project/README.md), then [the tests](../tests/README.md) |

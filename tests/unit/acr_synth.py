@@ -192,10 +192,10 @@ def lg_acr_day(
 
 
 def imc_fingerprint_hour(rng: random.Random, hour: float, named: bool = True) -> list[Flow]:
-    """(budget) One clock hour of LG's ACR as IMC 2024 measured it (13, 1.3: 4,125 to 4,948 KB of Ethernet
+    """(acr) One clock hour of LG's ACR as IMC 2024 measured it (13, 1.3: 4,125 to 4,948 KB of Ethernet
     frames, both directions, in a one-hour run on HDMI, antenna or FAST): a fingerprint connection every
     IMC_EVERY seconds from the hour's start, each carrying IMC_BURSTS uploads of the trace's size 14 s
-    apart, so the hour's frames land inside IMC's range (tests/unit/test_upload_budget.py checks it)."""
+    apart, so the hour's frames land inside IMC's range."""
     sports = ports(38_000)
     opens = [hour + 1 + i * IMC_EVERY + rng.uniform(0, 2) for i in range(int(3600 // IMC_EVERY))]
     return [_fingerprint(rng, t, next(sports), IMC_BURSTS, named) for t in opens]
@@ -204,7 +204,7 @@ def imc_fingerprint_hour(rng: random.Random, hour: float, named: bool = True) ->
 def imc_corner_hour(
     hour: float, ratio: float, frames: int = IMC_HOUR_FRAMES[0], conns: int = 60
 ) -> list[Flow]:
-    """(budget) The corner budget.ACR_HOUR_NET is estimated at: `frames` bytes of Ethernet frames both
+    """(acr) The corner the positive control is built at: `frames` bytes of Ethernet frames both
     ways in one clock hour (IMC 2024's quietest fingerprinting hour by default) at `ratio` up to down,
     every frame full-size (FULL_FRAME), the down side too, so the down side's payload bound is as large
     as those frames allow and the net as small. 7 is the trace's lowest ratio on the fingerprint port,
@@ -234,7 +234,7 @@ def imc_corner_hour(
 
 
 def frame_bytes(flows: list[Flow]) -> int:
-    """(budget) The flows as IMC 2024 counted them: frame bytes both ways, conntrack's IP bytes plus the
+    """(acr) The flows as IMC 2024 counted them: frame bytes both ways, conntrack's IP bytes plus the
     14-byte Ethernet header of every packet."""
     return sum(f.bytes_up + f.bytes_down + ETHERNET * (f.pkts_up + f.pkts_down) for f in flows)
 

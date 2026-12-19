@@ -26,8 +26,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from tvgw import (
-    attention,
-    autoblock,
     backup,
     cast,
     config,
@@ -80,8 +78,7 @@ APPLY_KEYS = (
     "NAME_BINDING",  # (namebound) whether the live name count's table is loaded; absent is off
     *("TV_PROBE", "TV_PROBE_IP"),  # (probe) the probe's rules stand only while it is on, for its address
     "CLOCK_PORT",  # (ports) the clock port's rule follows it; absent is profile (design decision 71)
-    # (attention) the attention count's table stands only where the live reading runs (design decision 69)
-    *("LIVE_READING", "ATTENTION_WALL"),
+    "LIVE_READING",  # (app in front) recorded as the conf says it; it loads nothing (design decision 144)
 )
 # (cast) a key tvgw-apply records only where it is not its default: a gateway that never opened the cast door
 # records and compares as it did before the key existed, and one that did compares it as any other key
@@ -123,12 +120,12 @@ SERVICES = (
     "tvgw-backup.timer",
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
-    "tvgw-autoblock.timer",
+    "tvgw-pause-fallback.timer",  # (pause) the pause's second way back
 )
 # (decision 92) the services those timers run. `services` asks whether a timer is active, and a timer stays
 # active whatever its service's last run did. tvgw-verify is not here: it exits 1 whenever a check fails
 JOBS = (
-    "tvgw-autoblock",
+    "tvgw-pause-fallback",
     "tvgw-analyze",
     "tvgw-backup",
     "tvgw-prune",
@@ -137,7 +134,6 @@ JOBS = (
     "tvgw-analyst",
     "tvgw-analyst-weekly",
 )
-JUDGE_JOB = "tvgw-autoblock"  # the hourly check that judges and reverts the machine's own blocks
 # exits 1 for as long as it holds a refresh back (decision 68); `doh4_held` reports that and says what to do
 DOH_JOB = "tvgw-doh-update"
 JOBS_SHOW = ("systemctl", "show", "-p", "Id,LoadState,Result", "--", *map("{}.service".format, JOBS))
@@ -791,7 +787,7 @@ def _gate(c: _Run) -> Iterator[Check]:
     TV on would mean the feeder sees nothing, which verify cannot tell from a TV that is off, so the address
     count is the detail and the structure is the check. Then, each OK when not in use and a WARN at most:
     7c2. (inpath) the gate's in-path filler (design decision 64); 7c3. (namebound) the live name count
-    (design decision 70) and (attention) the attention count (design decision 69). 7d. The capture: exactly
+    (design decision 70). 7d. The capture: exactly
     one of the two units, and in headers mode the rule that feeds it."""
     s, run, read, now = c.s, c.run, c.read, c.r.t
     if s.dnsgate != "off":
@@ -812,7 +808,6 @@ def _gate(c: _Run) -> Iterator[Check]:
     yield fill
     names, c.names_series = names_check(s, run, read, now)
     yield names
-    yield attention_check(s, run, read, now)
     yield capture_check(s, run)
 
 
@@ -850,7 +845,7 @@ def _depth(c: _Run) -> Iterator[Check]:
     the TV's port (design decision 65)."""
     s, r, run, read, recorded = c.s, c.r, c.run, c.read, c.record
     yield store_version_check(recorded)
-    yield jobs_check(run, recorded, doh_held=bool(r.doh_hold))
+    yield jobs_check(run, doh_held=bool(r.doh_hold))
     r.router = router_look(s, run, read, r.t)
     since = installed_at(recorded, c.mtime(CONF), r.t, s.db_days)
     yield Check("disk", *held("disk", *disk_level(s.state_dir, c.statvfs)))
@@ -890,8 +885,6 @@ def _counters(c: _Run) -> None:
         tables.append(("inet", "tvgw_capture"))
     if nametap.wanted(s):  # (namebound) the copies its three rules made, and only then
         tables.append(NAMES_TABLE)
-    if attention.wanted(s):  # (attention) the table exists only where the live reading runs
-        tables.append(("inet", attention.TABLE))
     tables.append(("inet", "tvgw_guard"))  # (guard)
     known = {("netdev", "tvgw_l2"): c.l2, ("inet", "tvgw_guard"): c.guard_json}
     for table in tables:
@@ -1716,45 +1709,6 @@ def names_check(
     return Check("names_tap", True, detail), series
 
 
-# (attention) what tvgw-apply's attention block loads into inet tvgw_attn, as the listing prints it
-ATTENTION_NEEDLES = (
-    (f"set {attention.PLATFORM_SET}", "the essentials' set"),
-    *((f"set {attention.STATE_SETS[st]}", f"the {st} entry") for st in attention.STATES),
-    *((attention.RULES[st], f"the {st} count") for st in attention.COUNTED),
-)
-ATTENTION_UNIT = "tvgw-attention"
-
-
-def attention_check(s: Settings, run: Runner, read: Callable[[str], str], now: float) -> Check:
-    """(attention) The attention count (design decision 69). OK, saying so, where it is not in use (the
-    live reading off, another profile, ATTENTION_WALL=off). Where it is: its table holds the essentials'
-    set, the four dead-man entries' sets and the three counting rules, and its holder wrote its status in
-    the last minute. Never an outage: without the holder the entries expire and nothing is counted, so
-    every finding is a WARN. The detail never says which state the TV is in (it reaches the public
-    hardware log, and the state is the live record's)."""
-    why = attention.not_in_use(s)
-    if why is not None:
-        return Check("attention", True, f"not in use ({why}): nothing is counted by the TV's state")
-    listing = run(["nft", "list", "table", "inet", attention.TABLE])
-    missing = [what for needle, what in ATTENTION_NEEDLES if needle not in listing]
-    if missing:
-        detail = "missing: " + ", ".join(missing) + "; nothing is counted (sudo tvgw-apply)"
-        return Check("attention", *held("attention", WARN, detail))
-    doc = _json(read(attention.STATUS))
-    written = _number(doc.get("t")) if isinstance(doc, dict) else None
-    if written is None or not 0 <= now - written <= attention.STATUS_STALE:
-        age = "missing" if written is None else f"{_ago(max(now - written, 0))} old"
-        detail = (
-            f"its holder's status is {age}: the TV is in no state, and nothing is counted"
-            f" (systemctl status {ATTENTION_UNIT})"
-        )
-        return Check("attention", *held("attention", WARN, detail))
-    detail = f"loaded, and its holder runs, up {_ago(max(now - (_number(doc.get('started')) or now), 0))}"
-    if s.attention_wall == "refuse":
-        detail += "; ATTENTION_WALL=refuse counts, as count: it is not supported on a live gateway yet"
-    return Check("attention", True, detail + "; its counts are in the store (tvgw brief --full)")
-
-
 def set_fill(listing: str | dict) -> tuple[int, int]:
     """(elements, size) of an `nft -j list set` listing; the size is GATE_SIZE when it is not printed."""
     doc = _json(listing) or {}
@@ -1821,10 +1775,11 @@ def must_allow_check(
 # check's worst finding takes once promoted; PROMOTED lists the checks whose promotion has merged. (decision
 # 137) Thirteen were promoted at once, after 8 days of the reference's runs with none failing, each named in
 # the changelog, once an update was put back only for a check it broke: before, a full disk or a silent
-# router would have undone every night's update. dnsgate_inpath and tv_probe wait for the end of their
-# counts. Until it is promoted, a check's finding of FAIL level says so in its detail (HELD). Every detail
-# here is built from counts, check names, interface names, paths of tvgw's own and fixed words: never an
-# address, a MAC or a host name: a detail is printed where others may read it.
+# router would have undone every night's update. (decision 142) `jobs` left them, since it can only warn.
+# dnsgate_inpath and tv_probe wait for the end of their counts. Until it is promoted, a check's finding of
+# FAIL level says so in its detail (HELD). Every detail here is built from counts, check names, interface
+# names, paths of tvgw's own and fixed words: never an address, a MAC or a host name: a detail is printed
+# where others may read it.
 OK, WARN, FAIL = "ok", "warn", "fail"
 # (decision 114) a check's level as a recorded run keeps it: HELD_BACK is a finding of FAIL level that held()
 # keeps a warning (Check.held)
@@ -1858,11 +1813,10 @@ FAIL_AFTER: dict[str, str] = {
     "web": FAIL,  # (web) the page listens on every address, GW_IP or TV_NET; every other finding is a WARN
     # (cast) with CAST=airplay, no record of the TV's, no avahi, or an announcement that is not the record
     "cast": FAIL,
-    "attention": WARN,  # (attention) never more: the attention count refuses nothing (design decision 69)
     "updates": WARN,  # (updates) never more (design decision 77): an update that waits is not an outage
-    # (decision 92) the hourly judge's last run failed while the record holds rules it watches; any other
-    # failed job is a WARN
-    "jobs": FAIL,
+    # (decision 92) never more since decision 142: a failed job is a WARN, and the hourly judge, whose
+    # failing over a rule it watched was the one FAIL, is gone
+    "jobs": WARN,
     # (bounds) lookups from another address on the TV's side in the last day, which the record does not hold
     "tv_side_others": FAIL,
     # (decision 114) the home router answered neither a ping nor with its neighbour entry, in this recorded
@@ -1878,7 +1832,7 @@ FAIL_AFTER: dict[str, str] = {
 PROMOTED: frozenset[str] = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "jobs", "tv_side_others",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others",
     }
 )  # fmt: skip
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -1903,11 +1857,6 @@ META_KEYS += (ingest.OTHERS_KEY,)
 # check the store recorded (its verify table, which tvgw-verify.timer writes from minutes after the
 # install on) and of the newest copy in the backup directory, from its UTC name
 FIRST_CHECK, NEWEST_COPY = "first_check_t", "newest_copy_t"
-# (decision 92) and what the hourly check has to do: how many of the machine's rules it judges, and
-# whether a revert has still to reach AdGuard. Each key is there only when it says so, and JUDGE_WORK
-# has the words the `jobs` check uses for it
-WATCHED, PUSH_OWED = "watched_rules", "push_owed"
-JUDGE_WORK = {WATCHED: "blocks of the gateway's own to judge", PUSH_OWED: "a revert AdGuard has not taken"}
 
 
 def held(name: str, level: str, detail: str) -> tuple[bool, str, bool]:
@@ -1925,11 +1874,10 @@ def held(name: str, level: str, detail: str) -> tuple[bool, str, bool]:
 def store_meta(
     db_path: str, keys: tuple[str, ...] = META_KEYS, backup_dir: str | None = None
 ) -> dict[str, str] | None:
-    """What the depth checks read of the record: the store's meta values, from a read-only connection,
-    with FIRST_CHECK, WATCHED and PUSH_OWED when the hourly check has that to do and, given `backup_dir`,
-    NEWEST_COPY. An empty record when there is no store yet (a new gateway's first recorded check
-    creates it; none is created here); None when the store is there but cannot be read (no permission,
-    still locked after 10 seconds). Never raises."""
+    """What the depth checks read of the record: the store's meta values, from a read-only connection, with
+    FIRST_CHECK and, given `backup_dir`, NEWEST_COPY. An empty record when there is no store yet (a new
+    gateway's first recorded check creates it; none is created here); None when the store is there but cannot
+    be read (no permission, still locked after 10 seconds). Never raises."""
     out: dict[str, str] = {}
     if os.path.exists(db_path):
         try:
@@ -1941,11 +1889,6 @@ def store_meta(
                     first = conn.execute("SELECT MIN(t) FROM verify").fetchone()[0]
                 except sqlite3.OperationalError:  # a store from before the verify table: no first check
                     first = None
-                try:
-                    watched = autoblock.watched_count(conn)
-                except sqlite3.OperationalError:  # a store from before the machine's rules: none to judge
-                    watched = 0
-                owed = autoblock.push_owed(conn)
             finally:
                 conn.close()
         except sqlite3.Error:
@@ -1953,10 +1896,6 @@ def store_meta(
         out = {str(k): str(v) for k, v in rows}
         if _number(first) is not None:
             out[FIRST_CHECK] = repr(float(first))
-        if watched:
-            out[WATCHED] = str(watched)
-        if owed:
-            out[PUSH_OWED] = "1"
     newest = backup.newest_copy(backup_dir) if backup_dir else None
     if newest is not None:
         out[NEWEST_COPY] = repr(newest)
@@ -2560,16 +2499,13 @@ def installed_at(
 
 
 # ---- (reliability) the store's version and the gateway's own health (design decision 73) ----------------
-def jobs_check(run: Runner, meta: dict[str, str] | None, doh_held: bool = False) -> Check:
+def jobs_check(run: Runner, doh_held: bool = False) -> Check:
     """(decision 92) The last run of each service a timer runs (JOBS), as systemd reports it, from one
     `systemctl show`. A unit that is not loaded is skipped: this gateway does not have it. So is one
     with no result to show, and the DoH refresh while it holds a refresh back (`doh_held`): that job
     exits 1 by design then, and `doh4_held` says so and what to do. A WARN names each job whose last
-    run failed. It is of FAIL level when the hourly judge is one of them while the record says it has
-    something to do (JUDGE_WORK: a block to judge, a revert AdGuard has not taken), or cannot be read
-    to say: a block that harms would then stay. The detail says what the judge has to do and not why
-    it failed, which this check cannot know. No answer from systemd (a container, a test) reads as not
-    asked."""
+    run failed, and not why, which this check cannot know. No answer from systemd (a container, a test)
+    reads as not asked."""
     shown = guard.show_blocks(run(list(JOBS_SHOW)))
     if not shown:
         return Check("jobs", True, "not asked: systemd gave no answer")
@@ -2583,14 +2519,7 @@ def jobs_check(run: Runner, meta: dict[str, str] | None, doh_held: bool = False)
     ]
     if not failed:
         return Check("jobs", True)
-    undone = ""  # what a failed judge leaves undone, when it has something to do
-    if JUDGE_JOB in failed:
-        if meta is None:
-            undone = f"the record could not be read to say what {JUDGE_JOB} has to do"
-        elif work := [words for key, words in JUDGE_WORK.items() if key in meta]:
-            undone = f"{JUDGE_JOB} has " + " and ".join(work)
-    detail = "the last run failed: " + ", ".join(failed) + (f"; {undone}" if undone else "")
-    return Check("jobs", *held("jobs", FAIL if undone else WARN, detail))
+    return Check("jobs", *held("jobs", WARN, "the last run failed: " + ", ".join(failed)))
 
 
 def store_version_check(meta: dict[str, str] | None) -> Check:
@@ -3284,8 +3213,8 @@ def router_answers(s: Settings, run: Runner = run_cmd, read: Callable[[str], str
 
 
 # (counting) the file in STATE_DIR whose presence says the live reading stood down: tvlive.STOOD_DOWN_FILE,
-# named here as attention.PROFILE names tvlive.PROFILE, so that a recorded run does not read the TV's
-# client and an event loop for a file name (tests/unit/test_counting.py holds the two equal)
+# named here so that a recorded run does not read the TV's client and an event loop for a file name
+# (tests/unit/test_counting.py holds the two equal)
 LIVE_STOOD_DOWN = "tvlive-stood-down"
 
 
@@ -3294,7 +3223,7 @@ def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Re
     in the store's meta (`counting.observe`), with the judgement of each run's two weeks once they have
     settled (`keep`, design decision 97), and the runs in `counting.txt` beside STATUS for `tvgw status`.
     A failure is a line on stderr, never a failed check."""
-    from tvgw import budget, counting  # here: only the recorded run needs them
+    from tvgw import counting  # here: only the recorded run needs them
 
     try:
         obs = counting.Observation(
@@ -3302,14 +3231,11 @@ def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Re
             {rule for rule, _packets, _bytes in r.counters},
             r.probe is not None,
             os.path.exists(os.path.join(s.state_dir, LIVE_STOOD_DOWN)),
-            budget.load(conn),
             tvprobe.applied_clock(tvprobe.Env(applied=SETTINGS_APPLIED)),  # (decision 112)
         )
         counting.observe(conn, obs, r.t)
         conn.commit()
-        rows = counting.status(
-            conn, r.t, profile=profile, upload_ceiling=s.upload_ceiling, judge=False, keep=True
-        )
+        rows = counting.status(conn, r.t, profile=profile, judge=False, keep=True)
         conn.commit()
         counting.write_file(rows, counting.file_beside(STATUS))
     except (sqlite3.Error, OSError, ValueError) as e:
@@ -3519,14 +3445,6 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Run sudo tvgw-apply, then sudo systemctl restart tvgw-names. "
         "If the warning stays, see why with journalctl -u tvgw-names -n 20.",
     ),
-    "attention": (
-        "The gateway's count of what the TV reaches while its screen saver is on, or an input is in front, "
-        "is switched on in the settings but is not working.",
-        "Nothing on the TV: nothing is stopped either way. "
-        "The brief's Attention section is missing or short meanwhile.",
-        "Run sudo tvgw-apply, then sudo systemctl restart tvgw-attention. "
-        "If the warning stays, see why with journalctl -u tvgw-attention -n 20.",
-    ),
     "capture": (
         "The recording of the TV's traffic is set up wrong: two recorders run at once, "
         "or the one in use receives nothing.",
@@ -3622,7 +3540,7 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "One of the gateway's scheduled jobs failed the last time it ran. "
         "Its name is on this check's line in the output of sudo tvgw verify.",
         "Nothing on the TV. What the job keeps up stops being kept up: the daily brief, the copies of "
-        "the record, the lists, or the hourly judging of a block the gateway made on its own.",
+        "the record, or the lists.",
         "See why with journalctl -u <name> -n 20, then run it again with sudo systemctl start <name>.",
     ),
     "disk": (
@@ -3790,8 +3708,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "dnsgate_inpath",  # (inpath)
         "names_tap",  # (namebound)
     ),
-    # (attention) attention; (bounds) tv_side_others
-    "recording what the TV does": ("capture", "flowlog_events", "tv_side_others", "attention"),
+    # (bounds) tv_side_others
+    "recording what the TV does": ("capture", "flowlog_events", "tv_side_others"),
     "every service is running": (
         "services",
         "store_version",  # (reliability)

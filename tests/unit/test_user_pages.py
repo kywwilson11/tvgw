@@ -292,8 +292,8 @@ def test_engineering_terms_settings_keys_and_src_paths():
     assert problems("# T\n\nThe TV has no Wi-Fi Direct; the dot is gone.\n") == []
     assert problems("# T\n\nIt blocks DoH servers.\n") == ["the term 'DoH': It blocks DoH servers...."]
     assert problems("# T\n\nRun `sudo nft list ruleset` to see it.\n") == []  # a code span is code
-    assert problems("# T\n\nSet `ANALYST_APPLY=auto` to let it block.\n") == [
-        "the settings key ANALYST_APPLY: Set `ANALYST_APPLY=auto` to let it block...."
+    assert problems("# T\n\nSet `LEDGER=off` to leave it out.\n") == [
+        "the settings key LEDGER: Set `LEDGER=off` to leave it out...."
     ]
     assert problems("# T\n\nThe list is in `src/tvgw/profiles/lg-webos.toml`.\n") == [
         "the path src/tvgw/profiles/lg-webos.toml: The list is in `src/tvgw/profiles/lg-webos.toml`...."

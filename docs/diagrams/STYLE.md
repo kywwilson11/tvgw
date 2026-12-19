@@ -53,25 +53,22 @@ asks no font service for anything. Open a figure with `#dark` or `#light` in the
 |---|---|---|---|
 | `fig-1-gateway` | What the gateway is | user | `README.md`, `docs/how-it-works/README.md` |
 | `fig-2-data-path` | What enforces, on the TV side | engineer | `docs/how-it-works/architecture.md` |
-| `fig-3-judgement` | Who may change the rules | engineer | `docs/how-it-works/architecture.md`, `docs/how-it-works/analyst-and-autonomy.md` |
-| `fig-4-packet-path` | Where a TV packet can end: the gateway's services, out to the router, or a drop; the guard after both | engineer | `docs/how-it-works/architecture.md` |
-| `fig-5-policy-files` | Policy files to running configuration | engineer | `docs/how-it-works/architecture.md` |
-| `fig-6-capture-to-store` | Six recorders and the change spool into the store, the verifier and its sampler beside | engineer | `docs/how-it-works/architecture.md` |
-| `fig-7-rule-life` | A machine rule's states, the three watches and judge v2 | engineer | `docs/how-it-works/analyst-and-autonomy.md` |
-| `fig-8-store-naming`, `fig-9-store-context`, `fig-10-store-records`, `fig-24-autonomy-records` | The store's joins, as a series | engineer | `docs/reference/data-model.md` |
-| `fig-11-install-paths` | Two ways in, one installer | engineer | `deploy/README.md`, `docs/project/packaging.md` |
-| `fig-12-fail-closed` | The firewall's states, all inside the guard | engineer | `deploy/nftables/README.md` |
-| `fig-13-retention` | How long each kind of data is kept | engineer | `docs/how-it-works/privacy-and-retention.md` |
-| `fig-14-what-leaves` | What leaves the gateway | engineer | `docs/how-it-works/privacy-and-retention.md` |
-| `fig-15-profile` | The anatomy of a profile | engineer | `docs/reference/profile-format.md` |
-| `fig-16-modules` | The package's modules by layer | engineer | `src/tvgw/README.md` |
-| `fig-17-two-walls` | What holds when `inet tvgw` is gone: the guard and the services' own walls | engineer | `docs/how-it-works/architecture.md`, `deploy/nftables/README.md` |
-| `fig-18-trial-confounders` | One trial's hours as the ledger classes them, and what judge v2 records | engineer | `docs/how-it-works/analyst-and-autonomy.md` |
-| `fig-19-what-it-stops` | What it stops, and what it cannot: the cable filtered, Wi-Fi that must be off, Bluetooth outside its reach | user | `docs/what-it-stops.md` |
-| `fig-20-choosing-a-gateway` | Three computers that can be the gateway and where their cables go, each with its status | user | `docs/install/choosing-a-gateway.md` |
-| `fig-21-tv-day` | What the LG CX tried in one measured day, by category, and what got through | user | `docs/tv/lg-cx-measured.md` |
-| `fig-22-lookup` | What a lookup goes through: a real address, `0.0.0.0`, or the URL filter | engineer | `docs/how-it-works/adguard.md` |
-| `fig-23-day` | A day in the gateway's life, its lanes generated from the timers | user | `docs/how-it-works/architecture.md` |
+| `fig-3-packet-path` | Where a TV packet can end: the gateway's services, out to the router, or a drop; the guard after both | engineer | `docs/how-it-works/architecture.md` |
+| `fig-4-policy-files` | Policy files to running configuration | engineer | `docs/how-it-works/architecture.md` |
+| `fig-5-capture-to-store` | Six recorders and the change spool into the store, the verifier and its sampler beside | engineer | `docs/how-it-works/architecture.md` |
+| `fig-6-store-naming`, `fig-7-store-context`, `fig-8-store-records` | The store's joins, as a series | engineer | `docs/reference/data-model.md` |
+| `fig-9-install-paths` | Two ways in, one installer | engineer | `deploy/README.md`, `docs/project/packaging.md` |
+| `fig-10-fail-closed` | The firewall's states, all inside the guard | engineer | `deploy/nftables/README.md` |
+| `fig-11-retention` | How long each kind of data is kept | engineer | `docs/how-it-works/privacy-and-retention.md` |
+| `fig-12-what-leaves` | What leaves the gateway | engineer | `docs/how-it-works/privacy-and-retention.md` |
+| `fig-13-profile` | The anatomy of a profile | engineer | `docs/reference/profile-format.md` |
+| `fig-14-modules` | The package's modules by layer | engineer | `src/tvgw/README.md` |
+| `fig-15-two-walls` | What holds when `inet tvgw` is gone: the guard and the services' own walls | engineer | `docs/how-it-works/architecture.md`, `deploy/nftables/README.md` |
+| `fig-16-what-it-stops` | What it stops, and what it cannot: the cable filtered, Wi-Fi that must be off, Bluetooth outside its reach | user | `docs/what-it-stops.md` |
+| `fig-17-choosing-a-gateway` | Three computers that can be the gateway and where their cables go, each with its status | user | `docs/install/choosing-a-gateway.md` |
+| `fig-18-tv-day` | What the LG CX tried in one measured day, by category, and what got through | user | `docs/tv/lg-cx-measured.md` |
+| `fig-19-lookup` | What a lookup goes through: a real address, `0.0.0.0`, or the URL filter | engineer | `docs/how-it-works/adguard.md` |
+| `fig-20-day` | A day in the gateway's life, its lanes generated from the timers | user | `docs/how-it-works/architecture.md` |
 
 A new figure takes the next number. Copy the wrapper of an existing `fig-*.html`, keep the
 `<!-- figure -->` markers, set the stage's `data-size` and the `<figure>`'s `data-audience` (`user` for a

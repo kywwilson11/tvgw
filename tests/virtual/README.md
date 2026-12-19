@@ -16,8 +16,7 @@ This folder holds a copy of the gateway built from Linux network namespaces: a n
 | `test_virtual_inpath.py` | The DNS gate's in-path filler: `DNSGATE_FILL=inpath` applied to the gateway namespace and the real `tvgw.inpath` process run in it, as its unit would. |
 | `test_virtual_inplace.py` | The tables changed in place on a kernel. |
 | `test_virtual_names.py` | The live name count on a kernel. |
-| `test_virtual_attention.py` | The attention count on a kernel: the real holder in the gateway namespace and a word written as the live reading writes it. |
-| `test_virtual_path.py` | The path of a connection already open, on a kernel: one UDP connection through the gateway with the attention count loaded, counted once however many packets follow its first, and the time a packet takes each way and the round trip, written to `path/bench.txt` and not judged. |
+| `test_virtual_path.py` | The path of a connection already open, on a kernel: one UDP connection through the gateway as the `direct` scenario has it, and the time a packet takes each way and the round trip, written to `path/bench.txt` and not judged. |
 | `test_virtual_discover.py` | Design decision 62's acceptance on a kernel: a TV that answers only Roku's LAN-API port is found by discovery's own probes and is never given the LG profile. |
 | `test_virtual_gateway.py` | The virtual gateway at work: tvgw-apply runs in the `gw` namespace and the TV's probes go through it. |
 | `test_virtual_probe.py` | `tvgw probe` and a confirmed apply on a kernel. |

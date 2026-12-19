@@ -44,13 +44,15 @@ def test_text_files_and_output_are_utf8_under_an_ascii_locale(tmp_path):
         f"""
         import sys
         assert not sys.flags.utf8_mode, "the probe must run with UTF-8 mode off"
-        from tvgw import analyst, autoblock, cli, config, verify
+        from tvgw import analyst, cli, config, localrules, verify
         analyst._write({str(tmp_path / "p.md")!r}, "ellipsis \\u2026 quote \\u2019\\n")  # noqa: RUF001 - the curly quote is the point
         assert open({str(tmp_path / "p.md")!r}, encoding="utf-8").read().startswith("ellipsis \\u2026")
         assert analyst.read_key({str(key)!r}) == "sk-ant-\\u2026"
         rules = {str(tmp_path / "auto.rules")!r}
-        autoblock.add_rule(rules, "||a.example^", "note \\u2014 dash")
-        assert autoblock.read_rules(rules) == ["||a.example^"]
+        with open(rules, "w", encoding="utf-8") as fh:
+            fh.write("! note \\u2014 dash\\n||a.example^\\n! gone\\n||b.example^\\n")
+        assert localrules.remove_machine_rule(rules, "||b.example^")
+        assert localrules.machine_rules(rules) == ["||a.example^"]
         assert "\\u2014" in verify.read_file(rules)
         load = config.load  # the settings file no longer holds the paths: the probe sets them
         config.load = lambda path, **k: load(

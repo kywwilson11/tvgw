@@ -27,13 +27,13 @@ from tvgw import (
     adguardcfg,
     aghinstall,
     analyst,
-    autoblock,
     cli,
     db,
     dnsq,
     doctor,
     ledger,
     listpause,
+    localrules,
     plain,
     profile,
     queries,
@@ -450,10 +450,10 @@ def test_without_its_timer_a_pause_does_not_start(site, lg):
 
 
 def test_a_start_waits_for_the_hourly_check_and_then_refuses(site, lg):
-    with autoblock.exclusive(site.s.state_dir) as free:
+    with localrules.exclusive(site.s.state_dir) as free:
         assert free
         done = listpause.start(site.s, lg, 10, arm_fn=site.arm, wait=0, **site.hooks())
-    assert done.code == listpause.REFUSED and "hourly check or the analyst" in done.lines[0]
+    assert done.code == listpause.REFUSED and "hourly check is changing rules" in done.lines[0]
     assert site.applied == [] and site.armed == []
 
 
@@ -497,7 +497,7 @@ def test_an_end_the_upstreams_hold_back_leaves_the_pause_in_force_to_be_tried_ag
 def test_an_end_does_not_wait_for_ever_on_the_hourly_check(site, lg):
     """Protection does not wait on a judgement: past its wait, an end goes ahead without the lock."""
     started(site, lg)
-    with autoblock.exclusive(site.s.state_dir) as free:
+    with localrules.exclusive(site.s.state_dir) as free:
         assert free
         done = listpause.end(site.s, lg, listpause.EARLY, clock=lambda: NOW + MIN, wait=0, **site.hooks())
     assert done.code == listpause.OK and "without waiting for it" in done.lines[0]
@@ -660,7 +660,7 @@ def test_an_end_adguard_fails_in_any_way_is_said_and_tried_again_by_the_timer(si
     assert site.row().end == NOW + 10 * MIN  # the planned end, as it was
 
 
-def test_the_hourly_check_runs_the_fallback_before_it_judges(site, lg, monkeypatch, capsys):
+def test_the_hourly_check_runs_the_fallback(site, lg, monkeypatch, capsys):
     calls = []
 
     def fallback(s, prof):
@@ -670,15 +670,11 @@ def test_the_hourly_check_runs_the_fallback_before_it_judges(site, lg, monkeypat
         )
 
     monkeypatch.setattr(listpause, "fallback", fallback)
-    monkeypatch.setattr(cli, "_shadow", lambda *a, **k: None)
-    from tvgw import analyst
-
-    monkeypatch.setattr(analyst, "check", lambda conn, s, prof, watch: calls.append("check") or [])
     conf = Path(site.s.state_dir) / "tvgw.conf"
     pin_paths(monkeypatch, state_dir=str(site.s.state_dir), db_path=str(site.s.db_path))
     conf.write_text("", encoding="utf-8")
-    assert cli.main(["--conf", str(conf), "autoblock", "check"]) == 1  # the failed end is said by the exit
-    assert calls == ["fallback", "check"]
+    assert cli.main(["--conf", str(conf), "pause", "--fallback"]) == 1  # the failed end is said by the exit
+    assert calls == ["fallback"]
     assert "AdGuard Home did not take the change" in capsys.readouterr().out
 
 

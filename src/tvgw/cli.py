@@ -17,10 +17,8 @@ from typing import NoReturn
 
 from tvgw import __version__, config, db, later, profile
 
-# (start) every command and every daemon starts by reading this module, and most use none of these ten:
+# (start) every command and every daemon starts by reading this module, and most use none of these nine:
 # each is read at its first use (later.py). config, db and profile are main()'s own.
-attention = later.module("tvgw.attention")
-budget = later.module("tvgw.budget")
 coverage = later.module("tvgw.coverage")
 ingest = later.module("tvgw.ingest")
 ledger = later.module("tvgw.ledger")
@@ -188,63 +186,6 @@ def admission_line(adm: dict | None) -> str:
     return f"Admission check (report only, nothing was refused): {', '.join(said)}; the first: {adm['first']}"
 
 
-def hour_label(t: float, fmt: str = "%m-%d %H:%M") -> str:
-    """(budget) A clock hour as the brief prints it. The hour the clocks go back comes twice, so each of
-    the two carries its zone (`01:00 CDT`, `01:00 CST`)."""
-    text = ts(t, fmt)
-    if text in (ts(t - 3600, fmt), ts(t + 3600, fmt)):
-        text += " " + datetime.fromtimestamp(t).astimezone().strftime("%Z")
-    return text
-
-
-def render_upload_budget(sec: dict | None, out=None) -> None:
-    """(budget) "Upload budget": the ceiling, how it was set, and every destination-hour over it (design
-    decision 66), by the net each connection sent beyond what came back, with the gross bound beside
-    it, then the late hours of earlier days. Printed once the ceiling is set or the owner's; before
-    that, only on a window with an hour over the floor, so a store with neither prints what it printed
-    before."""
-    out = out or sys.stdout
-    if not sec or (sec["source"] == budget.FLOOR and not sec["events"] and not sec.get("late")):
-        return
-    print(
-        f"\nUpload budget (count-only; nothing is capped): ceiling {hb(sec['ceiling'])} net per"
-        " destination-hour outside the expected categories (net: what each connection sent beyond what"
-        " came back)",
-        file=out,
-    )
-    print(f"  {clean(_budget_how(sec))}", file=out)
-    if sec["ceiling"] >= budget.ACR_HOUR_NET:
-        print(
-            f"  at or above {hb(budget.ACR_HOUR_NET)}, the estimated net of an hour of LG's screen"
-            " recognition as IMC 2024 measured it: an hour like that would not count",
-            file=out,
-        )
-    head = ["destination", "hour", "net", "payload<=", "conns", "ports"]
-
-    def row(e: dict) -> tuple:
-        return (
-            e["key"] + ("" if e["named"] else " (no TLS name)"),
-            hour_label(e["hour"]),
-            hb(e["net_up"]),
-            hb(e["payload_up"]),
-            e["conns"],
-            ",".join(map(str, e["ports"])) or "-",
-        )
-
-    if sec["events"]:
-        print("  would have capped:", file=out)
-        table([row(e) for e in sec["events"]], head, out)
-    else:
-        print("  would have capped: none", file=out)
-    if sec.get("late"):
-        print(
-            "  late: hours of earlier days whose connections ended only after that day's brief was written,"
-            " now over the ceiling (late: the net that came late):",
-            file=out,
-        )
-        table([(*row(e), hb(e["late_net"])) for e in sec["late"]], [*head, "late"], out)
-
-
 def render_sent_most(rows: list[dict] | None, out=None) -> None:
     """(units) "Sent most": the connections that sent at least `queries.SENT_FLOOR` bytes and more than they
     received, the largest net first, whatever their name (design decision 115), or `none over 1 MB`.
@@ -267,129 +208,10 @@ def render_sent_most(rows: list[dict] | None, out=None) -> None:
     )
 
 
-# (attention) the brief's words for each counted state and each class of name (design decision 69)
-ATTENTION_STATES = (
-    ("idle", "screen saver on"),
-    ("input", "an input in front (HDMI or another)"),
-    ("livetv", "live TV in front"),
-)
-
-
-def render_attention(sec: dict | None, out=None) -> None:
-    """(attention) "Attention": per state the TV said it was in (screen saver, an input, live TV), how long,
-    the kernel's count of new connections outside the TV's essentials, what the samples add up to, and the
-    services behind them, each with its company and class (design decision 69). Nothing was refused. The
-    marks say what the two weeks of this count are for: `ESSENTIAL` is an address of one of the TV's
-    essentials the gateway did not know (a wall would have cut the TV off from it), `just looked up` the
-    passive feeder's race, `before a change` an app starting before the TV reported it. Printed only where
-    the window holds the count."""
-    out = out or sys.stdout
-    if not sec:
-        return
-    print(
-        "\nAttention (count-only; nothing is refused): new connections outside the TV's essentials by the"
-        " state the TV said it was in",
-        file=out,
-    )
-    for key, words in ATTENTION_STATES:
-        st = (sec.get("states") or {}).get(key) or {}
-        if not st.get("seconds") and not st.get("counted") and not st.get("samples"):
-            continue
-        extra = f", {st['other_state']} in another state by the live record" if st.get("other_state") else ""
-        counted, sampled = st.get("counted", 0), st.get("samples", 0)
-        # the time in the state only where the report carries it: an interactive brief, never a saved one
-        span = f"{_span(st['seconds'])}; " if "seconds" in st else ""
-        print(
-            f"  {words}: {span}{counted} counted, {sampled} sampled, {hb(st.get('bytes', 0))}{extra}",
-            file=out,
-        )
-        rows = [
-            (
-                clean(x["key"]),
-                clean(x.get("company") or ""),
-                x["cls"] + (" ESSENTIAL" if x.get("essential") else ""),
-                x["conns"],
-                hb(x["bytes"]),
-                x.get("late", 0),
-                x.get("lead", 0),
-            )
-            for x in (st.get("services") or [])[: attention.SHOWN]
-        ]
-        if rows:
-            head = ["service", "company", "class", "conns", "bytes", "just looked up", "before a change"]
-            table(rows, head, out)
-        more = len(st.get("services") or []) - attention.SHOWN
-        if more > 0:
-            print(f"    and {more} more (tvgw report --json lists them)", file=out)
-
-
 def _span(seconds: float) -> str:
-    """(attention) A stretch of time in hours and minutes."""
+    """A stretch of time in hours and minutes."""
     minutes = round(seconds / 60)
     return f"{minutes // 60} h {minutes % 60:02d} min" if minutes >= 60 else f"{minutes} min"
-
-
-def _budget_how(sec: dict) -> str:
-    """(budget) Where the ceiling came from, in one line: the owner's setting; the clean history it was
-    set from (twice its largest destination-hour, the floor, or the cap, and plainly so when that hour
-    itself reached the cap); or the floor while it waits, and why."""
-    fixed = sec.get("fixed")
-    if sec["source"] == budget.OWNER:
-        return "set by the owner (UPLOAD_CEILING)" + (
-            f"; the gateway's own is {hb(fixed['ceiling'])}" if fixed else ""
-        )
-    if sec["source"] == budget.FIXED:
-        span = f"{ts(fixed['since'], '%m-%d')} .. {ts(fixed['until'] - 1, '%m-%d')}"
-        largest, times = fixed.get("largest") or 0, fixed.get("times", budget.BUDGET_TIMES)
-        floor, cap = fixed.get("floor", budget.BUDGET_FLOOR), fixed.get("cap", budget.BUDGET_CAP)
-        where = (
-            f" ({fixed['key']}, {hour_label(fixed['hour'])})"
-            if fixed.get("key") and fixed.get("hour")
-            else ""
-        )
-        largest_hour = f"{times} x {hb(largest)}, the largest clean destination-hour{where}"
-        if not largest:
-            why = "the floor: no clean destination-hour outside the expected categories"
-            why += " sent more than came back"
-        elif largest >= cap:
-            why = (
-                f"the cap: this TV's own uploads reach the size the budget watches for, {hb(largest)} net in"
-                f" its largest clean destination-hour{where}, and every hour like it is listed; look at it"
-            )
-        elif times * largest >= cap:
-            why = f"the cap, since {largest_hour}, is more"
-        elif times * largest <= floor:
-            why = f"the floor, since {largest_hour}, is less"
-        else:
-            why = largest_hour
-        flagged = fixed.get("acr_days") or 0
-        left = f"; {flagged} destination-day(s) the ACR test flagged are not clean" if flagged else ""
-        return f"set {ts(fixed.get('set_t'))} from the {fixed['days']} days {span}: {why}{left}"
-    pending = sec.get("pending") or {}
-    why = pending.get("why")
-    if why == "db_days":
-        return (
-            f"the floor: the store keeps too few days (DB_DAYS) to hold {budget.BUDGET_DAYS} days of history"
-        )
-    if why == "coverage":
-        return (
-            f"the floor: {pending.get('uncovered', 'some')} of the {budget.BUDGET_DAYS} days before the last"
-            f" hourly run have no flows, or under {budget.CAPTURE_NAMED:.0%} of their TCP 443 connections"
-            f" named, so the ceiling waits for {budget.BUDGET_DAYS} covered days"
-        )
-    if why == "rule":
-        return "the floor: the stored ceiling was set by another rule, and the hourly ingest sets it again"
-    reason = {"profile": " for the new profile", "tv": " for the new TV", "owner": " again, as asked"}.get(
-        why, ""
-    )
-    if pending.get("due"):
-        return (
-            f"the floor, until the hourly ingest sets the ceiling{reason} from {budget.BUDGET_DAYS} whole"
-            f" days of the record, after {ts(pending['due'])}"
-        )
-    if reason:
-        return f"the floor, until the hourly ingest sets the ceiling{reason}"
-    return "the floor, until the hourly ingest has a record to set the ceiling from"
 
 
 def _off_evidence(notice: dict | None) -> str:
@@ -917,8 +739,8 @@ def _brief_names(o: dict):
 
 
 def _brief_filter(o: dict):
-    """Blocked names the TV retried or reached anyway, allowed names outside the expected categories, what the
-    TV sent most, and the counts of the upload budget and of attention."""
+    """Blocked names the TV retried or reached anyway, allowed names outside the expected categories and
+    what the TV sent most."""
     yield "\nBlocked and still retried:"
     yield _table(
         [(r["name"], r["lookups"], r["rule"]) for r in o["blocked_retries"]], ["name", "lookups", "rule"]
@@ -956,9 +778,6 @@ def _brief_filter(o: dict):
     )
     # (units) whatever their name, design decision 115
     yield lambda out: render_sent_most(o.get("sent_most"), out)
-    # (budget) a row nothing here wrote must not cost the rest of the brief; (attention) the same
-    yield _shield("Upload budget", lambda out: render_upload_budget(o.get("upload_budget"), out))
-    yield _shield("Attention", lambda out: render_attention(o.get("attention"), out))
 
 
 def _brief_gate(o: dict):
@@ -1018,30 +837,9 @@ def _samples(rows: list[dict], late: bool = True):
 
 
 def _brief_machine(o: dict):
-    """Server names against the filter's answers, the rules the gateway added on its own, and what the lists'
-    own updates changed."""
+    """Server names against the filter's answers, and what the lists' own updates changed."""
     # (namebound) a row nothing here wrote must not cost the rest of the brief
     yield _shield("Server names", lambda out: render_names(o.get("names"), out))
-    auto = o.get("autonomous") or {}
-    # (autonomy) a rule on probation untested is listed every day until the owner decides, and the
-    # blocks waiting their turn are named
-    if auto.get("blocked") or auto.get("decided") or auto.get("untested") or auto.get("queued"):
-        from tvgw import autoblock
-
-        yield "\nRules the gateway added on its own (design decision 20; `tvgw undo` takes the newest out):"
-        seen: set[str] = set()
-        rows = []
-        for r in auto.get("blocked", []) + auto.get("decided", []) + auto.get("untested", []):
-            if r["rule"] in seen:
-                continue
-            seen.add(r["rule"])
-            why = clean(r["reason"] or r["verifier_reason"] or "")[:70]
-            rows.append((r["rule"], ts(r["added_t"], "%m-%d %H:%M"), autoblock.state_label(r), why))
-        rows += [
-            (q["rule"], ts(q["queued_t"], "%m-%d %H:%M"), "queued", "waits for the trial in progress")
-            for q in auto.get("queued", [])
-        ]
-        yield _table(rows, ["machine rule", "added", "verdict", "why"])
     yield lambda out: render_list_changes(o.get("list_changes") or {}, out)  # (lists)
     yield lambda out: render_list_guard(o.get("list_guard"), out)  # (listguard)
 
@@ -1290,8 +1088,7 @@ def print_plain(lines: list[str], out=None) -> None:
 
 def cmd_brief(a, s, prof) -> int:
     conn = _ro(s)
-    kw = {"ledger_on": s.ledger == "on", "clean_hours": s.judge2_clean_hours}  # (ledger)
-    kw["upload_ceiling"] = s.upload_ceiling  # (budget)
+    kw = {"ledger_on": s.ledger == "on"}  # (ledger)
     kw["uplink_if"] = s.wan_if  # (uplink quality) a cable's speed is read at report time
     # (app in front) the interactive brief shows the viewing sessions; the persisted report (tvgw-analyze)
     # never does, so the finer record stays root-only in the store (design decision 67)
@@ -1383,9 +1180,6 @@ def cmd_host(a, s, prof) -> int:
         # (namebound) an address: what the filter answered with it, and the names the TV used there
         if re.fullmatch(r"(?:\d{1,3}\.){3}\d{1,3}", a.name) and _host_address(conn, a.name, s):
             return 0
-        # (budget) the upload budget names a registrable domain, or a /24 for unnamed connections
-        if _host_group(conn, a.name.lower().rstrip(".")):
-            return 0
         print("not seen")
         return 1
     print(
@@ -1468,77 +1262,6 @@ def _host_address(conn, ip: str, s) -> bool:
     if e["since"]:
         print(f"the answers are on record from {ts(e['since'], '%Y-%m-%d %H:%M')}")
     return True
-
-
-def _host_group(conn, name: str) -> bool:
-    """(budget) `tvgw host` for what the upload budget prints as a destination that is no single name: a
-    /24 lists the addresses in it the TV connected to and the TLS names seen there; a registrable domain
-    lists the names under it. False when the store has neither."""
-    from tvgw.names import registrable_domain
-
-    if re.fullmatch(r"(?:\d{1,3}\.){3}0/24", name):
-        prefix = name[: -len("0/24")]
-        rows = conn.execute(
-            "SELECT dst, COUNT(*), COALESCE(SUM(bytes_up),0), COALESCE(SUM(bytes_down),0) FROM flows"
-            " WHERE dst LIKE ? GROUP BY dst ORDER BY 2 DESC, dst LIMIT 20",
-            (prefix + "%",),
-        ).fetchall()
-        if not rows:
-            return False
-        print(f"{name}: the addresses in it the TV connected to")
-        table([(d, n, hb(u), hb(dn)) for d, n, u, dn in rows], ["address", "conns", "up", "down"])
-        snis = conn.execute(
-            "SELECT sni, COUNT(*) FROM tls WHERE dst LIKE ? GROUP BY sni ORDER BY 2 DESC, sni LIMIT 10",
-            (prefix + "%",),
-        ).fetchall()
-        print("TLS names seen there:", ", ".join(f"{clean(n)} x{c}" for n, c in snis) or "(none)")
-        return True
-    names = [
-        r
-        for r in conn.execute(
-            "SELECT name, category, first_seen, last_seen, dns_n, tls_n, last_blocked FROM hosts"
-            " ORDER BY name"
-        )
-        if registrable_domain(r[0]) == name and r[0] != name
-    ]
-    if not names:
-        return False
-    print(f"{clean(name)}: not one name; the names under it:")
-    table(
-        [(n, c, ts(f), ts(la), d, t, state_word(b)) for n, c, f, la, d, t, b in names],
-        ["name", "category", "first", "last", "dns", "tls", "state"],
-    )
-    return True
-
-
-def cmd_budget(a, s, prof) -> int:
-    """(budget) The upload budget's ceiling and how it was set; with --rederive (root), set it again
-    from the 14 whole days before today, under the ingest's lock, keeping the record."""
-    import fcntl
-
-    if a.rederive:
-        if os.geteuid() != 0:
-            print("tvgw budget: --rederive writes the store; run it with sudo: sudo tvgw budget --rederive")
-            return 2
-        with open(os.path.join(s.state_dir, ".ingest.lock"), "w", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            conn = db.connect(s.db_path)
-            budget.rederive(conn, prof, time.time(), s.db_days)
-            conn.commit()
-            conn.close()
-    conn = _ro(s)
-    a_, b_ = queries.day_bounds(queries.yesterday())
-    sec = budget.report(conn, a_, b_, prof, s.upload_ceiling)
-    if a.json:
-        print(
-            json.dumps(
-                {"row": budget.load(conn), "ceiling": sec["ceiling"], "source": sec["source"]}, indent=1
-            )
-        )
-        return 0
-    print(f"upload budget: ceiling {hb(sec['ceiling'])} net per destination-hour ({sec['source']})")
-    print(f"  {clean(_budget_how(sec))}")
-    return 0
 
 
 def cmd_writes(a, s, prof) -> int:
@@ -1759,7 +1482,7 @@ def cmd_review(a, s, prof) -> int:
     start, end = review.period_for(conn, time.time(), a.days, a.since, a.until)
     if start >= end:
         return _usage("--since must be a day before --until's end", "review")
-    period = review.Period(start, end, a.names, s.uplink, s.reports_dir, prof, s.upload_ceiling)
+    period = review.Period(start, end, a.names, s.uplink, s.reports_dir, prof)
     sections = review.run(conn, period, a.section)
     first, last = period.days[0], period.days[-1]
     says = review.PRIVATE if a.names else review.SAFE
@@ -1820,109 +1543,11 @@ def cmd_analyst(a, s, prof) -> int:
     )
 
 
-def cmd_undo(a, s, prof) -> int:
-    from tvgw import analyst, autoblock
-
-    conn = db.connect(s.db_path)
-    try:
-        gone = analyst.undo(conn, s, prof, everything=a.all)
-    except Exception as e:  # the file is already changed; AdGuard is not
-        print(
-            f"tvgw undo: the rules file was changed but AdGuard was not re-applied ({type(e).__name__}: {e})"
-        )
-        print("tvgw undo: the next hourly check applies it again; to do it now, run `tvgw adguard apply`")
-        return 1
-    else:
-        # how this undo's push ended is its own last `apply` row, the last row this connection wrote; the
-        # store's debt is no guide, since a revert the hourly check made meanwhile owes a push as well
-        (ended,) = autoblock.decisions(conn, "id = last_insert_rowid()") if gone else ({},)
-    finally:
-        conn.close()
-    if ended.get("outcome") == autoblock.DEFERRED:
-        # (fin-release) AdGuard held its restart back because the upstreams are down: the revert stands
-        # in the file and the record, and the next hourly check pushes it
-        print(
-            f"tvgw undo: {', '.join(gone)} removed from the rules file; AdGuard held its restart back"
-            " (deferred: upstream down) and the next hourly check re-applies it"
-        )
-        return DEFERRED_EXIT
-    if (ended.get("outcome"), ended.get("reason")) == (autoblock.REAPPLY_FAILED, autoblock.STALE_PUSH):
-        # (decision 91) the push took, but its plan was made before another revert and may still hold
-        # that revert's rule: the push is owed again
-        print(
-            f"tvgw undo: {', '.join(gone)} removed from the rules file; another change to the rules"
-            " came while AdGuard was being re-applied, so the next hourly check applies it again"
-            " (to do it now: sudo tvgw adguard apply)"
-        )
-        return DEFERRED_EXIT
-    print(
-        "tvgw undo: "
-        + (", ".join(gone) + " removed and AdGuard re-applied" if gone else "no machine rule to remove")
-    )
-    return 0
-
-
-def cmd_autoblock(a, s, prof) -> int:
-    from tvgw import analyst, autoblock
-
-    conn = db.connect(s.db_path)
-    try:
-        if a.action == "calibrate":  # (ledger) placebo trials over the store's history, read-only
-            return _calibrate(a, s, prof, conn)
-        if a.action == "check":
-            # (pause) the second way back: a pause past its end that nothing ended, before anything else;
-            # it takes the lock below itself, and a failure here never stops the judging
-            pause_failed = _pause_fallback(s, prof)
-            # (autonomy) one check at a time, and never beside the analyst's apply: both watch canaries
-            with autoblock.exclusive(s.state_dir) as free:
-                if not free:
-                    print(
-                        "tvgw autoblock: another check or the analyst's trial is running; the next run judges"
-                    )
-                    return 0
-                decisions = analyst.check(conn, s, prof, watch=not a.no_watch)
-            for d in decisions:  # (fin-release) rule None: an owed push alone, which names no rule
-                rule = "" if d["rule"] is None else f" {d['rule']}"
-                print(f"tvgw autoblock: {d['verdict']}{rule} ({d['reason']})")
-            if not decisions:
-                print(
-                    f"tvgw autoblock: {len(autoblock.pending(conn))} rule(s) on probation, nothing to decide"
-                )
-            sys.stdout.flush()
-            # (ledger) judge v2 beside the shipped judge, after it has decided: a slow or failing shadow
-            # pass can never keep a revert from running
-            _shadow(conn, s, prof)
-            if any(d.get("reapply_failed") for d in decisions):
-                print(
-                    "tvgw autoblock: WARNING: a reverted rule is still in AdGuard; run `tvgw adguard apply`"
-                )
-                return 1
-            return 1 if pause_failed else 0
-        table(
-            [
-                (
-                    r["rule"],
-                    ts(r["added_t"]),
-                    autoblock.state_label(r),  # (autonomy) untested and an armed canary are named
-                    clean(r["reason"] or r["verifier_reason"] or "")[:60],
-                )
-                for r in autoblock.rows(conn)
-            ]
-            + [  # (autonomy) the blocks waiting their turn
-                (q["rule"], ts(q["queued_t"]), "queued", "waits for the trial in progress")
-                for q in autoblock.queued(conn)
-            ],
-            ["machine rule", "added", "verdict", "why"],
-        )
-        return 0
-    finally:
-        conn.close()
-
-
 def _pause_fallback(s, prof) -> bool:
-    """(pause) End a pause past its end that its timer did not end (`listpause.fallback`), print what it did
-    and the report, and say whether it failed for any reason but the upstreams being down, which the
-    next hour tries again. Nothing it raises reaches the hourly check."""
+    """(pause) `tvgw pause --fallback`, the hourly check tvgw-pause-fallback.timer runs: end a pause past its
+    end that its timer did not end (`listpause.fallback`), print what it did and the report, and say
+    whether it failed for any reason but the upstreams being down, which the next hour tries again.
+    Whatever it raises is said, never left unsaid."""
     from tvgw import listpause
 
     try:
@@ -1936,59 +1561,9 @@ def _pause_fallback(s, prof) -> bool:
                 print(clean(line))
         sys.stdout.flush()
         return done.code == listpause.REFUSED
-    except Exception as e:  # the judge that reverts a bad block must run whatever this did
-        print(f"tvgw autoblock: WARNING: the end of a pause past its end failed: {type(e).__name__}: {e}")
+    except Exception as e:  # said in the unit's journal; the next hour tries again
+        print(f"tvgw pause: WARNING: the end of a pause past its end failed: {type(e).__name__}: {e}")
         return True
-
-
-SHADOW_BUDGET = 120.0  # seconds: the shadow pass's share of tvgw-autoblock's 10-minute TimeoutStartSec
-
-
-def _shadow(conn, s, prof, now: float | None = None, budget: float = SHADOW_BUDGET, clock=None) -> None:
-    """(ledger) Judge v2's verdicts beside the shipped judge's, in judge_shadow. It runs after the
-    shipped judge has decided and within a time budget; it decides nothing, so a failure here is
-    reported and the hourly check's result stands."""
-    if s.ledger != "on":
-        return
-    from tvgw import judge2
-
-    now = now if now is not None else time.time()
-    try:
-        todo = len(judge2.rows_to_shadow(conn, now))
-        k = s.judge2_clean_hours
-        done = judge2.shadow(conn, prof, now=now, k=k, after_check=True, budget=budget, clock=clock)
-        if len(done) < todo:
-            print(
-                f"tvgw autoblock: judge v2 (shadow) stopped after {budget:g} s with"
-                f" {todo - len(done)} of {todo} rule(s) left for the next hour"
-            )
-    except Exception as e:
-        conn.rollback()
-        print(f"tvgw autoblock: judge v2 (shadow) failed: {type(e).__name__}: {e}", file=sys.stderr)
-
-
-def _calibrate(a, s, prof, conn) -> int:
-    """(ledger) `tvgw autoblock calibrate`: the false-revert rate of each judge design, measured."""
-    from tvgw import judge2
-
-    try:
-        arms = judge2.parse_arms(a.arms)
-        if not 1 <= a.days <= 400 or not 0 <= a.breakage < 1:
-            raise ValueError("--days must be 1 to 400 and --breakage at least 0 and under 1")
-    except ValueError as e:
-        print(f"tvgw autoblock: error: {e}", file=sys.stderr)
-        return 2
-    result = judge2.calibrate(
-        conn, prof, days=a.days, arms=arms, k=s.judge2_clean_hours, breakage=a.breakage, by_class=a.by_class
-    )
-    for line in judge2.summary_lines(result):
-        print(line)
-    try:
-        print(f"tvgw autoblock calibrate: written to {judge2.write_report(result, s.reports_dir)}")
-    except OSError as e:
-        print(f"tvgw autoblock calibrate: could not write the report: {e}", file=sys.stderr)
-        return 1
-    return 0
 
 
 def cmd_changes(a, s, prof) -> int:
@@ -2052,31 +1627,14 @@ def cmd_probe(a, s, prof) -> int:
 def cmd_dnsgate_feed(a, s, prof) -> int:
     from tvgw import dnsgate
 
-    return dnsgate.main(s, prof)
+    return dnsgate.main(s)
 
 
 def cmd_dnsgate_inpath(a, s, prof) -> int:
     """(inpath) The in-path filler of design decision 64; exits 0 at once unless DNSGATE_FILL=inpath."""
     from tvgw import inpath
 
-    return inpath.main(s, profile=prof)
-
-
-def cmd_attention_hold(a, s, prof) -> int:
-    """(attention) The holder of design decision 69; exits 0 at once unless the count is in use here."""
-    return attention.main(s)
-
-
-def cmd_attention(a, s, prof) -> int:
-    """(attention) `tvgw attention`: whether the attention count runs, what it holds and what it counted.
-    The holder's status and the firewall's table are root's: without root it says so, and reads nothing."""
-    if os.geteuid() != 0:
-        print(f"LIVE_READING={s.live_reading}, PROFILE={s.profile}, ATTENTION_WALL={s.attention_wall}")
-        print("the holder's status and the firewall's table are root's: run sudo tvgw attention")
-        return 0
-    for line in attention.status_lines(s, attention.read_status(), attention.list_table()):
-        print(clean(line))
-    return 0
+    return inpath.main(s)
 
 
 def cmd_names_tap(a, s, prof) -> int:
@@ -2272,7 +1830,6 @@ REVIEW_SECTIONS = (
     "ledger",
     "walls",
     "counts",
-    "budget",
     "lookups",
     "said",
     "tv",
@@ -2386,32 +1943,6 @@ def build_parser() -> argparse.ArgumentParser:
     an.add_argument("--dry-run", action="store_true", help="write the pack and prompt, send nothing")
     an.add_argument("--show", action="store_true", help="print the newest proposals")
     an.add_argument("--force", action="store_true", help="ask even when nothing new happened")
-    un = sub.add_parser(
-        "undo", help="revert the newest rule the gateway added on its own (design decision 20)"
-    )
-    un.add_argument("--all", action="store_true", help="revert every machine rule")
-    un.set_defaults(fn=cmd_undo)
-    ab = sub.add_parser(
-        "autoblock", help="the rules the gateway added on its own: check (hourly re-judgement) or list"
-    )
-    ab.add_argument("action", choices=["check", "list", "calibrate"])
-    ab.add_argument(
-        "--no-watch",
-        action="store_true",
-        help="check: judge only, never run an armed canary (the TV is not watched; the hardware suite)",
-    )
-    # (ledger) calibrate: placebo trials of each judge design over the store's history (read-only)
-    ab.add_argument("--days", type=int, default=60, help="with calibrate: days of history (default 60)")
-    ab.add_argument(
-        "--arms",
-        default="A,B,C,D",
-        help="with calibrate: A shipped, B clean hours, C judge v2 prorated, D judge v2 end-time (shadow)",
-    )
-    ab.add_argument("--by-class", action="store_true", help="with calibrate: add the per-hour classes")
-    ab.add_argument(
-        "--breakage", type=float, default=0.3, help="with calibrate: the byte scale power is measured at"
-    )
-    ab.set_defaults(fn=cmd_autoblock)
     # (ledger) the change ledger (design decision 48)
     ch = sub.add_parser("changes", help="the change ledger: what changed on the gateway, and when")
     ch.add_argument(
@@ -2448,15 +1979,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="count each TLS connection of the TV against the names its answers gave the address"
         " (runs as a service, with NAME_BINDING=count)",
     ).set_defaults(fn=cmd_names_tap)
-    sub.add_parser(
-        "attention-hold",
-        help="hold the live reading's word of the TV's state in the firewall's dead-man entries"
-        " (runs as a service, with LIVE_READING=on)",
-    ).set_defaults(fn=cmd_attention_hold)
-    sub.add_parser(
-        "attention",
-        help="whether the attention count runs, the state the firewall holds and what it counted (root)",
-    ).set_defaults(fn=cmd_attention)
     bk = sub.add_parser(
         "backup", help="a checked copy of the store in <STATE_DIR>/backup (VACUUM INTO + quick_check)"
     )
@@ -2576,14 +2098,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_refused_parser(sub)
     _add_pause_parser(sub)  # (pause) design decision 79
     _add_activity_parser(sub)
-    _add_trial_parser(sub)
     _add_uplink_parser(sub)  # (uplink quality) design decision 78
-    bu = sub.add_parser("budget", help="the upload budget's ceiling and how it was set")  # (budget)
-    bu.add_argument("--json", action="store_true")
-    bu.add_argument(
-        "--rederive", action="store_true", help="set the ceiling again from the 14 days before today (root)"
-    )
-    bu.set_defaults(fn=cmd_budget)
     wr = sub.add_parser(
         "writes", help="who writes to the system disk, by service and by job (root)"
     )  # (writes)
@@ -2940,6 +2455,7 @@ def _add_pause_parser(sub) -> None:
     )
     pa.add_argument("--yes", action="store_true", help="pause without the question")
     pa.add_argument("--timer", action="store_true", help=argparse.SUPPRESS)  # the end the timer runs
+    mode.add_argument("--fallback", action="store_true", help=argparse.SUPPRESS)  # the hourly unit's check
     pa.set_defaults(fn=cmd_pause)
 
 
@@ -2954,11 +2470,13 @@ def cmd_pause(a, s, prof) -> int:
             print(clean(line))
         return done.code
 
-    extra = (a.end or a.status or a.report) and (a.minutes is not None or a.yes)
+    extra = (a.end or a.status or a.report or a.fallback) and (a.minutes is not None or a.yes)
     if extra or (a.timer and not a.end):
         return _usage("MINUTES and --yes go with a start alone, --timer with --end", "pause")
     if a.status:
         return show(listpause.status(s))
+    if a.fallback:  # the hourly unit's, as root; the unit's journal has no terminal
+        return 1 if _pause_fallback(s, prof) else 0
     if os.geteuid() != 0:
         what = "--end" if a.end else "--report" if a.report else str(a.minutes or listpause.DEFAULT_MINUTES)
         print("tvgw pause: it changes AdGuard Home's lists or asks it with its password; run it with sudo:")
@@ -3028,38 +2546,6 @@ def cmd_activity(a, s, prof) -> int:
     else:
         for line in activity.summary_lines(result):
             print(line)
-    return 0
-
-
-def _add_trial_parser(sub) -> None:
-    """(trials) `tvgw trial`: the trial record, and `tvgw trial aa`, the record judged as a trial would
-    judge it under other keys (design decision 98). Read-only; never a day's arm."""
-    tr = sub.add_parser(
-        "trial", help="the trial record: a coin for each viewing day and what app starts showed"
-    )
-    tr.add_argument(
-        "action", nargs="?", choices=["aa"], help="aa: the record under other keys, nothing refused"
-    )
-    tr.add_argument("--keys", type=int, default=1000, help="with aa: how many other keys (default 1000)")
-    tr.add_argument("--seed", type=int, default=0, help="with aa: the seed those keys are drawn from")
-    tr.add_argument("--json", action="store_true")
-    tr.set_defaults(fn=cmd_trial)
-
-
-def cmd_trial(a, s, prof) -> int:
-    from tvgw import trials
-
-    if not 1 <= a.keys <= 100_000:
-        return _usage("--keys must be 1 to 100000", "trial")
-    conn = _ro(s)
-    days = trials.record(conn)
-    if a.action == "aa":
-        result = {**trials.aa(days, a.keys, a.seed), "forecast": trials.forecast(days)}
-        lines = trials.aa_lines(result)
-    else:
-        result = {"setting": s.trial, "counts": trials.counts(conn), "forecast": trials.forecast(days)}
-        lines = trials.status_lines(conn, s.trial)
-    print(json.dumps(result, indent=1) if a.json else "\n".join(lines))
     return 0
 
 
@@ -4176,8 +3662,7 @@ def cmd_report(a, s, prof) -> int:
     if since >= until:
         return _usage("--since must be before --until")
     conn = _ro(s)
-    kw = {"gw_ip": s.gw_ip, "ledger_on": s.ledger == "on", "clean_hours": s.judge2_clean_hours}  # (ledger)
-    kw["upload_ceiling"] = s.upload_ceiling  # (budget)
+    kw = {"gw_ip": s.gw_ip, "ledger_on": s.ledger == "on"}  # (ledger)
     kw["uplink_if"] = s.wan_if  # (uplink quality)
     if a.week:
         o = queries.weekly(conn, a.week, prof, **kw)

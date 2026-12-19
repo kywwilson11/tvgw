@@ -68,7 +68,7 @@ ENABLED = (
     "tvgw-backup.timer",
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
-    "tvgw-autoblock.timer",
+    "tvgw-pause-fallback.timer",  # (pause)
 )
 # rules whose text must be in the live table, as `nft list table` prints them; the deploy lint checks
 # each against tvgw-apply's text with the gateway address as $TV_ADDR
@@ -616,40 +616,6 @@ def test_activity_calibrate_runs_and_says_whether_it_is_met():
     print(f"activity calibration met: {got['met']}")
 
 
-def test_the_upload_budget_is_set_once_or_waits_and_caps_nothing():
-    """(budget) The hourly ingest has written the upload budget's state (design decision 66): pending,
-    or fixed from 14 whole local days by the rule (twice its largest clean destination-hour's net,
-    between the floor and the cap), settled before it was set, so the quietest published ACR hour is at
-    least twice over it. Yesterday's report judges against that ceiling, or the owner's, or the floor
-    while it waits, and lists only hours whose net is over it. Count-only: no firewall rule holds a quota.
-    Read-only, and it prints the state and the source alone: the destinations and hours are a viewing
-    record, and their sizes say when the TV was used."""
-    from tvgw import budget
-
-    conn = _store()
-    state = budget.load(conn)
-    if state is None and float(db.get_meta(conn, "last_run") or 0) < os.stat(budget.__file__).st_mtime:
-        pytest.skip("no ingest has run since this code was installed; the next hourly one writes the row")
-    assert state is not None, "no upload_budget row in meta: the ingest's budget step did not write it"
-    assert (state["rule"], state["measure"], state["profile"]) == (budget.RULE, budget.MEASURE, PROF.name)
-    if state["state"] == budget.FIXED:
-        assert state["ceiling"] == budget.ceiling_for(state["largest"]) <= budget.BUDGET_CAP
-        assert state["at_cap"] == (state["largest"] >= budget.BUDGET_CAP)
-        if state["since"] > time.time() - S.db_days * DAY:  # its days are still in the store
-            assert not budget.uncovered(conn, state["since"], state["until"])
-        assert abs(state["until"] - state["since"] - budget.BUDGET_DAYS * DAY) <= 3600  # a clock change
-        assert state["until"] + budget.SETTLE <= state["set_t"] <= time.time()
-    else:
-        assert state["state"] == budget.PENDING
-    a, b = queries.day_bounds(queries.yesterday())
-    sec = budget.report(conn, a, b, PROF, S.upload_ceiling)
-    assert sec["source"] in (budget.FIXED, budget.OWNER, budget.FLOOR)
-    assert all(e["net_up"] > sec["ceiling"] for e in sec["events"])
-    assert sec["source"] == budget.OWNER or 2 * sec["ceiling"] <= budget.ACR_HOUR_NET
-    assert "quota" not in sh("nft", "list", "table", "inet", "tvgw")
-    print(f"upload budget: {state['state']}, judged against the {sec['source']} ceiling")
-
-
 def test_the_while_off_line_names_only_what_it_counts():
     """(tripwire) Yesterday's While off or asleep stretches: names exactly when the line counts a lookup
     or a connection, and never more lookups or connections than it counts (design decision 66). The
@@ -1176,45 +1142,15 @@ def test_the_live_reading_is_read_only_and_never_prompts():
     assert lgwebos.has_key("/var/lib/tvgw/lgtv-keys.sqlite", S.tv_ip) == had_key
 
 
-def test_the_attention_count_is_loaded_holds_the_tv_in_one_state_at_most_and_refuses_nothing():
-    """(attention) The attention count (design decision 69), read only. Where the live reading runs: the table
-    holds the essentials' set, the four state sets and the three counting rules, and no reject or drop; the
-    holder's status is fresh; and, in one listing of the table, so that the TV cannot move between two
-    reads, its address is in at most one state set. Each holds whether the TV is on or off, and each
-    assertion is a fixed sentence about a boolean: nothing of the listing (the state, an address) reaches
-    output that may be shared."""
-    import json as _json
-
-    from tvgw import attention
-
-    why = attention.not_in_use(S)
-    if why is not None:
-        pytest.skip(f"the attention count is not in use: {why}")  # a static fact of this gateway's settings
-    listing = sh("nft", "-j", "list", "table", "inet", attention.TABLE)
-    try:
-        objs = _json.loads(listing).get("nftables", []) if listing.strip() else []
-    except ValueError:
-        objs = []
-    sets = {o["set"]["name"]: o["set"].get("elem") or [] for o in objs if isinstance(o, dict) and "set" in o}
-    wanted = {attention.PLATFORM_SET, *attention.STATE_SETS.values(), *attention.SAMPLE_SETS.values()}
-    has_sets = wanted <= set(sets)
-    assert has_sets, "inet tvgw_attn does not hold every set tvgw-apply writes (sudo tvgw-apply)"
-    comments = {o["rule"].get("comment") for o in objs if isinstance(o, dict) and "rule" in o}
-    has_rules = all(attention.RULES[st] in comments for st in attention.COUNTED)
-    assert has_rules, "inet tvgw_attn does not hold its three counting rules (sudo tvgw-apply)"
-    verdicts = [
-        k for o in objs if isinstance(o, dict) and "rule" in o for e in o["rule"].get("expr", []) for k in e
-    ]
-    refuses = any(k in ("reject", "drop") for k in verdicts)
-    assert not refuses, "inet tvgw_attn has a rule that refuses traffic"
-    fresh = attention.read_status() is not None
-    assert fresh, "tvgw-attention wrote no fresh status (systemctl status tvgw-attention)"
-
-    def holds(elems) -> bool:
-        return any((e.get("elem", {}).get("val") if isinstance(e, dict) else e) == S.tv_ip for e in elems)
-
-    in_two = sum(holds(sets.get(name, [])) for name in attention.STATE_SETS.values()) > 1
-    assert not in_two, "the TV's address is in more than one state's set"
+def test_no_table_or_unit_of_the_removed_count_by_screen_state_stands():
+    """(decision 144) The count keyed to what is on screen is gone. On a gateway where 0.8.0 or an older
+    version loaded its table and installed its holder, the next apply took the table away and install.sh
+    the unit: neither stands, nor the holder's runtime directory, nor the live reading's that held its word."""
+    tables = sh("nft", "list", "tables").splitlines()
+    assert "table inet tvgw_attn" not in tables, "an older version's table stands (sudo tvgw-apply)"
+    gone = ("/etc/systemd/system/tvgw-attention.service", "/run/tvgw-attention", "/run/tvgw-tvlive")
+    left = [p for p in gone if os.path.exists(p)]
+    assert not left, f"an older version's holder left {left} (sudo deploy/install.sh)"
 
 
 def test_a_gateway_that_has_read_its_tv_still_holds_the_key_for_it():
@@ -1470,32 +1406,18 @@ def test_analyst_timer_follows_the_conf_schedule():
     assert expected.replace(" ", "") in shown.replace(" ", ""), (expected, shown)
 
 
-def test_autoblock_file_record_and_resolver_tell_one_story():
-    """The machine's rules file, the store's record and the live resolver must agree (design decision
-    20), and the hourly check must run clean: it is what reverts a bad block while the owner sleeps."""
-    from tvgw import analyst, autoblock
+def test_the_machines_rules_file_passes_the_lint_and_only_the_pause_check_writes_adguard():
+    """Every rule an older version left in the machine's file passes the lint beside the profile (design
+    decision 20); nothing adds to it any more (design decision 142). The pause's hourly check re-applies
+    AdGuard from inside its sandbox, so AdGuard's directory is writable there, and no longer in the
+    analyst's units, which only propose."""
+    from tvgw import localrules
 
-    prof = profile.load(S.profile)
-    ok, refused = autoblock.admissible(S.auto_rules, prof)
+    _, refused = localrules.machine_admissible(S.auto_rules, profile.load(S.profile))
     assert refused == [], refused
-    conn = _store()
-    try:
-        assert {r["rule"] for r in autoblock.active(conn)} == set(ok)
-    finally:
-        conn.close()
-    # --no-watch: the suite must never watch the TV (an armed canary runs about 11 minutes) nor revert
-    # a rule from a watch; the timer's own check, under the same lock, does that
-    out = subprocess.run(
-        ["tvgw", "autoblock", "check", "--no-watch"], capture_output=True, text=True, timeout=900
-    )
-    assert out.returncode == 0, out.stdout + out.stderr
-    out = subprocess.run(["tvgw", "autoblock", "list"], capture_output=True, text=True, timeout=120)
-    assert out.returncode == 0, out.stdout + out.stderr
-    if S.analyst_apply == "auto":
-        assert analyst.verifier_for(S, S.analyst_model) != S.analyst_model
-    # a revert re-applies AdGuard from inside the sandbox: its config must be writable there
-    for unit in ("tvgw-autoblock.service", "tvgw-analyst.service", "tvgw-analyst-weekly.service"):
-        assert "/opt/AdGuardHome" in Path("/etc/systemd/system", unit).read_text(), unit
+    assert "/opt/AdGuardHome" in Path("/etc/systemd/system/tvgw-pause-fallback.service").read_text()
+    for unit in ("tvgw-analyst.service", "tvgw-analyst-weekly.service"):
+        assert "/opt/AdGuardHome" not in Path("/etc/systemd/system", unit).read_text(), unit
 
 
 def test_the_guard_is_loaded_enabled_and_cannot_be_stopped():

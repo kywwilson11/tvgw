@@ -758,7 +758,7 @@ def test_a_gap_whose_names_are_one_apps_is_probably_that_app_and_the_line_says_t
 def test_an_inferred_label_never_reaches_the_picture_learner():
     """No feedback: a gap the pictures label never teaches a picture or a stack. The walk: every function
     of the package that calls the learner, and every one that asks for or holds an inferred label; none is
-    both, and only the two reports ask (never didit, the judge, the analyst or the autonomy). It reads the
+    both, and only the two reports ask (never didit, the judge or the analyst). It reads the
     modules' text, so it skips on mutmut's instrumented copy (design decision 113); the next test runs
     there."""
     learners, inferring = set(), set()

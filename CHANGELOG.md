@@ -6,6 +6,34 @@
 
 ### Status
 
+### Five settings that nothing read are removed, and three paths stop being settings (2026-12-19)
+
+- **What went wrong.** `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH` were reserved for features that were never built. The settings file accepted and checked them, and setting one changed nothing.
+- **Now.** The five are gone from the settings file's checks, the template and the settings reference. A settings file that still has one loads, and `tvgw doctor` says once that it is no longer read. `tvgw backup` keeps 7 days of copies, or what `--keep` says, as before. `STATE_DIR`, `DB_PATH` and `REPORTS_DIR` are no longer settings either: the units and scripts always kept the record in `/var/lib/tvgw`, so a settings file that moved it had Python and the shell disagree. A file that still sets one elsewhere makes `tvgw doctor` and `install.sh` say once that it is no longer read.
+- **What you must do.** Nothing. Remove the lines from `/etc/tvgw/tvgw.conf` when you like; if one of the three paths names another place, that was never where the gateway kept its record.
+- For developers: the keys leave `config.Settings`, `CONF_KEYS` and `MODES`, and `install.sh` no longer defaults them; `doctor.RETIRED` holds them and `doctor.FIXED_PATHS` the three paths; `Settings.state_dir`, `db_path` and `reports_dir` stay, and tests set them with `conftest.pin_paths`; [design decision 145](docs/design-decisions.md#145-five-settings-nothing-reads-are-removed-and-three-paths-stop-being-settings).
+
+### The attention count is removed (2026-12-18)
+
+- **What went wrong.** With the live reading on, the gateway counted what the TV reached while its screen saver was on, an input was in front or live TV was in front. It refused nothing, and its refusing mode was never allowed on a live gateway. No filter anywhere changes what it refuses by what is on screen, a wall on it would risk apps' background updates, and it only worked with an LG TV. It cost a service, a firewall table, a check, a setting, two commands and a section of the brief.
+- **Now.** `ATTENTION_WALL`, `tvgw attention`, `tvgw attention-hold`, `tvgw-attention.service`, the table `inet tvgw_attn`, the `attention` check, the brief's Attention section and the short brief's `Screen saver and inputs:` line are gone. The DNS gate's fillers add nothing for it, and every answer is held and written as it was with `ATTENTION_WALL=off`. The live reading stays, and `tvgw receipt` and the brief still say which app was in front. A settings file that still has the key loads, and `tvgw doctor` says once that `ATTENTION_WALL` is no longer read. The install stops and removes the holder, and the next apply deletes the table. The store keeps its samples, which nothing writes, until they age out.
+- **What you must do.** Nothing. Remove `ATTENTION_WALL` from `/etc/tvgw/tvgw.conf` when you like.
+- For developers: `src/tvgw/attention.py`, `tests/unit/test_attention.py`, `deploy/nftables/apply/attention.sh` and `deploy/systemd/tvgw-attention.service` are removed; `dnsmsg.qname` is gone and the in-path filler's `Job`, `Adder` and status file lose their essentials; `tests/unit/test_doctor.py` and `test_counting.py` hold the retired key and the retired run; [design decision 144](docs/design-decisions.md#144-the-attention-count-is-removed).
+
+### The upload budget and the trial record are removed (2026-12-18)
+
+- **What went wrong.** Two counts only counted and have run their time. The upload budget listed every hour in which the TV sent one service more than a ceiling the gateway had set once from its own record; nothing has been over it since 11 November, and no published work separates tracking from ordinary use by how much is uploaded. The trial record flipped a keyed coin at each app start for an experiment that was never switched on and will not be. Each cost an ingest step, a command and a line in `tvgw status` and the brief, for numbers that led nowhere.
+- **Now.** The budget, `tvgw budget`, the `Uploads:` line, the brief's Upload budget section, `tvgw trial` and the settings `UPLOAD_CEILING` and `TRIAL` are gone, and the counting list has two lines fewer. The brief still shows the connections that sent the most, and `tvgw experiment acr` measures as before.
+- **What you must do.** Nothing. A settings file that still has either setting loads, and `tvgw doctor` says once that it is no longer read. The old rows stay in the store until `tvgw forget` removes them.
+- For developers: `src/tvgw/budget.py`, `src/tvgw/trials.py` and their tests are gone, `net_up()` is in `experiments.py`, and `counting.judge` and `counting.status` take no ceiling; [design decision 143](docs/design-decisions.md#143-the-upload-budget-and-the-trial-record-are-removed-two-counts-that-refuse-nothing-and-have-run-their-time).
+
+### The analyst only proposes: the gateway no longer adds or takes out a block on its own (2026-12-18)
+
+- **What went wrong.** With `ANALYST_APPLY=auto` the gateway could add a block at night and take it out again an hour later, without you, behind a second model's judgement. The setting has been `off` by default since 2026-11-11, yet `tvgw-autoblock.timer` still ran its hourly check on every gateway. It was the only code that could change what the filter refuses without you.
+- **Now.** The analyst writes its daily and weekly reports and the brief's one suggestion line as before, and nothing it proposes is applied. `tvgw autoblock`, `tvgw undo` and the hourly check are gone, with the settings `ANALYST_APPLY`, `ANALYST_VERIFIER_MODEL`, `ANALYST_VERIFIER_EFFORT`, `DECISIONS_DAYS` and `JUDGE2_CLEAN_HOURS`. A rule the gateway added before stays in force and listed. The pause's hourly safety check runs on its own timer, `tvgw-pause-fallback.timer`. `tvgw verify`'s jobs check warns at most. The `jobs` check can only warn again, as a failed job is no longer one of the things that fails `tvgw verify`; it leaves the promoted checks.
+- **What you must do.** Nothing. The update removes the old timer. A settings file that still sets one of the five settings loads; `tvgw doctor` says once that `ANALYST_APPLY` is no longer read, and you may delete those lines. To take out a rule the gateway added, run `sudo tvgw allow NAME`, or delete its line from `/var/lib/tvgw/auto.rules` and run `sudo tvgw adguard apply`.
+- For developers: `src/tvgw/autoblock.py` and `judge2.py` are deleted; what the owner's commands read of them is in `localrules.py` (`machine_rules`, `remove_machine_rule`, `exclusive`); [design decision 142](docs/design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own).
+
 ### A firewall for the gateway's home side, off until you try it and confirm it (2026-12-18)
 
 - **What went wrong.** Everything tvgw loads faces the TV. From your home network the gateway accepted anything, so a device there that someone else controls could reach every program on the computer the gateway runs on.
@@ -19,13 +47,6 @@
 - **Now.** `THREAT_LISTS` and `THREAT_LIST_URLS`, `tvgw threats`, the daily download and its timer, the brief's Known-bad names and Newly registered names, the New line's tag, the two red lines about them and the lines of `tvgw check` are gone. A settings file that still has either key loads, and `tvgw doctor` says once that `THREAT_LISTS` is no longer read. The install stops and removes the timer, its unit and the downloaded copies. The store keeps its table of matches, which nothing reads or writes.
 - **What you must do.** Nothing. Remove `THREAT_LISTS` and `THREAT_LIST_URLS` from `/etc/tvgw/tvgw.conf` when you like.
 - For developers: `src/tvgw/threats.py`, `tests/unit/test_threats.py` and `deploy/systemd/tvgw-threat-update.*` are removed; `tests/unit/test_doctor.py` holds the retired-key cases; [design decision 141](docs/design-decisions.md#141-the-threat-lists-are-removed).
-
-### Five settings that nothing read are removed, and three paths stop being settings (2026-12-19)
-
-- **What went wrong.** `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH` were reserved for features that were never built. The settings file accepted and checked them, and setting one changed nothing.
-- **Now.** The five are gone from the settings file's checks, the template and the settings reference. A settings file that still has one loads, and `tvgw doctor` says once that it is no longer read. `tvgw backup` keeps 7 days of copies, or what `--keep` says, as before. `STATE_DIR`, `DB_PATH` and `REPORTS_DIR` are no longer settings either: the units and scripts always kept the record in `/var/lib/tvgw`, so a settings file that moved it had Python and the shell disagree. A file that still sets one elsewhere makes `tvgw doctor` and `install.sh` say once that it is no longer read.
-- **What you must do.** Nothing. Remove the lines from `/etc/tvgw/tvgw.conf` when you like; if one of the three paths names another place, that was never where the gateway kept its record.
-- For developers: the keys leave `config.Settings`, `CONF_KEYS` and `MODES`, and `install.sh` no longer defaults them; `doctor.RETIRED` holds them and `doctor.FIXED_PATHS` the three paths; `Settings.state_dir`, `db_path` and `reports_dir` stay, and tests set them with `conftest.pin_paths`; [design decision 145](docs/design-decisions.md#145-five-settings-nothing-reads-are-removed-and-three-paths-stop-being-settings).
 
 ### The 10-minute check writes less: its store drops an index, and its journal keeps only what did not pass (2026-12-18)
 

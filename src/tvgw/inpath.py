@@ -78,12 +78,6 @@ from tvgw import dnsmsg, nfnl
 from tvgw.config import Settings
 from tvgw.dnsgate import TTL  # a day, as the passive feeder's set
 
-# (attention) the TV's essentials, for the attention count's platform set (design decision 69): an answer
-# to a name the profile counts among them has its addresses added there too, before the answer leaves.
-# attention.TABLE and attention.PLATFORM_SET, written out here so the filler never imports the store side
-ESSENTIALS_TABLE, ESSENTIALS_SET = "tvgw_attn", "platform4"
-ESSENTIALS_OFF = 10.0  # seconds without essentials adds after the kernel said that table is not there
-
 TABLE = "tvgw_gate"  # in the inet family, as tvgw-apply creates it
 SET = "resolved4_inpath"
 LIVE_SET = "inpath_live"  # holds LIVE_PORT while a configured filler is bound: the queue rules match on it
@@ -201,14 +195,11 @@ class Parsed:
 
     kind: str
     addrs: tuple[bytes, ...] = ()
-    essential: tuple[bytes, ...] = ()  # (attention) of `addrs`, those answered for one of the TV's essentials
 
 
-def read_message(msg: bytes, essential: Callable[[str], bool] | None = None) -> Parsed | None:
+def read_message(msg: bytes) -> Parsed | None:
     """One DNS message's admissible A addresses; None when it cannot be read. A message without the
-    response bit is OTHER, one with the truncation bit TRUNCATED: neither is read further. (attention)
-    With `essential`, a test of the name the question asks for, the addresses of an answer to one of the
-    TV's essentials are also in `essential`."""
+    response bit is OTHER, one with the truncation bit TRUNCATED: neither is read further."""
     if len(msg) < 12 or len(msg) > MAX_DNS:
         return None
     if not msg[2] & 0x80:
@@ -219,44 +210,26 @@ def read_message(msg: bytes, essential: Callable[[str], bool] | None = None) -> 
         found = dnsmsg.a_rdata(msg)
     except dnsmsg.DnsFormatError:
         return None
-    addrs = tuple(dict.fromkeys(a for a in found if admissible(a)))
-    if addrs and essential is not None and _essential(essential, dnsmsg.qname(msg)):
-        return Parsed(ANSWER, addrs, addrs)
-    return Parsed(ANSWER, addrs)
+    return Parsed(ANSWER, tuple(dict.fromkeys(a for a in found if admissible(a))))
 
 
-def _essential(test: Callable[[str], bool], name: str | None) -> bool:
-    """(attention) The test's word on a name, False for no name or a test that fails: the essentials are
-    a count's, and nothing about them may keep an answer."""
-    if not name:
-        return False
-    try:
-        return bool(test(name))
-    except Exception:
-        return False
-
-
-def read_packet(
-    packet: bytes | None, whole: bool = True, essential: Callable[[str], bool] | None = None
-) -> Parsed:
+def read_packet(packet: bytes | None, whole: bool = True) -> Parsed:
     """Classify an IPv4 packet as the queue handed it over (from the IP header on). Never raises on any
-    bytes: a length that does not fit is UNPARSED or OTHER, never an exception. (attention) `essential`
-    as for `read_message`."""
+    bytes: a length that does not fit is UNPARSED or OTHER, never an exception."""
     if not packet or len(packet) < 20 or not 0x45 <= packet[0] <= 0x4F or packet[9] not in (6, 17):
         return Parsed(OTHER)  # not IPv4 with a header of 20 bytes or more (0x45 to 0x4F), nor UDP or TCP
-    found = read_dns(packet, read_message, essential) if whole else None
+    found = read_dns(packet, read_message) if whole else None
     if found is None:  # cut at the copy range, a fragment, lengths that disagree, or a message unread
         return Parsed(UNPARSED_UDP if packet[9] == 17 else UNPARSED_TCP)
     if packet[9] == 17:
         return found[0]
     if ANSWER not in {one.kind for one in found}:
         return Parsed(OTHER)  # no data; over TCP a truncation bit or a query is nothing this filler acts on
-    addrs = tuple(dict.fromkeys([a for one in found for a in one.addrs]))
-    return Parsed(ANSWER, addrs, tuple(dict.fromkeys([a for one in found for a in one.essential])))
+    return Parsed(ANSWER, tuple(dict.fromkeys([a for one in found for a in one.addrs])))
 
 
-def read_dns(packet: bytes, read: Callable[..., object], *args) -> list | None:
-    """`read(message, *args)` of each DNS message a whole IPv4 packet that is no fragment carries: a UDP
+def read_dns(packet: bytes, read: Callable[[bytes], object]) -> list | None:
+    """`read(message)` of each DNS message a whole IPv4 packet that is no fragment carries: a UDP
     datagram's one, or each of a TCP segment that is exactly one or more whole messages, each after its
     two-byte length, at most TCP_MESSAGES (a part of a longer answer is not read). None for any other
     packet, and at the first message `read` returns None for. The filler's reader, and the name count's."""
@@ -267,7 +240,7 @@ def read_dns(packet: bytes, read: Callable[..., object], *args) -> list | None:
     if ihl < 20 or total < ihl or total > len(packet) or frag & 0x3FFF:
         return None  # lengths that disagree, or a fragment (MF set or an offset)
     if packet[9] == 17:
-        one = read(packet[ihl + 8 : total], *args) if total >= ihl + 8 else None
+        one = read(packet[ihl + 8 : total]) if total >= ihl + 8 else None
         return None if one is None else [one]
     if packet[9] != 6 or total < ihl + 20:
         return None
@@ -279,7 +252,7 @@ def read_dns(packet: bytes, read: Callable[..., object], *args) -> list | None:
         if len(out) >= TCP_MESSAGES or off + 2 > total:
             return None
         end = off + 2 + struct.unpack_from(">H", packet, off)[0]
-        one = read(packet[off + 2 : end], *args) if off + 2 < end <= total else None  # empty, or past the end
+        one = read(packet[off + 2 : end]) if off + 2 < end <= total else None  # empty, or past the end
         if one is None:
             return None
         out.append(one)
@@ -323,8 +296,7 @@ class Known:
 class Stats:
     """Counts since the filler started; all of it reaches the status file, and none of it is an address
     or a name. Every packet received is in exactly one of held, known, empty, late, failed, truncated,
-    unparsed_udp, unparsed_tcp, other and (attention) held_essentials, unless an internal error released it
-    (`errors`)."""
+    unparsed_udp, unparsed_tcp and other, unless an internal error released it (`errors`)."""
 
     received: int = 0  # packets the queue handed over
     held: int = 0  # answers released after the kernel acknowledged their addresses
@@ -343,34 +315,19 @@ class Stats:
     verdict_errors: int = 0  # verdicts the kernel answered with an error, or that could not be sent
     errors: int = 0  # internal errors; each released its packet
     drained: int = 0  # packets released while stopping
-    # (attention) the attention count's platform set (design decision 69): addresses of the TV's essentials
-    # added or renewed, and adds of them the kernel refused (the attention table not loaded, mostly)
-    essentials: int = 0
-    essentials_failed: int = 0
-    # answers held only for their essentials' add: every gate address of them was known
-    held_essentials: int = 0
 
 
 class Job:
     """One piece of work handed to the adder, and what became of it: the addresses of an add, or `fn`,
-    any other transaction (the live switch), which returns its errno. (attention) `essential` are
-    addresses for the attention count's platform set, added after `addrs` in a transaction of their own,
-    so that a missing attention table never fails the gate's add; `essential_errno` is that one's."""
+    any other transaction (the live switch), which returns its errno."""
 
-    __slots__ = ("addrs", "done", "errno", "essential", "essential_errno", "fn")
+    __slots__ = ("addrs", "done", "errno", "fn")
 
-    def __init__(
-        self,
-        addrs: tuple[bytes, ...] = (),
-        fn: Callable[[], int] | None = None,
-        essential: tuple[bytes, ...] = (),
-    ):
+    def __init__(self, addrs: tuple[bytes, ...] = (), fn: Callable[[], int] | None = None):
         self.addrs = addrs
         self.fn = fn
-        self.essential = essential
         self.done = threading.Event()
         self.errno: int | None = None
-        self.essential_errno: int | None = None
 
 
 class Adder(threading.Thread):
@@ -378,15 +335,9 @@ class Adder(threading.Thread):
     nf_tables' lock inside the kernel, where no timeout reaches it, so the loop hands each one over and
     decides for itself how long to wait."""
 
-    def __init__(
-        self,
-        add: Callable[[tuple[bytes, ...]], int],
-        backlog: int = ADD_BACKLOG,
-        add_essential: Callable[[tuple[bytes, ...]], int] | None = None,
-    ):
+    def __init__(self, add: Callable[[tuple[bytes, ...]], int], backlog: int = ADD_BACKLOG):
         super().__init__(name="tvgw-inpath-adder", daemon=True)
         self._add = add
-        self._add_essential = add_essential  # (attention)
         self._backlog = backlog
         self._jobs: queue.SimpleQueue[Job] = queue.SimpleQueue()
         self._busy = False
@@ -394,8 +345,8 @@ class Adder(threading.Thread):
     def idle(self) -> bool:
         return not self._busy and self._jobs.empty()
 
-    def submit(self, addrs: tuple[bytes, ...], essential: tuple[bytes, ...] = ()) -> Job | None:
-        return self._put(Job(addrs, essential=essential))
+    def submit(self, addrs: tuple[bytes, ...]) -> Job | None:
+        return self._put(Job(addrs))
 
     def call(self, fn: Callable[[], int]) -> Job | None:
         """Run `fn` (a transaction that returns its errno) on this thread, in its turn."""
@@ -414,12 +365,7 @@ class Adder(threading.Thread):
             job = self._jobs.get()
             self._busy = True
             try:
-                if job.fn is not None:
-                    job.errno = job.fn()
-                else:
-                    job.errno = self._add(job.addrs) if job.addrs else 0
-                    if job.essential:  # (attention) its own transaction, after the gate's
-                        job.essential_errno = self._essential(job.essential)
+                job.errno = job.fn() if job.fn is not None else self._add(job.addrs)
             except OSError as e:
                 job.errno = e.errno or errno.EIO
             except Exception:
@@ -427,16 +373,6 @@ class Adder(threading.Thread):
             finally:
                 self._busy = False
                 job.done.set()
-
-    def _essential(self, addrs: tuple[bytes, ...]) -> int:
-        if self._add_essential is None:
-            return errno.ENOENT
-        try:
-            return self._add_essential(addrs)
-        except OSError as e:
-            return e.errno or errno.EIO
-        except Exception:
-            return errno.EIO
 
 
 class Filler:
@@ -450,20 +386,13 @@ class Filler:
         clock: Callable[[], float] = time.monotonic,
         log: Callable[[str], None] = lambda line: print(line, file=sys.stderr, flush=True),
         hold_bound: float = HOLD_BOUND,
-        essential: Callable[[str], bool] | None = None,
     ):
         self._release, self.adder, self.clock, self._log = release, adder, clock, log
         self.hold_bound = hold_bound
         self.stats = Stats()
         self.known = Known()
-        # (attention) the test of an answer's name against the TV's essentials, None where the attention
-        # count is not in use; the addresses whose essentials add the kernel acknowledged, as `known`
-        self.essential = essential
-        self.known_essential = Known()
-        self.essential_off_until = -1.0
         self.pending: list[Job] = []  # adds an answer did not wait for
         self.holds: list[float] = []  # the last HOLD_SAMPLES hold times, seconds
-        self.essential_holds: list[float] = []  # (attention) the same, of holds that added essentials
         self.set_missing = False  # the last add found no table or no set
         self._last_id = 0
         self._logged: dict[str, float] = {}
@@ -501,16 +430,14 @@ class Filler:
             # full and accepts the packet itself, so a gap is what it passed without this process
             st.kernel_passed += packet.id - self._last_id - 1
             self._last_id = packet.id
-        now = self.clock()
-        test = self.essential if now >= self.essential_off_until else None
-        parsed = read_packet(packet.payload, packet.whole, test)
+        parsed = read_packet(packet.payload, packet.whole)
         if parsed.kind != ANSWER:
             release()
             setattr(st, parsed.kind, getattr(st, parsed.kind) + 1)
             return
+        now = self.clock()
         need = tuple(a for a in parsed.addrs if not self.known.fresh(a, now))
-        essential = tuple(a for a in parsed.essential if not self.known_essential.fresh(a, now))
-        if not need and not essential:
+        if not need:
             release()
             if parsed.addrs:
                 st.known += 1
@@ -521,10 +448,9 @@ class Filler:
             # an earlier add has not come back: do not queue this answer behind it
             release()
             st.late += 1
-            self._later(need, essential)
+            self._later(need)
             return
-        # (attention) the essentials only when there are some, so an adder that knows none is asked as before
-        job = self.adder.submit(need, essential) if essential else self.adder.submit(need)
+        job = self.adder.submit(need)
         if job is None:
             release()
             st.late += 1
@@ -539,37 +465,25 @@ class Filler:
             return
         took = self.clock() - t0
         if self._settle(job):
-            # (attention) an answer whose gate addresses were all known waited for its essentials alone:
-            # counted apart, and every hold that carried an essentials add is measured apart, so the
-            # gate's own hold (`hold_us`) is what it was and the essentials' cost is measured
-            # (`essential_hold_us`)
-            if job.addrs:
-                st.held += 1
-            else:
-                st.held_essentials += 1
-            samples = self.essential_holds if job.essential else self.holds
-            samples.append(took)
-            del samples[:-HOLD_SAMPLES]
+            st.held += 1
+            self.holds.append(took)
+            del self.holds[:-HOLD_SAMPLES]
         else:
             st.failed += 1
 
-    def _later(self, addrs: tuple[bytes, ...], essential: tuple[bytes, ...] = ()) -> None:
-        job = self.adder.submit(addrs, essential) if essential else self.adder.submit(addrs)
+    def _later(self, addrs: tuple[bytes, ...]) -> None:
+        job = self.adder.submit(addrs)
         if job is None:
             self.stats.adds_dropped += 1
         else:
             self.pending.append(job)
 
     def _settle(self, job: Job) -> bool:
-        """Book a finished add; True when the kernel took it. (attention) The essentials add is booked
-        apart, and never decides whether the answer counts as held."""
-        if job.essential:
-            self._settle_essential(job)
+        """Book a finished add; True when the kernel took it."""
         if job.errno == 0:
             self.known.add(job.addrs, self.clock())
             self.stats.addresses += len(job.addrs)
-            if job.addrs:  # (attention) a job of essentials alone says nothing about the gate's set
-                self.set_missing = False
+            self.set_missing = False
             return True
         self.stats.adds_failed += 1
         if job.errno == errno.ENOENT:
@@ -583,20 +497,6 @@ class Filler:
             self.say("refused", f"the kernel refused an add ({name}); the answer was released")
         return False
 
-    def _settle_essential(self, job: Job) -> None:
-        """(attention) Book the platform set's add. A missing attention table (the count not in use, or an
-        apply under way) turns those adds off for ESSENTIALS_OFF seconds, so a filler started before
-        ATTENTION_WALL=off was applied costs one refused transaction now and then, not one per answer."""
-        if job.essential_errno == 0:
-            self.known_essential.add(job.essential, self.clock())
-            self.stats.essentials += len(job.essential)
-            return
-        self.stats.essentials_failed += 1
-        if job.essential_errno == errno.ENOENT:
-            self.known_essential.clear()
-            self.essential_off_until = self.clock() + ESSENTIALS_OFF
-            self.say("essentials", f"inet {ESSENTIALS_TABLE} is not there; the essentials wait until it is")
-
     def reap(self) -> None:
         """Book the late adds that have finished since."""
         if not self.pending:
@@ -609,13 +509,11 @@ class Filler:
                 still.append(job)
         self.pending = still
 
-    def hold_micros(self, samples: list[float] | None = None) -> dict[str, int]:
-        """The recent hold times in microseconds: how many, the median, the 99th percentile, the longest.
-        (attention) `samples` another list of them, the essentials' holds."""
-        samples = self.holds if samples is None else samples
-        if not samples:
+    def hold_micros(self) -> dict[str, int]:
+        """The recent hold times in microseconds: how many, the median, the 99th percentile, the longest."""
+        if not self.holds:
             return {"n": 0, "p50": 0, "p99": 0, "max": 0}
-        ranked = sorted(samples)
+        ranked = sorted(self.holds)
         at = lambda q: int(ranked[min(len(ranked) - 1, int(q * len(ranked)))] * 1e6)  # noqa: E731
         return {"n": len(ranked), "p50": at(0.5), "p99": at(0.99), "max": int(ranked[-1] * 1e6)}
 
@@ -640,7 +538,6 @@ def status(
         "set_missing": filler.set_missing,
         "stats": asdict(filler.stats),
         "hold_us": filler.hold_micros(),
-        "essential_hold_us": filler.hold_micros(filler.essential_holds),  # (attention)
     }
 
 
@@ -730,12 +627,6 @@ class NftSocket:
 
     def add(self, addrs: tuple[bytes, ...]) -> int:
         return self.transact(lambda seq: nfnl.setelem_add(seq, TABLE, SET, list(addrs), TTL))
-
-    def add_essential(self, addrs: tuple[bytes, ...]) -> int:
-        """(attention) The attention count's platform set, with the gate's own lifetime and expiry."""
-        return self.transact(
-            lambda seq: nfnl.setelem_add(seq, ESSENTIALS_TABLE, ESSENTIALS_SET, list(addrs), TTL)
-        )
 
     def live(self, on: bool) -> int:
         """Put LIVE_PORT into inpath_live, or empty the set. The port is created, not added: 0 says it
@@ -1035,7 +926,7 @@ def wanted(s: Settings) -> bool:
     return s.dnsgate == "count" and s.dnsgate_fill == "inpath"
 
 
-def main(s: Settings, queue_num: int = QUEUE, status_path: str = STATUS, profile=None) -> int:
+def main(s: Settings, queue_num: int = QUEUE, status_path: str = STATUS) -> int:
     if not wanted(s):
         print(
             f"tvgw dnsgate-inpath: DNSGATE={s.dnsgate} DNSGATE_FILL={s.dnsgate_fill}, nothing to hold",
@@ -1083,15 +974,8 @@ def main(s: Settings, queue_num: int = QUEUE, status_path: str = STATUS, profile
         )
         return 1
     loop: Loop
-    # (attention) where the attention count is in use, the answers to the TV's essentials fill its platform
-    # set too (design decision 69); the test is the profile's, read once at start
-    essential = None
-    if profile is not None:
-        from tvgw import attention
-
-        essential = attention.platform_check(profile) if attention.wanted(s) else None
-    adder = Adder(nft.add, add_essential=nft.add_essential)
-    filler = Filler(lambda packet_id: loop.release(packet_id), adder, essential=essential)
+    adder = Adder(nft.add)
+    filler = Filler(lambda packet_id: loop.release(packet_id), adder)
     loop = Loop(
         qsock,
         filler,

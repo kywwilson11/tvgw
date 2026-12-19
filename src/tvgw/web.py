@@ -298,8 +298,6 @@ def _brief_kw(s: Settings) -> dict:
     return {
         "gw_ip": s.gw_ip,
         "ledger_on": s.ledger == "on",
-        "clean_hours": s.judge2_clean_hours,
-        "upload_ceiling": s.upload_ceiling,
     }
 
 

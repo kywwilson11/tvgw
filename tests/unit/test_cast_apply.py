@@ -209,16 +209,14 @@ def test_the_door_stands_once_each_where_the_decision_puts_it_with_the_confs_nam
 
 
 def test_the_two_counts_a_cast_would_feed_leave_the_home_network_out(tmp_path):
-    every = airplay(tmp_path, AIRPLAY + "DNSGATE_FILL=inpath\nLIVE_READING=on\n")
+    every = airplay(tmp_path, AIRPLAY + "DNSGATE_FILL=inpath\n")
     counting = [
         line
         for script in every
         for line in script.splitlines()
-        if "ct state new" in line
-        and "ip daddr != 10.10.10.1 " in line
-        and ("tvgw_gate" in line or "tvgw_attn" in line)
+        if "ct state new" in line and "ip daddr != 10.10.10.1 " in line and "tvgw_gate" in line
     ]
-    assert len(counting) == 5, counting  # the gate's two, the attention count's three
+    assert len(counting) == 2, counting  # the gate's two
     assert all(f"ip daddr != 10.10.10.1 {HOME}ip daddr != @" in line for line in counting)
 
 

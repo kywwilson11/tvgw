@@ -46,8 +46,8 @@ You can pick a computer for the gateway here, check its ports, and see which sys
 | A mini PC with two network ports (Intel or AMD) | The free port | The other port, or Wi-Fi | **Not yet tested**. Since 0.3.0, releases carry a package for Intel and AMD computers too; none has been installed on one yet |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-20-choosing-a-gateway.dark.png">
-  <img alt="Three ways to be the gateway, side by side. A Raspberry Pi 5 with a cable from its network port to the TV and Wi-Fi to the router, tagged in daily use. A Raspberry Pi 5 with a USB network adapter in a USB 3 port, cabled to the TV, and a cable from its own network port to the router, tagged not yet tested. A mini PC with two network ports, one cabled to the TV and the other to the router, tagged not yet tested." src="../diagrams/fig-20-choosing-a-gateway.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-17-choosing-a-gateway.dark.png">
+  <img alt="Three ways to be the gateway, side by side. A Raspberry Pi 5 with a cable from its network port to the TV and Wi-Fi to the router, tagged in daily use. A Raspberry Pi 5 with a USB network adapter in a USB 3 port, cabled to the TV, and a cable from its own network port to the router, tagged not yet tested. A mini PC with two network ports, one cabled to the TV and the other to the router, tagged not yet tested." src="../diagrams/fig-17-choosing-a-gateway.light.png" width="960">
 </picture>
 
 *Any computer with a network port for the TV and a second way to the router can be the gateway; only the Raspberry Pi 5 with Wi-Fi is in daily use.*

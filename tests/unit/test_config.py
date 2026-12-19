@@ -196,7 +196,6 @@ READ = {
     "WEB": "off",  # (web) nothing listens
     "WEB_PORT": "8443",  # (web)
     "WEB_BIND": "uplink",  # (web)
-    "TRIAL": "off",  # (trials) no coin is drawn
     "ADMIT": "off",  # (admit) no apply is judged
     "UPLINK_REJOIN": "off",  # (decision 114) no try to rejoin the Wi-Fi
     "HOME_WALL": "off",  # (home) nothing faces the home network
@@ -220,7 +219,7 @@ def test_a_file_without_the_later_keys_reads_as_today(tmp_path):
 
 
 def test_the_later_switches_take_exactly_their_values_default_first(tmp_path):
-    """A near miss (`TRIAL=Record`) fails at the first command. None of them is a tvgw-apply `case`, so
+    """A near miss (`ADMIT=Report`) fails at the first command. None of them is a tvgw-apply `case`, so
     none is in CHOICES."""
     import pytest
 
@@ -235,8 +234,8 @@ def test_the_later_switches_take_exactly_their_values_default_first(tmp_path):
             conf.write_text(f"{key}={near}\n")
             with pytest.raises(ValueError, match=f"{key}='{near}' in tvgw.conf: expected one of"):
                 config.load(conf)
-    with pytest.raises(ValueError, match="TRIAL='always'"):
-        config.load(tmp_path / "missing.conf", trial="always")  # overrides are judged too
+    with pytest.raises(ValueError, match="ADMIT='always'"):
+        config.load(tmp_path / "missing.conf", admit="always")  # overrides are judged too
 
 
 def test_update_repo_is_a_github_owner_and_name(tmp_path):

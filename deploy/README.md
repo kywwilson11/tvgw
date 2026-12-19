@@ -18,7 +18,7 @@ This folder holds everything that runs on the gateway outside the Python package
 | [`nftables/`](nftables/README.md) | `tvgw-apply`, the two address lists it reads, and the guard's template. | `/usr/local/sbin/tvgw-apply`, `/etc/tvgw/`, `/etc/tvgw/guard.nft` |
 | [`nginx/`](nginx/README.md) | The URL filter, the TLS passthrough, and nginx's sandbox lines. | `/etc/nginx/conf.d/tvgw-gfts.conf`, `/etc/nginx/tvgw/stream.conf`, `/etc/systemd/system/nginx.service.d/tvgw.conf` |
 | [`sysctl/`](sysctl/README.md) | The conntrack switches the flow log needs from boot. | `/etc/sysctl.d/60-tvgw.conf` |
-| [`systemd/`](systemd/README.md) | Twenty-three services and ten timers. | `/etc/systemd/system/` |
+| [`systemd/`](systemd/README.md) | Twenty-two services and ten timers. | `/etc/systemd/system/` |
 
 ## How a change reaches the gateway
 
@@ -27,8 +27,8 @@ A change reaches a gateway only when its owner runs `make deploy` from a worksta
 `make deploy PI=<ssh-host>` copies the working tree to a staging copy in the ssh user's home on the gateway, `~/tvgw-deploy/`, with `rsync -a --delete --exclude-from=deploy/rsync.exclude`, then runs `sudo tvgw-deploy/deploy/sync-install.sh` over ssh. That script takes `/run/tvgw/install.lock` (waiting up to 600 seconds), copies the staging tree to `/opt/tvgw/src` with the same `rsync` options, and runs `install.sh` there with the lock handed down on descriptor 8 (`TVGW_INSTALL_LOCKED=1`). The copy includes uncommitted changes, and `--delete` removes files on the gateway that the tree no longer has. Because the lock covers the copy into `/opt/tvgw/src` as well as the install, a `make deploy` can never replace the tree under a running install or hardware suite, nor another deploy under it. `PI` defaults to the contents of `.pi` in the checkout, a file git ignores. `make hardware PI=<ssh-host>` runs the hardware suite on the gateway under the same lock (`flock -w 600 /run/tvgw/install.lock`) ([what the hardware job prints](#what-the-hardware-job-prints)). `install.sh` ends with `exec tvgw verify`, so verify's verdict is the exit status of `make deploy`. Before you deploy a commit that changes how the gateway treats the TV, ask the gateway whether it is in its quiet window ([the quiet window](#the-quiet-window)).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/fig-11-install-paths.dark.png">
-  <img alt="Two routes into the gateway: make deploy from the workstation, copied with rsync over ssh, runs sync-install.sh, which takes the install lock and copies the tree into /opt/tvgw/src; apt install of the .deb runs its postinst after the preinst check. Both run the same install.sh, which ends with exec tvgw verify, so verify's verdict is the exit status." src="../docs/diagrams/fig-11-install-paths.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/fig-9-install-paths.dark.png">
+  <img alt="Two routes into the gateway: make deploy from the workstation, copied with rsync over ssh, runs sync-install.sh, which takes the install lock and copies the tree into /opt/tvgw/src; apt install of the .deb runs its postinst after the preinst check. Both run the same install.sh, which ends with exec tvgw verify, so verify's verdict is the exit status." src="../docs/diagrams/fig-9-install-paths.light.png" width="960">
 </picture>
 
 *Both routes go through the same installer under the same lock, and verify's verdict is the exit status of each.*

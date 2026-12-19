@@ -11,7 +11,7 @@ Every statement of fact comes from one of four sources, as they stand at the com
 - docs/design-decisions.md;
 - CHANGELOG.md.
 
-Existing pages, docs/research/ and the incident log are leads to check, never sources. If you cannot find a fact in those four sources, leave it out. The first time a page uses a constant or threshold, give its name and file so a reader can check it, for example `MAX_PER_DAY = 3` in src/tvgw/autoblock.py.
+Existing pages, docs/research/ and the incident log are leads to check, never sources. If you cannot find a fact in those four sources, leave it out. The first time a page uses a constant or threshold, give its name and file so a reader can check it, for example `MAX_PROPOSALS = 12` in src/tvgw/analyst.py.
 
 Facts about other products (hardware, distributions, other software on the computer) come from their primary source, linked where the fact is used, with the date it was read. Such a fact never describes what tvgw itself does.
 
@@ -31,7 +31,7 @@ Each fact has exactly one owning page. Other pages may name it in passing ("the 
 - table columns: docs/reference/data-model.md#tables
 - firewall rules: deploy/nftables/README.md
 - the capture filter: docs/how-it-works/privacy-and-retention.md#what-the-capture-keeps
-- analyst and autonomy constants: docs/how-it-works/analyst-and-autonomy.md
+- analyst constants: docs/how-it-works/analyst-and-autonomy.md
 - the CI wiring: deploy/README.md#how-a-change-reaches-the-gateway
 - the profile format: docs/reference/profile-format.md
 - term definitions: docs/reference/glossary.md
@@ -101,7 +101,7 @@ User pages do not cite design decisions: where a reason is needed, give it in on
 
 - Write "design decision N", in lowercase, and link it to its heading on first mention in a section. A decision made since the last release is in docs/design-decisions.md, an older one on its history page in docs/history/, and the log's table lists every older one with a link to its heading: `[design decision 20](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches)`. For several, write `design decisions [19](...) and [20](...)`. Never write "DD20", "ADR 20" or "decision #20".
 - Give the consequence the reader needs in one clause and link for the reasoning. Do not restate the context or quote the record.
-- Where the code and a decision differ, describe the code and cite the decision that matches it. For example, decision 19 says nothing is applied, while decision 20 and the code apply blocks when `ANALYST_APPLY=auto`.
+- Where the code and a decision differ, describe the code and cite the decision that matches it. For example, decision 20 says the gateway blocks on its own, while the code, since decision 142, only proposes: describe what it proposes and cite decision 142.
 - The anchors:
   - `#1-the-tv-uses-the-direct-uplink-not-the-vpn`
   - `#2-isolate-first-then-filter`

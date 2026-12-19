@@ -400,60 +400,23 @@ def test_the_cli_lists_forget():
     )
 
 
-def test_a_push_owed_to_adguard_outlives_the_forget_under_no_name(tree):
-    """(fin-release) A revert deferred while the upstreams were down is remembered only in `decisions`,
-    which forget empties: the debt is kept as one nameless row at the floor, so the next hourly check
-    still pushes the reverted rule out of AdGuard and `drop_late` does not take the row back."""
-    from tvgw import autoblock
-
+def test_the_forget_and_the_late_sweep_leave_no_row_of_decisions(tree):
+    """(decision 142) Nothing pushes a revert owed to AdGuard any more, so the forget keeps no row of
+    `decisions` under no name, a deferred one included, and the late rows' sweep adds none back."""
+    insert = "INSERT INTO decisions(t, stage, outcome, rule, name) VALUES (?, ?, ?, ?, ?)"
     conn = db.connect(tree.db_path)
-    autoblock.log_decision(conn, "apply", autoblock.DEFERRED, NOW - 600, f"||{CANARY}^", CANARY)
+    conn.execute(insert, (NOW - 600, "apply", "deferred: upstream down", f"||{CANARY}^", CANARY))
+    conn.commit()
     conn.close()
     forget.run(tree, live=live(tree), lock=False)
     conn = db.connect(tree.db_path)
-    assert autoblock.push_owed(conn)
-    (row,) = autoblock.decisions(conn)
-    assert (row["stage"], row["rule"], row["name"], row["t"]) == ("apply", None, None, NOW)
-    forget.drop_late(conn, now=NOW + 3600)
-    assert autoblock.push_owed(conn)
+    assert conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 0
+    conn.execute(insert, (NOW - 60, "judge", "reverted", f"||{CANARY}^", CANARY))  # a late row
+    assert forget.drop_late(conn, now=NOW + 600) == 1
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 0
     conn.close()
     assert [str(p) for p in every_file(*roots(tree)) if contains_canary(p)] == []
-
-
-def test_a_push_owed_by_a_row_written_late_stays_owed_under_no_name_when_the_late_rows_go(tree):
-    """An hourly check that began before the forget stamps its rows with its start, and with a canary
-    it runs for minutes: its revert's row is a late one. `drop_late` took the debt with the row, and
-    AdGuard kept a rule the file no longer held."""
-    from tvgw import autoblock
-
-    forget.run(tree, live=live(tree), lock=False)
-    conn = db.connect(tree.db_path)
-    autoblock.log_decision(conn, "judge", "reverted", NOW - 60, f"||{CANARY}^", CANARY)
-    assert forget.drop_late(conn, now=NOW + 600) == 1
-    (row,) = autoblock.decisions(conn)
-    assert (row["stage"], row["outcome"], row["rule"], row["name"], row["t"]) == (
-        "apply",
-        autoblock.DEFERRED,
-        None,
-        None,
-        NOW,
-    )
-    assert autoblock.push_owed(conn) and forget.drop_late(conn, now=NOW + 1200) == 0
-    assert autoblock.decisions(conn) == [row]  # kept once, however often the late rows are swept
-    conn.close()
-
-
-def test_nothing_owed_leaves_decisions_empty_after_the_forget(tree):
-    from tvgw import autoblock
-
-    conn = db.connect(tree.db_path)
-    autoblock.log_decision(conn, "apply", autoblock.DEFERRED, NOW - 900, "||a.example^", "a.example")
-    autoblock.log_decision(conn, "apply", "pushed", NOW - 600)
-    conn.close()
-    forget.run(tree, live=live(tree), lock=False)
-    conn = db.connect(tree.db_path)
-    assert autoblock.decisions(conn) == [] and not autoblock.push_owed(conn)
-    conn.close()
 
 
 # ---- 4. what forget must not keep (design decision 90) ---------------------------------------------------

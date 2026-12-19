@@ -39,7 +39,6 @@ GAP = 25 * 60  # seconds: a reading or sample series that is silent this long ha
 RETRY_NAMES = 300  # refused lookups of one name in the period that make it a retry storm
 TOP_REFUSED = 50  # names listed with `names`
 TOP_WALLS = 10  # counters whose days are listed
-TOP_ATTENTION = 10  # destinations of the attention count listed with `names`
 # a ledger kind that an apply or a refresh writes all the time; every other row is listed on its own
 ROUTINE = ("apply", "apply_confirm", "dhcp_change", "list_refresh")
 # the ledger's kinds of the TV's own port coming up, going down and flapping (tv_link_up, tv_link_down,
@@ -86,8 +85,7 @@ class Period:
     names: bool = False
     uplink: str = "direct"  # UPLINK: the VPN's minutes are counted only when it is "vpn"
     reports_dir: str = ""  # REPORTS_DIR: the hourly report's daily files, for `said`
-    profile: Profile | None = None  # the must-allow names and the upload budget's categories
-    upload_ceiling: str = "auto"  # UPLOAD_CEILING
+    profile: Profile | None = None  # the must-allow names
 
     @property
     def days(self) -> list[str]:
@@ -366,8 +364,8 @@ def wall_counts(conn: sqlite3.Connection, p: Period) -> Section:
 
 
 def counts(conn: sqlite3.Connection, p: Period) -> Section:
-    """The address gate, name binding, the made-up-address shadow and the attention count, one row for
-    each day and series that counted above zero, and for each count the days it did and since when."""
+    """The address gate, name binding and the made-up-address shadow, one row for each day and series that
+    counted above zero, and for each count the days it did and since when."""
     have = tables(conn)
     found: dict[str, dict[tuple[str, str], int]] = {}
     since: dict[str, float | None] = {}
@@ -393,7 +391,6 @@ def counts(conn: sqlite3.Connection, p: Period) -> Section:
     series_from_table("address gate", "gate_inpath", "'in-path'")
     series_from_counters("name binding", "names: %", "names: ")
     series_from_counters("mint shadow", "in-path: mint: %", "in-path: mint: ")
-    series_from_table("attention", "attention", "state")
     rows = sorted((day, label, name, n) for label, by in found.items() for (day, name), n in by.items())
     notes = [
         f"{label}: above zero on {len({d for d, _ in by})} of {len(p.days)} days; in the record since"
@@ -401,45 +398,7 @@ def counts(conn: sqlite3.Connection, p: Period) -> Section:
         for label, by in sorted(found.items())
         if since.get(label)
     ]
-    if p.names and "attention" in have:
-        notes += attention_destinations(conn, p)
     return Section("counts", "what each count counted, per day", ("day", "count", "series", "n"), rows, notes)
-
-
-def attention_destinations(conn: sqlite3.Connection, p: Period) -> list[str]:
-    """The destinations the attention count counted most, with the name of the newest hello to the address."""
-    top = conn.execute(
-        "SELECT dst, dport, COUNT(*) FROM attention WHERE t >= ? AND t < ? GROUP BY dst, dport"
-        " ORDER BY 3 DESC, 1, 2 LIMIT ?",
-        (*p.args, TOP_ATTENTION),
-    ).fetchall()
-    out = [f"The {len(top)} largest destinations of the attention count:"] if top else []
-    for dst, dport, n in top:
-        name = conn.execute("SELECT sni FROM tls WHERE dst = ? ORDER BY t DESC LIMIT 1", (dst,)).fetchone()
-        out.append(f"  {n:>6}  {name[0] if name else '(no name)'}  {dst}:{dport}")
-    return out
-
-
-# ---- budget ----------------------------------------------------------------------------------------------
-
-
-def budget_days(conn: sqlite3.Connection, p: Period) -> Section:
-    from tvgw import budget
-
-    stored = budget.load(conn)
-    title = "the upload budget and the days it was exceeded"
-    if p.profile is None:
-        return Section("budget", title, notes=[] if stored is None else [f"Stored state: {stored['state']}."])
-    rep = budget.report(conn, p.start, p.end, p.profile, p.upload_ceiling)
-    over = Counter(day_of(e["hour"]) for e in rep["events"] + rep["late"])
-    if stored is None and not over:
-        return Section("budget", title)
-    notes = [f"Ceiling {rep['ceiling']} bytes net per destination-hour, from {rep['source']}."]
-    if stored is not None:
-        notes.insert(0, f"Stored state: {stored['state']}.")
-    return Section(
-        "budget", title, ("day", "destination-hours over the ceiling"), sorted(over.items()), notes
-    )
 
 
 # ---- lookups ---------------------------------------------------------------------------------------------
@@ -717,7 +676,6 @@ SPECS = (
     Spec("ledger", ledger_rows, ("changes",), "the change ledger's rows by kind"),
     Spec("walls", wall_counts, ("fw_counters",), "the firewall's counters that moved"),
     Spec("counts", counts, (), "what each count counted, per day"),
-    Spec("budget", budget_days, ("flows", "meta"), "the upload budget and the days it was exceeded"),
     Spec("lookups", lookups, ("dns",), "lookups asked and refused"),
     Spec("said", said, ("verify",), "what the brief's first line said against what the checks held"),
     Spec("tv", tv, ("tv_events",), "the live reading's rows, gaps and hours"),

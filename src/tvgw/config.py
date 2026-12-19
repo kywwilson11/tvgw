@@ -71,23 +71,13 @@ class Settings:
     analyst_weekly_model: str = "claude-fable-5-1"  # the weekly pass over the whole week; off disables it
     analyst_weekly_effort: str = "high"
     analyst_weekly_schedule: str = "Mon 04:10"  # Day HH:MM | a systemd calendar expression
-    analyst_apply: str = "off"  # off | auto: vetted, verified block proposals are applied on their own
-    analyst_verifier_model: str = (
-        "claude-fable-5-1"  # the second key: tries to refute each block before it lands
-    )
-    analyst_verifier_effort: str = "xhigh"
     auto_rules: str = (
         "/var/lib/tvgw/auto.rules"  # the machine-owned rules file; the profile's .rules is never touched
     )
-    # (ledger) on: `tvgw verify --record` samples the gateway's own counters, the ingest loads the change
-    # spool and derives the ledger, and the hourly check runs judge v2 in shadow (design decision 48);
-    # off: none of the three (the shell scripts still append their one line each to the spool)
+    # (ledger) on: `tvgw verify --record` samples the gateway's own counters, and the ingest loads the
+    # change spool and derives the ledger (design decision 48); off: neither (the shell scripts still
+    # append their one line each to the spool)
     ledger: str = "on"
-    # (ledger) clean demand TV hours judge v2 needs before it may pass a rule (shadow only for now)
-    judge2_clean_hours: int = 6
-    # (budget) the upload budget's ceiling, count-only (design decision 66): auto is the one the hourly
-    # ingest sets once from the gateway's clean history (the floor until then); a size is the owner's
-    upload_ceiling: str = "auto"
     profile: str = "lg-webos"
     # (listguard) the share of the last DoH list refresh taken, in percent, a refresh may drop:
     # tvgw-doh-update holds a refresh that would drop more back (design decision 68); 100 takes every one
@@ -110,9 +100,6 @@ class Settings:
     querylog_days: int = 90  # (lists) AdGuard's querylog.interval, in days (1 to 365)
     stats_days: int = 90  # (lists) AdGuard's statistics.interval, in days (1 to 365)
     db_days: int = 365
-    # (autonomy) days of `decisions` rows the store keeps: `keep` (the default) keeps every one, as
-    # auto_rules and judgments are kept; a whole number prunes older rows at the hourly ingest
-    decisions_days: str = "keep"
     # (record) minimization at ingest (src/tvgw/minimize.py, docs/how-it-works/privacy-and-retention.md):
     # keep the query values of http.uri, or store each one's length; tag title-bearing names with a
     # keyed HMAC
@@ -141,10 +128,6 @@ class Settings:
     # (app in front) days of that finer record the store keeps (1 to 365); the hourly readings are kept
     # for DB_DAYS as before
     tv_events_days: int = 14
-    # (attention) where the live reading runs: count, the default, counts the TV's connections outside its
-    # essentials while its screen saver is on or an input is in front (design decision 69); refuse is the
-    # wall for later, refused on a live gateway (tvgw-apply's ATTENTION_REFUSE_SUPPORTED); off renders none
-    attention_wall: str = "count"
     # (reserved) Keys accepted and checked before anything reads them. Each default is the value a file
     # without the key gets, and is how the gateway behaves today; a new key never changes what an old
     # key's value means. The values each one selects are in docs/reference/settings.md.
@@ -200,10 +183,6 @@ class Settings:
     web_key: str = "/etc/tvgw/web-key.pem"
     web_password: str = "/etc/tvgw/web-password"
     # ---- (web) end
-    # (trials) record: the hourly ingest draws a keyed coin for each viewing day before it begins and
-    # measures each day's app starts once settled, refusing nothing (design decision 98); off: nothing is
-    # drawn. A later stage's word (one, several) is refused until that stage has landed
-    trial: str = "off"
     # (admit) report: every apply of AdGuardHome.yaml first asks what AdGuard would answer before and after
     # the change, and writes what it would refuse the change for to the change ledger and the brief, then
     # applies as before (design decision 104); off: nothing is asked. No value refuses anything
@@ -245,7 +224,6 @@ CONF_KEYS = {
     "ADGUARD_LISTEN": "adguard_listen",  # (adguard)
     "ADGUARD_TAKE_OVER": "adguard_take_over",  # (adguard)
     "DB_DAYS": "db_days",
-    "DECISIONS_DAYS": "decisions_days",  # (autonomy)
     "URI_VALUES": "uri_values",  # (record)
     "NAME_HMAC": "name_hmac",  # (record)
     "JOURNAL_DAYS": "journal_days",  # (record)
@@ -255,7 +233,6 @@ CONF_KEYS = {
     "STATS_DAYS": "stats_days",  # (lists)
     "LIVE_READING": "live_reading",  # (app in front)
     "TV_EVENTS_DAYS": "tv_events_days",  # (app in front)
-    "ATTENTION_WALL": "attention_wall",  # (attention) read by tvgw-apply, tvgw-attention and tvlive
     "ANALYST_MODEL": "analyst_model",
     "ANALYST_EFFORT": "analyst_effort",
     "ANALYST_WINDOW": "analyst_window",
@@ -263,13 +240,8 @@ CONF_KEYS = {
     "ANALYST_WEEKLY_MODEL": "analyst_weekly_model",
     "ANALYST_WEEKLY_EFFORT": "analyst_weekly_effort",
     "ANALYST_WEEKLY_SCHEDULE": "analyst_weekly_schedule",
-    "ANALYST_APPLY": "analyst_apply",
-    "ANALYST_VERIFIER_MODEL": "analyst_verifier_model",
-    "ANALYST_VERIFIER_EFFORT": "analyst_verifier_effort",
     "AUTO_RULES": "auto_rules",
     "LEDGER": "ledger",  # (ledger)
-    "JUDGE2_CLEAN_HOURS": "judge2_clean_hours",  # (ledger)
-    "UPLOAD_CEILING": "upload_ceiling",  # (budget)
     # (reserved) checked by load(); nothing reads them yet
     "BRIEF_STYLE": "brief_style",  # (plain) read by tvgw brief and tvgw-analyze since the plain brief
     "UPDATE_CHECK": "update_check",  # (updates) read by tvgw updates and install.sh since decision 77
@@ -290,16 +262,13 @@ CONF_KEYS = {
     "WEB_PORT": "web_port",
     "WEB_BIND": "web_bind",
     "REVERT_SUPPORTED": "revert_supported",  # (revert) read by tvgw-apply; verify reads the hold it leaves
-    "TRIAL": "trial",  # (trials) read by the hourly ingest and tvgw trial
     "ADMIT": "admit",  # (admit) read by every apply of AdGuardHome.yaml
     "UPLINK_REJOIN": "uplink_rejoin",  # (decision 114) read by tvgw verify --record
 }
 # switches tvgw-apply reads with an exact `case`; a near miss (`Yes`, `on`) must fail here, not there
 # the analyst's reasoning depth, checked here (tvgw-apply never reads it, so it is not in CHOICES)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-APPLY_MODES = ("off", "auto")
 LEDGER_MODES = ("on", "off")  # (ledger)
-JUDGE2_MAX_CLEAN_HOURS = 14 * 24  # (ledger) every hour of judge v2's 14-day ceiling
 # (record) checked here: tvgw-apply never reads them, so they are not in CHOICES
 URI_MODES = ("keep", "lengths")
 HMAC_MODES = ("off", "on")
@@ -325,10 +294,7 @@ CHOICES = {
     "TV_PROBE": ("off", "on"),  # (probe) the default first, as for every switch tvgw-apply reads
     "APPLY_CONFIRM": ("off", "report", "revert"),  # (probe)
     "REVERT_SUPPORTED": ("no", "yes"),  # (revert) the default first
-    # (attention) read by tvgw-apply since the attention count (design decision 69): the live reading's
-    # dead-man entries and the count stand only where it runs
-    "LIVE_READING": ("off", "on"),
-    "ATTENTION_WALL": ("count", "off", "refuse"),  # (attention) the default first
+    "LIVE_READING": ("off", "on"),  # (app in front) read by tvgw-apply, which records it as the conf says it
 }
 # (reserved) switches only load() checks, the default first: no script has a `case` for them, so they
 # stay out of CHOICES, which the deploy lint holds to tvgw-apply's case arms
@@ -339,13 +305,10 @@ MODES = {
     "VPN_DNS_SEAL": ("off", "on"),  # (reliability) read by tvgw seal; the dispatcher reads `on` alone
     "WEB": ("off", "on"),  # (web) read by tvgw web serve, tvgw verify and install.sh
     "WEB_BIND": ("uplink", "loopback"),  # (web)
-    "TRIAL": ("off", "record"),  # (trials) read by the hourly ingest and tvgw trial; nothing refuses
     "ADMIT": ("off", "report"),  # (admit) read by every apply of AdGuardHome.yaml; nothing refuses
     "UPLINK_REJOIN": ("off", "on"),  # (decision 114) read by tvgw verify --record
     "HOME_WALL": ("off", "on"),  # (home) read by install.sh and tvgw home; install.sh refuses it as here
 }
-# (trials) the trial's later stages, each refused by name until it has landed: they would refuse
-TRIAL_LATER = ("one", "several")
 # (web) the page's port: no capability in its unit, so at least 1024
 WEB_PORTS = range(1024, 65536)
 # (updates) a GitHub repository as owner/name: the update check puts it into an API path, so nothing
@@ -427,7 +390,6 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
     for key, effort in (
         ("ANALYST_EFFORT", s.analyst_effort),
         ("ANALYST_WEEKLY_EFFORT", s.analyst_weekly_effort),
-        ("ANALYST_VERIFIER_EFFORT", s.analyst_verifier_effort),
     ):
         if effort not in EFFORTS:
             raise ValueError(f"{key}={effort!r} in tvgw.conf: expected one of {', '.join(EFFORTS)}")
@@ -439,23 +401,8 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
         raise ValueError(
             f"ANALYST_WEEKLY_MODEL={s.analyst_weekly_model!r} in tvgw.conf: not a model id (or off)"
         )
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{2,60}", s.analyst_verifier_model):
-        raise ValueError(f"ANALYST_VERIFIER_MODEL={s.analyst_verifier_model!r} in tvgw.conf: not a model id")
-    if s.analyst_apply not in APPLY_MODES:
-        raise ValueError(
-            f"ANALYST_APPLY={s.analyst_apply!r} in tvgw.conf: expected one of {', '.join(APPLY_MODES)}"
-        )
-    # (autonomy) keep, or a whole number of days from 1 to 36500: a typo must never become "keep nothing"
-    d = s.decisions_days
-    if d != "keep" and not (re.fullmatch(r"\d{1,5}", d) and 1 <= int(d) <= 36500):
-        raise ValueError(f"DECISIONS_DAYS={d!r} in tvgw.conf: expected keep or a whole number of days")
     if s.ledger not in LEDGER_MODES:  # (ledger)
         raise ValueError(f"LEDGER={s.ledger!r} in tvgw.conf: expected one of {', '.join(LEDGER_MODES)}")
-    if not 1 <= s.judge2_clean_hours <= JUDGE2_MAX_CLEAN_HOURS:  # (ledger) at most the 14-day ceiling
-        raise ValueError(
-            f"JUDGE2_CLEAN_HOURS={s.judge2_clean_hours} in tvgw.conf: expected 1 to {JUDGE2_MAX_CLEAN_HOURS}"
-        )
-    upload_ceiling_bytes(s.upload_ceiling)  # (budget) refused here, before a brief reads it
     # (record) the minimization switches and the journal's span
     for key, value, allowed in (
         ("URI_VALUES", s.uri_values, URI_MODES),
@@ -496,11 +443,6 @@ def _check_reserved(s: Settings) -> None:
     """(reserved) The keys nothing reads yet, refused on the same terms as the rest: a near miss
     (`TRIAL=Record`) must fail at the first command, not stay quiet until the change that reads the
     key ships and then mean something else."""
-    if s.trial in TRIAL_LATER:
-        raise ValueError(
-            f"TRIAL={s.trial!r} in tvgw.conf: its stage has not landed, and only it may refuse; expected one"
-            f" of {', '.join(MODES['TRIAL'])}"
-        )
     for key, allowed in MODES.items():
         value = getattr(s, CONF_KEYS[key])
         if value not in allowed:
@@ -640,35 +582,6 @@ def _check_adguard_keys(s: Settings) -> None:
                 f"DNS_FALLBACK={item!r} in tvgw.conf: {host} is already an upstream; the fallback must be"
                 " a second operator"
             )
-
-
-def decisions_days(s: Settings) -> int | None:
-    """(autonomy) DECISIONS_DAYS as days, or None for `keep`."""
-    return None if s.decisions_days == "keep" else int(s.decisions_days)
-
-
-# (budget) UPLOAD_CEILING's sizes: digits and an optional K, M or G, in powers of 1024 as the brief prints
-# them, from 64K to 1G. Below 64K an hour of a few dozen handshakes to one destination would pass it,
-# and every busy destination-hour would read as an event; above 1G none ever would
-UPLOAD_CEILING_RANGE = (64 * 1024, 1024**3)
-_SIZE = re.compile(r"([1-9][0-9]{0,9})([KMG]?)")
-_UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3}
-
-
-def upload_ceiling_bytes(value: str) -> int | None:
-    """(budget) UPLOAD_CEILING as bytes of payload in a destination-hour, or None for `auto`: the ceiling
-    the hourly ingest sets once from the gateway's own clean history. A near miss is refused, never
-    read as `auto`."""
-    if value == "auto":
-        return None
-    m = _SIZE.fullmatch(value)
-    n = int(m.group(1)) * _UNITS[m.group(2)] if m else 0
-    low, high = UPLOAD_CEILING_RANGE
-    if not low <= n <= high:
-        raise ValueError(
-            f"UPLOAD_CEILING={value!r} in tvgw.conf: expected auto, or a size from 64K to 1G such as 4M"
-        )
-    return n
 
 
 def _int(key: str, value: str) -> int:

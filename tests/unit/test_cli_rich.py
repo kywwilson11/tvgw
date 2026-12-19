@@ -151,7 +151,7 @@ def test_a_subcommand_is_required():
     assert e.value.code == 2
 
 
-@pytest.mark.parametrize("command", ["evidence", "mint", "threats"])
+@pytest.mark.parametrize("command", ["evidence", "mint", "threats", "budget"])
 def test_a_command_a_removal_took_out_is_an_unknown_command(capsys, rich, command):
     with pytest.raises(SystemExit) as e:
         cli.main([*rich, command])

@@ -80,7 +80,6 @@ STARTS_FIREWALL = frozenset(
         "tvgw-dnsgate-inpath",
         "tvgw-tvlive",
         "tvgw-names",  # (namebound)
-        "tvgw-attention",  # (attention)
         "tvgw-doh-update",
     }
 )
@@ -99,6 +98,10 @@ LISTS_DOWN = "The blocklist service could not be reached"
 RETIRED = {
     "MINT": "the made-up-address count was removed (design decision 123)",
     "THREAT_LISTS": "the threat lists were removed (design decision 141)",
+    "ANALYST_APPLY": "the analyst no longer applies a rule on its own (design decision 142)",
+    "UPLOAD_CEILING": "the upload budget was removed (design decision 143)",
+    "TRIAL": "the trial record was removed (design decision 143)",
+    "ATTENTION_WALL": "the attention count was removed (design decision 144)",
     # (design decision 145) five settings nothing ever read
     "TV_PAIR_MANIFEST": "nothing read it; each pairing records its own manifest",
     "TV_DHCP": "nothing read it; DHCP answers any device on the TV's port",
@@ -118,6 +121,9 @@ RETIRED |= {
     key: f"tvgw keeps {what} where the units and scripts always had it"
     for key, (_, what) in FIXED_PATHS.items()
 }
+# (retired) a retired key whose default was not off, with that default: a file that keeps it asked for
+# nothing, so the owner is not told; auto for any other key (ANALYST_APPLY=auto) is still told
+RETIRED_DEFAULTS = {"UPLOAD_CEILING": "auto"}
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # a candidate IPv6 address (with a zone, such as fe80::1%eth0); ipaddress decides, so a time such as
@@ -387,11 +393,6 @@ def plan_for(
         # rules are tvgw-apply's to load; anything else is the counting process's
         p.notes.append("The TV's connections go on whether this part works or not.")
         p.fixes.append(APPLY_FIX if "missing:" in c.detail else restart("tvgw-names"))
-    elif name == "attention":
-        # (attention) never an outage: the count refuses nothing (design decision 69). Missing rules are
-        # tvgw-apply's to load; a stale or missing status is the holder's
-        p.notes.append("Nothing the TV does is stopped, whether this part works or not.")
-        p.fixes.append(APPLY_FIX if "missing:" in c.detail else restart("tvgw-attention"))
     elif name in APPLY_CHECKS:
         p.fixes.append(APPLY_FIX)
     elif name == "wan_gateway":
@@ -693,9 +694,10 @@ def _say_notes(env: Env) -> None:
 
 
 def retired_notes(conf_text: str) -> list[str]:
-    """(retired) One sentence for each retired key the settings file sets to anything but off: nothing
-    reads it, so the owner learns here why changing it changes nothing. A path set somewhere else than
-    where tvgw keeps it is named with its value, since that conf's owner expects tvgw to use it."""
+    """(retired) One sentence for each retired key the settings file sets to anything but its default, off
+    (auto for UPLOAD_CEILING): nothing reads it, so the owner learns here why changing it changes nothing.
+    A path set somewhere else than where tvgw keeps it is named with its value, since that conf's owner
+    expects tvgw to use it."""
     conf = config.parse_conf(conf_text)
     fixed = config.Settings()
     notes = []
@@ -704,7 +706,7 @@ def retired_notes(conf_text: str) -> list[str]:
         field_name, what = FIXED_PATHS.get(key, ("", ""))
         if field_name and value not in ("off", getattr(fixed, field_name)):
             notes.append(moved_path_note(key, value, what, getattr(fixed, field_name)))
-        elif value != "off":
+        elif value not in ("off", RETIRED_DEFAULTS.get(key, "off")):
             notes.append(f"{key} is no longer read: {why}.")
     return notes
 

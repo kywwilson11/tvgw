@@ -56,7 +56,6 @@ RING_FILES=338 RING_KB=4653
 RING="PCAP_RING_FILES=$RING_FILES PCAP_RING_KB=$RING_KB"
 # what `tvgw-apply --check` is run with, beside the template: name and settings. Between them every
 # switch takes each of its values (tests/virtual checks every combination on the runner's own nft)
-# (attention) LIVE_READING=on rides with inpath: the attention count's table, at its default count
 # (inpath) DNSGATE_FILL=inpath has a variant of its own, so headers is still rendered passive as it always
 # was: its queue rules are read by this distribution's nft and the runner's kernel, which loads nft_queue.
 # (namebound) NAME_BINDING=count rides with headers, the other variant whose rules copy to NFLOG
@@ -64,7 +63,7 @@ VARIANTS='default:
 vpn:UPLINK=vpn
 headers:CAPTURE_MODE=headers TV_PROBE=on NAME_BINDING=count
 open:BLOCK_QUIC=no STRICT_PORTS=yes DNSGATE=off ADTECH_PORT_WALL=no
-inpath:DNSGATE_FILL=inpath LIVE_READING=on'
+inpath:DNSGATE_FILL=inpath'
 # The findings `systemd-analyze verify` may report on a tvgw file on one distribution, each with the reason
 # it is accepted there, one per line: <ID>-<VERSION_ID>|<the finding's text>|<why>
 ALLOWED="debian-12|Unknown key 'RestartSteps' in section [Service], ignoring.|systemd 252 predates RestartSteps (254): tvgw-dnsgate restarts every 5 s instead of backing off to 5 min

@@ -7,7 +7,7 @@ import sqlite3
 
 from test_analyst import DAY, settings  # noqa: F401  (the analyst's seeded store, as a fixture)
 
-from tvgw import analyst, judge2, ledger, queries
+from tvgw import analyst, ledger
 
 
 def test_the_pack_carries_the_ledgers_counts_and_follows_ledger_off(settings, lg):  # noqa: F811
@@ -29,15 +29,11 @@ def test_the_consent_record_and_the_ble_switch_reach_the_pack_and_the_home_does_
     assert not analyst.pack_setting("eulaStatus")  # the prefix is the stored key's, with its dot
 
 
-def test_judge2s_stalled_trial_line_buys_no_request():
+def test_judge_v2s_stalled_trial_line_buys_no_request():
     line = "machine rule ||t.example^ has spent more than half of judge v2's 14-day ceiling with 2 of 6"
     assert line.startswith(analyst.HEALTH_RED_LINES)
     pack = {"red_lines": [line], "tv": {"readings_on": 3}, "totals": {"dns": {"lookups": 5}}}
     assert not any("red line" in r for r in analyst.novelty(pack))
-
-
-def test_arm_a_counts_the_tv_hours_the_shipped_judge_counts():
-    assert judge2.SHIPPED_ON == queries.AWAKE
 
 
 def test_the_sampler_looks_for_the_tunnel_vpn_if_names_first(settings):  # noqa: F811

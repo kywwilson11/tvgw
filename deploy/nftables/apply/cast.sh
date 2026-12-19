@@ -65,8 +65,8 @@ if [ "$CAST" = airplay ]; then
 	CAST_ACCEPT=$'\n\t\t'"iifname \"$WAN_IF\" oifname \"$TV_IF\" ip daddr $TV_IP ct status dnat counter accept comment \"cast: connections the gateway handed to the TV\""
 	# tv_out, first: the TV's UDP to a device that is casting, ahead of the home network's drop
 	CAST_TIMING="oifname \"$WAN_IF\" ip daddr @cast_peers meta l4proto udp counter accept comment \"cast: the TV's timing to a device that is casting\""$'\n\t\t'
-	# the gate's two counts and the attention count's three: the TV's timing to a casting device is not a
-	# connection to an address the TV never looked up
+	# the gate's two counts: the TV's timing to a casting device is not a connection to an address the TV
+	# never looked up
 	CAST_HOME="ip daddr != { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } "
 fi
 # ---- (cast) end ----
