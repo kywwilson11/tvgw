@@ -462,12 +462,12 @@ def _apply_with(
     declares no name and no list: a resolver change moves no verdict, so only a protected name can be hurt."""
 
     def apply(st: Settings, guarded: bool) -> object:
-        from tvgw import analyst, policy
+        from tvgw import adguardcfg, policy
 
         def direct(d) -> bool:
             return not precheck(d.upstreams, d.probe_name, ask, stop_at_first=True)
 
-        return analyst.adguardcfg_apply(
+        return adguardcfg.adguardcfg_apply(
             st,
             prof,
             guard=None if guarded else (lambda: None),

@@ -32,7 +32,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 
-from tvgw import appfront, db, ledger, localrules, minimize, policy, queries
+from tvgw import appfront, db, ledger, localrules, minimize, queries
 from tvgw.config import Settings
 from tvgw.profile import (
     STRIPPABLE_QTYPES,
@@ -1180,51 +1180,6 @@ def run(
         file=out,
     )
     return 0
-
-
-def adguardcfg_apply(
-    s: Settings,
-    prof: Profile,
-    *,  # by name: `tvgw pause` once passed its lists where `guard` stands, and never started
-    guard: Callable[[], None] | None = None,
-    direct: Callable | None = None,
-    paused: tuple[str, ...] | None = None,
-    declared: policy.Declared | None = None,
-) -> list[str]:
-    """Push the profile's and the machine's rules to AdGuard the way `tvgw adguard apply` does: the
-    profile must lint (a profile that does not is never applied, by the machine least of all), and
-    the resolver counts as back only when the TV's first must-allow host resolves through it. (adguard)
-    An AdGuard Home tvgw did not set up that serves other devices is refused as `tvgw adguard apply`
-    refuses it, so `tvgw allow` and `tvgw block` cannot take it over either. (resolver) `guard` replaces
-    the restart guard: `tvgw resolver set` passes one that never defers when it puts the old upstreams
-    back after the new ones failed. `direct` replaces adguardcfg.planned_answer, the direct test that
-    lets an apply past a deferral (`set` passes its own seam). (pause) `paused` goes to
-    `adguardcfg.desired()`: `tvgw pause` names the lists it switches off, or none at its end, rather
-    than read them back from the store it has just written. (admit) `declared` is what the caller means
-    to change, for the admission check with ADMIT=report (`policy.reporter`); none declares nothing."""
-    from tvgw import adguardcfg, aghinstall
-
-    problems = prof.lint()
-    if problems:
-        raise RuntimeError("the profile does not lint: " + "; ".join(problems))
-    others = aghinstall.takeover_evidence(s, prof)
-    if aghinstall.refused(others, s):
-        found = "it serves more than the TV" if others.strong else "ADGUARD_TAKE_OVER=no refuses it"
-        raise RuntimeError(
-            f"AdGuard Home on this computer was not set up by tvgw, and {found}: {others.why()};"
-            " nothing changed. sudo tvgw adguard apply says how to go on"
-        )
-    if others:  # the weak evidence alone, under ask: taken over, as the apply does, and said so
-        print(others.note(), file=sys.stderr)
-    host = next(iter(prof.must_allow), "example.com")
-    return adguardcfg.apply(
-        s.adguard_yaml,
-        adguardcfg.desired(prof, s, paused),
-        ready=lambda: adguardcfg.dns_ready(name=host),
-        guard=guard,
-        direct=direct,
-        admit=policy.reporter(s, prof, declared),
-    )
 
 
 def latest(s: Settings) -> str | None:

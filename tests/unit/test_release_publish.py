@@ -21,6 +21,8 @@ from tvgw import aghinstall
 PKG = ROOT / "packaging"
 INSTALL = (ROOT / "deploy" / "install.sh").read_text(encoding="utf-8")
 CHECK = (PKG / "install-check.sh").read_text(encoding="utf-8")
+UPGRADE = (PKG / "upgrade-check.sh").read_text(encoding="utf-8")
+AGH_STEP = (PKG / "adguard-home-step.sh").read_text(encoding="utf-8")
 V = "0.3.0"
 
 
@@ -293,21 +295,25 @@ def test_the_install_check_installs_the_pinned_adguard_while_the_preinst_require
     v0.107.80 the pin is above it, and the check follows the pin, at or above the floor."""
     preinst = PKG / "scripts" / "preinst"
     needs_adguard = preinst.exists() and "adguard_ok" in preinst.read_text(encoding="utf-8")
-    has_block = "# ---- AdGuard Home first:" in CHECK
-    assert has_block == needs_adguard, "install-check.sh's AdGuard Home block must follow the preinst"
+    has_block = "# ---- AdGuard Home first:" in AGH_STEP
+    assert has_block == needs_adguard, "the AdGuard Home step must follow the preinst"
+    # one block, read by both checks, and by neither copied
+    assert '. "$(dirname "$0")/adguard-home-step.sh"' in CHECK
+    assert '. "$HERE/adguard-home-step.sh"' in UPGRADE
+    assert not any("AGH_SHA256=" in text for text in (CHECK, UPGRADE))
     if has_block:
         (floor,) = re.findall(r"^AGH_MIN=(\S+)$", INSTALL, re.M)
-        (version,) = re.findall(r"^AGH_VERSION=(\S+)$", CHECK, re.M)
+        (version,) = re.findall(r"^AGH_VERSION=(\S+)$", AGH_STEP, re.M)
         # (adguard) the pinned release and its hashes are aghinstall.PIN's, which virtual.yml fetches through
         # and tvgw adguard install installs, and the preinst's floor must accept it
         assert version == aghinstall.PIN["version"]
         assert tuple(int(x) for x in version.split(".")) >= tuple(int(x) for x in floor.split("."))
         for arch, (name, sha256) in aghinstall.PIN["assets"].items():
             assert name == f"AdGuardHome_linux_{arch}.tar.gz"
-            assert f"{arch}) AGH_SHA256={sha256} ;;" in CHECK
+            assert f"{arch}) AGH_SHA256={sha256} ;;" in AGH_STEP
         for arch in ("arm64", "amd64"):
-            assert re.search(rf"^{arch}\) AGH_SHA256=[0-9a-f]{{64}} ;;$", CHECK, re.M)
-        assert 'echo "$AGH_SHA256  $AGH_TAR" | sha256sum -c -' in CHECK
+            assert re.search(rf"^{arch}\) AGH_SHA256=[0-9a-f]{{64}} ;;$", AGH_STEP, re.M)
+        assert 'echo "$AGH_SHA256  $AGH_TAR" | sha256sum -c -' in AGH_STEP
 
 
 @pytest.mark.parametrize(
@@ -317,7 +323,8 @@ def test_the_install_check_installs_the_pinned_adguard_while_the_preinst_require
         ("something_else.deb", "not a tvgw package for this computer's architecture (amd64)"),
     ],
 )
-def test_the_install_check_refuses_a_package_for_another_architecture(tmp_path, deb, says):
+@pytest.mark.parametrize("script", ["install-check.sh", "upgrade-check.sh"])
+def test_the_install_check_refuses_a_package_for_another_architecture(tmp_path, script, deb, says):
     (tmp_path / deb).write_text("x", encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -326,7 +333,7 @@ def test_the_install_check_refuses_a_package_for_another_architecture(tmp_path, 
     (bin_dir / "apt-get").write_text("#!/bin/sh\necho apt-get ran >&2\nexit 1\n", encoding="utf-8")
     (bin_dir / "apt-get").chmod(0o755)
     out = subprocess.run(
-        ["sh", str(PKG / "install-check.sh"), str(tmp_path / deb)],
+        ["sh", str(PKG / script), str(tmp_path / deb)],
         env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True,
         text=True,
@@ -334,3 +341,12 @@ def test_the_install_check_refuses_a_package_for_another_architecture(tmp_path, 
     )
     assert out.returncode == 1 and says in out.stderr
     assert "apt-get ran" not in out.stderr
+
+
+def test_the_upgrade_check_holds_the_published_releases_hash_for_each_architecture():
+    """FROM gains a row at each release (docs/project/packaging.md#releases): a row without a 64-digit hash,
+    or an architecture without a row, would leave the check with nothing to upgrade from."""
+    (table,) = re.findall(r"^FROM='\n(.*?)'$", UPGRADE, re.M | re.S)
+    rows = [row.split() for row in table.splitlines()]
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+ (arm64|amd64) [0-9a-f]{64}", " ".join(row)) for row in rows)
+    assert {arch for _, arch, _ in rows} == {"arm64", "amd64"}

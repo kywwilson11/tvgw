@@ -127,10 +127,10 @@ Policy lives in files, and three commands turn them into running configuration (
 | Command | Triggered by |
 |---|---|
 | `tvgw-apply` | `tvgw.service` at boot; the NetworkManager dispatcher when `WAN_IF`, `eth0` or the tunnel comes up (the one `VPN_IF` names; with the default `auto`, `tun0` or `wgpia0`; none with `VPN_IF=none`) or renews its address, since table 100's route vanishes with the uplink (not after a renewal of `WAN_IF`'s that moved nothing while the main table is as the last apply left it and that route stands: [the dispatcher](../../deploy/networkmanager/README.md#the-dispatcher)); `tvgw-doh-update` after a new list; `install.sh`, in place when the service is already up; by hand after a firewall setting changes |
-| `tvgw adguard apply` | `install.sh`; by hand; `tvgw allow`, `tvgw block`, `tvgw unallow` and `tvgw unblock` after they change `local.rules` (through `analyst.adguardcfg_apply`) |
+| `tvgw adguard apply` | `install.sh`; by hand |
 | `tvgw adguard service`, which writes AdGuard's `--no-check-update` drop-in | `install.sh`, before `tvgw adguard apply`; by hand |
 | `tvgw adguard upgrade NEWBIN`, the one way AdGuard's binary changes | By hand ([upgrading AdGuard Home](adguard.md#upgrading-adguard-home)) |
-| `adguardcfg.apply()`, the same apply without the profile lint | `tvgw pause`, its end and `tvgw resolver set` (through `analyst.adguardcfg_apply`), and the site-rule commands in the row above |
+| `adguardcfg.apply()`, the same apply without the profile lint, reached through `adguardcfg.adguardcfg_apply()` | `tvgw pause`, its end and `tvgw resolver set`; `tvgw allow`, `tvgw block`, `tvgw unallow` and `tvgw unblock` after they change `local.rules` |
 | `install.sh` | `make deploy PI=<ssh-host>`; the .deb's postinst; `tvgw setup`; by hand |
 
 ### How tvgw adguard apply works
@@ -143,10 +143,10 @@ Policy lives in files, and three commands turn them into running configuration (
 6. **Check.** The candidate is written beside the live file and passed to `AdGuardHome --check-config`, which has 120 seconds. A rejection changes nothing. When the binary is missing, the apply goes on and says the file was not validated.
 7. **Backup.** The live file is copied to `AdGuardHome.yaml.bak-<stamp>Z-<pid>` (UTC), never over an earlier copy, before AdGuard is stopped.
 8. **Swap.** With SIGTERM, SIGHUP and SIGINT held off, the apply stops AdGuard, renames the candidate over the live file, syncs the directory and starts AdGuard.
-9. **Readiness.** It waits up to 30 seconds for the resolver to answer the profile's first must-allow name (`us.lgtvsdp.com` in `lg-webos`, the clock host) with NOERROR or NXDOMAIN; the applies through `analyst.adguardcfg_apply` probe `example.com`, the default of `adguardcfg.dns_ready`. SERVFAIL or REFUSED means not ready, so an apply while the DoH upstreams are unreachable rolls back.
+9. **Readiness.** It waits up to 30 seconds for the resolver to answer the profile's first must-allow name (`us.lgtvsdp.com` in `lg-webos`, the clock host) with NOERROR or NXDOMAIN; the applies through `adguardcfg.adguardcfg_apply` probe `example.com`, the default of `adguardcfg.dns_ready`. SERVFAIL or REFUSED means not ready, so an apply while the DoH upstreams are unreachable rolls back.
 10. **Rollback.** Any failure from the stop on puts the backup back the same atomic way and starts AdGuard, and the command fails saying which file is live.
 
-`tvgw adguard diff` prints the same differences and writes nothing; when the custom rules differ it also lists them by source (the profile, the site rules, the machine's), each group with the file it comes from. The owner's commands call `adguardcfg.apply()` directly through `analyst.adguardcfg_apply`: steps 2 to 10 run, step 1 does not, and the machine's rules are still linted one by one in step 2.
+`tvgw adguard diff` prints the same differences and writes nothing; when the custom rules differ it also lists them by source (the profile, the site rules, the machine's), each group with the file it comes from. The owner's commands call `adguardcfg.apply()` directly through `adguardcfg.adguardcfg_apply`: steps 2 to 10 run, step 1 does not, and the machine's rules are still linted one by one in step 2.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-4-policy-files.dark.png">

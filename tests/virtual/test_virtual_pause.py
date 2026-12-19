@@ -171,7 +171,7 @@ class Paused:
         return out.returncode == 0, out.stdout + out.stderr
 
     def apply(self, paused: tuple[str, ...]) -> list[str]:
-        """The real apply, as `analyst.adguardcfg_apply` makes it, timed from the stop to an answer."""
+        """The real apply, as `adguardcfg.adguardcfg_apply` makes it, timed from the stop to an answer."""
         began = time.monotonic()
         done = adguardcfg.apply(
             self.s.adguard_yaml,

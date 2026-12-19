@@ -58,7 +58,7 @@ def needed(prof: profile.Profile) -> str:
     return next(n for n in used(prof) if not any(profile.covers(n, p) for p in others))
 
 
-NOTHING = Declared(policy.MACHINE)
+NOTHING = Declared(policy.DEPLOY)
 
 
 def check(prof, before, after, declared=NOTHING, recent=()) -> policy.Admission:
@@ -135,7 +135,7 @@ def test_a_change_that_hurts_a_protected_name_is_named_once_whatever_it_declares
     """The rule's text decides nothing: a rewrite of a must-allow host, a parent of a clock host or of a
     zone, an exception that cancels the URL filter's rewrite, a rewrite of it elsewhere each change what
     AdGuard answers. A zone's apex and the name under it make one line."""
-    for declared in (Declared(policy.MACHINE), Declared(policy.OWNER, ("net", "amagi.tv", "ngfts.lge.com"))):
+    for declared in (Declared(policy.DEPLOY), Declared(policy.OWNER, ("net", "amagi.tv", "ngfts.lge.com"))):
         assert check(lg, own(lg), own(lg, *change), declared).lines.count(line) == 1
 
 
@@ -143,7 +143,7 @@ def test_a_name_the_tv_needs_is_named_and_one_the_change_declared_is_not(lg):
     """The package's second acceptance: a block of `tracker.example` declaring it has no line; the same
     plan that also blocks `cdn.example` without declaring it has one, naming that name alone."""
     recent = ["tracker.example", "beacon.tracker.example", "cdn.example", "other.test"]
-    said = Declared(policy.MACHINE, ("tracker.example",))
+    said = Declared(policy.DEPLOY, ("tracker.example",))
     assert check(lg, own(lg), own(lg, "||tracker.example^"), said, recent).ok
     found = check(lg, own(lg), own(lg, "||tracker.example^", "||cdn.example^"), said, recent)
     assert found.lines == (
@@ -163,9 +163,9 @@ def test_a_name_the_tv_needs_is_named_and_one_the_change_declared_is_not(lg):
 
 def test_a_declaration_takes_in_the_names_its_rules_block_and_nothing_else():
     said = policy.of_rules(
-        policy.MACHINE, ["||a.test^", "||a.test^$important", "||*.b.test^", "/c/", "@@||d.test^"]
+        policy.DEPLOY, ["||a.test^", "||a.test^$important", "||*.b.test^", "/c/", "@@||d.test^"]
     )
-    assert said == Declared(policy.MACHINE, ("a.test", "*.b.test"))
+    assert said == Declared(policy.DEPLOY, ("a.test", "*.b.test"))
     assert said.covers("x.b.test", [policy.CUSTOM]) and not said.covers("b.test", [policy.CUSTOM])
     assert Declared(policy.PAUSE, lists=(TRACKING,)).covers("anything.test", [policy.CUSTOM, TRACKING])
     assert not Declared(policy.PAUSE, lists=(TRACKING,)).covers("anything.test", [policy.CUSTOM, OTHER])
@@ -209,7 +209,7 @@ def test_every_rule_wider_than_its_heading_is_named(name, heading, rule):
     found = policy.judge(
         Settings(tv_ip=TV, tv_name="tv"),
         prof,
-        Declared(policy.MACHINE, (heading,)),
+        Declared(policy.DEPLOY, (heading,)),
         {"user_rules": own(prof)},
         {"user_rules": own(prof, rule)},
         recent,
@@ -237,7 +237,7 @@ def test_every_rule_the_plain_lint_lets_take_a_zone_or_a_clock_host_is_named(nam
             after.decide(n).state == BLOCKED and after.decide(n).hit.source == MACHINE
             for n in [*(protected.ZONE_PROBE + a for a in prof.never_block_apex), *promised(prof)["clock"]]
         )
-        found = policy.admit(before, after, Declared(policy.MACHINE), guarded, ())
+        found = policy.admit(before, after, Declared(policy.DEPLOY), guarded, ())
         harmful += breaks
         named += breaks and not found.ok
     assert named == harmful and (harmful > 0) == (name in GAPS)
@@ -315,7 +315,7 @@ def test_a_paused_lists_exception_that_lifted_a_block_is_the_lists_doing(tmp_pat
 
 def test_a_check_judges_the_tvs_names_it_is_given(site, lg):
     """The names of the last 14 days decide the undeclared lines: given, they are not read again."""
-    said = Declared(policy.MACHINE, ("tracker.example",))
+    said = Declared(policy.DEPLOY, ("tracker.example",))
     plan = {"user_rules": own(lg, "||tracker.example^", "||cdn.example^")}
     found = policy.judge(site, lg, said, {"user_rules": own(lg)}, plan, ["cdn.example"])
     assert found.lines == (
@@ -658,7 +658,7 @@ def test_the_brief_says_how_many_changes_would_have_been_refused_and_the_first_l
         return out.getvalue()
 
     def add(t, outcome, line) -> None:
-        ledger.append_spool(ledger.spool_path(s), ledger.admit_fields(policy.MACHINE, outcome, [line]), t)
+        ledger.append_spool(ledger.spool_path(s), ledger.admit_fields(policy.DEPLOY, outcome, [line]), t)
         ledger.load_spool(conn, s, ingest._tail, pytest.fail)
 
     assert "Admission check" not in brief() and cli.admission_line(None) == ""

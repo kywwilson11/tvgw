@@ -16,7 +16,8 @@ StandardInput=null
 TimeoutStartSec=1min
 ExecStart=/usr/local/bin/tvgw home boot
 # (sandbox) the guard's: nft loads one table over netlink with CAP_NET_ADMIN alone, and the command reads
-# its two files and writes nothing (deploy/systemd/README.md#hardening)
+# its two files and writes one, the listing of what it loaded (/run/tvgw/home.applied, which
+# `tvgw verify` reads), and nothing else (deploy/systemd/README.md#hardening)
 CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=yes
 ProtectClock=yes

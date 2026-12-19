@@ -126,20 +126,3 @@ def day_block_bootstrap(
     found = sorted(draw() for _ in range(draws))
     tail = (1 - conf) / 2
     return found[round(draws * tail)], found[round(draws * (1 - tail)) - 1]
-
-
-def binom_tail(k: int, n: int, p: float) -> float:
-    """P(X >= k) for X ~ Binomial(n, p), summed in logs: how often chance alone gives k or more of n."""
-    if k <= 0:
-        return 1.0
-    if k > n or p <= 0:
-        return 0.0
-    if p >= 1:
-        return 1.0
-    lp, lq = math.log(p), math.log1p(-p)
-    logs = [
-        math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * lp + (n - i) * lq
-        for i in range(k, n + 1)
-    ]
-    top = max(logs)
-    return min(1.0, math.exp(top) * sum(math.exp(x - top) for x in logs))

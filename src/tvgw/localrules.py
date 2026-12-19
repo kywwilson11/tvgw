@@ -363,9 +363,9 @@ def _default_apply(s: Settings, prof: Profile, host: str) -> Callable[[], object
     the owner's command acts on, with every name under it."""
 
     def apply() -> object:
-        from tvgw import analyst, policy
+        from tvgw import adguardcfg, policy
 
-        return analyst.adguardcfg_apply(s, prof, declared=policy.Declared(policy.OWNER, (host,)))
+        return adguardcfg.adguardcfg_apply(s, prof, declared=policy.Declared(policy.OWNER, (host,)))
 
     return apply
 

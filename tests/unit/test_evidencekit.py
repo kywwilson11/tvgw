@@ -104,25 +104,3 @@ def test_resampling_whole_days_widens_the_interval_of_values_that_cluster_by_day
     lo, hi = ek.day_block_bootstrap(clustered)
     flat_lo, flat_hi = ek.wilson(6 * 24, 30 * 24)
     assert hi - lo > 2 * (flat_hi - flat_lo)
-
-
-@pytest.mark.parametrize(
-    ("k", "n", "p", "tail"),
-    [
-        (0, 5, 0.5, 1.0),
-        (6, 5, 0.5, 0.0),
-        (3, 3, 0.5, 0.125),
-        (2, 3, 0.5, 0.5),
-        (1, 10, 0.0, 0.0),
-        (1, 10, 1.0, 1.0),
-        (3, 10, 0.1, 0.0702),
-        (60, 100, 0.5, 0.0284),
-    ],
-)
-def test_the_binomial_tail_is_the_chance_of_k_or_more(k, n, p, tail):
-    assert ek.binom_tail(k, n, p) == pytest.approx(tail, abs=1e-4)
-
-
-def test_the_binomial_tail_of_a_large_n_does_not_underflow():
-    assert ek.binom_tail(520, 1000, 0.5) == pytest.approx(0.1087, abs=1e-3)
-    assert 0 < ek.binom_tail(900, 1000, 0.5) < 1e-100
