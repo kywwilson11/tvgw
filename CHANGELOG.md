@@ -6,6 +6,13 @@
 
 ### Status
 
+### The threat lists are removed (2026-12-18)
+
+- **What went wrong.** The threat lists were off unless you switched them on, and when on they only counted: a name on a list was never refused. On the reference gateway they matched nothing, and the filter's own lists already block the names such lists hold. They cost 900 lines of code, a daily download, a unit, a command and two sections of the brief.
+- **Now.** `THREAT_LISTS` and `THREAT_LIST_URLS`, `tvgw threats`, the daily download and its timer, the brief's Known-bad names and Newly registered names, the New line's tag, the two red lines about them and the lines of `tvgw check` are gone. A settings file that still has either key loads, and `tvgw doctor` says once that `THREAT_LISTS` is no longer read. The install stops and removes the timer, its unit and the downloaded copies. The store keeps its table of matches, which nothing reads or writes.
+- **What you must do.** Nothing. Remove `THREAT_LISTS` and `THREAT_LIST_URLS` from `/etc/tvgw/tvgw.conf` when you like.
+- For developers: `src/tvgw/threats.py`, `tests/unit/test_threats.py` and `deploy/systemd/tvgw-threat-update.*` are removed; `tests/unit/test_doctor.py` holds the retired-key cases; [design decision 141](docs/design-decisions.md#141-the-threat-lists-are-removed).
+
 ### The DoH update says what it wrote on every path, and the units lose a line that did nothing (2026-12-18)
 
 - **What went wrong.** Every tvgw job says `tvgw: this run wrote <N> bytes to disk` as it ends, but the daily DoH list update ended by handing itself over to the firewall apply, and a script that hands itself over never gets to say it. The day the list changed, the day the update wrote most, it said nothing. Separately, 24 units still asked systemd to count disk writes by service, a count `tvgw writes` stopped reading in 0.8.0.

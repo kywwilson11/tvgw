@@ -57,7 +57,6 @@ TIMER_LANES = {
     "tvgw-analyst": ("Asks the analyst", "if it has a key"),
     "tvgw-analyst-weekly": ("Asks about the week", "if it has a key"),
     "tvgw-prune": None,  # trims the packet capture to its limits: housekeeping
-    "tvgw-threat-update": None,  # (threats) does nothing unless THREAT_LISTS=count: left out of the day
     # (updates) off unless a setting asks, and then inside the deploy window only (design decision 77); the
     # figure has no room for a ninth lane without moving its axis
     "tvgw-update": None,
