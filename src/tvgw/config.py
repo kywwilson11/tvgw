@@ -158,12 +158,7 @@ class Settings:
     # the template says off too, so a new install starts with the installs off
     update_install: str = "off"
     local_rules: str = "/etc/tvgw/local.rules"  # (site rules) read: tvgw allow and block write it
-    tv_pair_manifest: str = "auto"  # auto | readonly | library: the permissions an LG pairing asks for
-    tv_dhcp: str = "open"  # open | pinned: dnsmasq answers any device on TV_IF, or the pinned TV alone
-    backup_keep: int = 7  # days of daily store copies kept, plus the newest (`tvgw backup --keep`)
     wan_gw_mode: str = "literal"  # (uplink) literal | auto: the router is WAN_GW, or WAN_IF's default route
-    tv_port_manager: str = "auto"  # auto | networkmanager | tvgw: what puts GW_IP on TV_IF
-    netwatch: str = "auto"  # auto | off | shadow | on: the netlink watcher beside the dispatcher
     deploy_window: str = "03:30-05:30"  # HH:MM-HH:MM local time when a deploy that changes the network runs
     # ---- (probe) begin: the probe from the TV's position and the apply's confirmation (design decision 65)
     # on: tvgw-apply gives a test client's port (probe.GW_IF) a twin of the TV's rules, and `tvgw probe`,
@@ -284,12 +279,7 @@ CONF_KEYS = {
     "UPDATE_REPO": "update_repo",  # (updates) read by tvgw updates
     "UPDATE_INSTALL": "update_install",  # (updates) read by tvgw updates and install.sh (decision 77)
     "LOCAL_RULES": "local_rules",  # (site rules) read by tvgw adguard apply and tvgw allow since decision 59
-    "TV_PAIR_MANIFEST": "tv_pair_manifest",
-    "TV_DHCP": "tv_dhcp",
-    "BACKUP_KEEP": "backup_keep",
     "WAN_GW_MODE": "wan_gw_mode",  # (uplink) read by tvgw-apply (wan_router, in the tvgw-net block)
-    "TV_PORT_MANAGER": "tv_port_manager",
-    "NETWATCH": "netwatch",
     "DEPLOY_WINDOW": "deploy_window",
     # (probe) read by tvgw-apply, tvgw probe and tvgw verify --record (design decision 65)
     "TV_PROBE": "tv_probe",
@@ -349,10 +339,6 @@ MODES = {
     "BRIEF_STYLE": ("full", "plain"),
     "UPDATE_CHECK": ("off", "weekly"),  # (updates) read by tvgw updates and install.sh's timer block
     "UPDATE_INSTALL": ("off", "security", "all"),  # (updates) design decision 77
-    "TV_PAIR_MANIFEST": ("auto", "readonly", "library"),
-    "TV_DHCP": ("open", "pinned"),
-    "TV_PORT_MANAGER": ("auto", "networkmanager", "tvgw"),
-    "NETWATCH": ("auto", "off", "shadow", "on"),
     "VPN_DNS_SEAL": ("off", "on"),  # (reliability) read by tvgw seal; the dispatcher reads `on` alone
     "WEB": ("off", "on"),  # (web) read by tvgw web serve, tvgw verify and install.sh
     "WEB_BIND": ("uplink", "loopback"),  # (web)
@@ -511,7 +497,7 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
 
 def _check_reserved(s: Settings) -> None:
     """(reserved) The keys nothing reads yet, refused on the same terms as the rest: a near miss
-    (`TV_DHCP=Pinned`) must fail at the first command, not stay quiet until the change that reads the
+    (`TRIAL=Record`) must fail at the first command, not stay quiet until the change that reads the
     key ships and then mean something else."""
     if s.trial in TRIAL_LATER:
         raise ValueError(

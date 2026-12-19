@@ -157,13 +157,8 @@ CAST_TV_IP=${TV_IP:-} # (cast) TV_IP as the conf gives it, before the default be
 : "${TV_IF:=eth0}" "${TV_NET:=10.10.10.0/24}" "${GW_IP:=10.10.10.1}" "${WAN_IF:=wlan0}" # (packaging) as tvgw-apply has them
 : "${URL_FILTER_RESOLVER:=1.1.1.1}" # what nginx resolves the vendor's file-service names with (not AdGuard: it rewrites them to us)
 : "${ADGUARD_LISTEN:=keep}" # (adguard) keep, as config.Settings has it: AdGuard's drop-in stays as it was (step 12)
-# (reserved) settings for steps this script does not have yet, defaulted as config.Settings defaults them
-# (tests/unit/test_deploy_lint.py keeps the two equal); each default is today's behaviour, and nothing
-# below reads them yet
-: "${TV_DHCP:=open}"
 : "${UPDATE_CHECK:=off}" "${UPDATE_INSTALL:=off}" # (updates) read by the tvgw-update.timer block below
 : "${WAN_GW_MODE:=literal}" # (uplink) checked below; the tvgw-net block's wan_router reads it
-: "${TV_PORT_MANAGER:=auto}" "${NETWATCH:=auto}"
 # the values sed writes into the dnsmasq, nginx and NetworkManager configs are refused here, before
 # anything is written, rather than installed: `${TV_MAC:?}` let the template's all-zero MAC through to
 # dnsmasq, and a name with `/` or `&` broke or rewrote the sed expression

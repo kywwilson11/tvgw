@@ -153,6 +153,15 @@ def test_a_healthy_gateway_says_so_and_ends_with_the_cable(lg):
             "THREAT_LIST_URLS=tif=ftp://example.test/list\nTHREAT_LISTS=count\n",
             "THREAT_LISTS is no longer read: the threat lists were removed (design decision 141).",
         ),
+        (
+            "TV_DHCP=pinned\n",
+            "TV_DHCP is no longer read: nothing read it; DHCP answers any device on the TV's port.",
+        ),
+        (
+            "BACKUP_KEEP=3\nNETWATCH=off\n",
+            "BACKUP_KEEP is no longer read: nothing read it; tvgw backup keeps 7 days unless --keep says"
+            " otherwise.",
+        ),
         ("MINT=off\nTHREAT_LISTS=off\n", None),
         ("MINT=\nTHREAT_LISTS=\n", None),
         ("", None),

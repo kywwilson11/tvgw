@@ -99,6 +99,12 @@ LISTS_DOWN = "The blocklist service could not be reached"
 RETIRED = {
     "MINT": "the made-up-address count was removed (design decision 123)",
     "THREAT_LISTS": "the threat lists were removed (design decision 141)",
+    # (design decision 145) five settings nothing ever read
+    "TV_PAIR_MANIFEST": "nothing read it; each pairing records its own manifest",
+    "TV_DHCP": "nothing read it; DHCP answers any device on the TV's port",
+    "BACKUP_KEEP": "nothing read it; tvgw backup keeps 7 days unless --keep says otherwise",
+    "TV_PORT_MANAGER": "nothing read it; the gateway's address on the TV's port comes from NetworkManager",
+    "NETWATCH": "nothing read it; nothing watches the network for changes",
 }
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")

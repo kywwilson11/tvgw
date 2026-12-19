@@ -296,11 +296,6 @@ UPDATE_CHECK=weekly
 # Each line shows a key and its default, the value a file without it gets, which is how the gateway
 # behaves today. tvgw checks a value you set here, but nothing reads these yet: setting one changes
 # nothing until the release that uses it (docs/reference/settings.md).
-# TV_PAIR_MANIFEST=auto              # unread: the manifest is chosen per key (tvgw tv pair --manifest) and recorded with it
-# TV_DHCP=open                       # pinned: DHCP answers only TV_MAC on TV_IF; open: any device there
-# BACKUP_KEEP=7                      # days of daily store copies tvgw backup keeps, plus the newest
-# TV_PORT_MANAGER=auto               # what puts GW_IP on TV_IF: networkmanager, tvgw, or auto (decided once)
-# NETWATCH=auto                      # netlink watcher: off, on, shadow (logs only), auto (on with tvgw above)
 # DEPLOY_WINDOW=03:30-05:30          # local time when a deploy that changes the network may run
 
 # ---- A test from the TV's position (docs/how-it-works/architecture.md#the-probe-from-the-tvs-position) ----

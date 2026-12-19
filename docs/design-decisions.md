@@ -261,6 +261,23 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - An owner who switched the lists on loses the red line for a name on a public malware list and the two sections. The filter's lists still block those names, and the brief still shows each new name the TV used. A trail of the names matched stays in `threat_hits` until the store is pruned or forgotten.
 - Not built: a second source of the same check; a table of retired keys, which the doctor's one already serves.
 
+## 145. Five settings nothing reads are removed
+
+*2026-12-19. Package RH. The owner agreed to the removal on 2026-12-17.*
+
+**Context.** The settings file has 86 keys and an owner decides about twenty. The code audit of December 2026 found five that were settings in name only: `TV_PAIR_MANIFEST`, `TV_DHCP`, `BACKUP_KEEP`, `TV_PORT_MANAGER` and `NETWATCH`. No code outside `config.py`'s own validation reads any of them, the settings reference said of each "Nothing yet (Python checks it)", each stood commented out in the template, and what each was reserved for was never built.
+
+**Decision.**
+
+- **The five keys go.** Each leaves `config.Settings`, `CONF_KEYS` and `MODES`, its validation, the template, the settings reference and the two lines in `install.sh` that only defaulted them, with the tests that named them.
+- **A settings file that still has one loads.** `config.load` reads past a key it does not know. With one set to anything but `off`, `tvgw doctor` says once that it is no longer read, from the same table as the keys of decisions 123 and 141.
+- **`tvgw backup --keep`** keeps its own default of 7 days.
+
+**Consequences.**
+
+- An owner who set one of them loses nothing, because it changed nothing. The doctor tells them to remove the line.
+- Not built: a setting for any of the five features; they return with the release that reads them.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

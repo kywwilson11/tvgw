@@ -157,11 +157,6 @@ def test_an_unquoted_value_with_a_space_is_refused_as_the_shell_would(tmp_path):
 # ---- (reserved) the keys nothing reads yet -----------------------------------------------------------
 # Each key and the value a settings file without it gets, which is how the gateway behaves today
 RESERVED = {
-    "TV_PAIR_MANIFEST": "auto",
-    "TV_DHCP": "open",
-    "BACKUP_KEEP": "7",
-    "TV_PORT_MANAGER": "auto",
-    "NETWATCH": "auto",
     "DEPLOY_WINDOW": "03:30-05:30",
 }
 
@@ -201,14 +196,8 @@ def test_a_file_without_the_reserved_keys_reads_as_today(tmp_path):
     assert config.load(conf) == config.Settings()
 
 
-def test_backup_keep_defaults_to_what_tvgw_backup_keeps_today():
-    from tvgw import cli
-
-    assert cli.build_parser().parse_args(["backup"]).keep == config.Settings().backup_keep
-
-
 def test_the_reserved_switches_take_exactly_their_values_default_first(tmp_path):
-    """A near miss (`TV_DHCP=Pinned`) fails at the first command instead of waiting, unread, for the
+    """A near miss (`TRIAL=Record`) fails at the first command instead of waiting, unread, for the
     release that reads the key. None of them is a tvgw-apply `case`, so none is in CHOICES."""
     import pytest
 
@@ -223,20 +212,8 @@ def test_the_reserved_switches_take_exactly_their_values_default_first(tmp_path)
             conf.write_text(f"{key}={near}\n")
             with pytest.raises(ValueError, match=f"{key}='{near}' in tvgw.conf: expected one of"):
                 config.load(conf)
-    with pytest.raises(ValueError, match="NETWATCH='always'"):
-        config.load(tmp_path / "missing.conf", netwatch="always")  # overrides are judged too
-
-
-def test_backup_keep_is_a_whole_number_of_days(tmp_path):
-    import pytest
-
-    conf = tmp_path / "tvgw.conf"
-    conf.write_text("BACKUP_KEEP=3\n")
-    assert config.load(conf).backup_keep == 3
-    for value, why in (("0", "at least 1"), ("-2", "at least 1"), ("3d", "whole number")):
-        conf.write_text(f"BACKUP_KEEP={value}\n")
-        with pytest.raises(ValueError, match=f"BACKUP_KEEP='{value}' in tvgw.conf: .*{why}"):
-            config.load(conf)
+    with pytest.raises(ValueError, match="TRIAL='always'"):
+        config.load(tmp_path / "missing.conf", trial="always")  # overrides are judged too
 
 
 def test_update_repo_is_a_github_owner_and_name(tmp_path):
@@ -324,9 +301,9 @@ def test_the_writer_takes_the_reserved_keys_and_refuses_what_load_refuses():
     new install needs no change to the writer, and cannot write a value every command would refuse."""
     import pytest
 
-    out = config.update_conf("", {"TV_DHCP": "pinned", "BACKUP_KEEP": "3", "DEPLOY_WINDOW": "02:00-04:00"})
+    out = config.update_conf("", {"DEPLOY_WINDOW": "02:00-04:00"})
     s = config.check_conf(out)
-    assert (s.tv_dhcp, s.backup_keep, s.deploy_window) == ("pinned", 3, "02:00-04:00")
+    assert s.deploy_window == "02:00-04:00"
     assert set(RESERVED) | set(READ) <= config.writable_keys()
     with pytest.raises(ValueError, match="UPDATE_CHECK='daily'"):
         config.update_conf("", {"UPDATE_CHECK": "daily"})

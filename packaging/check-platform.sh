@@ -25,7 +25,7 @@
 #   6. `nginx -t` of the URL filter's files, with the stream include appended to nginx.conf (what install.sh
 #      writes today) and as modules-enabled/99-tvgw-stream.conf (nginx.conf left as shipped);
 #   7. `dnsmasq --test` of the DHCP file: open with the TV not yet known, open with it pinned, and pinned
-#      (TV_DHCP=pinned: the pinned TV alone is answered);
+#      (the pinned TV alone is answered);
 #   8. `systemd-analyze verify` of tvgw's units and of its drop-ins for dnsmasq and nginx; a finding on a
 #      tvgw file fails the check unless ALLOWED below names it for this distribution, with its reason.
 # Every check runs, and the run fails at the end when any failed. It writes system files, so it runs only
@@ -372,7 +372,7 @@ render_dhcp() { # $1 = open-unknown, open-pinned or pinned: the DHCP file instal
 			"$DEPLOY/dnsmasq/tvgw.conf.template"
 		;;
 	pinned)
-		# TV_DHCP=pinned (design decision 51): the pool line becomes a static range for the TV's address,
+		# pinned (design decision 51): the pool line becomes a static range for the TV's address,
 		# and every host without a dhcp-host line is ignored, so only the pinned TV gets an answer
 		awk '/^dhcp-range=/ { print "dhcp-range=__TV_IP__,static,__TV_NETMASK__,12h"; print "dhcp-ignore=tag:!known"; next }
 			{ print }' "$DEPLOY/dnsmasq/tvgw.conf.template" |
