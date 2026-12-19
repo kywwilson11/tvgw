@@ -334,13 +334,13 @@ def test_the_check_says_what_is_announced_and_when_the_record_was_read(tmp_path)
         ("stale", "active", "the announcement is not the TV's last record (sudo tvgw cast --refresh)"),
     ],
 )
-def test_each_finding_is_held_at_a_warning_while_the_check_is_new(tmp_path, setup, avahi, detail):
+def test_each_finding_fails_now_that_the_check_is_promoted(tmp_path, setup, avahi, detail):
     record, announcement = paths(tmp_path)
     if setup != "none":
         record, announcement = kept(tmp_path, announced=None if setup == "kept" else "<service-group/>\n")
     c = verify.cast_check(states(avahi), 2000.0, record, announcement)
-    assert (c.ok, c.warn, c.detail) == (True, True, detail + verify.HELD) and c.held
-    assert verify.FAIL_AFTER["cast"] == verify.FAIL and "cast" not in verify.PROMOTED
+    assert (c.ok, c.warn, c.detail) == (False, False, detail) and not c.held
+    assert verify.FAIL_AFTER["cast"] == verify.FAIL and "cast" in verify.PROMOTED  # (decision 137)
 
 
 def test_only_a_gateway_with_the_door_open_has_the_check_and_the_rest_reads_the_same(lg, monkeypatch):

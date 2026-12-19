@@ -39,7 +39,9 @@ FINE = "Nothing needs your attention."
 DOCTOR = "Run: sudo tvgw doctor"
 ACT = "On the TV: switch Wi-Fi and Wi-Fi Direct off and forget every saved network."
 FINE_EXIT, DOCTOR_EXIT, ACT_EXIT = 0, 1, 2
-OWN_CHECKS_PASS = "The gateway's own checks pass."  # (decision 114) said only when no check failed
+OWN_CHECKS_PASS = (
+    "The gateway's own checks pass."  # (decision 114) said only when no check but the router's failed
+)
 
 
 class Verdict(NamedTuple):
@@ -169,13 +171,16 @@ def read_notes(path: str, now: float) -> dict[str, float]:
 # (decision 114) the notes this version reads, each with its silence's cause, the first that holds alone said:
 # with no address there is no route to ask the router by, so that note is the one that says what is wrong
 NOTES = {"uplink_no_address": "no address", "uplink_router": "silent"}
+# the failed checks those notes stand for: the router's doing, not the gateway's, so a run that failed only
+# these still has "own checks pass" to say (they fail since decision 137, and said nothing of the gateway)
+ROUTER_CHECKS = frozenset({"uplink_router", "uplink_ipv4"})
 
 
-def router_lines(since: float, now: float, failed: bool, why: str = "silent") -> list[str]:
+def router_lines(since: float, now: float, other_failed: bool, why: str = "silent") -> list[str]:
     """(decision 114) What takes the third line's place while the home router does not answer the gateway or
     has given it no address."""
     said = [uplink.SINCE[why].format(_when(since, now))]
-    return [*said, *([] if failed else [OWN_CHECKS_PASS]), uplink.RESTART_ROUTER]
+    return [*said, *([] if other_failed else [OWN_CHECKS_PASS]), uplink.RESTART_ROUTER]
 
 
 # (decision 120) the updates' notes, in the order they are said; a put-back's (a drill's, one that did not
@@ -233,7 +238,7 @@ def main(
     held = next(((notes[key], why) for key, why in NOTES.items() if key in notes), None)
     got = parse(text or "")
     if held is not None and got is not None:
-        said = router_lines(held[0], now, got.word == "fail", held[1])
+        said = router_lines(held[0], now, not ROUTER_CHECKS.issuperset(got.failed), held[1])
         shown, code = [*shown[:2], *said], max(code, DOCTOR_EXIT)
     said, needs = update_lines(notes) if got is not None else ([], FINE_EXIT)
     if said:  # (decision 120) after the third line, or in its place when that says nothing needs doing

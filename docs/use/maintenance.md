@@ -13,7 +13,9 @@ You can let it install updates for you. It then does so at night, in the hours s
 
 With the all setting it also installs the system's other updates and, when tvgw came from the package, newer tvgw releases. The system's updates need the package `unattended-upgrades`. When it is missing, `tvgw updates` says so, and `sudo apt install unattended-upgrades` adds it. Where `needrestart` is installed, the installer also tells it never to restart the gateway's own update run halfway through.
 
-After each install the gateway runs the checks of `tvgw verify`. When the filter or tvgw fails them, or the check itself cannot finish, it puts the version from before back. A new tvgw that changed the format of the record goes back with the record as it was, and the changed one is kept beside it. The system's own updates cannot be taken back.
+After each install the gateway runs the checks of `tvgw verify`. When the filter or tvgw breaks a check that passed just before the install, or the check itself cannot finish, it puts the version from before back. A check that was already failing before the install, such as a full disk or a silent router, does not count: the new version stays, and `tvgw updates` names that check.
+
+A new tvgw that changed the format of the record goes back with the record as it was, and the changed one is kept beside it. The system's own updates cannot be taken back.
 
 When an update needs a restart, the gateway restarts itself in the same hours and checks itself again once it is back. It restarts only when every install finished and its checks held. Otherwise it waits, and `tvgw updates` says why.
 

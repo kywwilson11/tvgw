@@ -2490,6 +2490,11 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("verify", help="check that firewall, routing, resolver and services still hold")
     v.add_argument("--record", action="store_true", help="also store the verdict and firewall counters")
     v.add_argument("--json", action="store_true")
+    v.add_argument(
+        "--quiet",
+        action="store_true",
+        help="print only the checks that did not pass (WARN and FAIL); --json ignores it",
+    )
     # (decision 114) the kept changes of each check's level, from the store; it runs no check
     v.add_argument(
         "--levels", action="store_true", help="each check's time at each level since SINCE, from the store"
@@ -4363,7 +4368,7 @@ def cmd_verify(a, s, prof) -> int:
         for line in verify.levels_report(_ro(s), a.since, time.time()):
             print(line)
         return 0
-    return verify.main(s, prof, record_to_store=a.record, as_json=a.json)
+    return verify.main(s, prof, record_to_store=a.record, as_json=a.json, quiet=a.quiet)
 
 
 def cmd_setup(a, s, prof) -> int:
