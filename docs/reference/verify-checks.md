@@ -4,7 +4,7 @@ This page owns every check `sudo tvgw verify` runs: what each one proves, what i
 
 ## How it runs
 
-`sudo tvgw verify` runs the checks below in this order and prints one line for each: `OK`, `WARN` or `FAIL`, the check's name, and a detail (`check` in `src/tvgw/verify.py`). A FAIL fails the command ([exit codes](commands.md)). A WARN is a check that passed and wants a look; it fails nothing, no unit and no deploy, and `--json` marks it `"warn": true`. Each command a check runs has a 30-second timeout, and a command that fails or times out reads as empty. A detail never names the home: an address outside `TV_NET` reads `<lan address>`, `<public address>` or `<router>`, a MAC `<mac>`, a USB adapter `usb-ethernet-<n>`, and the host, TV and Wi-Fi names their own placeholders, so verify's output, which ends every deploy, can be shared as it is ([what the hardware job prints](../../deploy/README.md#what-the-hardware-job-prints)). Read the value itself on the gateway with the command the check names.
+`sudo tvgw verify` runs the checks below in this order and prints one line for each: `OK`, `WARN` or `FAIL`, the check's name, and a detail (`check` in `src/tvgw/verify.py`). With `--quiet` it prints only the `WARN` and `FAIL` lines, each as it prints without it: the 10-minute run is started so, and its journal holds the checks that did not pass, not the 50 or so that did ([design decision 139](../design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass)). A FAIL fails the command ([exit codes](commands.md)). A WARN is a check that passed and wants a look; it fails nothing, no unit and no deploy, and `--json` marks it `"warn": true`. Each command a check runs has a 30-second timeout, and a command that fails or times out reads as empty. A detail never names the home: an address outside `TV_NET` reads `<lan address>`, `<public address>` or `<router>`, a MAC `<mac>`, a USB adapter `usb-ethernet-<n>`, and the host, TV and Wi-Fi names their own placeholders, so verify's output, which ends every deploy, can be shared as it is ([what the hardware job prints](../../deploy/README.md#what-the-hardware-job-prints)). Read the value itself on the gateway with the command the check names.
 
 `tvgw-verify.timer` runs it with `--record`, which also stores the verdict and a snapshot of every firewall counter for the brief ([design decision 13](../history/design-decisions-1-95.md#13-counters-not-logs-prove-the-firewall-held)). A run that cannot be stored prints `tvgw verify: could not record the run: <error>` to stderr and fails as well. (counting) A recorded run also keeps what is counting ([the brief's Counting section](brief-sections.md#counting)): its look at each count-only mechanism, in the store's meta and in `/run/tvgw/counting.txt` for `tvgw status`. A failure there prints `tvgw verify: could not keep what is counting: <error>` and is never a failed check.
 
@@ -12,7 +12,7 @@ This page owns every check `sudo tvgw verify` runs: what each one proves, what i
 
 (decision 114) A recorded run also keeps what the next one needs, and none of it fails the run: what cannot be written prints one line to stderr. It compares each check's level (`ok`, `warn`, `held` for a finding of FAIL level held back as a warning, `fail`) with the recorded run before, kept in `<STATE_DIR>/check-levels.json` with the run's time and never a detail, and writes one `check_level` change to the change ledger for each check whose level changed; `sudo tvgw verify --levels` reads them back ([commands](commands.md)). It keeps the home router's silence in `/run/tvgw/router.silent` for `uplink_router`, and writes `uplink_dead` to the change ledger on the run that first finds the router silent twice in a row and `uplink_back`, with the minutes, on the first run after that which finds it answering; a run that cannot ask, with no link or no router known, ends a silence only when it never reached FAIL level, since a lease that runs out takes the router's route with it. It keeps `WAN_IF` with carrier and no IPv4 address of global scope, which leaves no route to ask the router by, in `/run/tvgw/uplink.noaddr` from the first run that finds it, with an `uplink_dead` then and an `uplink_back` on the first run that finds an address or no carrier; each line's last word, and each row's `why`, says which of the two causes it is. While `uplink_router` is of FAIL level it writes `uplink_router <the first silent run's time>` to `/run/tvgw/notes.txt` beside the status file, which `tvgw status` reads, and while the address is gone `uplink_no_address <its time>`; with either, and `UPLINK_REJOIN=on`, it makes the one try an hour to rejoin the Wi-Fi ([settings](settings.md)).
 
-(depth) The checks in the table below are new: each is a WARN at most, whatever it finds, until a later change promotes it (`FAIL_AFTER` and `PROMOTED` in src/tvgw/verify.py), so a gateway gains no red line from a check nobody has yet watched pass. `FAIL_AFTER` names the level each one's worst finding takes once promoted; until then such a finding ends its detail with `(a FAIL once this check is promoted; a warning while it is new)`. A promotion is one change per check, after 7 days of OK in the reference gateway's verify journal (`journalctl -u tvgw-verify`), and is listed in the changelog. Their details hold counts, sizes, ages, check names and interface names, never an address, a MAC, a host name or a path the owner chose. `tools/docgen.py` writes the table from the code.
+(depth) The checks in the table below are new: each is a WARN at most, whatever it finds, until a later change promotes it (`FAIL_AFTER` and `PROMOTED` in src/tvgw/verify.py), so a gateway gains no red line from a check nobody has yet watched pass. `FAIL_AFTER` names the level each one's worst finding takes once promoted; until then such a finding ends its detail with `(a FAIL once this check is promoted; a warning while it is new)`. A promotion is listed in the changelog. ([Decision 137](../design-decisions.md#137-an-update-answers-only-for-a-check-it-broke-and-thirteen-checks-are-promoted)) Thirteen were promoted at once, after 8 days of the reference gateway's runs with none failing, once an update was put back only for a check it broke; the table says which. Their details hold counts, sizes, ages, check names and interface names, never an address, a MAC, a host name or a path the owner chose. `tools/docgen.py` writes the table from the code.
 
 <!-- generated:verify-new-checks -->
 | Check | Worst level now | Once promoted |
@@ -22,19 +22,19 @@ This page owns every check `sudo tvgw verify` runs: what each one proves, what i
 | `attention` | WARN at most | WARN at most |
 | `listeners` | WARN at most | WARN at most |
 | `home_wall` | WARN at most | WARN at most |
-| `web` | WARN at most | FAIL |
-| `cast` | WARN at most | FAIL |
-| `tv_side_others` | WARN at most | FAIL |
-| `jobs` | WARN at most | FAIL |
-| `disk` | WARN at most | FAIL |
-| `clock_synced` | WARN at most | FAIL |
-| `store_backup` | WARN at most | FAIL |
-| `ingest_fresh` | WARN at most | FAIL |
-| `uplink_ipv4` | WARN at most | FAIL |
-| `uplink_router` | WARN at most | FAIL |
-| `wan_gateway` | WARN at most | FAIL |
-| `forward_policy` | WARN at most | FAIL |
-| `input_policy` | WARN at most | FAIL |
+| `web` | FAIL | FAIL |
+| `cast` | FAIL | FAIL |
+| `tv_side_others` | FAIL | FAIL |
+| `jobs` | FAIL | FAIL |
+| `disk` | FAIL | FAIL |
+| `clock_synced` | FAIL | FAIL |
+| `store_backup` | FAIL | FAIL |
+| `ingest_fresh` | FAIL | FAIL |
+| `uplink_ipv4` | FAIL | FAIL |
+| `uplink_router` | FAIL | FAIL |
+| `wan_gateway` | FAIL | FAIL |
+| `forward_policy` | FAIL | FAIL |
+| `input_policy` | FAIL | FAIL |
 | `tv_port_neighbours` | WARN at most | WARN at most |
 | `uplink_quality` | WARN at most | WARN at most |
 | `updates` | WARN at most | WARN at most |

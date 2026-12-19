@@ -13,6 +13,35 @@
 - **What you must do.** Nothing: it stays off. To use it, list your other programs' ports in `HOME_PORTS` first (a file share, a remote desktop), then set `HOME_WALL=on`, run the installer, and try it: [close the gateway to your home network](docs/use/home-side-wall.md) walks through it.
 - For developers: `deploy/nftables/home.nft.template`, `deploy/install.sh`'s `(home)` blocks, `src/tvgw/homewall.py`, `deploy/systemd/tvgw-home.service`, a `home_wall` kind in the change ledger, the `home_wall` check in `src/tvgw/verify.py`, `listeners`' reading moved to `guard.home_listeners`, the wall in `packaging/scripts/prerm`, `home.confirmed` kept by `tvgw forget` (`src/tvgw/forget.py`), `tests/unit/test_homewall.py`, `tests/virtual/test_virtual_home.py` (the wall on a kernel, beside `inet tvgw` and the guard); [design decision 140](docs/design-decisions.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection).
 
+### The 10-minute check writes less: its store drops an index, and its journal keeps only what did not pass (2026-12-18)
+
+- **What went wrong.** The 10-minute check was the tvgw job that wrote most to the system disk every day: 138 MB in 114 runs on the reference gateway. Part of it was an index of the firewall counters by series, which took a page of its own for each of 83 series on every run, twice, and was larger than the table it served.
+- **Now.** The store drops that index at the first run after the upgrade. Every command that read the counters prints the same as before, and none of those timed is slower except a month's `tvgw report --since`, by under half a second. A run writes about 83 fewer pages. `tvgw verify` has a new option, `--quiet`, that prints only the checks that did not pass, and the 10-minute run uses it: the journal, which that check filled more than half of with `OK` lines, holds a line only for a check that warned or failed. `sudo tvgw verify` still prints every check.
+- **What you must do.** Nothing. The store's layout changes by itself at the first run after the upgrade.
+- For developers: `src/tvgw/db.py` (schema 18, `DROPPED_INDEXES`), `src/tvgw/verify.py` and `cli.py` (`--quiet`), `deploy/systemd/tvgw-verify.service`, `tests/unit/test_store_version.py`, `test_verify_plain.py`, `docs/reference/data-model.md`; [design decision 139](docs/design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass).
+
+### An update is put back only for a check it broke, and thirteen checks can now fail (2026-12-18)
+
+- **What went wrong.** After tvgw installed a newer version of itself, any check that failed put the old version back, even one that had failed before the install: a full disk, a clock not yet set or a silent home router would undo, every night, an update that broke nothing. After the system's updates, the record said the checks "failed after the updates" when they had been failing before them.
+- **Now.** The gateway reads its checks right before it installs tvgw, and puts the old version back only for a check that passed then and fails after the install, twice in a row. A check that failed before as after keeps the new version, and `tvgw updates` and the brief name it: `tvgw 0.9.0 (disk failed before the install as after it, so the update was kept)`. After the system's updates the record tells the two apart: `the gateway's checks were failing before the updates as after them (disk)`. A restart still waits for a night on which every check holds.
+- **Thirteen checks are promoted.** They were watched on the reference gateway from 10 to 17 December 2026, 1,126 runs in all, and none failed. Each worst finding was a warning held back while the check was new; it now fails `tvgw verify`, and `tvgw status` says so:
+  - `disk` promoted: under 512 MiB free where the record is kept, or that disk is read-only;
+  - `clock_synced` promoted: the system clock is not synchronized;
+  - `store_backup` promoted: the last backup's copy failed its integrity check (a copy that is only old still warns);
+  - `ingest_fresh` promoted: no hourly ingest for 12 hours on a gateway up for an hour;
+  - `uplink_ipv4` promoted: the uplink has no IPv4 address;
+  - `uplink_router` promoted: the home router answered nothing in two recorded runs in a row;
+  - `wan_gateway` promoted: the TV's route to the router is missing while the uplink is up;
+  - `forward_policy` promoted: another firewall drops what the gateway passes on and never lets the TV's traffic through;
+  - `input_policy` promoted: another firewall drops requests to the gateway, the TV's address and lookups among them;
+  - `web` promoted: the page listens on every address, or toward the TV;
+  - `cast` promoted: with casting on, the TV's record is missing, avahi is not running, or the announcement is not the record;
+  - `jobs` promoted: the hourly judge's last run failed while it has blocks to judge or a revert to send, or the record cannot be read to tell;
+  - `tv_side_others` promoted: another address on the TV's side looked names up in the last day.
+- **Not promoted.** `dnsgate_inpath` and `tv_probe` belong to counts whose end is not decided yet (the proposal numbered 132 never was), and still only warn. A check whose worst level is a warning (`tv_port_neighbours`, `uplink_quality`, `gateway_health`, `quic_fallback`, `iptables_legacy`, `names_tap`, `attention`, `updates`, `listeners`) never becomes more.
+- **What you must do.** Nothing. Where one of the thirteen finds its worst, its line in `sudo tvgw verify` now starts with `FAIL`, and its fix is in [what tvgw verify checks](docs/reference/verify-checks.md).
+- For developers: `updates.failing_now`, `updates.blamed` and `updates.system_verdict`; a run in `update_runs` may say `verify: "as before: ..."`, and `failing_before` beside `failed: ...`; `verify.PROMOTED` holds the thirteen; decision 137.
+
 ### The DoH update says what it wrote on every path, and the units lose a line that did nothing (2026-12-18)
 
 - **What went wrong.** Every tvgw job says `tvgw: this run wrote <N> bytes to disk` as it ends, but the daily DoH list update ended by handing itself over to the firewall apply, and a script that hands itself over never gets to say it. The day the list changed, the day the update wrote most, it said nothing. Separately, 24 units still asked systemd to count disk writes by service, a count `tvgw writes` stopped reading in 0.8.0.

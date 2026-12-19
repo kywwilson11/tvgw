@@ -25,7 +25,7 @@ The units in the order `install.sh` enables them. Every unit runs as root unless
 | `tvgw-prune.service` and `.timer` | oneshot | (edges) every 5 minutes (`OnCalendar=*:0/5`) | `tvgw prune-pcaps` | root bounded to `CAP_DAC_OVERRIDE` and `CAP_SYS_PTRACE`; no sockets; read-only system but `/var/lib/tvgw/pcap`; the service system calls; `MemoryMax=128M` | 10 min |
 | `tvgw-doh-update.service` and `.timer` | oneshot, (revert) `SuccessExitStatus=3`: the apply it ends in, undone by the gateway, took the list and left the rules from before | daily (`OnCalendar=daily`), up to 1 h random delay; after `network-online.target` | `/usr/local/sbin/tvgw-doh-update` | root; as `tvgw.service`; `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK` only | 5 min |
 | `tvgw-analyze.service` and `.timer` | oneshot | hourly at :20 | `/usr/local/sbin/tvgw-analyze` | root, sandboxed; writable `/var/lib/tvgw`, `/var/log/tvgw`, `/run/lock` | 45 min |
-| `tvgw-verify.service` and `.timer` | oneshot | 3 min after boot, then 10 min after each run ends | `tvgw verify --record` | root; as `tvgw.service` but with system calls of any architecture; `Nice=10` | 5 min |
+| `tvgw-verify.service` and `.timer` | oneshot | 3 min after boot, then 10 min after each run ends | `tvgw verify --record --quiet` | root; as `tvgw.service` but with system calls of any architecture; `Nice=10` | 5 min |
 | `tvgw-backup.service` and `.timer` | oneshot | daily at 03:40 | `tvgw backup` | root, sandboxed; writable `/var/lib/tvgw` | 10 min |
 | `tvgw-analyst.service` and `.timer` | oneshot | daily at 03:50, overridden by `ANALYST_SCHEDULE` | `tvgw analyst` | root, sandboxed; writable `/var/lib/tvgw`, `/opt/AdGuardHome`; network | 20 min |
 | `tvgw-analyst-weekly.service` and `.timer` | oneshot | Monday at 04:10, overridden by `ANALYST_WEEKLY_SCHEDULE` | `tvgw analyst --weekly` | as `tvgw-analyst` | 20 min |
@@ -51,7 +51,7 @@ What the jobs do:
 - `tvgw-prune` deletes old pcaps ([how long it is kept](../../docs/how-it-works/privacy-and-retention.md#how-long-it-is-kept)). It shows in `systemctl --failed` whenever it had to keep a file it should have deleted, could not tell which file is live, or (edges) found files the capture's ring overwrote before the ingest read them ([commands](../../docs/reference/commands.md)).
 - `tvgw-doh-update` refreshes the DoH resolver list and runs `tvgw-apply` ([the shell jobs](../bin/README.md)).
 - `tvgw-analyze` reads the TV (LG only), runs the hourly ingest and writes the reports ([the shell jobs](../bin/README.md)).
-- `tvgw-verify` runs the checks and stores the verdict and every firewall counter ([what tvgw verify checks](../../docs/reference/verify-checks.md)); it fails, and shows in `systemctl --failed`, when a check fails.
+- `tvgw-verify` runs the checks and stores the verdict and every firewall counter ([what tvgw verify checks](../../docs/reference/verify-checks.md)); it fails, and shows in `systemctl --failed`, when a check fails. It runs with `--quiet`, so its journal holds only the checks that did not pass; `sudo tvgw verify` prints every check ([design decision 139](../../docs/design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass)).
 - `tvgw-backup` writes a checked copy of the store ([privacy and retention](../../docs/how-it-works/privacy-and-retention.md)).
 - `tvgw-analyst` and `tvgw-analyst-weekly` run the daily and weekly passes of the analyst ([the analyst](../../docs/how-it-works/analyst-and-autonomy.md)). With `ANALYST_APPLY=auto` a pass may apply a block, which rewrites AdGuard's config.
 - `tvgw-threat-update` downloads the lists `THREAT_LIST_URLS` names: the threat lists into `/var/lib/tvgw/threat/`, the newly-registered lists into the tmpfs `/run/tvgw-threat/`, which `RuntimeDirectoryPreserve=yes` keeps between runs and a reboot empties, hence the run 10 minutes after each boot. Its daily run comes before the 03:20 run that matches the day before against them ([design decision 80](../../docs/history/design-decisions-1-95.md#80-threat-and-newly-registered-domain-lists-are-downloaded-and-matched-on-the-gateway-counted-only-a-red-line-when-the-filter-answered-a-known-bad-name)). With `THREAT_LISTS=off` it downloads nothing and removes the copies, so it is enabled everywhere. It fails, and shows in `systemctl --failed`, when a list kept its old copy.
@@ -105,7 +105,7 @@ systemctl list-timers 'tvgw-*'                # next and last run of each timer
 systemctl --failed                            # a failed tvgw-verify means a FAIL in the last check
 journalctl -u tvgw -n 20                      # firewall applies: "tvgw: applied (uplink=direct ...)"
 journalctl -u tvgw-analyze -n 50              # the hourly TV reading, ingest and reports
-journalctl -u tvgw-verify -n 20               # one line per check, OK, WARN or FAIL
+journalctl -u tvgw-verify -n 20               # the checks of each run that did not pass, WARN or FAIL (sudo tvgw verify shows every check)
 journalctl -u tvgw-doh-update -n 20           # "tvgw: N DoH IPs loaded", or why the old list was kept
 journalctl -u tvgw-prune -n 5                 # "tvgw prune-pcaps: deleted N, kept M (X MB)", the finished files, and its warnings
 journalctl -u tvgw-backup -n 7                # one line per daily copy: path, size, quick_check ok

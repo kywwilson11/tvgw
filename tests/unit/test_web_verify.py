@@ -84,11 +84,11 @@ def test_off_and_nothing_listening_is_ok():
     assert c.ok and not c.warn and c.detail == "off: nothing listens on port 8443"
 
 
-def test_off_but_something_on_its_port_warns():
+def test_off_but_something_on_its_port_warns_and_the_page_itself_open_there_fails():
     c = check(Settings(), listening=(("172.20.40.7", 8443, "0A"),), active=False)
     assert c.ok and c.warn and "another program listens on port 8443" in c.detail
     c = check(Settings(), listening=(("0.0.0.0", 8443, "0A"),), active=True)
-    assert c.ok and c.warn and "disable --now tvgw-web" in c.detail and c.detail.endswith(verify.HELD)
+    assert not c.ok and "disable --now tvgw-web" in c.detail and not c.detail.endswith(verify.HELD)
 
 
 def test_on_and_right_is_ok_and_names_no_address():
@@ -112,15 +112,10 @@ def test_on_and_right_is_ok_and_names_no_address():
         ((("10.10.10.44", 8443, "0A"),), (), "the TV's side"),
     ],
 )
-def test_on_and_open_toward_the_tv_is_of_fail_level_held_at_warn_while_new(listening, listening6, says):
+def test_on_and_open_toward_the_tv_fails_and_a_certificate_ending_only_warns(listening, listening6, says):
     c = check(listening=listening, listening6=listening6)
-    assert c.ok and c.warn and says in c.detail and c.detail.endswith(verify.HELD)
-    assert verify.FAIL_AFTER["web"] == verify.FAIL and "web" not in verify.PROMOTED
-
-
-def test_once_promoted_the_tv_side_fails(monkeypatch):
-    monkeypatch.setattr(verify, "PROMOTED", frozenset({"web"}))
-    assert not check(listening=(("0.0.0.0", 8443, "0A"),)).ok
+    assert not c.ok and says in c.detail and not c.detail.endswith(verify.HELD)
+    assert verify.FAIL_AFTER["web"] == verify.FAIL and "web" in verify.PROMOTED  # (decision 137)
     assert check(listening=((UPLINK, 8443, "0A"),), cert_days=3).ok  # a certificate ending is never more
 
 

@@ -139,6 +139,30 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 | 135 | [The mutation job carries its results from one run to the next](history/design-decisions-126-136.md#135-the-mutation-job-carries-its-results-from-one-run-to-the-next) | in force |
 | 136 | [An apply says when it changed nothing](history/design-decisions-126-136.md#136-an-apply-says-when-it-changed-nothing) | in force |
 
+## 137. An update answers only for a check it broke, and thirteen checks are promoted
+
+*2026-12-18. Batch E12, package UB.*
+
+**Context.** `verify.FAIL_AFTER` names the level a new check takes once promoted, and `verify.PROMOTED` was empty: no check had ever been promoted. Thirteen of them were watched on the reference from 10 to 17 December 2026: 1,126 runs of the checks, none failed. Promoting them was planned for 0.8.0 and stopped, because of what a failed check did on the update path. After tvgw's own package was installed (`updates.tvgw_step`), any failing check put the old package and the old store back, so a full disk, an unsynced clock or a silent home router would have undone, every night, an update that broke nothing. After the system's updates, the run's `verify` said the checks "failed after the updates" when they had been failing before them. AdGuard Home's new binary was already judged by what it broke (`adguardcfg`, `failing_before` and `new_failures`): that is the model.
+
+**Decision.**
+
+- **tvgw's own package.** The failing checks are read once more right before `apt-get install` (`updates.failing_now`), after the downloads and the store's copy, so nothing between the reading and the install can change them. After the install the package is put back only for a check that held in that reading and fails now, and still fails when verify is asked once more (`updates.blamed`). The second ask is made only when the first found such a check, and a second ask that cannot be read holds nothing. When the reading before cannot be had (verify raised, or printed nothing to read), every failing check counts, as before.
+- **Its words.** The put-back's reason stays `verify failed: a, b`, naming only the checks the update broke, and goes on ` (failing before the install too, and not counted: c, d)` when others failed before as after. An install kept while such checks fail records `c, d failed before the install as after it, so the update was kept` as its step's reason, and `tvgw updates` and the brief's Updates line show it after the version, as they show a failed step's reason.
+- **The system's updates.** The same reading is taken before the system step, when unattended-upgrades is installed (the step runs only then). The run's `verify` (`updates.system_verdict`) is `held` when no check fails; `failed: a, b` for the checks that held before and fail after, with the run's `failing_before: [c, d]` naming the others; or `as before: c, d` when every failing check failed before too. `may_reboot` holds the night's restart in all but `held`, as before: a restart is judged by the checks after it, and a gateway that was already failing cannot be judged (the update guard would blame the new firmware for a router that was silent before). It says `the gateway's checks were failing before the updates as after them (c, d)`; `tvgw updates` and the brief say the same, and `afterwards the gateway's checks found trouble (a, b; c, d failing before the updates too)` when there are both kinds.
+- **Thirteen checks are promoted** (`verify.PROMOTED`), with nothing else about them changed: `disk`, `clock_synced`, `store_backup`, `ingest_fresh`, `uplink_ipv4`, `uplink_router`, `wan_gateway`, `forward_policy`, `input_policy`, `web`, `cast`, `jobs` and `tv_side_others`. A finding of FAIL level from any of them now fails the run, where it was a warning held back (`verify.HELD`). The comment above `FAIL_AFTER` asked for one change per check after 7 days; these were promoted at once after 8 days, since the rule above is what made a failing check safe on the update path. Not promoted: `dnsgate_inpath` and `tv_probe`, which belong to counts whose end is not decided yet (the proposal numbered 132 never was), and every check whose `FAIL_AFTER` level is WARN, which never becomes more.
+- **Unchanged.** The check after a restart (`updates.after_reboot`): a restart starts only when every check held, so nothing failed before it. AdGuard Home's binary: its path already has the rule. `install.sh` and the package's postinst: the installer reports a FAIL (exit 76) and puts nothing back. No new setting, and `settled_failures` keeps its wait for the settling checks in every reading.
+
+**Consequences.**
+
+- A night that installs tvgw asks verify two to four times instead of one or two: before, after, once more only when a check is new, and after a put-back. Each ask waits for the settling checks as before (`SETTLE_WAIT`, 300 seconds at most). A night of the system's updates asks once more, before them.
+- An update that breaks a check that was already failing is not told apart: it keeps the update. The reading is taken as close to the install as it can be.
+- A check that fails once and holds when asked again keeps the update; the second answer is not kept in the record.
+- The change ledger and `tvgw status` say nothing new: the ledger keeps no update's reason (`since.update_words` never quotes one), and `tvgw status` reads no run's `verify`.
+- A promoted check's failure now makes `tvgw verify` exit 1, so `install.sh` and the package's postinst report it (exit 76), `tvgw status` names it as failed, and the night's restart is held while it fails. On the reference none of the thirteen failed in 1,126 runs, so nothing is expected to change there.
+- `tvgw status` still says "The gateway's own checks pass." while the home router is silent or has given no address, when the only failed checks are `uplink_router` and `uplink_ipv4`; a run that failed any other check leaves it out.
+- Not built: a second ask after the system's updates, which put nothing back, so one reading after them is enough.
+
 ## 138. The units' `IOAccounting=yes` lines go
 
 *2026-12-18. Package LO. It changes [decision 131](history/design-decisions-126-136.md#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it) and the last point of [decision 134](history/design-decisions-126-136.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends).*
@@ -154,6 +178,44 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 
 - With no unit asking for it, systemd no longer switches the `io` controller on for `system.slice` at the next start of a tvgw service. The controller was on only for numbers no one reads; a gateway that has it on keeps it until the next boot.
 - Not built: anything that switches the controller off on a running gateway.
+
+## 139. The 10-minute check writes less: one index goes, and the timed run prints only what did not pass
+
+*2026-12-18. Package JW. It follows [decision 134](history/design-decisions-126-136.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends), whose `tvgw writes` named this check as the one tvgw job that wrote most every day.*
+
+**Context.** On the reference gateway, in one day, the 10-minute check (`tvgw-verify.service`, `tvgw verify --record`) wrote 138 MB in 114 runs: 1.2 MB a run, about 175 MB a day, more than any other tvgw job that runs every day. Two causes were the check's own.
+
+- **An index that costs a page for every series, every run.** A run stores one row for each of 83 firewall-counter series in `fw_counters`. The table and its index by time grow at their ends, but the index `fw_counters_rule_t` on `(rule, t)` takes each row on a different page, one for each series, so a run rewrote about 83 pages of it, twice (the rollback journal, then the store). The index was 32.7 MB of a 163 MB store, larger than the table it serves (31.2 MB), and the daily backup copied it too.
+- **A journal line for every check that passed.** A run prints 53 lines: 51 `OK`, one `WARN` and the verdict. In six hours the check wrote 1,873 of the journal's 3,210 lines (58%), and the journal is the second largest writer on the system disk. Nothing in tvgw reads those lines: the store keeps each run's verdict and failures, each check's level changes (`tvgw verify --levels`), and `/run/tvgw/status.txt` holds the last run.
+
+**Decision.**
+
+- **The index goes** (schema 18). `fw_counters_rule_t` leaves `SCHEMA`, and its name joins `DROPPED_INDEXES`, which a writer's open applies as `DROP INDEX IF EXISTS`, the way `dns_q`, `tls_dst` and `flows_dst` went. The rows and `fw_counters_t` are untouched, a new store never has the index, and no `VACUUM` runs: the freed pages are reused by the store's growth, and the backup (`VACUUM INTO`) is a compact copy already.
+- **A tvgw put back goes back cleanly, as decision 109 made it.** The change raises the stored version to 18, so an update that is put back after its check fails finds the store above what the kept version knows: the migrated store is kept beside as `tvgw.db.from-<version>-<stamp>` and the copy made before the update takes its place, which has the index and version 17. A 0.8.0 tvgw put over the new store by hand refuses to write (`StoreTooNew`) until a copy from before is restored (`tvgw restore`). Nothing needs the index to answer, so a reader of either store reads the same.
+- **`tvgw verify --quiet`** prints only the checks that did not pass: every `WARN` and `FAIL` line, byte for byte as without it, and no `OK` line. The exit status, what `--record` writes, the status file and `--json`, which ignores the flag, do not change, and without the flag nothing changes for anyone. `tvgw-verify.service` runs `tvgw verify --record --quiet`; no other unit, script or page that runs `tvgw verify` changes (`install.sh`'s closing verify still prints every check). The code prints no separate verdict line, so none is kept: a run's verdict is the unit's exit status (`systemctl --failed`, systemd's own lines in the journal), the store and `/run/tvgw/status.txt`.
+- **Every reader answers the same.** `queries.py`, `walls.py`, `review.py`, `ingest.py`, `ports.py`, `counting.py`, `attention.py`, `nametap.py` and `forget.py` keep their queries. Each of the commands that read the table printed byte for byte the same on the two stores below.
+
+**Measured.** A store of the reference's shape, made by a script: 8,787 snapshots ten minutes apart of 83 series (625,000 rows, the counters mostly staying, one reload pair a day, the counting meta row a check has kept), no `ANALYZE`. Three runs each, in seconds, on a Mac (a Pi is slower; the ratio is what carries), the process start included:
+
+| Command | With the index | Without it |
+| --- | --- | --- |
+| `tvgw brief` | 0.44, 0.41, 0.41 | 0.42, 0.42, 0.42 |
+| `tvgw brief --plain` | 0.43, 0.41, 0.40 | 0.44, 0.42, 0.42 |
+| `tvgw status` | 0.36, 0.43, 0.38 | 0.41, 0.34, 0.77 |
+| `tvgw review --days 30` | 1.27, 1.24, 2.35 | 1.31, 1.26, 1.81 |
+| `tvgw review --days 7` | 0.58, 0.57, 0.91 | 0.56, 0.69, 1.44 |
+| `tvgw ports` | 0.52, 0.56, 0.56 | 0.59, 0.58, 0.53 |
+| `tvgw activity --days 30 calibrate` | 0.18, 0.20, 0.19 | 0.17, 0.19, 0.20 |
+| `tvgw report --since 30d` | 0.96, 0.98, 0.92 | 1.40, 1.43, 1.37 |
+
+(Some third runs were slow on both stores: the machine was shared.) One command is slower by more than 0.2 s: a month's report, +0.45 s (1.5 times), which reads a whole month of snapshots once through `fw_activity` and now sorts them instead of reading them in order. It asks once for every series already, so no query was changed; the day's brief and the other commands timed are not slower. On the reference's own store the same question, one series over one day, took 0.014 s through the index by time against 0.011 s by series, and over 30 days 0.097 s against 0.011 s.
+
+**Consequences.**
+
+- A run rewrites about 83 fewer pages of the index each time, twice over, and the store is 32.7 MB smaller after its backup is next made; the store's own file keeps its size until its growth reuses the pages.
+- A series read alone over many days is a scan of its time range, not a seek: slower by milliseconds on the reference, and the thing to look at if a future command reads one series in a loop.
+- A run that passes everything prints nothing, so the check's share of the journal's lines (58% on the reference) falls to the runs that had something to say. The lines were read by nobody in tvgw, and `sudo tvgw verify` shows every check on demand.
+- Not built: a verdict line for the quiet run, a setting for the flag, `VACUUM` of the store, a different index (one on `(t, rule)` would still cost a page for each row of a run's end), and a change to any query.
 
 ## 140. A firewall for the home side, off until the owner tries it and confirms it from a new ssh connection
 

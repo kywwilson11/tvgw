@@ -64,7 +64,13 @@ for n in range(1, 1_000_000):
 
 def kill_while_writing(kind: str, path: Path, acks: int) -> int:
     """Start the writer, let it acknowledge `acks` writes, SIGKILL it at once, and return the last write it
-    acknowledged, counting the acknowledgements still in the pipe."""
+    acknowledged, counting every acknowledgement the writer got into the pipe.
+
+    A reading that went wrong before: the rest of the pipe was fetched with `communicate`, which reads the
+    pipe's file descriptor and not the lines `readline` had already taken into its buffer. A writer that
+    had finished several writes by the time the reader looked, and was killed before it wrote another
+    line, left those lines in the buffer, and the file stood two versions past the `last` returned
+    (`assert 20 <= (18 + 1)`, once in CI). The rest is read from the same file object, so none is lost."""
     env = {**os.environ, "PYTHONPATH": SRC, "PYTHONDONTWRITEBYTECODE": "1"}
     p = subprocess.Popen(
         [sys.executable, "-c", WRITER, kind, str(path)], stdout=subprocess.PIPE, text=True, env=env
@@ -81,7 +87,9 @@ def kill_while_writing(kind: str, path: Path, acks: int) -> int:
             last = int(line)
     finally:
         p.send_signal(signal.SIGKILL)
-        rest, _ = p.communicate(timeout=30)
+        rest = p.stdout.read()  # to the end of the pipe, which the kill closes: the buffered lines too
+        p.wait(timeout=30)
+        p.stdout.close()
     for line in rest.splitlines():
         if line.strip().isdigit():
             last = max(last, int(line))

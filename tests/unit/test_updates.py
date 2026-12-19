@@ -772,7 +772,7 @@ def test_a_newer_package_is_installed_judged_by_verify_and_kept_for_next_time(tm
 
 def test_a_package_that_fails_verify_is_replaced_by_the_kept_one(tmp_path):
     s = all_mode(tmp_path)
-    verdicts = iter([["resolver_must_allow"], []])
+    verdicts = iter([[], ["resolver_must_allow"], ["resolver_must_allow"], []])
     env = fake_env(
         tmp_path, http=tvgw_http(), installed=lambda: ("package", "0.3.2-1"), verify=lambda: next(verdicts)
     )

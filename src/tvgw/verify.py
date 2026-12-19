@@ -1821,11 +1821,13 @@ def must_allow_check(
 # ---- (depth) the gateway's blind spots (design 7.2) ------------------------------------------------------
 # A new check is a WARN at most until a later change promotes it, whatever it finds, so a gateway gains no
 # red line from a check nobody has yet watched pass on the reference. FAIL_AFTER names the level each
-# check's worst finding takes once promoted; PROMOTED lists the checks whose promotion has merged (one
-# change per check, after 7 days of OK in the reference's verify journal, each listed in the changelog).
-# Until then a finding of FAIL level says so in its detail (HELD). Every detail here is built from counts,
-# check names, interface names, paths of tvgw's own and fixed words: never an address, a MAC or a host
-# name: a detail is printed where others may read it.
+# check's worst finding takes once promoted; PROMOTED lists the checks whose promotion has merged. (decision
+# 137) Thirteen were promoted at once, after 8 days of the reference's runs with none failing, each named in
+# the changelog, once an update was put back only for a check it broke: before, a full disk or a silent
+# router would have undone every night's update. dnsgate_inpath and tv_probe wait for the end of their
+# counts. Until it is promoted, a check's finding of FAIL level says so in its detail (HELD). Every detail
+# here is built from counts, check names, interface names, paths of tvgw's own and fixed words: never an
+# address, a MAC or a host name: a detail is printed where others may read it.
 OK, WARN, FAIL = "ok", "warn", "fail"
 # (decision 114) a check's level as a recorded run keeps it: HELD_BACK is a finding of FAIL level that held()
 # keeps a warning (Check.held)
@@ -1876,7 +1878,12 @@ FAIL_AFTER: dict[str, str] = {
     # turn on it
     "home_wall": WARN,
 }
-PROMOTED: frozenset[str] = frozenset()
+PROMOTED: frozenset[str] = frozenset(
+    {
+        "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
+        "forward_policy", "input_policy", "web", "cast", "jobs", "tv_side_others",
+    }
+)  # fmt: skip
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
 DISK_WARN = 2 * 2**30  # bytes free under which the record has days, not weeks, before it stops
 DISK_FAIL = 512 * 2**20  # bytes free under which the next hour's capture or backup may not fit
@@ -2943,7 +2950,9 @@ def record(conn: sqlite3.Connection, r: Result) -> None:
     conn.commit()
 
 
-def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: bool = False) -> int:
+def main(
+    s: Settings, profile: Profile, record_to_store: bool = False, as_json: bool = False, quiet: bool = False
+) -> int:
     # the module attributes, looked up now rather than bound as check()'s defaults, so tests can patch them
     look = functools.partial(
         check,
@@ -2982,8 +2991,12 @@ def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: 
             )
         )
     else:
+        # (decision 139) the 10-minute run is told to print only what did not pass: its 51 OK lines a run
+        # were more than half the journal's lines, and nothing reads them (the store and the status
+        # file keep the run). The lines it does print are the lines it always printed
         for c in r.checks:
-            print(c.line())
+            if not quiet or not c.ok or c.warn:
+                print(c.line())
     # (plain) the verdict for readers without the store; looked up now, so tests can point it elsewhere
     write_status(r, STATUS)
     ok = r.ok
