@@ -50,7 +50,9 @@ import sqlite3
 # 17: (attention) research pass 5: attention, the attention count's samples, each a
 #    connection the TV opened outside its essentials while its screen saver was on or an input was in front
 #    (design decision 69); kept TV_EVENTS_DAYS, as tv_events is
-SCHEMA_VERSION = 17
+# 18: (writes) the fw_counters(rule, t) index dropped: it took a page of its own for each of the 83 series on
+#    every 10-minute run, and every reader does as well through fw_counters(t) (design decision 139)
+SCHEMA_VERSION = 18
 # (reliability) EXTRA, not FULL. With a rollback journal FULL makes a commit atomic but not durable: the
 # journal's unlink, which is the commit, can still be lost to a power cut, and the next open then rolls the
 # committed transaction back. EXTRA fsyncs the directory after the unlink, one more fsync per commit
@@ -144,7 +146,6 @@ CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, tex
   first_seen REAL NOT NULL, last_seen REAL NOT NULL, removed_at REAL);
 CREATE TABLE IF NOT EXISTS verify(t REAL PRIMARY KEY, ok INTEGER NOT NULL, failures TEXT);
 CREATE TABLE IF NOT EXISTS fw_counters(t REAL NOT NULL, rule TEXT NOT NULL, packets INTEGER, bytes INTEGER);
-CREATE INDEX IF NOT EXISTS fw_counters_rule_t ON fw_counters(rule, t);
 CREATE INDEX IF NOT EXISTS fw_counters_t ON fw_counters(t);
 -- (ledger) schema 9: the change ledger (design decision 48). Append-only; no addresses in detail
 CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, t REAL NOT NULL, t_end REAL,
@@ -308,8 +309,9 @@ ADDED_COLUMNS = (
 # would fail on a column it does not have yet
 LATE_INDEXES = ("CREATE INDEX IF NOT EXISTS tls_ja4 ON tls(ja4, t)",)  # schema 8 (extractor)
 # replaced by dns_q_t, tls_conn (dst, sport, t), of which tls_dst was a prefix, and flows_conn
-# (dst, sport, t_end): no query leads with (dst, dport) any more
-DROPPED_INDEXES = ("dns_q", "tls_dst", "flows_dst")
+# (dst, sport, t_end): no query leads with (dst, dport) any more; fw_counters_rule_t (schema 18) cost a page
+# for every series on every run and fw_counters_t answers the same questions (design decision 139)
+DROPPED_INDEXES = ("dns_q", "tls_dst", "flows_dst", "fw_counters_rule_t")
 
 
 def _migrate(conn: sqlite3.Connection) -> None:

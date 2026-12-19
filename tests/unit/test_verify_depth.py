@@ -44,6 +44,13 @@ NEW = (
     "uplink_router",  # (decision 114) its own tests are in test_uplink_router.py
     "listeners",  # (decision 129) a WARN for good; its own tests are in test_guard.py
 )
+# (decision 137) the checks promoted to FAIL
+PROMOTED = frozenset(
+    {
+        "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
+        "forward_policy", "input_policy", "web", "cast", "jobs", "tv_side_others",
+    }
+)  # fmt: skip
 TV_MAC = "00:00:5e:00:53:17"  # documentation MACs (RFC 7042)
 OTHER_MAC = "00:00:5e:00:53:99"
 
@@ -73,26 +80,33 @@ def level(c: verify.Check) -> str:
 
 
 # ---- the promotion rule ---------------------------------------------------------------------------------
-def test_every_new_check_names_the_level_it_is_promoted_to_and_none_is_promoted_yet():
+def test_every_new_check_names_the_level_it_is_promoted_to_and_thirteen_are_promoted():
+    """(decision 137) Promoted together once an update was put back only for a check it broke. The two
+    counts' checks wait for the end of their counts, and a check of WARN level never becomes more."""
     assert tuple(verify.FAIL_AFTER) == NEW
     assert set(verify.FAIL_AFTER.values()) <= {verify.WARN, verify.FAIL}
     assert verify.FAIL_AFTER["tv_port_neighbours"] == verify.WARN  # never more (design 4.6)
-    assert set(verify.FAIL_AFTER) >= verify.PROMOTED
+    assert verify.PROMOTED == PROMOTED and all(verify.FAIL_AFTER[n] == verify.FAIL for n in PROMOTED)
+    assert {n for n in NEW if n not in PROMOTED and verify.FAIL_AFTER[n] == verify.FAIL} == {
+        "dnsgate_inpath",
+        "tv_probe",
+    }
 
 
 def test_each_promotion_is_listed_in_the_changelog():
-    """A promotion is one change per check, after 7 days of OK on the reference, and says so."""
+    """A promotion is listed in the changelog, each check by its name."""
     log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     for name in verify.PROMOTED:
         assert f"`{name}` promoted" in log, name
 
 
 def test_held_findings_warn_until_promoted_and_fail_after(monkeypatch):
-    assert verify.held("disk", verify.OK, "fine") == (True, "fine", False)
-    assert verify.held("disk", verify.WARN, "low") == (True, "low", True)
-    assert verify.held("disk", verify.FAIL, "full") == (True, "full" + verify.HELD, True)
-    monkeypatch.setattr(verify, "PROMOTED", frozenset({"disk", "tv_port_neighbours"}))
-    assert verify.held("disk", verify.FAIL, "full") == (False, "full", False)
+    assert verify.held("dnsgate_inpath", verify.OK, "fine") == (True, "fine", False)
+    assert verify.held("dnsgate_inpath", verify.WARN, "low") == (True, "low", True)
+    assert verify.held("dnsgate_inpath", verify.FAIL, "full") == (True, "full" + verify.HELD, True)
+    assert verify.held("disk", verify.FAIL, "full") == (False, "full", False)  # promoted (decision 137)
+    monkeypatch.setattr(verify, "PROMOTED", frozenset({"dnsgate_inpath", "tv_port_neighbours"}))
+    assert verify.held("dnsgate_inpath", verify.FAIL, "full") == (False, "full", False)
     # a WARN-only check stays a warning, promoted or not
     assert verify.held("tv_port_neighbours", verify.FAIL, "x") == (True, "x", True)
 
@@ -188,7 +202,7 @@ def broken_host():
     }
 
 
-def test_whatever_they_find_the_new_checks_never_fail_a_run_and_carry_no_identifier(lg):
+def test_whatever_they_find_only_the_promoted_new_checks_fail_and_none_carries_an_identifier(lg):
     # (inpath) with DNSGATE_FILL=inpath, so the in-path filler's check has something to find; (namebound)
     # and NAME_BINDING=count, so the live name count's has too; (attention) and the live reading on, so the
     # attention count's check has its table to miss
@@ -204,11 +218,11 @@ def test_whatever_they_find_the_new_checks_never_fail_a_run_and_carry_no_identif
     checks = run_checks(lg, s, **broken_host())
     for name in NEW:
         c = checks[name]
-        assert c.ok and c.warn, c.line()
+        assert (c.ok, c.warn) == ((False, False) if name in PROMOTED else (True, True)), c.line()
         for planted in ("192.0.2", "198.51.100", "2001:db8", "00:00:5e", "gateway-under-test", ROUTER):
             assert planted not in c.detail, c.line()
     held = [n for n in NEW if checks[n].held]
-    assert held == [n for n in NEW if verify.FAIL_AFTER[n] == verify.FAIL]
+    assert held == [n for n in NEW if verify.FAIL_AFTER[n] == verify.FAIL and n not in PROMOTED]
 
 
 # ---- disk -----------------------------------------------------------------------------------------------
@@ -217,8 +231,7 @@ def test_disk_reports_the_free_space_where_the_record_is_kept(lg):
     low = one("disk", lg, free=vfs(1536 * 2**20))
     assert level(low) == "warn" and low.detail == "1.5 GiB free where the record is kept, under 2.0 GiB"
     full = one("disk", lg, free=vfs(300 * 2**20))
-    assert level(full) == "fail"
-    assert full.detail == "300 MiB free where the record is kept, under 512 MiB" + verify.HELD
+    assert not full.ok and full.detail == "300 MiB free where the record is kept, under 512 MiB"
     ro = one("disk", lg, free=vfs(40 * 2**30, flag=os.ST_RDONLY))
     assert level(ro) == "fail" and ro.detail.startswith(
         "the filesystem where the record is kept is read-only"
@@ -400,7 +413,7 @@ QUIET = "no lookup from another address on the TV's side in the last day"
             counted(NOW - 3600),
             "fail",
             "40 lookup(s) came from 1 other address(es) on the TV's side, counted 60 minutes ago;"
-            " they are not in the record" + verify.HELD,
+            " they are not in the record",
         ),
         (counted(NOW - 86400 + 1), "fail", None),
         (counted(NOW - 86400), "ok", QUIET),
@@ -411,7 +424,7 @@ QUIET = "no lookup from another address on the TV's side in the last day"
 )
 def test_tv_side_others_holds_a_count_from_the_last_day_and_names_no_address(lg, meta, found, detail):
     """(bounds) The ingest stores none of these lookups, so the check says so for a day after the run that
-    counted them: of FAIL level, held while the check is new, in counts and an age."""
+    counted them: of FAIL level, in counts and an age."""
     c = one("tv_side_others", lg, meta=meta)
     assert level(c) == found and (detail is None or c.detail == detail)
 
@@ -969,23 +982,23 @@ THE_EIGHT = (
         (
             last_runs(tvgw_autoblock="signal", tvgw_backup="exit-code"),
             {verify.WATCHED: "1"},
-            "WARN jobs: the last run failed: tvgw-autoblock, tvgw-backup" + TO_JUDGE + verify.HELD,
+            "FAIL jobs: the last run failed: tvgw-autoblock, tvgw-backup" + TO_JUDGE,
         ),
         (
             last_runs(tvgw_autoblock="exit-code"),
             {verify.PUSH_OWED: "1"},
-            f"WARN jobs: the last run failed: tvgw-autoblock; tvgw-autoblock has {TO_PUSH}" + verify.HELD,
+            f"FAIL jobs: the last run failed: tvgw-autoblock; tvgw-autoblock has {TO_PUSH}",
         ),
         (
             last_runs(tvgw_autoblock="exit-code"),
             {verify.PUSH_OWED: "1", verify.WATCHED: "1"},
-            f"WARN jobs: the last run failed: tvgw-autoblock{TO_JUDGE} and {TO_PUSH}" + verify.HELD,
+            f"FAIL jobs: the last run failed: tvgw-autoblock{TO_JUDGE} and {TO_PUSH}",
         ),
         (
             last_runs(tvgw_autoblock="exit-code"),
             None,
-            "WARN jobs: the last run failed: tvgw-autoblock; the record could not be read to say what"
-            " tvgw-autoblock has to do" + verify.HELD,
+            "FAIL jobs: the last run failed: tvgw-autoblock; the record could not be read to say what"
+            " tvgw-autoblock has to do",
         ),
         (last_runs(tvgw_backup="exit-code"), None, "WARN jobs: the last run failed: tvgw-backup"),
     ],
@@ -1012,7 +1025,7 @@ def test_a_job_whose_last_run_failed_is_named_and_the_judge_failing_over_a_rule_
     never why it failed: it also exits 1 after judging, for a revert AdGuard refused."""
     asked = []
     check = verify.jobs_check(lambda cmd: asked.append(cmd) or answer, meta)
-    assert (check.line(), check.held) == (line, line.endswith(verify.HELD))
+    assert (check.ok, check.held) == (not line.startswith("FAIL"), False)
     # one command for the eight services, and not tvgw-verify, which exits 1 whenever a check fails
     show = ["systemctl", "show", "-p", "Id,LoadState,Result", "--"]
     assert asked == [show + [f"tvgw-{job}.service" for job in THE_EIGHT]]
@@ -1040,13 +1053,13 @@ def test_the_doh_refresh_is_no_failed_job_while_it_holds_a_refresh_back(doh_held
 
 
 def test_a_run_hands_the_jobs_check_the_record_it_read_and_the_doh_hold_it_found(lg):
-    """In a whole run: the judge's failure is held only when the record gives it something to do, and
+    """In a whole run: the judge's failure fails only when the record gives it something to do, and
     the DoH refresh's exit is no failure while `doh4_held` reports its hold."""
     failed = {verify.JOBS_SHOW: last_runs(tvgw_autoblock="exit-code", tvgw_doh_update="exit-code")}
     both = "the last run failed: tvgw-autoblock, tvgw-doh-update"
     idle = one("jobs", lg, overrides=failed, meta={"schema": "17"})
-    assert (idle.detail, idle.held) == (both, False)
-    assert one("jobs", lg, overrides=failed, meta={"schema": "17", verify.WATCHED: "1"}).held
+    assert (idle.detail, idle.ok) == (both, True)
+    assert not one("jobs", lg, overrides=failed, meta={"schema": "17", verify.WATCHED: "1"}).ok
     hold = {"since": NOW - 86400, "t": NOW - 3600, "accepted": NOW - 2 * 86400}
     hold |= {"in_force": 1493, "fetched": 600, "dropped": 900, "max": 20}
     files = {f"{S.state_dir}/{verify.DOH_HELD}": json.dumps(hold)}
@@ -1059,7 +1072,7 @@ def test_a_gateway_named_like_a_word_of_the_holds_own_text_still_holds_its_findi
     scrubbed detail: on a gateway named `check` no finding was ever held."""
     token = verify._SCRUBBER.set(scrub.Scrubber(hostname="check"))
     try:
-        found = verify.Check("disk", *verify.held("disk", verify.FAIL, "read-only"))
+        found = verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed"))
     finally:
         verify._SCRUBBER.reset(token)
     assert found.held and not found.detail.endswith(verify.HELD)
@@ -1068,16 +1081,18 @@ def test_a_gateway_named_like_a_word_of_the_holds_own_text_still_holds_its_findi
 @pytest.mark.parametrize(
     ("name", "level", "is_held"),
     [
-        ("disk", verify.FAIL, True),
-        ("disk", verify.WARN, False),
-        ("disk", verify.OK, False),
+        ("tv_probe", verify.FAIL, True),
+        ("tv_probe", verify.WARN, False),
+        ("tv_probe", verify.OK, False),
         ("updates", verify.FAIL, False),
+        ("disk", verify.FAIL, False),
     ],
     ids=[
         "a failure held back",
         "a warning",
         "a pass",
         "a failure of a check that is never more than a warning",
+        "a failure of a promoted check, which fails",
     ],
 )
 def test_a_held_finding_is_one_of_fail_level_that_only_warns(name, level, is_held):
@@ -1094,15 +1109,15 @@ def test_a_held_finding_is_one_of_fail_level_that_only_warns(name, level, is_hel
         (
             [
                 verify.Check("ruleset", True),
-                verify.Check("disk", *verify.held("disk", verify.FAIL, "read-only")),
-                verify.Check("clock_synced", *verify.held("clock_synced", verify.FAIL, "not synchronized")),
+                verify.Check("dnsgate_inpath", *verify.held("dnsgate_inpath", verify.FAIL, "dropped")),
+                verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed")),
             ],
-            "ok 1793026800 3 held disk clock_synced\n",
+            "ok 1793026800 3 held dnsgate_inpath tv_probe\n",
         ),
         (
             [
                 verify.Check("services", False),
-                verify.Check("disk", *verify.held("disk", verify.FAIL, "read-only")),
+                verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed")),
             ],
             "fail 1793026800 services\n",
         ),

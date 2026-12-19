@@ -1,14 +1,16 @@
 """(plain) verify's plain layer: every check has a meaning, what you notice and a fix in plain words, sits in
 exactly one of the five groups setup prints, and is named in the status file only by its name."""
 
+import contextlib
 import dataclasses
 import json
 import os
 import re
+import sqlite3
 import stat
 
 import pytest
-from conftest import NOW, ROOT, load_tool
+from conftest import NOW, ROOT, exec_lines, load_tool
 from test_verify import S, gateway, patch_gateway, resolver
 
 from tvgw import cli, guard, probe, verify
@@ -295,3 +297,65 @@ def test_no_unit_test_writes_the_real_status_file():
     """conftest's status_file points every test's runs at the session's own directory: a unit test run as
     root on a gateway must never replace the gateway's status."""
     assert verify.STATUS != "/run/tvgw/status.txt" and verify.STATUS.endswith("status.txt")
+
+
+# ---- (decision 139) --quiet: the 10-minute run prints only what did not pass ---------------------------------
+THREE_LEVELS = [
+    Check("firewall", True, "all rules there"),
+    Check("uplink", True, "the router is slow", warn=True),
+    Check("resolver", False, "no answer"),
+    Check("ntp", True, "17 requests"),
+]
+
+
+def run_verify(monkeypatch, tmp_path, capsys, status_file, name, **kwargs):
+    """One `verify.main` over THREE_LEVELS with a store of its own: what it printed, its exit status, the
+    status file, and the store's rows of the run."""
+    monkeypatch.setattr(
+        verify, "check", lambda *a, **k: Result(t=NOW, checks=THREE_LEVELS, counters=[("rule", 3, 120)])
+    )
+    path = tmp_path / f"{name}.db"
+    gateway_s = dataclasses.replace(S, db_path=str(path), state_dir=str(tmp_path), ledger="off")
+    code = verify.main(gateway_s, None, **kwargs)
+    out = capsys.readouterr().out
+    rows = None
+    if kwargs.get("record_to_store"):
+        with contextlib.closing(sqlite3.connect(path)) as conn:
+            rows = [conn.execute(f"SELECT * FROM {t}").fetchall() for t in ("verify", "fw_counters")]
+    return out, code, status_file.read_text(encoding="utf-8"), rows
+
+
+@pytest.mark.parametrize("record", [False, True])
+def test_quiet_prints_the_warn_and_fail_lines_as_they_are_and_changes_nothing_else(
+    monkeypatch, tmp_path, capsys, status_file, record
+):
+    loud = run_verify(monkeypatch, tmp_path, capsys, status_file, "loud", record_to_store=record)
+    quiet = run_verify(
+        monkeypatch, tmp_path, capsys, status_file, "quiet", record_to_store=record, quiet=True
+    )
+    assert loud[0].splitlines() == [c.line() for c in THREE_LEVELS]
+    assert quiet[0].splitlines() == [c.line() for c in THREE_LEVELS if c.warn or not c.ok]
+    assert quiet[1:] == loud[1:]  # the same run, said less: its status, its status file and its stored rows
+    assert loud[1:3] == (1, f"fail {int(NOW)} resolver\n")
+
+
+def test_quiet_leaves_the_json_whole_and_a_clean_run_prints_nothing(
+    monkeypatch, tmp_path, capsys, status_file
+):
+    loud = run_verify(monkeypatch, tmp_path, capsys, status_file, "loud", as_json=True)
+    assert run_verify(monkeypatch, tmp_path, capsys, status_file, "quiet", as_json=True, quiet=True) == loud
+    monkeypatch.setattr(THREE_LEVELS[1], "warn", False)
+    monkeypatch.setattr(THREE_LEVELS[2], "ok", True)
+    assert run_verify(monkeypatch, tmp_path, capsys, status_file, "clean", quiet=True)[:2] == ("", 0)
+
+
+def test_the_ten_minute_unit_runs_the_check_quiet_and_recorded():
+    assert exec_lines("tvgw-verify.service") == [("ExecStart", "/usr/local/bin/tvgw verify --record --quiet")]
+
+
+@pytest.mark.parametrize(("argv", "quiet"), [(["verify"], False), (["verify", "--record", "--quiet"], True)])
+def test_the_command_hands_the_flag_to_the_run(monkeypatch, argv, quiet):
+    seen = {}
+    monkeypatch.setattr(verify, "main", lambda s, profile, **kwargs: seen.update(kwargs) or 0)
+    assert cli.cmd_verify(cli.build_parser().parse_args(argv), S, None) == 0
+    assert seen == {"record_to_store": "--record" in argv, "as_json": False, "quiet": quiet}

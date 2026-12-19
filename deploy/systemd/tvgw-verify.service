@@ -10,7 +10,9 @@ Type=oneshot
 # each command inside has a 30 s timeout; the timer re-arms only when this unit finishes, so one
 # hung run would mean no more checks and no more counter snapshots
 TimeoutStartSec=5min
-ExecStart=/usr/local/bin/tvgw verify --record
+# --quiet: the journal gets the checks that did not pass; the store and /run/tvgw/status.txt keep the run
+# (design decision 139)
+ExecStart=/usr/local/bin/tvgw verify --record --quiet
 Nice=10
 # (sandbox) The check reads nearly everything and runs the probe as the apply does, so the unit holds
 # tvgw.service's lines, which restrict nothing either does (design decision 122), less one: no

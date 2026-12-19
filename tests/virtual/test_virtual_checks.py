@@ -3,7 +3,7 @@
 
 `disk` reads a small tmpfs, mounted in a mount namespace of its own with `unshare --mount` so nothing on
 the host is mounted: empty, it reports its WARN level (under 2 GiB free), and filled past the last 512
-MiB, its FAIL level (held at WARN while the check is new); remounted read-only, its FAIL level again.
+MiB, its FAIL level (a FAIL of the run since decision 137); remounted read-only, its FAIL level again.
 
 The firewall checks run over the `direct` scenario with a ufw-like table added beside tvgw's: a forward
 chain with policy drop stops the TV's web traffic (the probe proves it) and `forward_policy` reports its
