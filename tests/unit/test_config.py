@@ -176,9 +176,10 @@ def test_an_unquoted_value_with_a_space_is_refused_as_the_shell_would(tmp_path):
     assert (s.analyst_weekly_schedule, s.analyst_schedule) == ("Mon 04:10", "*-*-* 06,18:00:00")
 
 
-# ---- (reserved) the keys nothing reads yet -----------------------------------------------------------
-# Each key and the value a settings file without it gets, which is how the gateway behaves today
-RESERVED = {
+# ---- the keys a settings file may leave out ----------------------------------------------------------
+# (deploy window) the key the template shows commented out with a note after it, and the value a
+# settings file without it gets
+SHOWN = {
     "DEPLOY_WINDOW": "03:30-05:30",
 }
 
@@ -207,26 +208,26 @@ READ = {
 }
 
 
-def test_a_file_without_the_reserved_keys_reads_as_today(tmp_path):
+def test_a_file_without_the_later_keys_reads_as_today(tmp_path):
     """A settings file from before the keys has none of them: every one must come out at today's
     behaviour, and an empty value must keep the default, as the shell's `${KEY:=default}` does."""
     s = config.load(tmp_path / "missing.conf")
-    absent = {**RESERVED, **READ}
+    absent = {**SHOWN, **READ}
     assert {key: str(getattr(s, config.CONF_KEYS[key])) for key in absent} == absent
     conf = tmp_path / "tvgw.conf"
     conf.write_text("".join(f"{key}=\n" for key in absent))
     assert config.load(conf) == config.Settings()
 
 
-def test_the_reserved_switches_take_exactly_their_values_default_first(tmp_path):
-    """A near miss (`TRIAL=Record`) fails at the first command instead of waiting, unread, for the
-    release that reads the key. None of them is a tvgw-apply `case`, so none is in CHOICES."""
+def test_the_later_switches_take_exactly_their_values_default_first(tmp_path):
+    """A near miss (`TRIAL=Record`) fails at the first command. None of them is a tvgw-apply `case`, so
+    none is in CHOICES."""
     import pytest
 
-    assert set(config.MODES) <= set(RESERVED) | set(READ) and not set(config.MODES) & set(config.CHOICES)
+    assert set(config.MODES) <= set(SHOWN) | set(READ) and not set(config.MODES) & set(config.CHOICES)
     conf = tmp_path / "tvgw.conf"
     for key, allowed in config.MODES.items():
-        assert allowed[0] == {**RESERVED, **READ}[key], key
+        assert allowed[0] == {**SHOWN, **READ}[key], key
         for value in allowed:
             conf.write_text(f"{key}={value}\n")
             assert getattr(config.load(conf), config.CONF_KEYS[key]) == value
@@ -318,7 +319,7 @@ def test_deploy_window_is_two_different_times_of_day(tmp_path):
             config.load(conf)
 
 
-def test_the_writer_takes_the_reserved_keys_and_refuses_what_load_refuses():
+def test_the_writer_takes_the_later_keys_and_refuses_what_load_refuses():
     """`tvgw setup` writes the settings file through update_conf: a release that sets one of these on a
     new install needs no change to the writer, and cannot write a value every command would refuse."""
     import pytest
@@ -326,22 +327,22 @@ def test_the_writer_takes_the_reserved_keys_and_refuses_what_load_refuses():
     out = config.update_conf("", {"DEPLOY_WINDOW": "02:00-04:00"})
     s = config.check_conf(out)
     assert s.deploy_window == "02:00-04:00"
-    assert set(RESERVED) | set(READ) <= config.writable_keys()
+    assert set(SHOWN) | set(READ) <= config.writable_keys()
     with pytest.raises(ValueError, match="UPDATE_CHECK='daily'"):
         config.update_conf("", {"UPDATE_CHECK": "daily"})
 
 
-def test_the_template_lists_each_reserved_key_commented_out_at_its_default():
+def test_the_template_shows_the_deploy_window_commented_out_at_its_default():
     """New installs start from the template: each key shows its default on a commented line, so the
-    file a new install gets reads exactly as a file without the keys (nothing reads them yet)."""
+    file a new install gets reads exactly as a file without the keys."""
     import re
 
     from conftest import ROOT
 
     text = (ROOT / "deploy" / "tvgw.conf.example").read_text(encoding="utf-8")
     shown = dict(re.findall(r"^# ([A-Z][A-Z0-9_]*)=(\S+) ", text, re.M))
-    assert {key: shown.get(key) for key in RESERVED} == RESERVED
-    assert not set(RESERVED) & set(config.parse_conf(text))
+    assert {key: shown.get(key) for key in SHOWN} == SHOWN
+    assert not set(SHOWN) & set(config.parse_conf(text))
     # (site rules) a key a release reads and new installs leave at its default: commented, alone on its line
     alone = dict(re.findall(r"^# ([A-Z][A-Z0-9_]*)=(\S+)$", text, re.M))
     for key in ("LOCAL_RULES", "WAN_GW_MODE", "ADGUARD_TAKE_OVER"):  # (site rules), (uplink), (adguard)

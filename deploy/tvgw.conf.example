@@ -291,12 +291,10 @@ UPDATE_INSTALL=off
 # weekly: ask GitHub once a week whether a newer tvgw exists, for the brief; off: never ask.
 UPDATE_CHECK=weekly
 # UPDATE_REPO=kywwilson11/tvgw       # the GitHub repository, owner/name, those requests ask about
-
-# ---- reserved: settings for features this release does not have yet ----
-# Each line shows a key and its default, the value a file without it gets, which is how the gateway
-# behaves today. tvgw checks a value you set here, but nothing reads these yet: setting one changes
-# nothing until the release that uses it (docs/reference/settings.md).
-# DEPLOY_WINDOW=03:30-05:30          # local time when a deploy that changes the network may run
+# The hours, in the gateway's local time, when an install of the gateway's own may run and when
+# sudo tvgw tv quiet says a deploy that changes how the gateway treats the TV may, each only while the
+# TV is quiet. The line shows the default, which is also what a file without it means.
+# DEPLOY_WINDOW=03:30-05:30          # HH:MM-HH:MM; a window may cross midnight
 
 # ---- A test from the TV's position (docs/how-it-works/architecture.md#the-probe-from-the-tvs-position) ----
 # Off unless you turn it on. With TV_PROBE=on, sudo tvgw probe makes a test connection the way the TV

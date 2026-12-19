@@ -1985,8 +1985,8 @@ def _ago(seconds: float) -> str:
 
 def disk_level(path: str, statvfs: Callable[[str], os.statvfs_result]) -> tuple[str, str]:
     """The free space where the store, the captures and the copies are kept (STATE_DIR, `path`). The
-    detail says "where the record is kept", never the path: STATE_DIR is the owner's to choose, and a
-    path can carry a name."""
+    detail says "where the record is kept", never the path: a test or another caller may pass its own,
+    and a path can carry a name."""
     where = "where the record is kept"
     try:
         st = statvfs(path)
