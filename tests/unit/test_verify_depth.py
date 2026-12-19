@@ -42,6 +42,7 @@ NEW = (
     "tv_side_others",  # (bounds) design decision 107: below
     "uplink_router",  # (decision 114) its own tests are in test_uplink_router.py
     "listeners",  # (decision 129) a WARN for good; its own tests are in test_guard.py
+    "home_wall",  # (decision 140) a WARN for good; its own tests are in test_homewall.py
 )
 # (decision 137) the checks promoted to FAIL
 PROMOTED = frozenset(
@@ -129,6 +130,8 @@ def broken_host():
         "overrides": {
             ("timedatectl", "show", "-p", "NTPSynchronized", "--value"): "no\n",
             verify.JOBS_SHOW: last_runs(tvgw_autoblock="exit-code"),  # (decision 92) with a rule to judge
+            # (decision 140) the home-side wall loaded though HOME_WALL is off
+            ("nft", "-s", "list", "table", "inet", "tvgw_home"): "table inet tvgw_home {\n}\n",
             ("ip", "-j", "-4", "addr", "show", "dev", "wlan0"): json.dumps(
                 [
                     {

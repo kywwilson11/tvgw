@@ -7,7 +7,10 @@ the check must leave that namespace exactly as it found it. The rendered ruleset
 
 from __future__ import annotations
 
+import itertools
+import os
 import re
+import subprocess
 
 import pytest
 import vnet
@@ -225,3 +228,40 @@ def test_every_counted_rule_of_the_script_is_rendered_by_some_variant(renders, c
     every = [*renders.values(), *clock_renders.values(), *cast_renders.values()]
     rendered = set().union(*(vnet.counted_comments(done.stdout) for _, done, _ in every))
     assert vnet.counted_comments(SCRIPT) == rendered
+
+
+# ---- (home) the home-side wall (design decision 140): every rendering install.sh can make, checked here,
+# since nft cannot run where the unit tests do. WEB_BIND=loopback renders as WEB=off, which is already here
+INSTALL = (vnet.ROOT / "deploy" / "install.sh").read_text(encoding="utf-8")
+HOME_PORTS = ("", "tcp:445", "udp:9 tcp:445 tcp:3389")
+HOME_VARIANTS = {
+    f"home-web-{web}-cast-{cast}-ports-{n}": {"WEB": web, "CAST": cast, "HOME_PORTS": ports}
+    for web, cast, (n, ports) in itertools.product(("off", "on"), ("off", "airplay"), enumerate(HOME_PORTS))
+}
+
+
+def home_rendering(settings: dict[str, str]) -> str:
+    """install.sh's (home) settings block, then render_home and what it calls, as install.sh runs them."""
+    block = INSTALL[INSTALL.index("# ---- (home) begin") : INSTALL.index("# ---- (home) end ----")]
+    functions = INSTALL[INSTALL.index("ssh_ports() {") : INSTALL.index("home_wall() {")]
+    script = (
+        f'die() {{ echo "tvgw: $*" >&2; exit 1; }}\nTV_IF={vnet.TV_IF}\n{block}\n{functions}\nrender_home\n'
+    )
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        cwd=vnet.ROOT / "deploy",
+        env={**os.environ, **settings},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+@pytest.mark.parametrize("name", sorted(HOME_VARIANTS))
+def test_each_home_wall_rendering_passes_nft_check_and_loads_nothing(net, name):
+    rendered = net.save(f"rulesets/{name}.nft", home_rendering(HOME_VARIANTS[name]))
+    done = net.ns(net.chk, "nft", "-c", "-f", str(rendered), check=False)
+    assert done.returncode == 0, done.stderr
+    assert net.ns(net.chk, "nft", "list", "ruleset").stdout.strip() == ""

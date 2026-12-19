@@ -2063,6 +2063,32 @@ def cmd_seal(a, s, prof) -> int:
     return seal.main(s, a.action)
 
 
+def cmd_home(a, s, prof) -> int:
+    """(home) `tvgw home [try|confirm|off|boot]`: the home-side wall, src/tvgw/homewall.py (design decision
+    140). Root only: each action loads, deletes or reads what only root may."""
+    from tvgw import homewall
+
+    if os.geteuid() != 0:
+        print("tvgw home: the home-side wall is root's: run it with sudo", file=sys.stderr)
+        return 2
+    home = homewall.Home(spool=ledger.spool_path(s))
+    if a.action is None:
+        print(homewall.state(s, home))
+        if s.home_wall == "on":  # what the wall refuses, or would once up
+            homewall.tell_refused(s, home)
+        return 0
+    if a.timer and a.action != "off":
+        print("tvgw home: --timer goes with off only", file=sys.stderr)
+        return 2
+    if a.action == "try":
+        return homewall.try_(s, home)
+    if a.action == "confirm":
+        return homewall.confirm(home)
+    if a.action == "off":
+        return homewall.off(home, timer=a.timer)
+    return homewall.boot(home)
+
+
 def _record_backup(db_path: str, why: str | None) -> None:
     """(depth) A result that cannot be recorded is said on stderr and changes nothing else: the copy is made
     or not made either way, and verify then reports the last result it can read."""
@@ -2376,6 +2402,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     se.add_argument("action", choices=("hold", "release", "sync"))
     se.set_defaults(fn=cmd_seal)
+    # (home) the home-side wall (design decision 140)
+    hm = sub.add_parser(
+        "home",
+        help="with HOME_WALL=on, the firewall for the home network's side: try it, confirm it from a new ssh"
+        " connection, or take it down; alone, its state (root)",
+    )
+    hm.add_argument("action", nargs="?", choices=("try", "confirm", "off", "boot"))
+    hm.add_argument(
+        "--timer", action="store_true", help="with off: the try's timer runs it, as the owner did not confirm"
+    )
+    hm.set_defaults(fn=cmd_home)
     # (record) docs/use/privacy.md#forget-the-viewing-record
     fg = sub.add_parser(
         "forget", help="delete the viewing record (store rows, pcaps, reports, logs); keep the gateway"

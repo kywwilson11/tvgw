@@ -658,7 +658,7 @@ def test_removal_stops_the_timers_then_the_capture_then_the_firewall(tmp_path):
     never unfiltered, from the moment the filter goes."""
     assert prerm(tmp_path, "remove").returncode == 0
     seen = calls(tmp_path)
-    timers = [c for c in seen if c.endswith(".timer")]
+    timers = [c for c in seen if c.startswith("systemctl disable --now") and c.endswith(".timer")]
     assert len(timers) == len(list((ROOT / "deploy" / "systemd").glob("*.timer")))
     assert seen[-1] == "systemctl disable --now tvgw.service"
     assert seen.index(
@@ -677,6 +677,28 @@ def test_removal_disables_the_guard_and_never_stops_it(tmp_path):
         "systemctl disable --now tvgw.service"
     )
     assert not [c for c in seen if "tvgw-guard" in c and ("--now" in c or " stop" in c)]
+
+
+def test_removal_takes_the_home_side_wall_down_as_tvgw_home_off_does(tmp_path):
+    """(home) The removal left the home-side wall loaded and its unit enabled: the home network stayed shut
+    out of a computer that no longer had the command to let it back in."""
+    kept = [tmp_path / "run" / "tvgw" / "home.tried", tmp_path / "run" / "tvgw" / "home.applied"]
+    kept += [tmp_path / "var" / "lib" / "tvgw" / "home.confirmed"]
+    for path in kept:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n", encoding="utf-8")
+    stub(tmp_path / "bin", "nft")
+    assert prerm(tmp_path, "remove").returncode == 0
+    seen = calls(tmp_path)
+    home = [c for c in seen if "tvgw_home" in c or "tvgw-home" in c]
+    assert home == [
+        "nft list table inet tvgw_home",
+        "nft delete table inet tvgw_home",
+        "systemctl disable --now tvgw-home.service",
+        "systemctl stop tvgw-home-revert.timer",
+    ]
+    assert not any(path.exists() for path in kept)
+    assert seen.index(home[-1]) < seen.index("systemctl disable --now tvgw.service")
 
 
 def test_an_upgrade_stops_nothing(tmp_path):

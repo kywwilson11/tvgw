@@ -11,6 +11,7 @@ This folder holds `tvgw-apply`, the one script that decides what the TV can reac
 | `block4.txt` | A template for manual IPv4 blocks: one address or CIDR per line, `#` comments. | `/etc/tvgw/block4.txt`, installed only when missing; edit that copy |
 | `doh-exclude.txt` | AWS CloudFront and Cloudflare CIDRs that are never put in the DoH block set, because they also serve ordinary sites. | `/etc/tvgw/doh-exclude.txt`, replaced on every install; read by [`tvgw-doh-update`](../bin/README.md), with (dohguard) the owner's own `/etc/tvgw/doh-exclude.local.txt` in the same format, which no install writes |
 | `guard.nft.template` | The guard table `inet tvgw_guard`, with `__TV_IF__`, `__TV_NET__` and `__GW_IP__` for the TV side ([the guard](#the-guard)). | `/etc/tvgw/guard.nft`, rendered by `install.sh` on every run; loaded by `tvgw-guard.service` |
+| `home.nft.template` | (home) The home-side wall `inet tvgw_home`, with `__TV_IF__`, `__SSH_PORTS__`, `__WEB_PORT__`, `__HOME_TCP__` and `__HOME_UDP__` ([the home-side wall](#the-home-side-wall)). | `/etc/tvgw/home.nft`, rendered by `install.sh` with `HOME_WALL=on`; loaded only by `tvgw home try` and, once confirmed, `tvgw-home.service` |
 
 `tvgw-apply` reads three inputs: the settings `UPLINK`, `WAN_IF`, `WAN_GW`, `BLOCK_QUIC`, `STRICT_PORTS`, `ADTECH_PORT_WALL`, (ports) `CLOCK_PORT`, `PROFILE`, `DNSGATE`, `DNSGATE_FILL`, `NAME_BINDING`, (cast) `CAST`, `TV_IF`, `TV_NET`, `GW_IP`, `CAPTURE_MODE`, `VPN_IF`, `TV_IP` and `TV_MAC` from `/etc/tvgw/tvgw.conf` ([the settings file](../../docs/reference/settings.md)); `/etc/tvgw/block4.txt`; and `/var/lib/tvgw/doh4.txt`, the DoH resolver list `tvgw-doh-update` writes. The TV side comes from the settings, defaulted to `TV_IF=eth0`, `TV_NET=10.10.10.0/24` and `GW_IP=10.10.10.1` (the script's `TV_ADDR`), with `TV_BCAST` derived from `TV_NET` ([the TV side](../../docs/reference/settings.md#the-tv-side)). Fixed in the script are `RT_TABLE=100` and `LG_UPDATE_IP=156.147.69.32`. The rules on this page are shown with the default TV side.
 
@@ -296,6 +297,32 @@ The unit is disabled rather than masked: `install.sh` installs it into `/etc/sys
 This is the only way, by design. `tvgw-guard.service` has no `ExecStop`, so a stop could not remove the table, and it refuses a manual stop or restart (`RefuseManualStop=yes`), so an upgrade, a typo or a script cannot open the gateway for even a second. Removing the package leaves the table in the kernel too, until the next boot. While it is gone, the gateway is open to the TV whenever `inet tvgw` is not loaded, as it was before [design decision 42](../../docs/history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds); the co-tenants' `IPAddressDeny` drop-ins still hold.
 
 Not `enable --now`: after `nft delete table` the oneshot unit is still active (`RemainAfterExit=yes`), and a start of an active unit does nothing, so the table would stay gone. `reload-or-restart` reloads an active unit (its `ExecReload`, one `nft -f`) and starts an inactive one; a plain `restart` is refused (`RefuseManualStop=yes`). Re-running `install.sh` does the same: it renders `/etc/tvgw/guard.nft` again, enables the unit, and reloads it whenever the table is missing or differs from what the unit loaded. A drop-in of the hardening that took a co-tenant or dnsmasq down comes out the same way: delete the file `install.sh` names in its `WARNING`, `sudo systemctl daemon-reload`, and restart that service.
+
+## The home-side wall
+
+`inet tvgw_home` closes the gateway to the home network, the side every other table here leaves open: `inet tvgw`'s input chain and the guard's both begin by accepting what does not come from `TV_IF` ([design decision 140](../../docs/design-decisions.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection)). It is off by default (`HOME_WALL=off`, [the settings file](../../docs/reference/settings.md)). With `HOME_WALL=on`, `install.sh` renders `home.nft.template` into `/etc/tvgw/home.nft` and checks it with `nft -c -f`, and loads nothing. `__SSH_PORTS__` is every `port` line of `sshd -T`, or 22 when it names none. Each marked line is kept, unmarked, only where its setting asks for it, as the guard's `#@cast` lines are: `#@web` with `WEB=on` and `WEB_BIND=uplink`, `#@cast` with `CAST=airplay`, and `#@ports` for each protocol `HOME_PORTS` names.
+
+The table is one transaction with one chain, `input`, at priority `filter + 20`, after `inet tvgw` and the guard. A drop here is final and an accept is not, so it can only narrow what the other two let through.
+
+| Rule | Comment | Why |
+|---|---|---|
+| `iifname "lo" accept` | none | The gateway's own connections to itself. |
+| `iifname "eth0" accept` | none | The TV's side is `inet tvgw`'s and the guard's. |
+| `ct state established,related accept` | none | Replies to what the gateway opened, and connections already open. |
+| `ct state invalid counter drop` | `home: invalid` | |
+| `icmp type echo-request limit rate 5/second accept` | none | Pings, as the guard allows them. |
+| `icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, mld-listener-query } accept` | none | IPv6's neighbour discovery, without which the gateway has no IPv6 on the home network. |
+| `icmpv6 type echo-request limit rate 5/second accept` | none | IPv6 pings. |
+| `udp sport 67 udp dport 68 accept`, `udp sport 547 udp dport 546 accept` | none | The address the home router gives the gateway, over DHCP and DHCPv6. |
+| `tcp dport { 22 } accept` | `home: ssh` | The owner's way in. |
+| `tcp dport 8443 accept` | `home: the page` | `#@web`: the page on the home network, at `WEB_PORT`. |
+| `udp dport 5353 accept` | `home: the cast door's announcements` | `#@cast`: avahi on the home network. |
+| `tcp dport { ... } accept`, `udp dport { ... } accept` | `home: HOME_PORTS` | `#@ports`: the owner's other programs. |
+| `counter drop` | `home: nothing else from outside the TV's side` | Everything else. |
+
+The wall is the one table that can lock the owner out of the gateway, so only the owner loads it, and it stays only once the owner has shown that ssh still gets in ([`tvgw home`](../../docs/reference/commands.md)). `sudo tvgw home try` arms a transient timer, `tvgw-home-revert`, that runs `tvgw home off --timer` 3 minutes later, before it loads the table; when the timer cannot be armed, nothing is loaded. `sudo tvgw home confirm`, from a new ssh connection, stops the timer and records the file's SHA-256 in `/var/lib/tvgw/home.confirmed`. A connection opened before the try proves nothing, since the kernel keeps an established connection through any new drop. From then on `tvgw-home.service` loads the file at every start, only while its SHA-256 is the confirmed one. A rendering that changed since, for a new ssh port or a setting, is written by the installer and not loaded, and the installer says so: `sudo tvgw home try` again. `sudo tvgw home off` takes it all down. After each load `tvgw home` keeps `nft -s list table inet tvgw_home` in `/run/tvgw/home.applied`, and `tvgw verify`'s `home_wall` compares the live table with it, as `guard_present` does the guard's ([the check](../../docs/reference/verify-checks.md)). Before it loads anything, `try` names each service on the home network the file would refuse.
+
+The wall filters nothing the gateway sends and nothing it forwards. A device on the home network still reaches ssh, and the page with `WEB=on`.
 
 ## The DNS gate table
 

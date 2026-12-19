@@ -1,0 +1,36 @@
+#!/usr/sbin/nft -f
+# tvgw: the home-side wall (design decision 140). Everything else tvgw loads faces the TV; this table is
+# the one that closes the gateway to the home network, so a device there that someone else controls
+# reaches ssh and what the owner lists, and nothing else of this computer. install.sh fills in
+# __TV_IF__, __SSH_PORTS__ (every port `sshd -T` names), __WEB_PORT__ and HOME_PORTS' __HOME_TCP__ and
+# __HOME_UDP__, keeps each marked line (#@web, #@cast, #@ports) unmarked where its setting asks for it
+# and leaves it out otherwise, and writes the result to /etc/tvgw/home.nft. It never loads it: only
+# `tvgw home try` does, after it has armed the timer that takes it down again, and tvgw-home.service
+# loads it at boot only once `tvgw home confirm` has recorded its SHA-256 (deploy/nftables/README.md#the-home-side-wall).
+#
+# One transaction, as the guard's: `add` keeps the table and chain, `flush chain` empties the chain, and
+# a failure changes nothing. Priority filter + 20 runs after inet tvgw (filter - 10) and the guard
+# (filter + 10). A drop in any base chain is final and an accept is not, so this table can only narrow
+# what the other two let through, never widen it. The TV's side is theirs: it is accepted here whole.
+# Every counter has a comment of its own beginning `home: `.
+add table inet tvgw_home
+add chain inet tvgw_home input { type filter hook input priority filter + 20; policy accept; }
+flush chain inet tvgw_home input
+
+add rule inet tvgw_home input iifname "lo" accept
+add rule inet tvgw_home input iifname "__TV_IF__" accept
+add rule inet tvgw_home input ct state established,related accept
+add rule inet tvgw_home input ct state invalid counter drop comment "home: invalid"
+add rule inet tvgw_home input icmp type echo-request limit rate 5/second accept
+# IPv6 needs neighbour discovery to work at all, and the router's advertisements to keep its address
+add rule inet tvgw_home input icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, mld-listener-query } accept
+add rule inet tvgw_home input icmpv6 type echo-request limit rate 5/second accept
+# the address the home router gives this computer, over DHCP and DHCPv6
+add rule inet tvgw_home input udp sport 67 udp dport 68 accept
+add rule inet tvgw_home input udp sport 547 udp dport 546 accept
+add rule inet tvgw_home input tcp dport { __SSH_PORTS__ } accept comment "home: ssh"
+#@web add rule inet tvgw_home input tcp dport __WEB_PORT__ accept comment "home: the page"
+#@cast add rule inet tvgw_home input udp dport 5353 accept comment "home: the cast door's announcements"
+#@ports add rule inet tvgw_home input tcp dport { __HOME_TCP__ } accept comment "home: HOME_PORTS"
+#@ports add rule inet tvgw_home input udp dport { __HOME_UDP__ } accept comment "home: HOME_PORTS"
+add rule inet tvgw_home input counter drop comment "home: nothing else from outside the TV's side"

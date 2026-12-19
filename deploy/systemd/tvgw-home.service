@@ -1,0 +1,34 @@
+# tvgw: the home-side wall at every start (design decision 140). install.sh installs this unit and never
+# enables it: only `tvgw home confirm` does, once the owner has shown from a new ssh connection that the
+# wall lets them in, and `tvgw home off` disables it again. It loads /etc/tvgw/home.nft only when that
+# file's SHA-256 is the one confirmed, so a rendering that changed since comes up only through another
+# `tvgw home try`; otherwise it loads nothing, says why and succeeds.
+[Unit]
+Description=tvgw: the home-side wall, as the owner confirmed it (HOME_WALL)
+After=tvgw-guard.service
+
+[Service]
+# Python reads, writes and prints UTF-8 whatever the system locale says
+Environment=PYTHONUTF8=1
+Type=oneshot
+RemainAfterExit=yes
+StandardInput=null
+TimeoutStartSec=1min
+ExecStart=/usr/local/bin/tvgw home boot
+# (sandbox) the guard's: nft loads one table over netlink with CAP_NET_ADMIN alone, and the command reads
+# its two files and writes nothing (deploy/systemd/README.md#hardening)
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectClock=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# nft's netlink socket, and the unix socket glibc opens for a user or an interface lookup
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

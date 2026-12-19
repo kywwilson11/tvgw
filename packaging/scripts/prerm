@@ -22,6 +22,12 @@ remove | deconfigure)
 	# (guard) disabled, never stopped (it refuses a manual stop and has no ExecStop): the guard table
 	# keeps the Pi closed to the TV until the next boot, or until `nft delete table inet tvgw_guard`
 	systemctl disable tvgw-guard.service >/dev/null 2>&1 || true
+	# (home) the home-side wall comes down as `tvgw home off` takes it down (design decision 140): a wall
+	# left loaded would keep the home network out of a computer that no longer has the command to undo it
+	! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home >/dev/null 2>&1 || true
+	rm -f /run/tvgw/home.tried /run/tvgw/home.applied /var/lib/tvgw/home.confirmed
+	systemctl disable --now tvgw-home.service >/dev/null 2>&1 || true
+	systemctl stop tvgw-home-revert.timer >/dev/null 2>&1 || true
 	systemctl disable --now tvgw.service || echo "tvgw: tvgw.service did not stop cleanly; the TV stays filtered until a reboot" >&2
 	;;
 esac
