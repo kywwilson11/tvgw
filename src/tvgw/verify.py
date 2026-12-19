@@ -2938,7 +2938,9 @@ def record(conn: sqlite3.Connection, r: Result) -> None:
     conn.commit()
 
 
-def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: bool = False) -> int:
+def main(
+    s: Settings, profile: Profile, record_to_store: bool = False, as_json: bool = False, quiet: bool = False
+) -> int:
     # the module attributes, looked up now rather than bound as check()'s defaults, so tests can patch them
     look = functools.partial(
         check,
@@ -2977,8 +2979,12 @@ def main(s: Settings, profile: Profile, record_to_store: bool = False, as_json: 
             )
         )
     else:
+        # (decision 139) the 10-minute run is told to print only what did not pass: its 51 OK lines a run
+        # were more than half the journal's lines, and nothing reads them (the store and the status
+        # file keep the run). The lines it does print are the lines it always printed
         for c in r.checks:
-            print(c.line())
+            if not quiet or not c.ok or c.warn:
+                print(c.line())
     # (plain) the verdict for readers without the store; looked up now, so tests can point it elsewhere
     write_status(r, STATUS)
     ok = r.ok

@@ -168,6 +168,7 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 
 - **The index goes** (schema 18). `fw_counters_rule_t` leaves `SCHEMA`, and its name joins `DROPPED_INDEXES`, which a writer's open applies as `DROP INDEX IF EXISTS`, the way `dns_q`, `tls_dst` and `flows_dst` went. The rows and `fw_counters_t` are untouched, a new store never has the index, and no `VACUUM` runs: the freed pages are reused by the store's growth, and the backup (`VACUUM INTO`) is a compact copy already.
 - **A tvgw put back goes back cleanly, as decision 109 made it.** The change raises the stored version to 18, so an update that is put back after its check fails finds the store above what the kept version knows: the migrated store is kept beside as `tvgw.db.from-<version>-<stamp>` and the copy made before the update takes its place, which has the index and version 17. A 0.8.0 tvgw put over the new store by hand refuses to write (`StoreTooNew`) until a copy from before is restored (`tvgw restore`). Nothing needs the index to answer, so a reader of either store reads the same.
+- **`tvgw verify --quiet`** prints only the checks that did not pass: every `WARN` and `FAIL` line, byte for byte as without it, and no `OK` line. The exit status, what `--record` writes, the status file and `--json`, which ignores the flag, do not change, and without the flag nothing changes for anyone. `tvgw-verify.service` runs `tvgw verify --record --quiet`; no other unit, script or page that runs `tvgw verify` changes (`install.sh`'s closing verify still prints every check). The code prints no separate verdict line, so none is kept: a run's verdict is the unit's exit status (`systemctl --failed`, systemd's own lines in the journal), the store and `/run/tvgw/status.txt`.
 - **Every reader answers the same.** `queries.py`, `walls.py`, `review.py`, `ingest.py`, `ports.py`, `counting.py`, `attention.py`, `nametap.py` and `forget.py` keep their queries. Each of the commands that read the table printed byte for byte the same on the two stores below.
 
 **Measured.** A store of the reference's shape, made by a script: 8,787 snapshots ten minutes apart of 83 series (625,000 rows, the counters mostly staying, one reload pair a day, the counting meta row a check has kept), no `ANALYZE`. Three runs each, in seconds, on a Mac (a Pi is slower; the ratio is what carries), the process start included:
@@ -189,7 +190,8 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 
 - A run rewrites about 83 fewer pages of the index each time, twice over, and the store is 32.7 MB smaller after its backup is next made; the store's own file keeps its size until its growth reuses the pages.
 - A series read alone over many days is a scan of its time range, not a seek: slower by milliseconds on the reference, and the thing to look at if a future command reads one series in a loop.
-- Not built: `VACUUM` of the store, a different index (one on `(t, rule)` would still cost a page for each row of a run's end), and a change to any query.
+- A run that passes everything prints nothing, so the check's share of the journal's lines (58% on the reference) falls to the runs that had something to say. The lines were read by nobody in tvgw, and `sudo tvgw verify` shows every check on demand.
+- Not built: a verdict line for the quiet run, a setting for the flag, `VACUUM` of the store, a different index (one on `(t, rule)` would still cost a page for each row of a run's end), and a change to any query.
 
 ## Owner decisions pending (2026-11-01)
 
