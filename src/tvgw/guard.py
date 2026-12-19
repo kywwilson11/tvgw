@@ -444,6 +444,60 @@ def opens(allow: str, tv_net: str, gw_ip: str) -> bool:
     return False
 
 
+# ---- what listens on the home network (decision 129; decision 140) ---------------------------------------
+
+
+@dataclass(frozen=True)
+class Heard:
+    """One process's socket listening on the home network, as `ss -H -tulpn` and /proc show it."""
+
+    unit: str | None  # the system service that holds it; None for a login's program, a scope, the kernel's
+    proto: str  # tcp or udp
+    port: str
+    device: str  # the interface it is bound to (`0.0.0.0%eth0:67`), "" for none
+
+
+def _home_side(local: str, gw_ip: str) -> bool:
+    """Does a socket bound to `ss`'s local column (`[::]:22`, `0.0.0.0%eth0:67`, `*:8080`) listen on an
+    address that is neither loopback nor GW_IP? The wildcard does; an address that cannot be read is
+    not judged."""
+    host = local.rpartition(":")[0].split("%", 1)[0].strip("[]")
+    if host == gw_ip:
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "*"
+
+
+def _service_of(cgroup: str) -> str | None:
+    """The system service `/proc/PID/cgroup` puts a process in (the unified hierarchy's line, or the
+    systemd one of the legacy layout), None for a user's process, a scope or the kernel's."""
+    for line in cgroup.splitlines():
+        hierarchy, _, path = line.partition(":")[2].partition(":")
+        if hierarchy in ("", "name=systemd") and not path.startswith("/user.slice"):
+            last = path.rsplit("/", 1)[-1]
+            return last if last.endswith(".service") else None
+    return None
+
+
+def home_listeners(run: Runner, read: Callable[[str], str], gw_ip: str, proc: str = "/proc") -> list[Heard]:
+    """Every socket listening on an address that is neither loopback nor GW_IP (`ss -H -tulpn`), once for
+    each process that holds it, with the service `<proc>/<pid>/cgroup` puts that process in. verify's
+    `listeners` judges the services (decision 129), and `tvgw home try` names those the home-side wall
+    would refuse (decision 140): one reading for both."""
+    heard: list[Heard] = []
+    for line in run(["ss", "-H", "-tulpn"]).splitlines():
+        fields = line.split()
+        if len(fields) < 5 or not _home_side(fields[4], gw_ip):
+            continue
+        address, _, port = fields[4].rpartition(":")
+        device = address.partition("%")[2].rstrip("]")
+        for pid in re.findall(r"\bpid=(\d+)", line):
+            heard.append(Heard(_service_of(read(f"{proc}/{pid}/cgroup")), fields[0], port, device))
+    return heard
+
+
 def cap_mask(status: str, field: str) -> int | None:
     """A capability mask (CapEff, CapBnd, ...) from /proc/PID/status, or None when there is none."""
     m = re.search(rf"^{field}:\s*([0-9a-fA-F]+)\s*$", status, re.M)

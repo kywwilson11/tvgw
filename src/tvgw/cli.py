@@ -2321,6 +2321,8 @@ def cmd_home(a, s, prof) -> int:
     home = homewall.Home(spool=ledger.spool_path(s))
     if a.action is None:
         print(homewall.state(s, home))
+        if s.home_wall == "on":  # what the wall refuses, or would once up
+            homewall.tell_refused(s, home)
         return 0
     if a.timer and a.action != "off":
         print("tvgw home: --timer goes with off only", file=sys.stderr)

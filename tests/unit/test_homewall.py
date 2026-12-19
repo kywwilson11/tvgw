@@ -2,7 +2,8 @@
 the settings that shape it, the two settings refused alike by install.sh and Python, the installer that
 renders and never loads, and `tvgw home`'s actions against fakes of nft, systemd-run, systemctl and a
 /proc tree: `try` arms its way back before it loads, `confirm` takes only a new ssh connection for proof,
-`off` never fails on a table that is gone, and `boot` loads only the rendering the owner confirmed."""
+`off` never fails on a table that is gone, and `boot` loads only the rendering the owner confirmed. Then
+what `try` and `tvgw home` say the wall would refuse, and verify's `home_wall` at each of its states."""
 
 import hashlib
 import itertools
@@ -14,7 +15,7 @@ import pytest
 import test_guard_install
 from conftest import ROOT
 
-from tvgw import cli, config, homewall, ledger
+from tvgw import cli, config, homewall, ledger, verify
 from tvgw.config import Settings
 
 INSTALL = test_guard_install.INSTALL
@@ -241,10 +242,17 @@ def proc(tmp_path, *chain: tuple[str, int]) -> str:
 
 
 RULES = "add table inet tvgw_home\n"
+LISTING = "table inet tvgw_home {\n}\n"  # nft -s list table inet tvgw_home, once loaded
+
+
+def look(sockets: str = "", listing: str = LISTING):
+    """`ss -H -tulpn` and nft's listing of the table, the two outputs the actions read."""
+    out = {"ss -H -tulpn": sockets, "nft -s list table inet tvgw_home": listing}
+    return lambda argv: out.get(" ".join(argv), "")
 
 
 def home(
-    tmp_path, run=None, rules: str | None = RULES, chain=(("sudo", 0), ("sshd-session", 0))
+    tmp_path, run=None, rules: str | None = RULES, chain=(("sudo", 0), ("sshd-session", 0)), seen=None
 ) -> homewall.Home:
     state = tmp_path / "state"
     state.mkdir(exist_ok=True)
@@ -255,8 +263,10 @@ def home(
         rules=str(tmp_path / "home.nft"),
         tried=str(tmp_path / "run" / "home.tried"),
         confirmed=str(state / "home.confirmed"),
+        applied=str(tmp_path / "run" / "home.applied"),
         proc=proc(tmp_path, *chain),
         run=run or Fake(),
+        look=seen or look(),
         boot_clock=lambda: BOOT,
         clock=lambda: T,
         pid=9,
@@ -273,6 +283,8 @@ ARM = "systemd-run --quiet --collect --unit=tvgw-home-revert --on-active=180 /us
 
 
 def test_try_checks_then_arms_the_way_back_and_only_then_loads(tmp_path, capsys):
+    """The second line says where the new connection must come from: `ssh localhost` on the gateway arrives
+    on lo, which the wall accepts, and confirm cannot see a connection's source through sudo."""
     run = Fake()
     h = home(tmp_path, run)
     assert homewall.try_(ON, h) == 0
@@ -280,9 +292,12 @@ def test_try_checks_then_arms_the_way_back_and_only_then_loads(tmp_path, capsys)
     with open(h.tried, encoding="utf-8") as fh:
         assert fh.read() == f"{BOOT} {sha(RULES)}\n"
     assert stat.S_IMODE(os.stat(h.tried).st_mode) == 0o600
+    with open(h.applied, encoding="utf-8") as fh:
+        assert fh.read() == LISTING  # what verify's home_wall compares the live table with
     assert capsys.readouterr().out == (
         "The home-side wall is up for 3 minutes.\n"
-        "Now open a NEW ssh connection to the gateway and run: sudo tvgw home confirm\n"
+        "Now open a NEW ssh connection to the gateway, from another device on your home network, and run:"
+        " sudo tvgw home confirm\n"
         f"If you cannot get in, wait: the wall comes down by itself at {time.strftime('%H:%M', time.localtime(T + 180))}.\n"
     )
 
@@ -292,13 +307,19 @@ def test_try_checks_then_arms_the_way_back_and_only_then_loads(tmp_path, capsys)
     [
         ("systemd-run", ["nft -c -f -", ARM], "the timer that takes the wall down again was not set"),
         ("nft -c", ["nft -c -f -"], "nft refused"),
+        # its timer stopped again: it would take down a wall confirmed before, and its confirmation
+        ("nft -f", ["nft -c -f -", ARM, "nft -f -", "systemctl stop tvgw-home-revert.timer"], "did not load"),
     ],
 )
-def test_try_loads_nothing_when_the_check_or_the_arming_fails(tmp_path, capsys, fail, calls, said):
+def test_try_leaves_nothing_behind_when_the_check_the_arming_or_the_load_fails(
+    tmp_path, capsys, fail, calls, said
+):
+    """A load that failed left its timer armed, and three minutes later `off --timer` took down a wall
+    confirmed before and removed its confirmation, though this try had loaded nothing."""
     run = Fake(fail)
     h = home(tmp_path, run)
     assert homewall.try_(ON, h) == 1
-    assert run.lines == calls and not os.path.exists(h.tried)
+    assert run.lines == calls and not os.path.exists(h.tried) and not os.path.exists(h.applied)
     assert said in capsys.readouterr().err
 
 
@@ -373,6 +394,8 @@ def test_off_takes_every_part_down_and_never_fails_on_a_table_that_is_gone(tmp_p
     tried_at_boot(h)
     with open(h.confirmed, "w", encoding="utf-8") as fh:
         fh.write(f"{sha(RULES)} {T:.0f}\n")
+    with open(h.applied, "w", encoding="utf-8") as fh:
+        fh.write(LISTING)
     assert homewall.off(h, timer=timer) == 0
     assert run.lines == [
         "nft list table inet tvgw_home",
@@ -380,7 +403,7 @@ def test_off_takes_every_part_down_and_never_fails_on_a_table_that_is_gone(tmp_p
         "systemctl disable --quiet tvgw-home.service",
         *([] if timer else ["systemctl stop tvgw-home-revert.timer"]),
     ]
-    assert not os.path.exists(h.tried) and not os.path.exists(h.confirmed)
+    assert not any(os.path.exists(p) for p in (h.tried, h.confirmed, h.applied))
     assert spooled(h) == [["home", "wall", "unconfirmed" if timer else "off"]]
     assert capsys.readouterr().out == homewall.DOWN + "\n"
 
@@ -402,6 +425,7 @@ def test_boot_loads_only_the_rendering_the_owner_confirmed(tmp_path, capsys, kep
             fh.write(f"{kept} {T:.0f}\n")
     assert homewall.boot(h) == 0
     assert run.calls == ([("nft -f -", RULES)] if not said else [])
+    assert os.path.exists(h.applied) is not bool(said)
     out = capsys.readouterr().out
     assert said in out and out.count("\n") == (1 if said else 0)
 
@@ -475,3 +499,142 @@ def test_each_spool_line_of_the_wall_is_a_class_b_change(event):
     assert (row.source, row.kind, row.subject, row.t) == ("home", "home_wall", event, 1765000000.0)
     assert ledger.KINDS["home_wall"][:2] == ("B", 1) and "home_wall" in ledger.GROUPS["Gateway"]
     assert ledger._spool_row(["1765000000", "home", "wall", "other"], Settings(), None) is None
+
+
+# ---- what the wall would refuse ------------------------------------------------------------------------
+
+
+def heard(*rows: tuple[str, str, int]) -> str:
+    """`ss -H -tulpn`: each (protocol, local address and port, pid)."""
+    return "".join(
+        f'{proto}   LISTEN 0      50     {local}    0.0.0.0:*    users:(("x",pid={pid},fd=5))\n'
+        for proto, local, pid in rows
+    )
+
+
+def listening(tmp_path, *rows: tuple[str, str, str]) -> tuple[homewall.Home, str]:
+    """A gateway whose services each listen on one (protocol, local address and port), unit `s<n>`, and
+    the rendering of WEB=on, CAST=airplay, ssh on 22 and 2222 and HOME_PORTS="tcp:445 udp:9"."""
+    text = rendered(
+        tmp_path / "render", WEB="on", WEB_PORT="9443", CAST="airplay", HOME_PORTS="tcp:445 udp:9"
+    ).replace("{ 22 }", "{ 22, 2222 }")
+    h = home(tmp_path, rules=text, seen=look(heard(*((p, a, 100 + i) for i, (p, a, _) in enumerate(rows)))))
+    for i, (_, _, unit) in enumerate(rows):
+        (tmp_path / "proc" / str(100 + i)).mkdir(parents=True)
+        (tmp_path / "proc" / str(100 + i) / "cgroup").write_text(f"0::{unit}\n", encoding="utf-8")
+    return h, text
+
+
+ADMITTED = [  # what the wall accepts from the home network, or never sees from it
+    ("tcp", "0.0.0.0:22", "/system.slice/ssh.service"),  # ssh's ports
+    ("tcp", "[::]:2222", "/system.slice/ssh.service"),
+    ("tcp", "0.0.0.0:9443", "/system.slice/tvgw-web.service"),  # the page's
+    ("udp", "0.0.0.0:5353", "/system.slice/avahi-daemon.service"),  # the cast door's
+    ("tcp", "0.0.0.0:445", "/system.slice/smbd.service"),  # HOME_PORTS'
+    ("udp", "0.0.0.0:9", "/system.slice/discard.service"),
+    ("udp", "0.0.0.0%wlan0:68", "/system.slice/NetworkManager.service"),  # the address the router gives
+    ("udp", "[::]:546", "/system.slice/systemd-networkd.service"),
+    ("udp", "0.0.0.0%eth0:67", "/system.slice/dnsmasq.service"),  # bound to the TV's side
+    ("tcp", "10.10.10.1:53", "/system.slice/AdGuardHome.service"),  # GW_IP
+    ("tcp", "127.0.0.1:631", "/system.slice/cups.service"),  # loopback
+    ("tcp", "0.0.0.0:7000", "/user.slice/user-1000.slice/session-2.scope"),  # no unit to name
+]
+
+
+@pytest.mark.parametrize("row", ADMITTED, ids=[f"{p} {a}" for p, a, _ in ADMITTED])
+def test_nothing_the_wall_accepts_or_never_sees_is_named(tmp_path, row):
+    h, text = listening(tmp_path, row)
+    assert homewall.refused(ON, h, text) == []
+
+
+def test_each_service_the_wall_would_refuse_is_named_once_by_unit_and_port_and_never_an_address(tmp_path):
+    rows = [
+        ("tcp", "0.0.0.0:3389", "/system.slice/xrdp.service"),
+        ("tcp", "[::]:3389", "/system.slice/xrdp.service"),  # the same service on its second address
+        ("udp", "192.0.2.5:445", "/system.slice/smbd.service"),  # HOME_PORTS' 445 is tcp
+        ("tcp", "*:9", "/system.slice/discard.service"),  # and its 9 udp
+        ("tcp", "0.0.0.0%wlan0:22", "/system.slice/other.service"),  # bound to the home side's interface
+    ]
+    h, text = listening(tmp_path, *rows, *ADMITTED)
+    assert homewall.refused(ON, h, text) == [
+        "  xrdp.service (tcp 3389)",
+        "  smbd.service (udp 445)",
+        "  discard.service (tcp 9)",
+    ]
+
+
+def test_try_names_what_it_will_refuse_before_it_arms_anything_and_goes_on(tmp_path, capsys):
+    h, _ = listening(tmp_path, ("tcp", "0.0.0.0:3389", "/system.slice/xrdp.service"))
+    assert homewall.try_(ON, h) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[:3] == [homewall.REFUSED, "  xrdp.service (tcp 3389)", homewall.KEEP_ONE]
+    assert out[3] == "The home-side wall is up for 3 minutes." and len(out) == 6
+
+
+@pytest.mark.parametrize(("switch", "shown"), [("on", True), ("off", False)])
+def test_home_alone_lists_what_the_wall_refuses_after_its_line_only_with_the_wall_on(
+    tmp_path, monkeypatch, capsys, switch, shown
+):
+    h, _ = listening(tmp_path, ("tcp", "0.0.0.0:3389", "/system.slice/xrdp.service"))
+    (tmp_path / "tvgw.conf").write_text(f"HOME_WALL={switch}\n", encoding="utf-8")
+    monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(homewall, "Home", lambda **k: h)
+    assert cli.main(["--conf", str(tmp_path / "tvgw.conf"), "home"]) == 0
+    listed = [homewall.REFUSED, "  xrdp.service (tcp 3389)", homewall.KEEP_ONE]
+    assert capsys.readouterr().out.splitlines()[1:] == (listed if shown else [])
+
+
+def test_with_nothing_refused_or_nothing_rendered_nothing_is_said(tmp_path, capsys):
+    h, _ = listening(tmp_path, ADMITTED[0])
+    homewall.tell_refused(ON, h)
+    (tmp_path / "bare").mkdir()
+    homewall.tell_refused(ON, home(tmp_path / "bare", rules=None))
+    assert capsys.readouterr().out == ""
+
+
+# ---- verify's home_wall -------------------------------------------------------------------------------
+
+
+KEPT = sha(RULES)
+
+
+def wall(s=ON, listing=LISTING, tried="", kept=KEPT, rules=RULES, applied=LISTING) -> verify.Check:
+    """verify's home_wall against a live table `listing` ("" for none) and the wall's four files."""
+    run = lambda cmd: listing if cmd == ["nft", "-s", "list", "table", "inet", "tvgw_home"] else ""  # noqa: E731
+    files = {
+        homewall.TRIED: tried,
+        homewall.CONFIRMED: f"{kept} {T:.0f}\n" if kept else "",
+        homewall.RULES: rules,
+        homewall.APPLIED: applied,
+    }
+    return verify.home_wall_check(s, run, lambda path: files.get(path, ""))
+
+
+@pytest.mark.parametrize(
+    ("c", "detail"),
+    [
+        (wall(), "up and confirmed"),
+        (wall(applied=""), "up and confirmed"),  # no listing kept is no drift, as for the guard
+        (wall(Settings(), listing=""), "off"),
+        (wall(listing=""), verify.HOME_NOT_UP),
+        (wall(tried=f"{BOOT} {sha(RULES)}\n"), verify.HOME_UNCONFIRMED),
+        (wall(applied=LISTING + "# by hand\n"), verify.HOME_DRIFTED),  # drift
+        (wall(rules="changed\n"), verify.HOME_DRIFTED),  # a changed rendering
+        (wall(kept=None), verify.HOME_DRIFTED),  # loaded, and never confirmed
+        (wall(Settings()), verify.HOME_LOADED_OFF),
+    ],
+)
+def test_home_wall_warns_unless_the_wall_is_as_home_wall_asks_and_never_fails(c, detail):
+    assert c.ok and c.warn is (detail not in ("up and confirmed", "off")) and c.detail == detail
+    assert not c.held and verify.FAIL_AFTER["home_wall"] == verify.WARN  # a warning, for good
+
+
+def test_home_wall_says_its_sentences_exactly():
+    assert verify.HOME_NOT_UP == "HOME_WALL=on but the home-side wall is not up: sudo tvgw home try"
+    assert verify.HOME_UNCONFIRMED == "the home-side wall is up but not confirmed: it comes down by itself"
+    assert verify.HOME_DRIFTED == (
+        "the home-side wall's rules are not the ones in /etc/tvgw/home.nft: sudo tvgw home try"
+    )
+    assert (
+        verify.HOME_LOADED_OFF == "HOME_WALL is off but the home-side wall is loaded: run the installer again"
+    )

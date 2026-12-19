@@ -6,9 +6,11 @@ It is the first table that can lock the owner out of the gateway, so nothing loa
 it stays only once the owner has shown that ssh still gets in:
 
 - `install.sh` renders `/etc/tvgw/home.nft` with `HOME_WALL=on` and loads nothing.
-- `try` arms the way back first, a transient timer that runs `tvgw home off --timer` after `WINDOW`
-  seconds, and loads the table only once that is armed; it keeps the moment it loaded it, on the boot
-  clock, and the SHA-256 of what it loaded in `TRIED`.
+- `try` first names the programs on the home network the wall would refuse (`refused`), so the owner
+  hears of them before the wall goes up. Then it arms the way back, a transient timer that runs `tvgw
+  home off --timer` after `WINDOW` seconds, and loads the table only once that is armed, stopping the
+  timer again when the load fails; it keeps the moment it loaded it, on the boot clock, and the SHA-256
+  of what it loaded in `TRIED`.
 - `confirm` is the proof: it must run under an ssh connection opened after the try, found by walking this
   process's parents in /proc to the nearest whose name begins `sshd`. A connection that was already open
   shows nothing, since the kernel keeps an established connection through any new drop. Then it stops the
@@ -18,7 +20,8 @@ it stays only once the owner has shown that ssh still gets in:
 - `off` takes it all down, and never fails on a table that is not there.
 
 Each loads the bytes it hashed, through nft's standard input, so the SHA-256 kept is that of exactly what
-the kernel was given.
+the kernel was given, and then keeps nft's listing of the table in `APPLIED`, as tvgw-guard.service keeps
+the guard's: `tvgw verify`'s `home_wall` compares the live table with it.
 """
 
 from __future__ import annotations
@@ -26,18 +29,22 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from tvgw import durable, ledger, seal
+from tvgw import durable, guard, ledger, seal
 from tvgw.config import Settings
 
 TABLE = "tvgw_home"
 RULES = "/etc/tvgw/home.nft"  # install.sh's rendering
 TRIED = "/run/tvgw/home.tried"  # `<boot clock> <sha256>`: in /run, so a restart ends a try
 CONFIRMED = "/var/lib/tvgw/home.confirmed"  # `<sha256> <epoch>`, 0600
+APPLIED = (
+    "/run/tvgw/home.applied"  # `nft -s list table inet tvgw_home` right after each load (verify reads it)
+)
 UNIT = "tvgw-home.service"
 REVERT = "tvgw-home-revert"  # the transient timer and service `try` arms
 WINDOW = 180  # seconds the wall stands after a try unless confirmed
@@ -66,6 +73,12 @@ KEPT = "The home-side wall stays up, and comes back at every start."
 DOWN = "The home-side wall is down."
 TRY = "sudo tvgw home try"
 CHANGED = f"on, but its rules changed since they were confirmed: {TRY}"
+# the programs the wall would refuse, between these two lines
+REFUSED = "These programs listen on your home network and will not be reachable from it while the wall is up:"
+KEEP_ONE = (
+    'To keep one, add its port to HOME_PORTS in /etc/tvgw/tvgw.conf (for example HOME_PORTS="tcp:445"), run'
+    " the installer again, then this again."
+)
 
 Runner = Callable[[list[str], str | None], tuple[int, str]]
 
@@ -79,7 +92,9 @@ class Home:
     tried: str = TRIED
     confirmed: str = CONFIRMED
     proc: str = "/proc"
+    applied: str = APPLIED
     run: Runner = seal.run_nft  # any command, with its standard input
+    look: guard.Runner = guard.run_cmd  # a command's output: ss, nft's listing
     boot_clock: Callable[[], float] = seal.boot_clock
     clock: Callable[[], float] = time.time
     pid: int = field(default_factory=os.getpid)
@@ -132,10 +147,62 @@ def confirmed(home: Home) -> tuple[str, float] | None:
     return digest, float(at)
 
 
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def rendering(home: Home) -> tuple[str, str] | None:
     """install.sh's rendering and its SHA-256, read once, so what is hashed is what is loaded."""
     text = _read(home.rules)
-    return None if text is None else (text, hashlib.sha256(text.encode("utf-8")).hexdigest())
+    return None if text is None else (text, digest(text))
+
+
+def admitted(text: str) -> set[tuple[str, str]]:
+    """The (protocol, port) pairs a rendering's rules accept from the home network: ssh's, the page's, the
+    cast door's, HOME_PORTS' and the address clients' own (`udp sport 67 udp dport 68`)."""
+    found = set()
+    for line in text.splitlines():
+        if line.startswith("add rule"):
+            for proto, ports in re.findall(r"\b(tcp|udp) dport (\{[^}]*\}|\d+) accept", line):
+                found |= {(proto, port) for port in re.findall(r"\d+", ports)}
+    return found
+
+
+def refused(s: Settings, home: Home, text: str) -> list[str]:
+    """`  <unit> (<tcp|udp> <port>)` for each service listening on the home network that the rendering
+    `text` would refuse: the reading verify's `listeners` makes (guard.home_listeners), less what the rules
+    accept and what is bound to the TV's side, which the wall accepts whole. A login's own program has no
+    unit to name and is left out. Unit names and ports only, never an address."""
+    accepted = admitted(text)
+    heard = guard.home_listeners(home.look, lambda path: _read(path) or "", s.gw_ip, home.proc)
+    return list(
+        dict.fromkeys(
+            f"  {h.unit} ({h.proto} {h.port})"
+            for h in heard
+            if h.unit and h.device != s.tv_if and (h.proto, h.port) not in accepted
+        )
+    )
+
+
+def tell_refused(s: Settings, home: Home, text: str | None = None) -> None:
+    """The programs the wall would refuse, under REFUSED and above KEEP_ONE; nothing when there are none.
+    Information only: nothing waits on it. `text` is the rendering, read here when not given."""
+    if text is None:
+        found = rendering(home)
+        if found is None:
+            return
+        text = found[0]
+    lines = refused(s, home, text)
+    if lines:
+        print(REFUSED, *lines, KEEP_ONE, sep="\n")
+
+
+def _keep_listing(home: Home) -> None:
+    """nft's listing of the table just loaded, for verify's comparison (APPLIED); a failed write changes
+    nothing but that comparison, which then has no baseline."""
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(home.applied), mode=0o755, exist_ok=True)
+        durable.replace(home.applied, home.look(["nft", "-s", "list", "table", "inet", TABLE]), mode=0o644)
 
 
 def ssh_start(home: Home) -> float | None:
@@ -167,6 +234,7 @@ def try_(s: Settings, home: Home) -> int:
     rc, err = home.run(["nft", "-c", "-f", "-"], text)
     if rc != 0:
         return _say(f"tvgw home: nft refused {home.rules}, so nothing was loaded: {err}")
+    tell_refused(s, home, text)
     # the way back first: with no timer standing, a wall that locked the owner out would stay up
     arm = ["systemd-run", "--quiet", "--collect", f"--unit={REVERT}", f"--on-active={WINDOW}"]
     rc, err = home.run([*arm, TVGW, "home", "off", "--timer"], None)
@@ -176,13 +244,19 @@ def try_(s: Settings, home: Home) -> int:
         )
     rc, err = home.run(["nft", "-f", "-"], text)
     if rc != 0:
+        # this try loaded nothing: its timer would take down a wall confirmed before, and its confirmation
+        home.run(["systemctl", "stop", f"{REVERT}.timer"], None)
         return _say(f"tvgw home: nft did not load {home.rules}: {err}")
+    _keep_listing(home)
     # after the load: a connection opened between the load and this moment is refused, never one opened
     # before the wall went up taken for proof
     os.makedirs(os.path.dirname(home.tried), mode=0o755, exist_ok=True)
     durable.replace(home.tried, f"{home.boot_clock()} {digest}\n", mode=0o600)
     print(f"The home-side wall is up for {WINDOW // 60} minutes.")
-    print("Now open a NEW ssh connection to the gateway and run: sudo tvgw home confirm")
+    print(
+        "Now open a NEW ssh connection to the gateway, from another device on your home network, and run:"
+        " sudo tvgw home confirm"
+    )
     print(f"If you cannot get in, wait: the wall comes down by itself at {_hhmm(home.clock() + WINDOW)}.")
     return 0
 
@@ -221,6 +295,7 @@ def off(home: Home, timer: bool = False) -> int:
             return _say(f"tvgw home: nft did not delete inet {TABLE}: {err}")
     _remove(home.tried)
     _remove(home.confirmed)
+    _remove(home.applied)
     # best effort: with no confirmation left, the unit loads nothing at the next start, enabled or not
     home.run(["systemctl", "disable", "--quiet", UNIT], None)
     if not timer:  # by hand during a try: its timer would only find nothing to take down
@@ -246,6 +321,7 @@ def boot(home: Home) -> int:
     rc, err = home.run(["nft", "-f", "-"], text)
     if rc != 0:
         return _say(f"tvgw home: nft did not load {home.rules}: {err}")
+    _keep_listing(home)
     return 0
 
 

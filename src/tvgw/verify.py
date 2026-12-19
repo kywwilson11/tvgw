@@ -36,6 +36,7 @@ from tvgw import (
     flowlog,
     guard,
     health,
+    homewall,
     ingest,
     inpath,
     ledger,
@@ -829,6 +830,7 @@ def _guard(c: _Run) -> Iterator[Check]:
     yield guard_quiet_check(bool(c.ruleset.strip()), c.guard_json, read(RELOADS[1]))
     yield cotenants_check(s, run, c.mtime)
     yield listeners_check(s, run, read)  # (decision 129)
+    yield home_wall_check(s, run, read)  # (decision 140)
     yield dnsmasq_caps_check(run, read)
     yield web_check(s, run, read, c.r.t)
     if s.cast == "airplay":  # (cast) only where the door is open: a gateway without it reports as before
@@ -1303,30 +1305,6 @@ def not_yet_kept_out(
     return written is not None and bool(started) and boot + started / 1e6 < written
 
 
-def _home_side(local: str, gw_ip: str) -> bool:
-    """Does a socket bound to `ss`'s local column (`[::]:22`, `0.0.0.0%eth0:67`, `*:8080`) listen on an
-    address that is neither loopback nor GW_IP? The wildcard does; an address that cannot be read is
-    not judged."""
-    host = local.rpartition(":")[0].split("%", 1)[0].strip("[]")
-    if host == gw_ip:
-        return False
-    try:
-        return not ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return host == "*"
-
-
-def _service_of(cgroup: str) -> str | None:
-    """The system service `/proc/PID/cgroup` puts a process in (the unified hierarchy's line, or the
-    systemd one of the legacy layout), None for a user's process, a scope or the kernel's."""
-    for line in cgroup.splitlines():
-        hierarchy, _, path = line.partition(":")[2].partition(":")
-        if hierarchy in ("", "name=systemd") and not path.startswith("/user.slice"):
-            last = path.rsplit("/", 1)[-1]
-            return last if last.endswith(".service") else None
-    return None
-
-
 # (decision 129) the system's own address clients: a network manager's DHCP client holds a socket on the
 # uplink, and that is no service the TV could use. Nothing else is excused: a resolver's or a discovery
 # daemon's listener is exactly what `listeners` is for
@@ -1346,15 +1324,10 @@ def listeners_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Che
         *guard.wanted_units(config.co_tenants(s.co_tenant_units)),
     )
     units: list[str] = []
-    for line in run(["ss", "-H", "-tulpn"]).splitlines():
-        fields = line.split()
-        if len(fields) < 5 or not _home_side(fields[4], s.gw_ip):
-            continue
-        for pid in re.findall(r"\bpid=(\d+)", line):
-            unit = _service_of(read(f"/proc/{pid}/cgroup"))
-            name = guard.unit_name(unit or "")
-            if unit and not name.startswith("tvgw") and name not in excused:
-                units.append(unit)
+    for heard in guard.home_listeners(run, read, s.gw_ip):
+        name = guard.unit_name(heard.unit or "")
+        if heard.unit and not name.startswith("tvgw") and name not in excused:
+            units.append(heard.unit)
     units = list(dict.fromkeys(units))
     # with no unit named, systemctl show would print the manager's own properties
     ask = ["systemctl", "show", "-p", "Id", "-p", "IPAddressDeny", "-p", "IPAddressAllow", "--", *units]
@@ -1375,6 +1348,35 @@ def listeners_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Che
         for unit in found
     )
     return Check("listeners", *held("listeners", WARN, detail))
+
+
+# ---- (home) the home-side wall (design decision 140) ------------------------------------------------------
+HOME_NOT_UP = f"HOME_WALL=on but the home-side wall is not up: {homewall.TRY}"
+HOME_UNCONFIRMED = "the home-side wall is up but not confirmed: it comes down by itself"
+HOME_DRIFTED = f"the home-side wall's rules are not the ones in {homewall.RULES}: {homewall.TRY}"
+HOME_LOADED_OFF = "HOME_WALL is off but the home-side wall is loaded: run the installer again"
+
+
+def home_wall_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Check:
+    """(decision 140) The home-side wall as HOME_WALL asks for it: with `off`, not loaded; with `on`,
+    loaded, out of its try, and holding what the owner confirmed. That last is two comparisons: the
+    rendering's SHA-256 against the confirmed one (a changed setting, a new ssh port), and the live table
+    against the listing `tvgw home` kept when it loaded it, as guard_present compares the guard's (a hand
+    edit). No listing kept is no drift, as for the guard. A WARN at most, for good (FAIL_AFTER): the wall
+    keeps the home network out, and nothing of the TV's path turns on it."""
+    listing = run(["nft", "-s", "list", "table", "inet", homewall.TABLE]).strip()
+    if s.home_wall != "on":
+        level, detail = (WARN, HOME_LOADED_OFF) if listing else (OK, "off")
+    elif not listing:
+        level, detail = WARN, HOME_NOT_UP
+    elif read(homewall.TRIED).strip():
+        level, detail = WARN, HOME_UNCONFIRMED
+    else:
+        kept = read(homewall.CONFIRMED).split()[:1]
+        applied = read(homewall.APPLIED).strip()
+        same = kept == [homewall.digest(read(homewall.RULES))] and applied in ("", listing)
+        level, detail = (OK, "up and confirmed") if same else (WARN, HOME_DRIFTED)
+    return Check("home_wall", *held("home_wall", level, detail))
 
 
 # ---- (web) the page on the home network (design decision 76) --------------------------------------------
@@ -1870,6 +1872,9 @@ FAIL_AFTER: dict[str, str] = {
     # (decision 129) never more: a service on the home network with no filter of its own is still behind the
     # guard table
     "listeners": WARN,
+    # (decision 140) never more: the home-side wall keeps the home network out, and the TV's path does not
+    # turn on it
+    "home_wall": WARN,
 }
 PROMOTED: frozenset[str] = frozenset()
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -3546,6 +3551,15 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Add the service the line names to the gateway's list of other services in its settings file, then "
         f"run the installer again: {_INSTALLER}.",
     ),
+    # (decision 140) a warning at most (FAIL_AFTER)
+    "home_wall": (
+        "The wall that closes this computer to the home network is not as its setting asks: not up, up "
+        "but not yet confirmed, holding other rules than the settings give, or loaded though switched off.",
+        "Nothing on the TV.",
+        "Run sudo tvgw home, which says where the wall stands. To put it up, run sudo tvgw home try, then, "
+        "from a new ssh connection, sudo tvgw home confirm. If you switched it off, run the installer again: "
+        f"{_INSTALLER}.",
+    ),
     "dnsmasq_caps": (
         "The program that gives the TV its address kept a permission it does not need, "
         "one that could change the firewall.",
@@ -3742,6 +3756,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "guard_quiet",
         "cotenants_denied",
         "listeners",  # (decision 129)
+        "home_wall",  # (decision 140)
         "dnsmasq_caps",
         "web",  # (web)
         "cast",  # (cast)

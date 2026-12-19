@@ -485,6 +485,7 @@ def test_healthy_gateway_passes_every_check(lg):
         "guard_quiet",
         "cotenants_denied",
         "listeners",  # (decision 129)
+        "home_wall",  # (decision 140) off: no table loaded
         "dnsmasq_caps",
         "web",  # (web) off: nothing listens on its port
         "flowlog_events",  # (events)
