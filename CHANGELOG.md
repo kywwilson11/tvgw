@@ -84,6 +84,14 @@
 - **What you must do.** Nothing. The first run of the update after the install that changes the list says its line once.
 - For developers: the last line of `deploy/bin/tvgw-doh-update` (no `exec`), `deploy/systemd/*.service`, `tests/unit/test_doh_update.py` and `test_writes.py`; [design decision 138](docs/design-decisions.md#138-the-units-ioaccountingyes-lines-go).
 
+
+### An upgrade from 0.8.0 is tested, and every setting 0.8.0 read is read or named (2026-12-19)
+
+- **What went wrong.** Each removal of 0.9.0 was tested alone, against a store and a settings file that today's code made. Nothing tested what an owner does: the published 0.8.0 installed, a store and a settings file it made, then the new package over them. And only each removed feature's main switch was named when an old settings file set it: five more keys the removals dropped (`THREAT_LIST_URLS`, `ANALYST_VERIFIER_MODEL`, `ANALYST_VERIFIER_EFFORT`, `DECISIONS_DAYS` and `JUDGE2_CLEAN_HOURS`) were ignored in silence.
+- **Now.** `tvgw doctor` names those five keys as no longer read when a settings file sets them to anything but the value 0.8.0 had, as it does for the others; a file that only repeats the old value is not told, for these five and for the five of decision 145. A new check upgrades the published 0.8.0 to each built package in a clean Debian 13 container, over a store and a settings file 0.8.0 made, and fails unless every row of every table the new layout keeps survives, the layout is intact and the old settings file loads. It runs on every pull request that changes the package, and before a release is published.
+- **What you must do.** Nothing.
+- For developers: `packaging/upgrade-check.sh`, `packaging/upgrade_check.py` and `packaging/upgrade-fixture/`; `install-check.sh` and the new check share `packaging/adguard-home-step.sh`; a test holds the 0.8.0 key list and fails when a key is neither read nor in `doctor.RETIRED`; the table `FROM` in the script gains a row at each release ([the upgrade check](docs/project/packaging.md#the-upgrade-check)).
+
 ## 0.8.0 (2026-12-17)
 
 ### Highlights

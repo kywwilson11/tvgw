@@ -137,6 +137,15 @@ jobs:
           packaging/build-deb.sh dist
           dpkg-deb --info dist/tvgw_*_amd64.deb
           dpkg-deb --contents dist/tvgw_*_amd64.deb
+      # the published release upgraded to this package, over a store and a settings file it made, in a clean
+      # container of the image distro.yml pins for Debian 13 (docs/project/packaging.md#the-upgrade-check)
+      - name: upgrade the published release to the package; every row kept, the old settings file loads
+        if: steps.touched.outputs.build == 'yes'
+        run: |
+          deb=$(basename dist/tvgw_*_amd64.deb)
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/dist":/dist:ro \
+            debian:13@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1 \
+            sh /src/packaging/upgrade-check.sh "/dist/$deb"
 
   mutation:
     # mutation testing is slow; runs twice a week (the workflow's one schedule) and on demand, never blocks a
