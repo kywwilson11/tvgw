@@ -44,6 +44,12 @@ class Settings:
     # (cast) off | airplay: a phone on the home network may cast to the TV through the gateway's own
     # address, and avahi announces the TV there (design decision 126)
     cast: str = "off"
+    # (home) off | on: the home-side wall, inet tvgw_home, which install.sh renders and only `tvgw home try`
+    # loads, kept only when `tvgw home confirm` shows ssh still gets in (design decision 140)
+    home_wall: str = "off"
+    # (home) what else the home network may reach on this computer with the wall up: `tcp:<port>` and
+    # `udp:<port>`, separated by spaces
+    home_ports: str = ""
     # (capture) full: tvgw-pcap filters eth0 by byte patterns; headers: the first packets of each
     # connection from NFLOG (docs/how-it-works/capture.md)
     capture_mode: str = "full"
@@ -243,6 +249,8 @@ CONF_KEYS = {
     "DNSGATE_FILL": "dnsgate_fill",  # (inpath)
     "NAME_BINDING": "name_binding",  # (namebound)
     "CAST": "cast",  # (cast)
+    "HOME_WALL": "home_wall",  # (home) read by install.sh and tvgw home
+    "HOME_PORTS": "home_ports",  # (home) read by install.sh
     "CAPTURE_MODE": "capture_mode",  # (capture)
     "CO_TENANT_UNITS": "co_tenant_units",  # (guard)
     "ADTECH_PORT_WALL": "adtech_port_wall",  # (acr)
@@ -367,6 +375,7 @@ MODES = {
     "TRIAL": ("off", "record"),  # (trials) read by the hourly ingest and tvgw trial; nothing refuses
     "ADMIT": ("off", "report"),  # (admit) read by every apply of AdGuardHome.yaml; nothing refuses
     "UPLINK_REJOIN": ("off", "on"),  # (decision 114) read by tvgw verify --record
+    "HOME_WALL": ("off", "on"),  # (home) read by install.sh and tvgw home; install.sh refuses it as here
 }
 # (trials) the trial's later stages, each refused by name until it has landed: they would refuse
 TRIAL_LATER = ("one", "several")
@@ -440,6 +449,7 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
             f"TV_COUNTRY={s.tv_country!r} in tvgw.conf: expected two lower-case letters, as us or de"
         )
     co_tenants(s.co_tenant_units)  # (guard) refused here, before install.sh writes a drop-in
+    home_ports(s.home_ports)  # (home) refused here, as install.sh refuses it before it renders the wall
     _check_vpn_shape(s)  # (events)
     for key, allowed in CHOICES.items():
         value = getattr(s, CONF_KEYS[key])
@@ -560,6 +570,22 @@ def _one_slash(path: str) -> str:
 # template, filtered for every instance. The TV's own services must never get one: they serve it.
 _UNIT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,98}@?")
 NOT_CO_TENANTS = ("AdGuardHome", "nginx", "dnsmasq")  # and every tvgw unit
+
+
+# (home) one entry of HOME_PORTS, as install.sh's home_ports reads it: no leading zero, no range
+_HOME_PORT = re.compile(r"(tcp|udp):([1-9][0-9]{0,4})")
+
+
+def home_ports(value: str) -> None:
+    """(home) Refuse a HOME_PORTS entry that is not `tcp:<port>` or `udp:<port>` with a port of 1 to 65535,
+    naming the entry, in the sentence install.sh dies with: a wrong entry would leave the owner's program
+    behind the wall's final drop, or stop nft from loading the wall at all."""
+    for entry in value.split():
+        m = _HOME_PORT.fullmatch(entry)
+        if not m or int(m[2]) > 65535:
+            raise ValueError(
+                f"HOME_PORTS: '{entry}' is not tcp:<port> or udp:<port>, with a port of 1 to 65535"
+            )
 
 
 def co_tenants(value: str) -> tuple[str, ...]:

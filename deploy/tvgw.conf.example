@@ -101,6 +101,16 @@ NAME_BINDING=off
 #            announces the TV there under its own name. Needs UPLINK=direct, TV_IP and avahi-daemon;
 #            run the installer again after changing it.
 CAST=off
+# HOME_WALL: a firewall for this computer's home-network side (design decision 140).
+#   off  the home network reaches every program on this computer, as without tvgw (the default).
+#   on   the installer writes the wall and loads nothing. Then sudo tvgw home try puts it up for 3
+#        minutes, and sudo tvgw home confirm, run from a NEW ssh connection, keeps it; unconfirmed, it
+#        comes down by itself. With it up, the home network reaches ssh, the page (WEB=on) and the cast
+#        door's announcements (CAST=airplay), and the ports below, and nothing else.
+HOME_WALL=off
+# What else the home network may reach with the wall up, for your other programs (a file share, a remote
+# desktop): tcp:<port> and udp:<port>, separated by spaces, in quotes, such as "tcp:445 tcp:3389".
+HOME_PORTS=""
 
 # full:    tvgw-pcap captures the TV port with dumpcap, by byte patterns (connection flags, port 80,
 #          UDP, the start of a TLS or HTTP request).

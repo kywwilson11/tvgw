@@ -155,6 +155,27 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - With no unit asking for it, systemd no longer switches the `io` controller on for `system.slice` at the next start of a tvgw service. The controller was on only for numbers no one reads; a gateway that has it on keeps it until the next boot.
 - Not built: anything that switches the controller off on a running gateway.
 
+## 140. A firewall for the home side, off until the owner tries it and confirms it from a new ssh connection
+
+*2026-12-18. Package HF.*
+
+**Context.** Everything tvgw loads faces the TV. From the home network the gateway accepts anything: `inet tvgw`'s input chain and the guard's both begin `iifname != "$TV_IF" accept`. [Decision 129](history/design-decisions-126-136.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps) ends "Nothing here firewalls the home side of the gateway", and its `listeners` check can only name a service that listens there. The attacks on a box like this come from the home network: a device there that someone else controls reaches every service of the computer the gateway runs on. This is the first wall that can lock the owner out of the gateway, so it is off until switched on, and when switched on it comes down by itself unless the owner proves, from a new connection, that they still get in.
+
+**Decision.**
+
+- **Two settings.** `HOME_WALL=off` (`off` or `on`) and `HOME_PORTS=""`, a space-separated list of `tcp:<port>` and `udp:<port>` (1 to 65535) for the owner's other programs. `install.sh` and `config.load` refuse any other value, and name the bad entry.
+- **The table**, `inet tvgw_home`, one input chain at priority `filter + 20`, from `deploy/nftables/home.nft.template`: loopback and the TV's side accepted whole, replies, invalid packets dropped, pings at 5 a second, IPv6's neighbour discovery, the home router's DHCP and DHCPv6 answers, ssh on every port `sshd -T` names, the page with `WEB=on` and `WEB_BIND=uplink`, the cast door's announcements with `CAST=airplay`, `HOME_PORTS`, and a final counted drop. A drop is final and an accept is not, so it only narrows what `inet tvgw` and the guard let through.
+- **The installer renders it and loads nothing.** With `HOME_WALL=on` it writes `/etc/tvgw/home.nft`, checked with `nft -c`, and says when that is not what the owner confirmed. With `off` it removes the file, the table, the confirmation and the unit's enablement.
+- **`tvgw home try`** arms a transient timer that runs `tvgw home off --timer` after 3 minutes, and loads the table only once the timer is armed. It keeps the boot clock and the file's SHA-256 in `/run/tvgw/home.tried`.
+- **`tvgw home confirm`** takes as proof only an ssh connection opened after the try: the nearest parent process whose name begins `sshd` must have started after it. A connection already open proves nothing, since the kernel keeps an established connection through a new drop, and a keyboard on the gateway does not use ssh at all. It then stops the timer, keeps the SHA-256 in `/var/lib/tvgw/home.confirmed` and enables `tvgw-home.service`, which loads the file at every start while its SHA-256 is the confirmed one. `tvgw home off` takes it all down. Each confirmation and each take-down is a class B line in the change ledger.
+
+**Consequences.**
+
+- It filters nothing going out, nothing forwarded and nothing on the TV's side. A device on the home network can still reach ssh, and the page with `WEB=on`.
+- The owner's other programs (a file share, a remote desktop) are refused on the home network until `HOME_PORTS` lists them.
+- A rendering that changed since the confirmation (a new ssh port, a setting) is written and not loaded, and is not loaded at the next start either, until the owner tries and confirms it again.
+- Not built: the check in `tvgw verify` that the table is loaded as confirmed, a wall on by default, and a list of who may connect.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

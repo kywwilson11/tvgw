@@ -125,6 +125,7 @@ def test_the_oneshot_list_is_what_the_tree_holds():
         "tvgw-cast.service",  # (cast)
         "tvgw-doh-update.service",
         "tvgw-guard.service",  # (guard)
+        "tvgw-home.service",  # (home)
         "tvgw-prune.service",
         "tvgw-threat-update.service",  # (threats)
         "tvgw-update-boot.service",  # (updates)
@@ -222,6 +223,8 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
             "UMask": (None, "guard.applied keeps the mode it had"),
         },
     ),
+    # (home) the guard's sandbox line for line: one table loaded with CAP_NET_ADMIN, nothing written
+    "tvgw-home.service": (sandbox("tvgw-guard.service"), {}),
     "tvgw-cast.service": (
         MODEL,
         {

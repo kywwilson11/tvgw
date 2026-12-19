@@ -162,14 +162,18 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # (decision 114) a check whose level changed between two recorded runs: subject the check, detail the two
     # levels. Never in the brief's change list (section)
     "check_level": ("B", 0, "check changed level"),
+    # (home) the home-side wall confirmed, taken down by the owner, or taken down by its timer because the
+    # owner did not confirm it (design decision 140): class B, since it filters nothing of the TV's
+    "home_wall": ("B", 1, "home-side wall"),
 }
+HOME_WALL_EVENTS = ("confirmed", "off", "unconfirmed")  # (home) the words of `tvgw home`'s spool lines
 GROUPS = {  # the brief's rows, by where the change acts
     "Gateway": (
         "machine_rule_add", "machine_rule_reverted", "machine_rule_passed", "code_deploy", "apply",
         "adguard_restart", "reboot", "list_refresh", "list_removed", "dhcp_change", "dispatcher_event",
         "owner_rule_change", "owner_pause", "apply_confirm", "apply_would_revert", "apply_restored",
         "resolver_change", "apply_held", "update_installed",
-        "update_rolled_back", "update_reboot", "update_verified", "admit", "check_recheck",
+        "update_rolled_back", "update_reboot", "update_verified", "admit", "check_recheck", "home_wall",
     ),
     "Uplink": ("wan_flap", "wan_link_up", "wan_link_down", "wan_addr_change", "wan_gw_change", "vpn_flap",
                "vpn_gone", "vpn_back", "vpn_up", "vpn_down", "pia_down",
@@ -361,6 +365,8 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
         return _admit_row(t, rest)
     if source == "verify":  # (quiet) a second look; (decision 114) the home router, a check's level
         return _verify_row(t, rest)
+    if source == "home" and len(rest) >= 2 and rest[0] == "wall" and rest[1] in HOME_WALL_EVENTS:  # (home)
+        return Change(t, "home", "home_wall", rest[1], t_precision=1.0)
     if source == "deploy" and len(rest) >= 3:
         version, code, metric = rest[0], rest[1], rest[2]
         changed = last_deploy is None or last_deploy.get("code") != code

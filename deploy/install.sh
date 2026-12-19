@@ -298,6 +298,27 @@ if [ "$CAST" = airplay ]; then
 	fi
 fi
 # ---- (cast) end ----
+# ---- (home) begin: the home-side wall's two settings (design decision 140), refused here before anything
+# is written, as config.load refuses them. home_ports turns HOME_PORTS into HOME_TCP and HOME_UDP, each the
+# ports of one protocol as nft lists a set's elements, in the order given and once each ----
+: "${HOME_WALL:=off}" "${HOME_PORTS:=}"
+[[ $HOME_WALL =~ ^(off|on)$ ]] || die "HOME_WALL must be off or on"
+home_ports() { # sets HOME_TCP and HOME_UDP, or HOME_ERR naming the first entry that is not a port
+	local entry var
+	HOME_TCP='' HOME_UDP=''
+	while read -r entry; do
+		[ -n "$entry" ] || continue
+		if ! [[ $entry =~ ^(tcp|udp):([1-9][0-9]{0,4})$ ]] || ((BASH_REMATCH[2] > 65535)); then
+			HOME_ERR="HOME_PORTS: '$entry' is not tcp:<port> or udp:<port>, with a port of 1 to 65535"
+			return 1
+		fi
+		var=HOME_UDP
+		[ "${BASH_REMATCH[1]}" = udp ] || var=HOME_TCP
+		[[ ", ${!var}, " == *", ${BASH_REMATCH[2]}, "* ]] || printf -v "$var" '%s' "${!var:+${!var}, }${BASH_REMATCH[2]}"
+	done < <(tr -s '[:space:]' '\n' <<<"$HOME_PORTS")
+}
+home_ports || die "$HOME_ERR"
+# ---- (home) end ----
 # (record) the journal's span, written into the journald drop-in below; config.load checks the same
 : "${JOURNAL_DAYS:=14}"
 if ! [[ $JOURNAL_DAYS =~ ^(off|[1-9][0-9]{0,3})$ ]] || { [ "$JOURNAL_DAYS" != off ] && ((JOURNAL_DAYS > 3650)); }; then
@@ -394,6 +415,47 @@ guard_load() { # checked by nft first; loaded only when it changed, drifted or i
 	if [ "$changed" = yes ] || ! systemctl is-active -q tvgw-guard.service ||
 		! nft list table inet tvgw_guard >/dev/null 2>&1 || guard_drifted; then
 		systemctl reload-or-restart tvgw-guard.service
+	fi
+}
+# (home) The home-side wall (design decision 140): rendered and checked here, never loaded. Only `tvgw home
+# try` loads it, after arming the timer that takes it down again, and tvgw-home.service loads it at boot only
+# when its SHA-256 is the one `tvgw home confirm` recorded. Off, everything of it goes
+HOME_NFT=/etc/tvgw/home.nft
+HOME_CONFIRMED=/var/lib/tvgw/home.confirmed
+HOME_TRIED=/run/tvgw/home.tried
+ssh_ports() { # every port sshd listens on, as `sshd -T` prints them, for nft's set; 22 when it says none
+	local ports
+	ports=$(sshd -T 2>/dev/null | awk '$1 == "port" { printf "%s%s", sep, $2; sep = ", " }' || true)
+	echo "${ports:-22}"
+}
+render_home() { # the wall with this gateway's ports, by render_guard's convention: a marked line is kept,
+	# unmarked, only where its setting asks for it: #@web the page on the home network, #@cast the cast
+	# door's announcements, #@ports HOME_PORTS, one line each protocol that has a port
+	local web='/^#@web /d' cast='/^#@cast /d' tcp='/^#@ports .*__HOME_TCP__/d' udp='/^#@ports .*__HOME_UDP__/d'
+	[ "${WEB:-off}" != on ] || [ "${WEB_BIND:-uplink}" != uplink ] || web='s|^#@web ||'
+	[ "${CAST:-off}" != airplay ] || cast='s|^#@cast ||'
+	[ -z "$HOME_TCP" ] || tcp='s|^#@ports \(.*__HOME_TCP__\)|\1|'
+	[ -z "$HOME_UDP" ] || udp='s|^#@ports \(.*__HOME_UDP__\)|\1|'
+	sed -e "$web" -e "$cast" -e "$tcp" -e "$udp" -e "s|__TV_IF__|$TV_IF|g; s|__SSH_PORTS__|$(ssh_ports)|g" \
+		-e "s|__WEB_PORT__|${WEB_PORT:-8443}|g; s|__HOME_TCP__|$HOME_TCP|g; s|__HOME_UDP__|$HOME_UDP|g" nftables/home.nft.template
+}
+home_wall() { # HOME_WALL=on: rendered and checked, and the owner told when what is loaded is not it
+	if [ "$HOME_WALL" != on ]; then
+		rm -f "$HOME_NFT" "$HOME_CONFIRMED" "$HOME_TRIED"
+		! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home
+		systemctl -q disable tvgw-home.service 2>/dev/null || true
+		systemctl stop tvgw-home-revert.timer 2>/dev/null || true
+		return 0
+	fi
+	render_home >"$HOME_NFT.new"
+	nft -c -f "$HOME_NFT.new" || { rm -f "$HOME_NFT.new"; die "nft rejected the rendered home-side wall (nftables/home.nft.template)"; }
+	chmod 644 "$HOME_NFT.new" && mv -f "$HOME_NFT.new" "$HOME_NFT"
+	local confirmed
+	confirmed=$(cut -d ' ' -f 1 "$HOME_CONFIRMED" 2>/dev/null || true)
+	if [ -z "$confirmed" ]; then
+		echo "tvgw: HOME_WALL=on: the home-side wall is not up yet: sudo tvgw home try" >&2
+	elif [ "$(sha256sum <"$HOME_NFT" | cut -d ' ' -f 1)" != "$confirmed" ]; then
+		echo "tvgw: the home-side wall's rules changed and are not loaded: sudo tvgw home try" >&2
 	fi
 }
 guard_cotenants() { # IPAddressDeny=TV_NET on every co-tenant unit installed; avahi off the TV port
@@ -620,6 +682,7 @@ mv -f /etc/systemd/system/tvgw-web.service.d/not-from-tv.conf.new /etc/systemd/s
 # (guard) the Pi closed to the TV before the TV side comes up, and the co-tenants' own wall
 guard_load
 guard_cotenants
+home_wall # (home) rendered, never loaded here (design decision 140)
 
 # (packaging) NetworkManager may have come with the package minutes ago, held from starting by the
 # installer's policy-rc.d (apt's hooks ask it; systemctl does not), or be installed and stopped: every

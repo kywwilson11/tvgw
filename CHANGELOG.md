@@ -6,6 +6,13 @@
 
 ### Status
 
+### A firewall for the gateway's home side, off until you try it and confirm it (2026-12-18)
+
+- **What went wrong.** Everything tvgw loads faces the TV. From your home network the gateway accepted anything, so a device there that someone else controls could reach every program on the computer the gateway runs on.
+- **Now.** A new setting, `HOME_WALL`, off by default. With `HOME_WALL=on` the installer writes a wall for the home side and loads nothing. `sudo tvgw home try` puts it up for 3 minutes; `sudo tvgw home confirm`, run from a new ssh connection, keeps it, and it comes back at every start. Unconfirmed, it comes down by itself, so a wall that locks you out lasts 3 minutes. With it up, the home network reaches ssh, the page (`WEB=on`), the cast door's announcements (`CAST=airplay`) and the ports you list in `HOME_PORTS`, and nothing else. `sudo tvgw home` says its state, and `sudo tvgw home off` takes it down.
+- **What you must do.** Nothing: it stays off. To use it, list your other programs' ports in `HOME_PORTS` first (a file share, a remote desktop), then set `HOME_WALL=on`, run the installer, and try it.
+- For developers: `deploy/nftables/home.nft.template`, `deploy/install.sh`'s `(home)` blocks, `src/tvgw/homewall.py`, `deploy/systemd/tvgw-home.service`, a `home_wall` kind in the change ledger, `tests/unit/test_homewall.py`; [design decision 140](docs/design-decisions.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection).
+
 ### The DoH update says what it wrote on every path, and the units lose a line that did nothing (2026-12-18)
 
 - **What went wrong.** Every tvgw job says `tvgw: this run wrote <N> bytes to disk` as it ends, but the daily DoH list update ended by handing itself over to the firewall apply, and a script that hands itself over never gets to say it. The day the list changed, the day the update wrote most, it said nothing. Separately, 24 units still asked systemd to count disk writes by service, a count `tvgw writes` stopped reading in 0.8.0.
