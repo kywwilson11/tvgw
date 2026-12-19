@@ -1208,45 +1208,16 @@ def test_the_live_reading_is_read_only_and_never_prompts():
     assert lgwebos.has_key("/var/lib/tvgw/lgtv-keys.sqlite", S.tv_ip) == had_key
 
 
-def test_the_attention_count_is_loaded_holds_the_tv_in_one_state_at_most_and_refuses_nothing():
-    """(attention) The attention count (design decision 69), read only. Where the live reading runs: the table
-    holds the essentials' set, the four state sets and the three counting rules, and no reject or drop; the
-    holder's status is fresh; and, in one listing of the table, so that the TV cannot move between two
-    reads, its address is in at most one state set. Each holds whether the TV is on or off, and each
-    assertion is a fixed sentence about a boolean: nothing of the listing (the state, an address) reaches
-    output that may be shared."""
-    import json as _json
-
-    from tvgw import attention
-
-    why = attention.not_in_use(S)
-    if why is not None:
-        pytest.skip(f"the attention count is not in use: {why}")  # a static fact of this gateway's settings
-    listing = sh("nft", "-j", "list", "table", "inet", attention.TABLE)
-    try:
-        objs = _json.loads(listing).get("nftables", []) if listing.strip() else []
-    except ValueError:
-        objs = []
-    sets = {o["set"]["name"]: o["set"].get("elem") or [] for o in objs if isinstance(o, dict) and "set" in o}
-    wanted = {attention.PLATFORM_SET, *attention.STATE_SETS.values(), *attention.SAMPLE_SETS.values()}
-    has_sets = wanted <= set(sets)
-    assert has_sets, "inet tvgw_attn does not hold every set tvgw-apply writes (sudo tvgw-apply)"
-    comments = {o["rule"].get("comment") for o in objs if isinstance(o, dict) and "rule" in o}
-    has_rules = all(attention.RULES[st] in comments for st in attention.COUNTED)
-    assert has_rules, "inet tvgw_attn does not hold its three counting rules (sudo tvgw-apply)"
-    verdicts = [
-        k for o in objs if isinstance(o, dict) and "rule" in o for e in o["rule"].get("expr", []) for k in e
+def test_no_table_or_unit_of_the_removed_count_by_screen_state_stands():
+    """(decision 144) The count keyed to what is on screen is gone. On a gateway where 0.8.0 or an older
+    version loaded its table and installed its holder, the next apply took the table away and install.sh
+    the unit: neither stands, nor the holder's runtime directory."""
+    tables = sh("nft", "list", "tables").splitlines()
+    assert "table inet tvgw_attn" not in tables, "an older version's table stands (sudo tvgw-apply)"
+    left = [
+        p for p in ("/etc/systemd/system/tvgw-attention.service", "/run/tvgw-attention") if os.path.exists(p)
     ]
-    refuses = any(k in ("reject", "drop") for k in verdicts)
-    assert not refuses, "inet tvgw_attn has a rule that refuses traffic"
-    fresh = attention.read_status() is not None
-    assert fresh, "tvgw-attention wrote no fresh status (systemctl status tvgw-attention)"
-
-    def holds(elems) -> bool:
-        return any((e.get("elem", {}).get("val") if isinstance(e, dict) else e) == S.tv_ip for e in elems)
-
-    in_two = sum(holds(sets.get(name, [])) for name in attention.STATE_SETS.values()) > 1
-    assert not in_two, "the TV's address is in more than one state's set"
+    assert not left, f"an older version's holder left {left} (sudo deploy/install.sh)"
 
 
 def test_a_gateway_that_has_read_its_tv_still_holds_the_key_for_it():

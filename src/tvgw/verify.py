@@ -79,8 +79,7 @@ APPLY_KEYS = (
     "NAME_BINDING",  # (namebound) whether the live name count's table is loaded; absent is off
     *("TV_PROBE", "TV_PROBE_IP"),  # (probe) the probe's rules stand only while it is on, for its address
     "CLOCK_PORT",  # (ports) the clock port's rule follows it; absent is profile (design decision 71)
-    # (attention) the attention count's table stands only where the live reading runs (design decision 69)
-    *("LIVE_READING", "ATTENTION_WALL"),
+    "LIVE_READING",  # (app in front) recorded as the conf says it; it loads nothing (design decision 144)
 )
 # (cast) a key tvgw-apply records only where it is not its default: a gateway that never opened the cast door
 # records and compares as it did before the key existed, and one that did compares it as any other key

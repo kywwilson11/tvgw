@@ -140,9 +140,7 @@ CONF_SWITCHES = ("UPLINK", "BLOCK_QUIC", "STRICT_PORTS", "DNSGATE")
 # the switches `tvgw-apply --check` is run over: the matrix's, plus CAPTURE_MODE (capture), whose
 # headers table only counts and logs, so the probes need no scenario of their own for it
 # (acr) the wall: probed at its default; (inpath) DNSGATE_FILL: its own module probes the in-path rules;
-# (probe) TV_PROBE: the probe's rules are checked with every other switch, and probed in one scenario;
-# (attention) LIVE_READING: the attention count's table, at its default ATTENTION_WALL=count, is checked with
-# every other switch, and its own module (test_virtual_attention.py) probes it and its other two values
+# (probe) TV_PROBE: the probe's rules are checked with every other switch, and probed in one scenario
 CHECK_SWITCHES = (
     *CONF_SWITCHES,
     "CAPTURE_MODE",
@@ -150,7 +148,6 @@ CHECK_SWITCHES = (
     "DNSGATE_FILL",
     "TV_PROBE",
     "NAME_BINDING",
-    "LIVE_READING",
 )
 CONF_FIXED = {
     "WAN_IF": WAN_IF,
@@ -230,7 +227,7 @@ RESOLVED_HELD = "\nCLOCK_RESOLVED_SUPPORTED=no\n"
 # (cast) the cast door's variants (design decision 126), rendered beside the switches' combinations as the
 # clock port's are: CAST=airplay refuses the tunnel, so crossed with every combination half would be
 # refusals. Each with the switches whose rules share a chain or a count with the door's: strict ports and the
-# probe's twin in tv_out, the gate's and the attention count's counting rules, the capture's headers table
+# probe's twin in tv_out, the gate's counting rules, the capture's headers table
 CAST_VARIANTS = (
     {**CLOCK_BASE, "CAST": "airplay"},
     {**CLOCK_BASE, "CAST": "airplay", "STRICT_PORTS": "yes", "TV_PROBE": "on"},
@@ -238,7 +235,6 @@ CAST_VARIANTS = (
         **CLOCK_BASE,
         "CAST": "airplay",
         "DNSGATE_FILL": "inpath",
-        "LIVE_READING": "on",
         "NAME_BINDING": "count",
         "CAPTURE_MODE": "headers",
     },

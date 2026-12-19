@@ -59,7 +59,13 @@ esac
 #@include inplace quiet
 #@include namebound settings
 #@include ports settings
-#@include attention settings
+# (app in front) LIVE_READING, which must be exact, is recorded as the conf says it, and verify compares it
+# with the conf as before. Nothing here loads for it since design decision 144.
+: "${LIVE_READING:=off}"
+case "$LIVE_READING" in
+	off | on) ;;
+	*) echo "tvgw: LIVE_READING must be off or on" >&2; exit 1 ;;
+esac
 
 # ---- tvgw-net: the TV side from TV_IF, TV_NET and GW_IP. The same block is in install.sh and
 # tvgw-apply, and config.tv_side applies the same rules (tests/unit/test_packaging.py keeps all three
@@ -377,7 +383,7 @@ fi
 # so the brief sees the reset itself instead of losing what the counters gained since the last one.
 counters() {
 	local t
-	for t in "inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_ntp" "inet tvgw_attn" "inet tvgw_capture" "inet tvgw_guard"; do # (capture), (guard), (ntp), (attention)
+	for t in "inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_ntp" "inet tvgw_capture" "inet tvgw_guard"; do # (capture), (guard), (ntp)
 		nft -j -t list table "${t% *}" "${t#* }" 2>/dev/null || true # -t: rules and counters, no set elements
 	done
 }
@@ -565,7 +571,11 @@ fi
 
 #@include ntp load
 
-#@include attention load
+# (decision 144) retired: the count keyed to what is on screen is gone and nothing loads its table. A
+# gateway where 0.8.0 or an older version loaded inet tvgw_attn loses it here, the queue quieted first as
+# for every table an apply takes away; where it is not there, nothing is deleted. This line may go a
+# release after 0.9.0.
+drop_table inet tvgw_attn
 
 #@include capture load
 #@include namebound load
@@ -586,7 +596,7 @@ recorded_settings() {
 	printf '%s=%s\n' NAME_BINDING "$NAME_BINDING" # (namebound) a line of its own, after the others
 	# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
 	printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
-	printf '%s=%s\n' LIVE_READING "$LIVE_READING" ATTENTION_WALL "$ATTENTION_WALL" # (attention) as the conf says them
+	printf '%s=%s\n' LIVE_READING "$LIVE_READING" # (app in front) as the conf says it
 	printf '%s=%s\n' DNSGATE_FILL "$DNSGATE_FILL" # (inpath) a line of its own, after the others
 	[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open: off records as before
 }

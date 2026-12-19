@@ -20,7 +20,7 @@ import struct
 import pytest
 from test_forget import tree  # noqa: F401 - the forget tests' gateway, a fixture
 
-from tvgw import appfront, attention, cli, config, db, dnsmsg, ingest, inpath, nfnl, plain, verify
+from tvgw import appfront, attention, cli, db, dnsmsg, ingest, inpath, nfnl, plain, verify
 from tvgw.config import Settings
 
 TV = bytes([10, 10, 10, 17])
@@ -61,18 +61,6 @@ def test_where_it_runs_is_the_live_readings_profile_with_the_switch_not_off():
     )
     assert attention.not_in_use(Settings(live_reading="on", attention_wall="off")) == "ATTENTION_WALL=off"
     assert attention.wanted(Settings(live_reading="on", attention_wall="refuse"))  # counts, as count
-
-
-def test_the_setting_takes_exactly_its_three_values_count_first(tmp_path):
-    assert config.Settings().attention_wall == "count" and config.CHOICES["ATTENTION_WALL"][0] == "count"
-    conf = tmp_path / "tvgw.conf"
-    for value in ("count", "off", "refuse"):
-        conf.write_text(f"ATTENTION_WALL={value}\n")
-        assert config.load(conf).attention_wall == value
-    for near in ("Count", "on", "enforce", "yes"):
-        conf.write_text(f"ATTENTION_WALL={near}\n")
-        with pytest.raises(ValueError, match="ATTENTION_WALL"):
-            config.load(conf)
 
 
 # ---- the word -----------------------------------------------------------------------------------------

@@ -797,15 +797,6 @@ RELATIONS: tuple[Relation, ...] = (
         same_end,
     ),
     Relation(
-        "the attention count only counts",
-        69,
-        "LIVE_READING=on, which loads the attention count, changes no packet's end on the TV's port.",
-        "LIVE_READING",
-        "off",
-        "on",
-        same_end,
-    ),
-    Relation(
         "the capture mode only records",
         39,
         "CAPTURE_MODE=headers changes no packet's end on the TV's port.",

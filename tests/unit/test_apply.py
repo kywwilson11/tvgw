@@ -160,8 +160,8 @@ def test_the_counters_are_saved_on_both_sides_of_the_reload(tmp_path):
     assert run_apply(tmp_path).returncode == 0
     run = tmp_path / "run" / "tvgw"
     # (guard) the guard last; (ntp) the NTP count's table too, whose rule's total a reload zeroes, while
-    # its set keeps every address's count; (attention) and the attention count's, listed where it exists
-    tables = ["tvgw", "tvgw_l2", "tvgw_gate", "tvgw_ntp", "tvgw_attn", "tvgw_capture", "tvgw_guard"]
+    # its set keeps every address's count
+    tables = ["tvgw", "tvgw_l2", "tvgw_gate", "tvgw_ntp", "tvgw_capture", "tvgw_guard"]
     # after: inet tvgw, the IPv6 guard, the gate and the NTP count, four loads
     for name, loads in (("counters.before-apply", 0), ("counters.after-apply", 4)):
         lines = (run / name).read_text(encoding="utf-8").splitlines()
@@ -214,21 +214,36 @@ def test_the_settings_an_apply_used_are_what_verify_reads_from_the_same_conf(tmp
             "TV_PROBE": "off",  # (probe) off unless the conf turns it on, at the default address
             "TV_PROBE_IP": "10.10.10.30",
             "CLOCK_PORT": "profile",  # (ports) the profile's [firewall] ntp, unless the conf says otherwise
-            "LIVE_READING": "off",  # (attention) the attention count stands only where the live reading runs
-            "ATTENTION_WALL": "count",
+            "LIVE_READING": "off",  # (app in front) recorded as the conf says it
         }
     )
 
 
-@pytest.mark.parametrize("line", ["MINT=shadow\n", "MINT=off\n", ""], ids=["shadow", "off", "no key"])
-def test_an_apply_records_no_mint_line_and_a_settings_file_that_keeps_one_reads_as_applied(tmp_path, line):
-    """Design decision 123 removed the made-up-address shadow: the apply reads MINT no more and records no
-    line for it, and neither a settings file that still has the key nor the record of an older apply
-    that wrote one is a difference applied_current reports."""
+# (key, what the settings file says, what an older apply recorded): decision 123's key and decision 144's
+RETIRED = [
+    ("MINT", "MINT=shadow\n", "shadow"),
+    ("MINT", "MINT=off\n", "shadow"),
+    ("MINT", "", "shadow"),
+    ("ATTENTION_WALL", "ATTENTION_WALL=count\n", "count"),
+    ("ATTENTION_WALL", "ATTENTION_WALL=refuse\n", "count"),
+    ("ATTENTION_WALL", "", "count"),
+]
+
+
+@pytest.mark.parametrize(
+    ("key", "line", "was"), RETIRED, ids=[line or f"no {key}" for key, line, _ in RETIRED]
+)
+def test_an_apply_records_no_retired_key_and_a_settings_file_that_keeps_one_reads_as_applied(
+    tmp_path, key, line, was
+):
+    """Design decision 123 removed the made-up-address shadow (MINT) and 144 the attention count
+    (ATTENTION_WALL): the apply reads neither key and records no line for it, and neither a settings file
+    that still has the key nor the record of an older apply that wrote one is a difference
+    applied_current reports."""
     assert run_apply(tmp_path, conf=CONF + line).returncode == 0
     used = (tmp_path / "run" / "tvgw" / "settings.applied").read_text(encoding="utf-8")
-    assert "MINT" not in config.parse_conf(used)
-    older = used + "MINT=shadow\n"
+    assert key not in config.parse_conf(used)
+    older = used + f"{key}={was}\n"
     assert verify.apply_settings(CONF + line) == verify.apply_settings(used) == verify.apply_settings(older)
 
 

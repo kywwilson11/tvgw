@@ -345,10 +345,7 @@ CHOICES = {
     "TV_PROBE": ("off", "on"),  # (probe) the default first, as for every switch tvgw-apply reads
     "APPLY_CONFIRM": ("off", "report", "revert"),  # (probe)
     "REVERT_SUPPORTED": ("no", "yes"),  # (revert) the default first
-    # (attention) read by tvgw-apply since the attention count (design decision 69): the live reading's
-    # dead-man entries and the count stand only where it runs
-    "LIVE_READING": ("off", "on"),
-    "ATTENTION_WALL": ("count", "off", "refuse"),  # (attention) the default first
+    "LIVE_READING": ("off", "on"),  # (app in front) read by tvgw-apply, which records it as the conf says it
 }
 # (reserved) switches only load() checks, the default first: no script has a `case` for them, so they
 # stay out of CHOICES, which the deploy lint holds to tvgw-apply's case arms
