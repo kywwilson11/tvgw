@@ -6,12 +6,27 @@
 
 ### Status
 
-### An update is put back only for a check it broke (2026-12-18)
+### An update is put back only for a check it broke, and thirteen checks can now fail (2026-12-18)
 
 - **What went wrong.** After tvgw installed a newer version of itself, any check that failed put the old version back, even one that had failed before the install: a full disk, a clock not yet set or a silent home router would undo, every night, an update that broke nothing. After the system's updates, the record said the checks "failed after the updates" when they had been failing before them.
 - **Now.** The gateway reads its checks right before it installs tvgw, and puts the old version back only for a check that passed then and fails after the install, twice in a row. A check that failed before as after keeps the new version, and `tvgw updates` and the brief name it: `tvgw 0.9.0 (disk failed before the install as after it, so the update was kept)`. After the system's updates the record tells the two apart: `the gateway's checks were failing before the updates as after them (disk)`. A restart still waits for a night on which every check holds.
-- **What you must do.** Nothing.
-- For developers: `updates.failing_now`, `updates.blamed` and `updates.system_verdict`; a run in `update_runs` may say `verify: "as before: ..."`, and `failing_before` beside `failed: ...`; decision 137.
+- **Thirteen checks are promoted.** They were watched on the reference gateway from 10 to 17 December 2026, 1,126 runs in all, and none failed. Each worst finding was a warning held back while the check was new; it now fails `tvgw verify`, and `tvgw status` says so:
+  - `disk` promoted: under 512 MiB free where the record is kept, or that disk is read-only;
+  - `clock_synced` promoted: the system clock is not synchronized;
+  - `store_backup` promoted: the last backup's copy failed its integrity check (a copy that is only old still warns);
+  - `ingest_fresh` promoted: no hourly ingest for 12 hours on a gateway up for an hour;
+  - `uplink_ipv4` promoted: the uplink has no IPv4 address;
+  - `uplink_router` promoted: the home router answered nothing in two recorded runs in a row;
+  - `wan_gateway` promoted: the TV's route to the router is missing while the uplink is up;
+  - `forward_policy` promoted: another firewall drops what the gateway passes on and never lets the TV's traffic through;
+  - `input_policy` promoted: another firewall drops requests to the gateway, the TV's address and lookups among them;
+  - `web` promoted: the page listens on every address, or toward the TV;
+  - `cast` promoted: with casting on, the TV's record is missing, avahi is not running, or the announcement is not the record;
+  - `jobs` promoted: the hourly judge's last run failed while it has blocks to judge or a revert to send, or the record cannot be read to tell;
+  - `tv_side_others` promoted: another address on the TV's side looked names up in the last day.
+- **Not promoted.** `dnsgate_inpath` and `tv_probe` belong to counts whose end is not decided yet (the proposal numbered 132 never was), and still only warn. A check whose worst level is a warning (`tv_port_neighbours`, `uplink_quality`, `gateway_health`, `quic_fallback`, `iptables_legacy`, `names_tap`, `attention`, `updates`, `listeners`) never becomes more.
+- **What you must do.** Nothing. Where one of the thirteen finds its worst, its line in `sudo tvgw verify` now starts with `FAIL`, and its fix is in [what tvgw verify checks](docs/reference/verify-checks.md).
+- For developers: `updates.failing_now`, `updates.blamed` and `updates.system_verdict`; a run in `update_runs` may say `verify: "as before: ..."`, and `failing_before` beside `failed: ...`; `verify.PROMOTED` holds the thirteen; decision 137.
 
 ## 0.8.0 (2026-12-17)
 
