@@ -2,11 +2,9 @@
 the guard are byte for byte what they were before the key existed; with CAST=airplay, the door's rules
 stand once each, where the decision puts them, with the conf's names and addresses.
 
-The scripts before the door, deploy/nftables/tvgw-apply and deploy/nftables/guard.nft.template as main
-had them the day this landed (42181175), are kept beside this file. The guard's is verbatim. The apply's
-is that script with design decision 136's change to every apply made in it too (the record's third line,
-the word unchanged, settings.applied written by one function): a later change to every apply is made in
-both, so the comparison stays about the door alone."""
+"What they were" is today's deploy/nftables/tvgw-apply and guard.nft.template with the door cut out (the
+(cast) blocks, and the few lines outside them that `without_the_door` names), as the other features' tests
+do. So a later change to every apply is made once, in the script, and the comparison stays about the door."""
 
 import re
 import shutil
@@ -27,8 +25,27 @@ from tvgw import config, verify
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="tvgw-apply is a bash script")
 
-BEFORE = Path(__file__).with_name("tvgw-apply-before-cast").read_text(encoding="utf-8")
-GUARD_BEFORE = Path(__file__).with_name("guard.nft-before-cast").read_text(encoding="utf-8")
+GUARD = (ROOT / "deploy" / "nftables" / "guard.nft.template").read_text(encoding="utf-8")
+BLOCKS = re.compile(r"# ---- \(cast\) begin.*?# ---- \(cast\) end ----\n", re.S)
+# the lines outside the blocks that name the door: the record's input, and the probe's skip of the
+# door's rules (a filter that a shut door never meets)
+OUTSIDE = re.compile(
+    r"^.*\bCAST_INPUT\b.*\n|^\t+# \(cast\) the door's own rules.*\n\t+case \$line in \"iifname .*\n", re.M
+)
+HOLES = re.compile(r"\$\{?CAST_[A-Z]+\}?")  # the door's places in a rule: empty with the door shut
+GUARD_LINES = re.compile(r"^#@cast .*\n", re.M)  # the guard's door lines, kept only by CAST=airplay
+
+
+def without_the_door(script: str) -> str:
+    """The script as it ran before the door: its blocks and the lines naming CAST_INPUT cut out, its
+    holes empty, and cast_listing, which is nft's listing where no set is filled, as that listing."""
+    cut = HOLES.sub("", OUTSIDE.sub("", BLOCKS.sub("", script))).replace(
+        "cast_listing ", "nft -s list table "
+    )
+    assert len(BLOCKS.findall(script)) == 2 and not re.search(r"CAST_|\$\{?CAST\b", cut)
+    return cut
+
+
 EPOCH = re.compile(r"\b1[7-9]\d{8}\b")  # a time the script wrote: the two runs are seconds apart
 # (revert) the hash of the script itself, among the inputs it records: a new script is a new input
 SCRIPT = re.compile(r"^script=[0-9a-f]{64}$", re.M)
@@ -51,7 +68,7 @@ def both(tmp_path, monkeypatch, conf: str, stubs: dict | None = None, runs: int 
     """The script before the door and today's, each run `runs` times on the same conf in a directory of
     its own: what each printed and left behind."""
     seen = []
-    for side, text in (("new", test_apply.APPLY), ("old", BEFORE)):
+    for side, text in (("new", test_apply.APPLY), ("old", without_the_door(test_apply.APPLY))):
         d = tmp_path / side
         # as test_fwcheck renders: the copy in which ntp=resolved is built, and a tvgw that answers
         monkeypatch.setattr(
@@ -117,7 +134,7 @@ def rendered(tmp_path, cast: str | None) -> str:
 
 @pytest.mark.parametrize("cast", [None, "off", ""])
 def test_with_the_door_shut_the_rendered_guard_is_byte_for_byte_the_guard_before_it(tmp_path, cast):
-    before = GUARD_BEFORE
+    before = GUARD_LINES.sub("", GUARD)
     for placeholder, value in SIDE.items():
         before = before.replace(placeholder, value)
     assert rendered(tmp_path, cast) == before
