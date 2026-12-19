@@ -495,7 +495,7 @@ def test_a_step_past_its_clock_is_rolled_back_and_named_and_the_steps_after_it_s
     gateway, lg, monkeypatch
 ):
     """A lists step that hung (a list line its model could not finish) held .ingest.lock every hour and
-    took threats, prune and the run's own row with it, so nothing recorded that the runs had stopped."""
+    took prune and the run's own row with it, so nothing recorded that the runs had stopped."""
     handler = signal.getsignal(signal.SIGALRM)
     after = []
 
@@ -506,7 +506,6 @@ def test_a_step_past_its_clock_is_rolled_back_and_named_and_the_steps_after_it_s
 
     monkeypatch.setitem(ingest.STEP_LIMITS, "lists", 0.1)
     monkeypatch.setattr(ingest.listguard, "run", hung)
-    monkeypatch.setattr(ingest.threats, "step", lambda *_: after.append("threats") or [])
     monkeypatch.setattr(ingest, "prune", lambda *_, **__: after.append("prune") or 0)
     st = hourly(gateway, lg)
     assert st.warnings == [
@@ -514,7 +513,7 @@ def test_a_step_past_its_clock_is_rolled_back_and_named_and_the_steps_after_it_s
     ]
     conn = db.connect(gateway.db_path, readonly=True)
     assert db.get_meta(conn, "list_guard") is None  # rolled back
-    assert after == ["threats", "prune"] and db.get_meta(conn, "last_run") == str(NOW)
+    assert after == ["prune"] and db.get_meta(conn, "last_run") == str(NOW)
     assert conn.execute("SELECT COUNT(*) FROM ingest_runs").fetchone() == (1,)
     assert signal.getsignal(signal.SIGALRM) is handler and signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
 

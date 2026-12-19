@@ -83,7 +83,7 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 | 77 | [The gateway installs its own security updates in the quiet window, checks each install and rolls back what it can](history/design-decisions-1-95.md#77-the-gateway-installs-its-own-security-updates-in-the-quiet-window-checks-each-install-and-rolls-back-what-it-can) | changed by 109, 127 |
 | 78 | [The uplink is judged passively from the gateway's own samples: no speed test, a warning at most, a plain line only when a person can act](history/design-decisions-1-95.md#78-the-uplink-is-judged-passively-from-the-gateways-own-samples-no-speed-test-a-warning-at-most-a-plain-line-only-when-a-person-can-act) | in force |
 | 79 | [A pause lifts only the shared tracker lists, for at most an hour, through the plan, ends on its own two ways, and then names what the lists were stopping](history/design-decisions-1-95.md#79-a-pause-lifts-only-the-shared-tracker-lists-for-at-most-an-hour-through-the-plan-ends-on-its-own-two-ways-and-then-names-what-the-lists-were-stopping) | in force |
-| 80 | [Threat and newly-registered-domain lists are downloaded and matched on the gateway, counted only; a red line when the filter answered a known-bad name](history/design-decisions-1-95.md#80-threat-and-newly-registered-domain-lists-are-downloaded-and-matched-on-the-gateway-counted-only-a-red-line-when-the-filter-answered-a-known-bad-name) | in force |
+| 80 | [Threat and newly-registered-domain lists are downloaded and matched on the gateway, counted only; a red line when the filter answered a known-bad name](history/design-decisions-1-95.md#80-threat-and-newly-registered-domain-lists-are-downloaded-and-matched-on-the-gateway-counted-only-a-red-line-when-the-filter-answered-a-known-bad-name) | removed by 141 |
 | 81 | [Who answers the TV's lookups is the owner's choice among checked operators that do not filter, changed all or nothing](history/design-decisions-1-95.md#81-who-answers-the-tvs-lookups-is-the-owners-choice-among-checked-operators-that-do-not-filter-changed-all-or-nothing) | in force |
 | 82 | [Each rule and list is counted from the store; an allow unused for 30 days is named with the command that removes it, never removed](history/design-decisions-1-95.md#82-each-rule-and-list-is-counted-from-the-store-an-allow-unused-for-30-days-is-named-with-the-command-that-removes-it-never-removed) | in force |
 | 83 | [No job of any workflow runs on a gateway: a change reaches one only when its owner deploys it](history/design-decisions-1-95.md#83-no-job-of-any-workflow-runs-on-a-gateway-a-change-reaches-one-only-when-its-owner-deploys-it) | in force |
@@ -154,6 +154,25 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 
 - With no unit asking for it, systemd no longer switches the `io` controller on for `system.slice` at the next start of a tvgw service. The controller was on only for numbers no one reads; a gateway that has it on keeps it until the next boot.
 - Not built: anything that switches the controller off on a running gateway.
+
+## 141. The threat lists are removed
+
+*2026-12-18. Package RB. The owner agreed to the removal on 2026-12-17. It changes [decision 80](history/design-decisions-1-95.md#80-threat-and-newly-registered-domain-lists-are-downloaded-and-matched-on-the-gateway-counted-only-a-red-line-when-the-filter-answered-a-known-bad-name).*
+
+**Context.** `THREAT_LISTS` has been `off` by default since it was built. It only ever counted: a hit refused nothing. On the reference gateway its table holds no row, and the names it would have matched are what the filter's own lists are for. The code audit of December 2026 sized it: `src/tvgw/threats.py` of 899 lines, its test file of 949, two settings, one command, one unit and its timer, one table and eight modules that imported it.
+
+**Decision.**
+
+- **The feature goes.** `src/tvgw/threats.py` and its tests, the settings `THREAT_LISTS` and `THREAT_LIST_URLS`, `tvgw threats`, `tvgw-threat-update.service` and `.timer`, the hourly ingest's `threats` step, the brief's Known-bad names and Newly registered names sections, the plain brief's Known-bad line and New-line tag, the two red lines (`known-bad name answered:` and `threat list may be wrong:`), the lines of `tvgw check` and the doctor's notes about the lists, and the unit's place in `verify`'s timers and jobs.
+- **A settings file that still has the keys loads.** `config.load` reads past a key it does not know, so one that sets `THREAT_LISTS` or `THREAT_LIST_URLS` to anything loads, an address the old check refused included. With `THREAT_LISTS` set to anything but `off`, `tvgw doctor` says once that it is no longer read.
+- **An installed gateway is cleaned.** `install.sh` stops and disables the timer, removes both unit files and the lists' copies (`/var/lib/tvgw/threat` and `/run/tvgw-threat`).
+- **The store keeps its layout.** `threat_hits` and the `meta` row `threat_matched` stay as they are, `tvgw forget` and the prune still treat them, and nothing reads or writes them. One later release drops every dead table in one step.
+- **The sandbox the unit held** stays as the test's model for `tvgw-prune`, `tvgw-flowlog` and `tvgw-guard`, which start from it.
+
+**Consequences.**
+
+- An owner who switched the lists on loses the red line for a name on a public malware list and the two sections. The filter's lists still block those names, and the brief still shows each new name the TV used. A trail of the names matched stays in `threat_hits` until the store is pruned or forgotten.
+- Not built: a second source of the same check; a table of retired keys, which the doctor's one already serves.
 
 ## Owner decisions pending (2026-11-01)
 

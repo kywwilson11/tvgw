@@ -90,7 +90,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `since.py` | What changed on the gateway between two looks, for `tvgw status`. | `verify` (`--record` appends to the log), `status`, `cli` (`--since`) |
 | `status.py` | `tvgw status`: is it working now, and do I need to do anything? | `cli` |
 | `receipt.py` | `tvgw receipt`: what the TV talked to, by the app that was in front. | `cli` (`tvgw receipt`), `queries` (the brief's section) |
-| `threats.py` | Does the TV talk to known-bad servers? | `ingest` (its `threats` step), `queries`, `plain`, `cli` (`threats`), `namecheck`, `doctor`, `config` (`THREAT_LIST_URLS`) |
 | `tizen.py` | Samsung Tizen's REST interface (tcp/8001): read a Samsung TV every hour without pairing. | `cli` (`tvcheck` for `samsung-tizen` only), `discover` |
 | `trials.py` | The trial record: a keyed coin for each viewing day, committed before the day begins, and what each app start showed, with nothing refused. | `ingest`, `counting` (the `trials` mechanism), `cli` (`tvgw trial`) |
 | `tvlive.py` | The live reading: one read-only session to an LG TV, held only while the TV is on. | `cli` (`tvgw tvlive`), `lgwebos` (the reading counts its attempts), `ingest` (the events file's name) |
