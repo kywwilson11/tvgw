@@ -6,6 +6,13 @@
 
 ### Status
 
+### An update is put back only for a check it broke (2026-12-18)
+
+- **What went wrong.** After tvgw installed a newer version of itself, any check that failed put the old version back, even one that had failed before the install: a full disk, a clock not yet set or a silent home router would undo, every night, an update that broke nothing. After the system's updates, the record said the checks "failed after the updates" when they had been failing before them.
+- **Now.** The gateway reads its checks right before it installs tvgw, and puts the old version back only for a check that passed then and fails after the install, twice in a row. A check that failed before as after keeps the new version, and `tvgw updates` and the brief name it: `tvgw 0.9.0 (disk failed before the install as after it, so the update was kept)`. After the system's updates the record tells the two apart: `the gateway's checks were failing before the updates as after them (disk)`. A restart still waits for a night on which every check holds.
+- **What you must do.** Nothing.
+- For developers: `updates.failing_now`, `updates.blamed` and `updates.system_verdict`; a run in `update_runs` may say `verify: "as before: ..."`, and `failing_before` beside `failed: ...`; decision 137.
+
 ## 0.8.0 (2026-12-17)
 
 ### Highlights
