@@ -54,7 +54,11 @@ PAIRS = {
 # the pair's two applies with a hook of its own, as that version made it: the second apply takes it away
 LEFT = {
     "a table an older version left, taken away": (
-        "table inet tvgw_attn { chain forward { type filter hook forward priority filter + 15; policy accept; } }"
+        "table inet tvgw_attn {\n"
+        "\tchain forward {\n"
+        "\t\ttype filter hook forward priority filter + 15; policy accept;\n"
+        "\t}\n"
+        "}\n"
     ),
 }
 OURS = ("tvgw", "tvgw_l2", "tvgw_gate", "tvgw_ntp", "tvgw_attn", "tvgw_capture", "tvgw_names")
