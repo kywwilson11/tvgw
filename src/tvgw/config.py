@@ -128,9 +128,9 @@ class Settings:
     # (app in front) days of that finer record the store keeps (1 to 365); the hourly readings are kept
     # for DB_DAYS as before
     tv_events_days: int = 14
-    # (reserved) Keys accepted and checked before anything reads them. Each default is the value a file
-    # without the key gets, and is how the gateway behaves today; a new key never changes what an old
-    # key's value means. The values each one selects are in docs/reference/settings.md.
+    # Each default is the value a file without the key gets, and is how the gateway behaves today; a new
+    # key never changes what an old key's value means. The values each one selects are in
+    # docs/reference/settings.md.
     brief_style: str = "full"  # full | plain: (plain) read: the brief's form, the daily files' first block
     # (updates) read since design decision 77: off | weekly, ask GitHub once a week whether a newer tvgw
     # release exists (tvgw-update.timer); the template sets weekly for new installs
@@ -242,7 +242,7 @@ CONF_KEYS = {
     "ANALYST_WEEKLY_SCHEDULE": "analyst_weekly_schedule",
     "AUTO_RULES": "auto_rules",
     "LEDGER": "ledger",  # (ledger)
-    # (reserved) checked by load(); nothing reads them yet
+    # checked by load() for their form, beyond the types of the fields
     "BRIEF_STYLE": "brief_style",  # (plain) read by tvgw brief and tvgw-analyze since the plain brief
     "UPDATE_CHECK": "update_check",  # (updates) read by tvgw updates and install.sh since decision 77
     "UPDATE_REPO": "update_repo",  # (updates) read by tvgw updates
@@ -296,7 +296,7 @@ CHOICES = {
     "REVERT_SUPPORTED": ("no", "yes"),  # (revert) the default first
     "LIVE_READING": ("off", "on"),  # (app in front) read by tvgw-apply, which records it as the conf says it
 }
-# (reserved) switches only load() checks, the default first: no script has a `case` for them, so they
+# switches only load() checks, the default first: no script has a `case` for them, so they
 # stay out of CHOICES, which the deploy lint holds to tvgw-apply's case arms
 MODES = {
     "BRIEF_STYLE": ("full", "plain"),
@@ -318,7 +318,8 @@ _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}")
 _HOST = re.compile(
     r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"
 )
-# (reserved) two times of day, start and end, in the gateway's local time; the end may be after midnight
+# DEPLOY_WINDOW's form: two times of day, start and end, in the gateway's local time; the end may be
+# after midnight
 _HHMM = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"
 _WINDOW = re.compile(f"({_HHMM})-({_HHMM})")
 
@@ -427,7 +428,7 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
             )
     _check_adguard_keys(s)  # (lists)
     _check_seal(s)  # (reliability)
-    _check_reserved(s)  # (reserved)
+    _check_value_forms(s)
     if not 1 <= s.tv_events_days <= TV_EVENTS_MAX_DAYS:  # (app in front)
         raise ValueError(
             f"TV_EVENTS_DAYS={s.tv_events_days} in tvgw.conf: expected 1 to {TV_EVENTS_MAX_DAYS} days"
@@ -439,10 +440,10 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
     return s
 
 
-def _check_reserved(s: Settings) -> None:
-    """(reserved) The keys nothing reads yet, refused on the same terms as the rest: a near miss
-    (`TRIAL=Record`) must fail at the first command, not stay quiet until the change that reads the
-    key ships and then mean something else."""
+def _check_value_forms(s: Settings) -> None:
+    """The switches in MODES, UPDATE_REPO, LOCAL_RULES and DEPLOY_WINDOW, refused on the same terms as the
+    rest: a near miss (`WEB=On`) must fail at the first command, not stay quiet and then mean something
+    else to the script that reads it."""
     for key, allowed in MODES.items():
         value = getattr(s, CONF_KEYS[key])
         if value not in allowed:
@@ -467,7 +468,7 @@ def _check_reserved(s: Settings) -> None:
 
 
 def _one_slash(path: str) -> str:
-    """(reserved) `path` with a leading `//` read as `/`, as Linux reads it: normpath keeps exactly two."""
+    """`path` with a leading `//` read as `/`, as Linux reads it: normpath keeps exactly two."""
     return "/" + path.lstrip("/") if path.startswith("//") else path
 
 

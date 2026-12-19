@@ -962,7 +962,7 @@ def test_set_holds_the_install_lock_then_the_rules_lock_and_waits_a_while_for_it
 
 # ---- the pieces set uses ---------------------------------------------------------------------------------
 def test_the_way_back_applies_without_the_restart_guard(lg, monkeypatch):
-    """analyst.adguardcfg_apply hands its guard to adguardcfg.apply: none is the restart guard, a no-op
+    """adguardcfg.adguardcfg_apply hands its guard to adguardcfg.apply: none is the restart guard, a no-op
     is what `set` passes on its way back. Its direct test, which lets an apply past a deferral, asks
     through `set`'s own seam. (admit) With ADMIT=off no admission check is handed over."""
     seen = []
