@@ -39,8 +39,12 @@ def run(
     old_list: str | None = "203.0.113.1\n",
     conf: str = "",
     args: tuple[str, ...] = (),
+    apply_exit: int = 0,
+    as_service: bool = False,
 ) -> subprocess.CompletedProcess:
-    """One run of the script; `old_list` None keeps the list in force a run before left."""
+    """One run of the script; `old_list` None keeps the list in force a run before left. `apply_exit` is the
+    fake apply's status. `as_service` runs it as a service's main process, so it says what it wrote; the fake
+    awk that would read /proc/<pid>/io (absent on a Mac) says how many applies had run by then."""
     (root / "etc" / "tvgw").mkdir(parents=True, exist_ok=True)
     (root / "etc" / "tvgw" / "tvgw.conf").write_text("DOH_LIST_URL=https://example.invalid/doh.txt\n" + conf)
     (root / "etc" / "tvgw" / "doh-exclude.txt").write_text("198.51.100.0/24\n")
@@ -57,12 +61,21 @@ def run(
         'while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done; cp "$FAKE_LIST" "$out"',
     )
     stub(root, root / "bin", "chgrp")
-    stub(root, root / "usr" / "local" / "sbin", "tvgw-apply")
+    stub(root, root / "usr" / "local" / "sbin", "tvgw-apply", f"exit {apply_exit}")
+    if as_service:
+        stub(
+            root,
+            root / "bin",
+            "awk",
+            f'echo "tvgw: this run wrote $(grep -c tvgw-apply {root / "calls"}) bytes to disk"',
+        )
     script = root / "tvgw-doh-update"
     script.write_text(moved(SCRIPT.read_text(encoding="utf-8"), root), encoding="utf-8")
     env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_LIST": str(root / "download.txt")}
+    # exec keeps the pid, so SYSTEMD_EXEC_PID is the script's own, as systemd sets it for a service's command
+    argv = [BASH, "-c", 'SYSTEMD_EXEC_PID=$$ exec "$0" "$@"', BASH] if as_service else [BASH]
     return subprocess.run(
-        [BASH, str(script), *args], env=env, capture_output=True, text=True, encoding="utf-8"
+        [*argv, str(script), *args], env=env, capture_output=True, text=True, encoding="utf-8"
     )
 
 
@@ -82,6 +95,17 @@ def test_a_resolver_list_is_filtered_written_and_applied(tmp_path):
     assert "tvgw: 69 DoH IPs loaded" in out.stdout
     assert calls(tmp_path)[-1] == "tvgw-apply"
     assert not list((tmp_path / "var" / "lib" / "tvgw").glob(".doh4.*")), "no staged file left"
+
+
+@pytest.mark.parametrize("apply_exit", [0, 3])
+def test_a_list_that_changed_says_what_the_apply_wrote_and_ends_with_the_applys_status(tmp_path, apply_exit):
+    """The last line was `exec tvgw-apply`, and a shell that execs runs no EXIT trap: the run that writes most
+    said nothing."""
+    out = run(
+        tmp_path, "\n".join(f"203.0.113.{i}" for i in range(1, 61)), apply_exit=apply_exit, as_service=True
+    )
+    assert out.returncode == apply_exit, out.stderr
+    assert out.stderr.splitlines()[-1] == "tvgw: this run wrote 1 bytes to disk"
 
 
 @pytest.mark.parametrize(
