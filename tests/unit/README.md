@@ -254,7 +254,6 @@ ingest.run(
 | `test_store_version.py` | The store's version is never lowered: a writer refuses a store a newer tvgw wrote, having written nothing to it, and says so in one line. |
 | `test_supply_chain.py` | The repository's automation as a system: what no job can be trusted to check about itself. |
 | `test_sync_bench.py` | tools/sync_bench.py, the measure behind the store's synchronous=EXTRA. |
-| `test_threats.py` | Known-bad and newly registered names, counted: the lists' formats and what each entry covers, exceptions, public suffixes and punycode. |
 | `test_tizen.py` | The Samsung reader (src/tvgw/tizen.py): one GET to a fake TV on 127.0.0.1, never anything else; what a reading keeps and what it never keeps; the replies it refuses. |
 | `test_trials.py` | The trial record: a keyed coin for each viewing day, committed before the day begins, and what each app start showed, with nothing refused. |
 | `test_tshark.py` | tshark rows into TLS hellos (named, nameless, partial, QUIC, with JA4 from the fields), HTTP requests and SYNs; the sandbox's properties; repeats dropped; and `extract` against a scripted tshark. |

@@ -17,10 +17,8 @@ AdGuard that runs but answers no lookup while the internet works is restarted, s
 restart could lose. Some findings are explained only: another firewall, an uplink with no IPv4 address,
 (uplink quality) a weak or dropping link to the router, the TV's own settings. Each run's verdict replaces
 `/run/tvgw/status.txt`, as a `tvgw verify` run's does, and every run ends with the one step that always
-gets the TV back online. (threats) Before that step it
-says what the threat lists need said (`threats.doctor_notes()`): a list that may be wrong, which the plain
-brief's doctor-tier line about it points here for, and a copy a week old. (retired) Before those it names,
-once, each setting the settings file still sets that this version no longer reads (`retired_notes()`).
+gets the TV back online. (retired) Before that step it names, once, each setting the settings file still
+sets that this version no longer reads (`retired_notes()`).
 """
 
 from __future__ import annotations
@@ -34,7 +32,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from tvgw import backup, config, dnsq, scrub, setup, threats, verify
+from tvgw import backup, config, dnsq, scrub, setup, verify
 from tvgw.config import Settings
 from tvgw.profile import Profile
 
@@ -98,7 +96,10 @@ AGH_DOWN = "AdGuard Home is not answering"
 LISTS_DOWN = "The blocklist service could not be reached"
 # (retired) settings an older tvgw read and this one reads past, each with what went with it (design
 # decision 123): config.load reads only the keys it knows, so a settings file that still sets one loads
-RETIRED = {"MINT": "the made-up-address count was removed (design decision 123)"}
+RETIRED = {
+    "MINT": "the made-up-address count was removed (design decision 123)",
+    "THREAT_LISTS": "the threat lists were removed (design decision 141)",
+}
 _MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # a candidate IPv6 address (with a zone, such as fe80::1%eth0); ipaddress decides, so a time such as
@@ -163,8 +164,8 @@ class Env:
     # this gateway's scrubber (scrub.scrub_for) for the lines a fix prints: the host, TV and Wi-Fi names
     # and the home's domain go before redact() takes the addresses, so the output can go into a public log
     scrub: Callable[[str], str] | None = None
-    # (threats) what the threat lists need said, in plain words: a list that may be wrong, a copy a week old
-    # (threats.doctor_notes()), after (retired) the settings it no longer reads; nothing by default
+    # what needs saying in plain words after the checks: (retired) the settings this version no longer reads,
+    # and what the kernel does not enforce; nothing by default
     notes: Callable[[], list[str]] = lambda: []
 
 
@@ -663,8 +664,8 @@ def main(s: Settings, profile: Profile, env: Env, fix: bool = False, yes: bool =
 
 
 def _say_notes(env: Env) -> None:
-    """(threats) The notes, after the checks and before the way back: they explain the plain brief's
-    doctor-tier line about the threat lists, which no check covers; a note that fails costs nothing."""
+    """The notes, after the checks and before the way back: what no check covers; a note that fails costs
+    nothing."""
     try:
         lines = env.notes()
     except Exception:
@@ -775,5 +776,5 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
         trim_backups=lambda: backup.trim(backup.directory(s.state_dir), TRIM_KEEP),
         status=lambda r: verify.write_status(r, verify.STATUS),
         scrub=scrub.scrub_for(s),
-        notes=lambda: [*retired_notes(verify.read_file(conf)), *kernel_notes(), *threats.doctor_notes(s)],
+        notes=lambda: [*retired_notes(verify.read_file(conf)), *kernel_notes()],
     )

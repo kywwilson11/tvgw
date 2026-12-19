@@ -6,6 +6,13 @@
 
 ### Status
 
+### The threat lists are removed (2026-12-18)
+
+- **What went wrong.** The threat lists were off unless you switched them on, and when on they only counted: a name on a list was never refused. On the reference gateway they matched nothing, and the filter's own lists already block the names such lists hold. They cost 900 lines of code, a daily download, a unit, a command and two sections of the brief.
+- **Now.** `THREAT_LISTS` and `THREAT_LIST_URLS`, `tvgw threats`, the daily download and its timer, the brief's Known-bad names and Newly registered names, the New line's tag, the two red lines about them and the lines of `tvgw check` are gone. A settings file that still has either key loads, and `tvgw doctor` says once that `THREAT_LISTS` is no longer read. The install stops and removes the timer, its unit and the downloaded copies. The store keeps its table of matches, which nothing reads or writes.
+- **What you must do.** Nothing. Remove `THREAT_LISTS` and `THREAT_LIST_URLS` from `/etc/tvgw/tvgw.conf` when you like.
+- For developers: `src/tvgw/threats.py`, `tests/unit/test_threats.py` and `deploy/systemd/tvgw-threat-update.*` are removed; `tests/unit/test_doctor.py` holds the retired-key cases; [design decision 141](docs/design-decisions.md#141-the-threat-lists-are-removed).
+
 ### The 10-minute check writes less: its store drops an index, and its journal keeps only what did not pass (2026-12-18)
 
 - **What went wrong.** The 10-minute check was the tvgw job that wrote most to the system disk every day: 138 MB in 114 runs on the reference gateway. Part of it was an index of the firewall counters by series, which took a page of its own for each of 83 series on every run, twice, and was larger than the table it served.

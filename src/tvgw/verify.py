@@ -122,8 +122,6 @@ SERVICES = (
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
     "tvgw-autoblock.timer",
-    # (threats) always enabled; its service does nothing unless THREAT_LISTS=count
-    "tvgw-threat-update.timer",
 )
 # (decision 92) the services those timers run. `services` asks whether a timer is active, and a timer stays
 # active whatever its service's last run did. tvgw-verify is not here: it exits 1 whenever a check fails
@@ -136,7 +134,6 @@ JOBS = (
     "tvgw-update",
     "tvgw-analyst",
     "tvgw-analyst-weekly",
-    "tvgw-threat-update",
 )
 JUDGE_JOB = "tvgw-autoblock"  # the hourly check that judges and reverts the machine's own blocks
 # exits 1 for as long as it holds a refresh back (decision 68); `doh4_held` reports that and says what to do

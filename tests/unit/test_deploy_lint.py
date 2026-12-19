@@ -126,7 +126,6 @@ def test_the_oneshot_list_is_what_the_tree_holds():
         "tvgw-doh-update.service",
         "tvgw-guard.service",  # (guard)
         "tvgw-prune.service",
-        "tvgw-threat-update.service",  # (threats)
         "tvgw-update-boot.service",  # (updates)
         "tvgw-update.service",
         "tvgw-verify.service",
@@ -154,7 +153,33 @@ def sandbox(unit: str) -> dict[str, str]:
     return dict(found)
 
 
-MODEL = sandbox("tvgw-threat-update.service")  # the sandboxed neighbour prune, flowlog and guard start from
+# the sandbox prune, flowlog and guard start from: what the threat lists' downloader held (design decision
+# 141 removed it), which needed no capability, no write path and only sockets to the internet
+MODEL = {
+    "CapabilityBoundingSet": "",
+    "NoNewPrivileges": "yes",
+    "PrivateTmp": "yes",
+    "PrivateDevices": "yes",
+    "ProtectHome": "yes",
+    "ProtectSystem": "strict",
+    "ProtectProc": "invisible",
+    "ProtectKernelTunables": "yes",
+    "ProtectKernelModules": "yes",
+    "ProtectKernelLogs": "yes",
+    "ProtectControlGroups": "yes",
+    "ProtectHostname": "yes",
+    "ProtectClock": "yes",
+    "RestrictRealtime": "yes",
+    "RestrictNamespaces": "yes",
+    "RestrictSUIDSGID": "yes",
+    "LockPersonality": "yes",
+    "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
+    "SystemCallArchitectures": "native",
+    "SystemCallFilter": "@system-service",
+    "SystemCallErrorNumber": "EPERM",
+    "MemoryMax": "128M",
+    "UMask": "0027",
+}
 # the lines that restrict nothing the firewall apply, its probe or the 10-minute check does
 BOUNDED = {
     "NoNewPrivileges": "yes",

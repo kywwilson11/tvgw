@@ -34,7 +34,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 
-from tvgw import autoblock, db, ledger, localrules, minimize, policy, queries, threats
+from tvgw import autoblock, db, ledger, localrules, minimize, policy, queries
 from tvgw.config import Settings
 from tvgw.profile import (
     PAIRABLE_PROFILES,
@@ -375,14 +375,8 @@ def pack(conn: sqlite3.Connection, a: float, b: float, label: str, prof: Profile
         "gfts_filter": o["gfts"],
         "lan_probes_dropped": sum(x["n"] for x in o["lan_probes"]),
         "ptr_sweep_lookups": o["ptr"]["lookups"],
-        # (threats) the threat lists' lines stay out: the lists are counted for two weeks before anything
-        # may block from them (design decision 80), and a model shown a line could propose that block
-        # and each with its day and no time of day (decision 91): the brief's own keep theirs
-        "red_lines": [
-            r
-            for r in queries.red_lines(o, hours=False)
-            if not r.startswith((threats.RED_LINE, threats.DOUBT_LINE))
-        ],
+        # each with its day and no time of day (decision 91): the brief's own keep theirs
+        "red_lines": queries.red_lines(o, hours=False),
         "firewall": {"checks": fw.get("runs"), "failed": fw.get("failed"), "activity": fw["activity"]},
         "coverage": {
             "not_assessed": o["coverage"]["not_assessed"],

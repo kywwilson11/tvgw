@@ -606,6 +606,11 @@ install -m 644 systemd/*.service systemd/*.timer /etc/systemd/system/
 systemctl disable --now tvgw-attention.service >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/tvgw-attention.service /var/lib/tvgw/.unit-stamps/tvgw-attention
 rm -rf /run/tvgw-attention
+# (threats) the threat lists are removed (design decision 141): a gateway that ran their timer stops it
+# and loses its units and the copies it downloaded; the next daemon-reload forgets the units
+systemctl disable --now tvgw-threat-update.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/tvgw-threat-update.service /etc/systemd/system/tvgw-threat-update.timer
+rm -rf /var/lib/tvgw/threat /run/tvgw-threat
 # (packaging) the capture's TV side: systemd reads this as root and fills in dumpcap's interface and
 # filter; the capture user cannot read the settings file, and the values passed tv_side above
 install -d /etc/systemd/system/tvgw-pcap.service.d /etc/systemd/system/tvgw-pcap-headers.service.d
@@ -835,7 +840,7 @@ else
 	systemctl restart tvgw.service
 fi
 restart_dnsmasq # (guard) with the hardening drop-in and the health check that can take it out
-systemctl enable --now tvgw-flowlog.service tvgw-pcap.service tvgw-dnsgate.service tvgw-tvlive.service tvgw-prune.timer tvgw-doh-update.timer tvgw-analyze.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-autoblock.timer tvgw-threat-update.timer
+systemctl enable --now tvgw-flowlog.service tvgw-pcap.service tvgw-dnsgate.service tvgw-tvlive.service tvgw-prune.timer tvgw-doh-update.timer tvgw-analyze.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-autoblock.timer
 # A long-running unit keeps what it read when it started: its unit file, the flow log the TV's address
 # as well, and the DNS-gate feeder the settings and the package it runs. Each is restarted when that
 # differs from the stamp written here after its last restart, so a changed TV_IP or a feeder fix

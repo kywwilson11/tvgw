@@ -82,19 +82,6 @@ class Settings:
     # (budget) the upload budget's ceiling, count-only (design decision 66): auto is the one the hourly
     # ingest sets once from the gateway's clean history (the floor until then); a size is the owner's
     upload_ceiling: str = "auto"
-    # (threats) count: tvgw-threat-update.timer downloads the lists THREAT_LIST_URLS names once a day and the
-    # hourly ingest matches each day's names against them, locally, counting only (design decision 80);
-    # off: nothing is downloaded and nothing is matched
-    threat_lists: str = "off"
-    # (threats) kind=URL entries, comma-separated: tif for known malware, botnet and phishing servers, nrd for
-    # newly registered domains; HTTPS only (threats.parse_urls). By default HaGeZi's Threat Intelligence
-    # Feeds in their mini form alone (github.com/hagezi/dns-blocklists, GPL-3.0, rebuilt daily; 188,782
-    # names and 3,979,770 bytes on 2026-11-08), as the profiles fetch theirs. HaGeZi's bands of newly
-    # registered domains (nrd7.txt and nrd14-8.txt, about 50 MB each) are the owner's to add: their copies
-    # go to a tmpfs (threats.RUN_DIR). Fetched at run time, never copied into the repository (decision 32)
-    threat_list_urls: str = (
-        "tif=https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.mini.txt"
-    )
     profile: str = "lg-webos"
     # (listguard) the share of the last DoH list refresh taken, in percent, a refresh may drop:
     # tvgw-doh-update holds a refresh that would drop more back (design decision 68); 100 takes every one
@@ -283,8 +270,6 @@ CONF_KEYS = {
     "LEDGER": "ledger",  # (ledger)
     "JUDGE2_CLEAN_HOURS": "judge2_clean_hours",  # (ledger)
     "UPLOAD_CEILING": "upload_ceiling",  # (budget)
-    "THREAT_LISTS": "threat_lists",  # (threats) read by tvgw threats and the hourly ingest
-    "THREAT_LIST_URLS": "threat_list_urls",  # (threats)
     # (reserved) checked by load(); nothing reads them yet
     "BRIEF_STYLE": "brief_style",  # (plain) read by tvgw brief and tvgw-analyze since the plain brief
     "UPDATE_CHECK": "update_check",  # (updates) read by tvgw updates and install.sh since decision 77
@@ -358,7 +343,6 @@ MODES = {
     "TV_PORT_MANAGER": ("auto", "networkmanager", "tvgw"),
     "NETWATCH": ("auto", "off", "shadow", "on"),
     "VPN_DNS_SEAL": ("off", "on"),  # (reliability) read by tvgw seal; the dispatcher reads `on` alone
-    "THREAT_LISTS": ("off", "count"),  # (threats) read by tvgw threats, the hourly ingest and tvgw check
     "WEB": ("off", "on"),  # (web) read by tvgw web serve, tvgw verify and install.sh
     "WEB_BIND": ("uplink", "loopback"),  # (web)
     "TRIAL": ("off", "record"),  # (trials) read by the hourly ingest and tvgw trial; nothing refuses
@@ -476,9 +460,6 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
             f"JUDGE2_CLEAN_HOURS={s.judge2_clean_hours} in tvgw.conf: expected 1 to {JUDGE2_MAX_CLEAN_HOURS}"
         )
     upload_ceiling_bytes(s.upload_ceiling)  # (budget) refused here, before a brief reads it
-    from tvgw import threats  # here: the module imports the store and the profile, which need no settings
-
-    threats.parse_urls(s.threat_list_urls)  # (threats) refused here, before the timer downloads anything
     # (record) the minimization switches and the journal's span
     for key, value, allowed in (
         ("URI_VALUES", s.uri_values, URI_MODES),

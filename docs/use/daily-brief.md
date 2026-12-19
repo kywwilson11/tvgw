@@ -8,7 +8,7 @@ You can check the gateway in a minute a day by reading its brief. This page give
 2. On the gateway, run `tvgw brief`. It shows yesterday in seven short lines; `tvgw brief <day>` shows another day, such as `tvgw brief 2026-10-26`.
 3. Read the Action line. When it says nothing needs your attention, you are done. Otherwise, do what it says. When it says to run `sudo tvgw doctor`, run it: the doctor explains the problem and offers the fix.
 4. If a `Not checked:` line follows, do what it asks once. For example, it may ask you to confirm that the TV's Wi-Fi is off.
-5. A `While off:`, `Uploads:`, `Apps:`, `Names:`, `Resolver:`, `Sent:`, `Screen saver and inputs:` or `Counting:` line says something the gateway saw or counted, and nothing was stopped. Read it, and look further only if it surprises you ([lines worth an answer](#lines-worth-an-answer)). A `Known-bad:` line names what the Action line is about. An `Analyst:` line says the daily analyst suggests blocking or letting through some names. Run `sudo tvgw analyst --show` to read them and why.
+5. A `While off:`, `Uploads:`, `Apps:`, `Names:`, `Resolver:`, `Sent:`, `Screen saver and inputs:` or `Counting:` line says something the gateway saw or counted, and nothing was stopped. Read it, and look further only if it surprises you ([lines worth an answer](#lines-worth-an-answer)). An `Analyst:` line says the daily analyst suggests blocking or letting through some names. Run `sudo tvgw analyst --show` to read them and why.
 6. A `Clock:` line comes only after you closed the clock port. It says the gateway refused the TV's requests for the time. If the TV's clock goes wrong, the line says how to open the port again ([close the clock port](blocking.md#clock-port)).
 
 On the gateway:
@@ -205,28 +205,6 @@ TV has a second network path: <path> is <state> (since <time>): traffic can leav
 
 **What to do.** On the TV, turn Wi-Fi off, forget the saved networks, and turn Wi-Fi Direct off, as [your TV's page](../tv/README.md) shows. Then run `sudo tvgw tvcheck` on the gateway: it must report no second path. If the TV did this by itself after an update, report it to the project.
 
-### The TV looked up a known malware server
-
-```text
-known-bad name answered: <name> x<A> of <N> lookups, on <list> (copy of <day>): see Known-bad names
-```
-
-**What it means.** The TV looked up a name on a public list of malware and botnet servers, and the gateway let it reach that server. This can mean that the TV, or an app on it, is infected. Cheap streaming boxes have been sold with such software already on them. The lists are sometimes wrong, so the line is a reason to look, not proof.
-
-The gateway only counts this, and blocks nothing because of the list. It checks the names itself, against copies of the lists, and sends them to no one. It reads the lists only when they are switched on in its settings ([the settings file](../reference/settings.md)).
-
-**What to do.** If you installed an app recently, remove it. Look for a software update for the TV. If this is an inexpensive streaming box, unplug it until you know more. The short brief's `Known-bad:` line names the name. To block it, an engineer can add a rule ([block a name](blocking.md#block-a-name)).
-
-### The malware list may be wrong
-
-```text
-threat list may be wrong: <list> (copy of <day>) names <N> names the filter answered that the TV uses on purpose or that came too many at once: <name> (<why>), ...; see Known-bad names
-```
-
-**What it means.** The list of malware servers names a service the TV uses every day, or one its own settings expect, such as a streaming service. Or it names more of the TV's services at once than one infection would explain. Either way the list is more likely wrong than the TV. Nothing was blocked.
-
-**What to do.** Run `sudo tvgw doctor`. It names each service and why the gateway doubts the list. If the line comes back every day, ask an engineer to switch to another list.
-
 ### The TV's clock lookups were blocked
 
 ```text
@@ -387,8 +365,6 @@ These are not red lines, but each deserves a look when it appears. Rows follow t
 | Blocked names still reached over TLS | A name with blocked lookups that the TV still connected to: an answer it kept from before, an address written into its software, or a rule that changed during the day. | If its allowed lookups are 0, the TV reached it by address; an engineer can block the address ([block an address](blocking.md#block-an-address)). |
 | Sent most, or the short brief's `Sent:` line | One connection sent much more than it received, whatever service it went to. A download never shows here. The short brief speaks only of a large one. Nothing was stopped. | Run `tvgw host` with the name it gives. If it is a service you use, nothing needs doing. If not, you can block it ([block a name](blocking.md#block-a-name)). |
 | Upload budget, `would have capped`, or the short brief's `Uploads:` line | In one hour the TV's connections to a service outside its everyday ones sent more than came back on them, and more than the gateway's upload budget. The gateway set that budget once, from the two weeks of its record before that day. Nothing was stopped. An upload split into smaller pieces, over several hours or services, stays under it. When the same line comes three days running, the short brief says so once and then waits for a change. | Run `tvgw host` with the service exactly as the brief prints it: it lists the names, or the addresses, under it. If it is a service you use, nothing needs doing. If not, an engineer can block it ([block a name](blocking.md#block-a-name)). |
-| The short brief's New line: `registered in the 7 days before <day>` | A new service the TV used is on a list of names registered shortly before the list's own date. Scams use new names, and so do new services. Nothing was stopped. This line appears only when such a list is switched on. | If you do not know the service, run `sudo tvgw check <name>`: it says which list names it and whether the filter lets it through. |
-| Known-bad names, with `answered` 0 | A name on a list of malware servers that the gateway never let the TV reach: the filter refused it, or it had no address. Not a red line. | Nothing. |
 | Attention, or the short brief's `Screen saver and inputs:` line | While the TV said its screen saver was on, or an HDMI input was in front, it reached these services. Nobody was using its internet then. The gateway only counts them: nothing was stopped. A service marked `ESSENTIAL` is one the TV needs that the gateway did not know yet. When the same line comes three days running, the short brief says so once and then waits for a change. | Run `tvgw host` with the service as the brief prints it. If you left music or a video playing, nothing needs doing. If not, an engineer can block it ([block a name](blocking.md#block-a-name)). |
 | DNS-gated egress (count-only) | New connections to addresses no lookup in the last day returned. Samples under `just looked up` came within two seconds of an answer, before the gateway had noted it. The others are a server written into the TV's software, or a way around the filter. On a gateway set to hold each lookup answer until its addresses are noted (`DNSGATE_FILL=inpath`), a line below the table gives a second count made that way, beside the first; it should stay near zero. | Look the address up with `tvgw host <address>`. If it is a tracker, an engineer can block the address. |
 | Server names against the filter's answers, or the short brief's `Names:` line | The TV reached a server under a name the gateway had not given out for that server in the day before. A cloud server shared by many sites can explain it: the gateway answered for one site, and the TV reached another one there. An app that finds its servers on its own can explain it too. Nothing was stopped. When the short brief's line comes three days running, it says so once and then waits for a change. | Run `tvgw host` with the name the brief prints: it lists each such connection and what the gateway's lookups gave that server. `tvgw host <address>` lists the names given for one server. If the name is a tracker, an engineer can block it ([block a name](blocking.md#block-a-name)). |
