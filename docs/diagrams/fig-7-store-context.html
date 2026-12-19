@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>One trial under confounders</title>
+<title>What the store joins for context</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,67 +898,21 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-18-trial-confounders" data-audience="engineer">
-  <div class="stage" data-size="960x408" style="width:960px;height:408px">
-    <div class="region-title" style="left:24px;top:30px">Owner</div>
-    <div class="tl-bar ink" style="left:152px;top:24px;width:764px">tvgw undo, any time, above both judges</div>
-    <div class="region-title" style="left:24px;top:66px">Shipped judge</div>
-    <div class="tl-bar judge" style="left:152px;top:60px;width:764px">decides: a red line or 2 low demand hours revert; at the end, all 8 demand hours</div>
-    <div class="region-title" style="left:24px;top:226px">Hours</div>
-    <div class="hour off" style="left:152px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:184px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:216px;top:216px;width:28px"></div>
-    <div class="hour clean" style="left:248px;top:216px;width:28px"></div>
-    <div class="hour confounded" style="left:280px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:312px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:344px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:376px;top:216px;width:28px"></div>
-    <div class="hour no-demand" style="left:408px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:440px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:472px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:504px;top:216px;width:28px"></div>
-    <div class="hour no-demand" style="left:536px;top:216px;width:28px"></div>
-    <div class="hour no-demand" style="left:568px;top:216px;width:28px"></div>
-    <div class="hour clean" style="left:600px;top:216px;width:28px"></div>
-    <div class="hour confounded" style="left:632px;top:216px;width:28px"></div>
-    <div class="hour confounded" style="left:664px;top:216px;width:28px"></div>
-    <div class="hour clean" style="left:696px;top:216px;width:28px"></div>
-    <div class="hour confounded" style="left:728px;top:216px;width:28px"></div>
-    <div class="hour clean" style="left:760px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:792px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:824px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:856px;top:216px;width:28px"></div>
-    <div class="hour off" style="left:888px;top:216px;width:28px"></div>
-    <div class="region-title" style="left:24px;top:118px">Ledger</div>
-    <div class="marker" style="left:283px;top:164px;height:44px"></div>
-    <div class="marker-label" style="left:21px;width:252px;top:160px;text-align:right">deploy<span class="sub">class A</span></div>
-    <div class="marker" style="left:661px;top:116px;height:92px"></div>
-    <div class="marker-label" style="left:399px;width:252px;top:112px;text-align:right">AdGuard restart<span class="sub">class A: both hours it touches</span></div>
-    <div class="marker b" style="left:707px;top:116px;height:92px"></div>
-    <div class="marker-label" style="left:715px;width:220px;top:112px;text-align:left">list refresh<span class="sub">class B: the hour stays clean</span></div>
-    <div class="marker" style="left:733px;top:164px;height:44px"></div>
-    <div class="marker-label" style="left:741px;width:220px;top:160px;text-align:left">PIA reconnect<span class="sub">class A</span></div>
-    <div class="region-title" style="left:24px;top:310px">Judge v2</div>
-    <div class="tl-bar" style="left:152px;top:304px;width:764px"></div>
-    <div class="count" style="left:250px;top:306px">1</div>
-    <div class="count" style="left:602px;top:306px">2</div>
-    <div class="count" style="left:698px;top:306px">3</div>
-    <div class="count" style="left:762px;top:306px">4</div>
-    <div class="tl-note" style="left:800px;top:309px;z-index:3;color:var(--ink);font-weight:500">4 of 6: NODATA</div>
-    <div class="legend" style="left:152px;top:360px;flex-direction:row;gap:24px">
-      <div class="legend-row"><span class="hour clean" style="position:static;width:20px;height:16px"></span>clean demand hour</div>
-      <div class="legend-row"><span class="hour confounded" style="position:static;width:20px;height:16px"></span>confounded</div>
-      <div class="legend-row"><span class="hour no-demand" style="position:static;width:20px;height:16px"></span>no demand</div>
-      <div class="legend-row"><span class="hour off" style="position:static;width:20px;height:16px"></span>off</div>
-    </div>
-    <div class="tl-axis" style="left:152px;top:260px;width:768px"></div>
-    <div class="tl-tick" style="left:152px;top:268px">04:00</div>
-    <div class="tl-tick" style="left:344px;top:268px">10:00</div>
-    <div class="tl-tick" style="left:536px;top:268px">16:00</div>
-    <div class="tl-tick" style="left:728px;top:268px">22:00</div>
-    <div class="tl-tick" style="left:920px;top:268px">04:00</div>
+<figure class="fig" id="fig-7-store-context" data-audience="engineer">
+  <div class="stage" data-size="960x584" style="width:960px;height:584px">
+    <div class="tbl ref" data-id="tls" style="left:32px;top:88px;width:160px;height:123px"><div class="th">tls</div><div class="cols"><div class="col join" data-id="tls.dst"><span>dst</span><i>text</i></div><div class="col " data-id="tls.sni"><span>sni</span><i>text</i></div><div class="col"><i>+ 8 more</i></div></div></div>
+    <div class="tbl" data-id="gate" style="left:400px;top:40px;width:160px;height:147px"><div class="th">gate</div><div class="cols"><div class="col k" data-id="gate.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="gate.t"><span>t</span><i>real</i></div><div class="col join" data-id="gate.dst"><span>dst</span><i>text</i></div><div class="col"><i>+ 3 more</i></div></div></div>
+    <div class="tbl ref" data-id="dns" style="left:768px;top:88px;width:160px;height:123px"><div class="th">dns</div><div class="cols"><div class="col join" data-id="dns.answers"><span>answers</span><i>text</i></div><div class="col " data-id="dns.t"><span>t</span><i>real</i></div><div class="col"><i>+ 10 more</i></div></div></div>
+    <div class="tbl" data-id="tvstate" style="left:32px;top:264px;width:200px;height:123px"><div class="th">tvstate</div><div class="cols"><div class="col join" data-id="tvstate.t"><span>t</span><i>real PK</i></div><div class="col " data-id="tvstate.power"><span>power</span><i>text</i></div><div class="col " data-id="tvstate.app"><span>app</span><i>text</i></div></div></div>
+    <div class="tbl ref" data-id="flows" style="left:728px;top:264px;width:200px;height:123px"><div class="th">flows</div><div class="cols"><div class="col join" data-id="flows.t_start"><span>t_start</span><i>real</i></div><div class="col " data-id="flows.dst"><span>dst</span><i>text</i></div><div class="col"><i>+ 11 more</i></div></div></div>
+    <div class="tbl" data-id="tvsettings" style="left:32px;top:424px;width:200px;height:123px"><div class="th">tvsettings</div><div class="cols"><div class="col join" data-id="tvsettings.t"><span>t</span><i>real PK</i></div><div class="col k" data-id="tvsettings.key"><span>key</span><i>text PK</i></div><div class="col " data-id="tvsettings.value"><span>value</span><i>text</i></div></div></div>
+    <div class="tbl ref" data-id="hosts" style="left:728px;top:424px;width:200px;height:123px"><div class="th">hosts</div><div class="cols"><div class="col join" data-id="hosts.first_seen"><span>first_seen</span><i>real</i></div><div class="col " data-id="hosts.name"><span>name</span><i>text PK</i></div><div class="col"><i>+ 8 more</i></div></div></div>
+    <div class="wire strong" data-from="gate.dst@l" data-to="tls.dst@r" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">dst = dst</span><span class="sub">latest hello in the window</span></div>
+    <div class="wire strong" data-from="gate.dst@r" data-to="dns.answers@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">A answer = dst</span><span class="sub">2 s before: just looked up</span></div>
+    <div class="wire strong" data-from="tvstate.t@r" data-to="flows.t_start@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">the hour of t_start</span><span class="sub">the app that was on</span></div>
+    <div class="wire strong" data-from="tvsettings.t@r" data-to="hosts.first_seen@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">first_seen near t</span><span class="sub">1 h before to 72 h after a new firmware</span></div>
   </div>
-  <figcaption class="fig-caption"><b>One trial under confounders.</b> The ledger marks the hours a deploy, an AdGuard restart or a PIA reconnect touched as confounded, while a list refresh, class B, leaves its hour clean; judge v2 counts only the clean demand hours and writes <code>judge_shadow</code> every hour, deciding nothing: here it ends with 4 of the 6 it needs, NODATA, where 6 would have passed the rule and 2 low demand hours running, one of them confounded, would have suspended it; the shipped judge still decides, and the owner can undo the rule at any time.</figcaption>
+  <figcaption class="fig-caption"><b>What the store joins for context.</b> The DNS gate's samples take a server name from the TLS hellos and a verdict from the DNS answers, the TV's power readings say which app was on during a flow, and a new firmware reading marks the names that appeared around it.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

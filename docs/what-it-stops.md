@@ -3,8 +3,8 @@
 tvgw controls only the traffic that passes through the gateway. It may not stop everything: how much it stops depends on the TV. This page says what the gateway assumes, what it is known to stop, what it is known not to stop, and what you can do about each.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="diagrams/fig-19-what-it-stops.dark.png">
-  <img alt="The TV's cable runs through the gateway, where known trackers are stopped. Two things stay outside the gateway's reach: the TV's own Wi-Fi radio, which must be off, and Bluetooth, which the gateway cannot see." src="diagrams/fig-19-what-it-stops.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/fig-16-what-it-stops.dark.png">
+  <img alt="The TV's cable runs through the gateway, where known trackers are stopped. Two things stay outside the gateway's reach: the TV's own Wi-Fi radio, which must be off, and Bluetooth, which the gateway cannot see." src="diagrams/fig-16-what-it-stops.light.png" width="960">
 </picture>
 
 *Only the cable is filtered: Wi-Fi must be off, and Bluetooth stays outside the gateway's reach.*

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A rule's life</title>
+<title>How the store names a connection</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,50 +898,25 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-7-rule-life" data-audience="engineer">
-  <div class="stage" data-size="960x672" style="width:960px;height:672px">
-    <div class="start-dot" data-id="start" style="left:32px;top:164px"></div>
-    <div class="card state" data-id="queued" style="left:96px;top:288px;width:176px;height:64px">
-      <span class="sdot"></span><div class="body"><div class="title">Queued</div><div class="id" style="margin-top:0">auto_queue</div></div>
-    </div>
-    <div class="card state" data-id="prob" style="left:288px;top:136px;width:208px;height:72px">
-      <span class="sdot accent"></span><div class="body"><div class="title">On probation</div><div class="id" style="margin-top:0">verdict NULL</div></div>
-    </div>
-    <div class="card state" data-id="passed" style="left:760px;top:40px;width:168px;height:72px">
-      <span class="sdot obs"></span><div class="body"><div class="title">Passed</div><div class="id" style="margin-top:0">verdict passed</div></div>
-    </div>
-    <div class="card state" data-id="rev" style="left:760px;top:200px;width:168px;height:72px">
-      <span class="sdot stop"></span><div class="body"><div class="title">Reverted</div><div class="id" style="margin-top:0">out of the file</div></div>
-    </div>
-    <div class="card state" data-id="untested" style="left:288px;top:320px;width:208px;height:80px">
-      <span class="sdot"></span><div class="body"><div class="title">Untested</div><div class="sub" style="margin-top:0">in place, listed daily</div></div>
-    </div>
-
-    <div class="wire strong" data-from="start@r" data-to="prob@l" data-label-at="above">applied</div>
-    <div class="wire strong" data-from="start@b" data-to="queued@l" data-label-at="right">a trial runs</div>
-    <div class="wire strong" data-from="queued@t" data-to="prob@l:16" data-label-at="right" data-label-seg="0">its turn<span class="sub">gates, then the second model</span></div>
-    <div class="wire strong" data-from="prob@t:-48" data-to="prob@t:48" data-via="344,96 440,96" data-label-at="above" data-label-seg="1">NODATA<span class="sub">a day more, up to 14 days</span></div>
-    <div class="wire strong" data-from="prob@r" data-to="passed@l" data-mid="584" data-label-seg="2" data-label-at="above">2 demand hours<span class="sub">each side, streaming held</span></div>
-    <div class="wire strong" data-from="prob@r" data-to="rev@l" data-mid="584" data-label-seg="2" data-label-at="below">taken out<span class="sub">2 low demand hours running,<br>a red line, the canary,<br>the owner</span></div>
-    <div class="wire strong" data-from="prob@b" data-to="untested@t" data-label-at="right">14 days without<span class="sub">the demand hours, or at<br>the trial's end with no<br>baseline before it</span></div>
-    <div class="wire strong" data-from="untested@r" data-to="rev@b" data-label-at="below">taken out<span class="sub">harm, or the owner</span></div>
-    <div class="wire strong" data-from="passed@r:0" data-to="rev@r:0" data-via="952,76 952,236" data-label-at="left" data-end="arrow">owner</div>
-
-    <!-- The watches, on one time axis: 0 at x 136, 10 min at x 216, 1 day at x 520, 14 days at x 856 -->
-    <div class="region-title" style="left:136px;top:448px">Who watches a trial</div>
-    <div class="tl-bar accent" style="left:136px;top:480px;width:80px">canary</div>
-    <div class="tl-bar dashed" style="left:216px;top:480px;width:640px">or armed: the next hour the TV is awake with an app in front</div>
-    <div class="tl-bar judge" style="left:136px;top:516px;width:384px">hourly judge: red lines, demand hours</div>
-    <div class="tl-bar dashed" style="left:520px;top:516px;width:336px">NODATA: a day more, to 14</div>
-    <div class="tl-bar" style="left:136px;top:552px;width:720px">judge v2: clean demand hours, writes judge_shadow, decides nothing</div>
-    <div class="tl-bar ink" style="left:136px;top:588px;width:792px">owner: tvgw undo, any time</div>
-    <div class="tl-axis" style="left:136px;top:628px;width:792px"></div>
-    <div class="tl-tick" style="left:136px;top:640px">0</div>
-    <div class="tl-tick" style="left:216px;top:640px">10 min</div>
-    <div class="tl-tick" style="left:520px;top:640px">1 day</div>
-    <div class="tl-tick" style="left:856px;top:640px">14 days</div>
+<figure class="fig" id="fig-6-store-naming" data-audience="engineer">
+  <div class="stage" data-size="960x712" style="width:960px;height:712px">
+    <div class="tbl" data-id="flows" style="left:32px;top:24px;width:200px;height:219px"><div class="th">flows</div><div class="cols"><div class="col k" data-id="flows.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="flows.t_start"><span>t_start</span><i>real</i></div><div class="col join" data-id="flows.t_end"><span>t_end</span><i>real</i></div><div class="col join" data-id="flows.dst"><span>dst</span><i>text</i></div><div class="col join" data-id="flows.dport"><span>dport</span><i>integer</i></div><div class="col join" data-id="flows.sport"><span>sport</span><i>integer</i></div><div class="col"><i>+ 7 more</i></div></div></div>
+    <div class="tbl" data-id="dns" style="left:376px;top:48px;width:208px;height:147px"><div class="th">dns</div><div class="cols"><div class="col k" data-id="dns.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="dns.qname"><span>qname</span><i>text</i></div><div class="col join" data-id="dns.answers"><span>answers</span><i>text</i></div><div class="col"><i>+ 9 more</i></div></div></div>
+    <div class="tbl" data-id="tls" style="left:376px;top:280px;width:208px;height:243px"><div class="th">tls</div><div class="cols"><div class="col k" data-id="tls.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="tls.t"><span>t</span><i>real</i></div><div class="col join" data-id="tls.dst"><span>dst</span><i>text</i></div><div class="col join" data-id="tls.dport"><span>dport</span><i>integer</i></div><div class="col join" data-id="tls.sport"><span>sport</span><i>integer</i></div><div class="col join" data-id="tls.sni"><span>sni</span><i>text</i></div><div class="col join" data-id="tls.ja4"><span>ja4</span><i>text</i></div><div class="col"><i>+ 3 more</i></div></div></div>
+    <div class="tbl" data-id="hosts" style="left:728px;top:400px;width:200px;height:123px"><div class="th">hosts</div><div class="cols"><div class="col join" data-id="hosts.name"><span>name</span><i>text PK</i></div><div class="col " data-id="hosts.first_seen"><span>first_seen</span><i>real</i></div><div class="col"><i>+ 8 more</i></div></div></div>
+    <div class="tbl" data-id="http" style="left:728px;top:560px;width:200px;height:123px"><div class="th">http</div><div class="cols"><div class="col k" data-id="http.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="http.host"><span>host</span><i>text</i></div><div class="col"><i>+ 7 more</i></div></div></div>
+    <div class="tbl" data-id="v_ip_names" style="left:376px;top:584px;width:208px;height:99px"><div class="th">v_ip_names<span class="tag mono">view</span></div><div class="cols"><div class="col " data-id="v_ip_names.ip"><span>ip</span><i>text</i></div><div class="col " data-id="v_ip_names.name"><span>name</span><i>text</i></div></div></div>
+    <div class="tbl" data-id="tls_noname" style="left:32px;top:400px;width:200px;height:123px"><div class="th">tls_noname</div><div class="cols"><div class="col k" data-id="tls_noname.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="tls_noname.ja4"><span>ja4</span><i>text</i></div><div class="col"><i>+ 6 more</i></div></div></div>
+    <div class="wire strong" data-from="flows.dst@r" data-to="dns.answers@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">A answer = dst</span><span class="sub">Unresolved flows</span></div>
+    <div class="wire strong" data-from="flows.dport@r" data-to="tls.dport@l" data-start="dot" data-end="dot" data-label-at="left" data-label-seg="1"><span class="join">dst, dport, sport</span><span class="sub">t within the flow</span></div>
+    <div class="wire strong" data-from="dns@b" data-to="tls@t" data-start="dot" data-end="dot" data-label-at="on" ><span class="join">qname = sni</span></div>
+    <div class="wire strong" data-from="dns.qname@r" data-to="hosts.name@l" data-start="dot" data-end="dot" data-label-at="right" data-mid="704" data-label-seg="1"><span class="join">qname = name</span></div>
+    <div class="wire strong" data-from="tls.sni@r" data-to="hosts.name@l" data-start="dot" data-end="dot" data-label-at="above" data-label-t="0.42"><span class="join">sni = name</span></div>
+    <div class="wire strong" data-from="hosts@b" data-to="http@t" data-start="dot" data-end="dot" data-label-at="on" ><span class="join">host = name</span></div>
+    <div class="wire strong" data-from="tls@b" data-to="v_ip_names@t" data-start="dot" data-end="dot" data-label-at="right" ><span class="join">grouped by</span><span class="sub">dst, sni</span></div>
+    <div class="wire strong" data-from="tls_noname.ja4@r" data-to="tls.ja4@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">ja4 = ja4</span></div>
   </div>
-  <figcaption class="fig-caption"><b>A rule's life.</b> A machine rule waits in the queue while another is on trial, then starts on probation and passes only on demand hours with streaming held. The canary watches it for 10 minutes, at once or the next time the TV is watched; the hourly judge reverts it on harm and extends a trial short of demand hours a day at a time, up to 14 days, after which the rule stays in place, untested, for the owner to decide. Judge v2 watches the same trial and only records.</figcaption>
+  <figcaption class="fig-caption"><b>How the store names a connection.</b> No table declares a foreign key; every line is a join the queries make, and the highlighted columns are the ones it reads. A flow takes its server name from the TLS hello on the same tuple during its life, and every name is counted into <code>hosts</code>.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

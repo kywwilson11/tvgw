@@ -55,7 +55,7 @@ TV off. This removes everything `deploy/install.sh` and `deploy/sync-install.sh`
 
 1. Stop the timers, then the capture and the logs, then the firewall. The firewall's stop turns forwarding off before it deletes the table, so the TV is dark, never unfiltered:
    ```sh
-   sudo systemctl disable --now tvgw-analyze.timer tvgw-prune.timer tvgw-doh-update.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-autoblock.timer tvgw-threat-update.timer
+   sudo systemctl disable --now tvgw-analyze.timer tvgw-prune.timer tvgw-doh-update.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-pause-fallback.timer tvgw-threat-update.timer
    sudo systemctl disable --now tvgw-pcap.service tvgw-pcap-headers.service tvgw-flowlog.service tvgw-dnsgate.service
    sudo systemctl disable --now tvgw.service
    ```
@@ -164,11 +164,10 @@ TV off or on. The fresh install holds an empty store and the template's choices.
    sudo ./install.sh
    ```
 2. The store. Follow [back up and restore](../use/maintenance.md#back-up-and-restore), taking the copy from `/root/tvgw-rehearsal/store/` in its step 5. The rows the fresh install recorded since the install are replaced by the copy.
-3. The machine's rules, if `auto.rules` was saved. Then compare the record with the file, as step 9 of restoring a backup says:
+3. The machine's rules, if `auto.rules` was saved:
    ```sh
    sudo install -m 640 -o root -g adm /root/tvgw-rehearsal/auto.rules /var/lib/tvgw/auto.rules
    sudo tvgw adguard apply
-   sudo tvgw autoblock list
    ```
 4. The pairing key. When the fresh pairing worked, keep the new key. When it was skipped or failed, put the saved key store back and read the TV with it:
    ```sh

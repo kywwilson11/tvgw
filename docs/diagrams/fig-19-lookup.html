@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fail closed</title>
+<title>What a lookup goes through</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,46 +898,38 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-12-fail-closed" data-audience="engineer">
-  <div class="stage" data-size="960x512" style="width:960px;height:512px">
-    <div class="region gate" data-id="guard" style="left:16px;top:16px;width:928px;height:480px"></div>
-    <div class="region-title gate" style="left:40px;top:40px">The guard: DHCP, DNS, web filter and pings only, in every state</div>
-    <div class="card state" data-id="noroute" style="left:776px;top:32px;width:152px;height:80px">
-      <span class="sdot stop"></span><div class="body"><div class="title">No route</div><div class="sub" style="margin-top:0">tv_out drops it</div></div>
+<figure class="fig" id="fig-19-lookup" data-audience="engineer">
+  <div class="stage" data-size="960x592" style="width:960px;height:592px">
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:40px;top:24px;width:120px;height:80px"><use href="#art-tv"/></svg>
+    <div class="art-caption left" style="left:184px;top:40px;width:200px"><div class="title">The TV</div><div class="sub">looks up a name</div></div>
+
+    <div class="card stage-card gate" data-id="fw" style="left:32px;top:152px;width:296px;height:112px">
+      <div class="title">The firewall</div><div class="id">pre_nat, tv_out</div><div class="pass">DNS sent to any server goes to the filter</div><div class="drop" style="margin-top:2px">DoT, DoQ and known DoH refused</div>
+    </div>
+    <div class="card gate focus" data-id="filter" style="left:32px;top:336px;width:296px;height:96px">
+      <div class="glyph"><svg class="i"><use href="#i-filter"/></svg></div>
+      <div class="body"><div class="title">The filter</div><div class="id">AdGuard Home, on the gateway</div></div>
     </div>
 
-    <div class="card state" data-id="down" style="left:32px;top:208px;width:152px;height:80px">
-      <span class="sdot"></span><div class="body"><div class="title">Down</div><div class="sub" style="margin-top:0">no firewall, the TV dark</div></div>
+    <svg class="art" data-id="net" viewBox="0 0 112 112" style="left:640px;top:104px;width:96px;height:96px"><use href="#art-globe"/></svg>
+    <div class="art-caption left" style="left:760px;top:128px;width:168px"><div class="title">The internet</div><div class="sub">the name's real server</div></div>
+
+    <div class="card world" data-id="none" style="left:624px;top:336px;width:304px;height:96px">
+      <div class="glyph" style="background:var(--stop-wash);color:var(--stop)"><svg class="i"><use href="#i-ban"/></svg></div>
+      <div class="body"><div class="title">Nowhere</div><div class="sub">an answer kept 60 s; the TV keeps asking</div></div>
     </div>
-    <div class="card state" data-id="loaded" style="left:280px;top:208px;width:152px;height:80px">
-      <span class="sdot"></span><div class="body"><div class="title">Loaded</div><div class="sub" style="margin-top:0">filter in, nothing forwarded</div></div>
-    </div>
-    <div class="card state" data-id="fwd" style="left:528px;top:208px;width:152px;height:80px">
-      <span class="sdot"></span><div class="body"><div class="title">Forwarding</div><div class="sub" style="margin-top:0">switch on, no route yet</div></div>
-    </div>
-    <div class="card state focus" data-id="routed" style="left:776px;top:208px;width:152px;height:80px">
-      <span class="sdot accent"></span><div class="body"><div class="title">Routed</div><div class="sub" style="margin-top:0">the TV online, filtered</div></div>
+    <div class="card gate" data-id="url" style="left:624px;top:464px;width:304px">
+      <div class="glyph"><svg class="i"><use href="#i-scroll-text"/></svg></div>
+      <div class="body"><div class="title">The URL filter</div><div class="id">nginx, on the gateway</div><div class="sub">app files pass; ACR, telemetry, shopping and promo files are refused</div></div>
     </div>
 
-    <div class="card state" data-id="rulegone" style="left:488px;top:384px;width:192px;height:80px">
-      <span class="sdot"></span><div class="body"><div class="title">Rule 60 gone</div><div class="sub" style="margin-top:0">no route for the TV</div></div>
-    </div>
-    <div class="card state" data-id="fwdoff" style="left:776px;top:384px;width:152px;height:80px">
-      <span class="sdot"></span><div class="body"><div class="title">Switch off</div><div class="sub" style="margin-top:0">the TV dark again</div></div>
-    </div>
-
-
-    <div class="wire accent" data-from="down@r" data-to="loaded@l" data-label-at="above">tvgw-apply<span class="sub">atomic</span></div>
-    <div class="wire accent" data-from="loaded@r" data-to="fwd@l" data-label-at="above">sysctls</div>
-    <div class="wire accent" data-from="fwd@r" data-to="routed@l" data-label-at="above">uplink up<span class="sub">rule 60</span></div>
-    <div class="wire strong" data-from="fwd@t" data-to="noroute@l" data-label-at="above">uplink down</div>
-    <div class="wire strong" data-from="routed@t:-40" data-to="noroute@b:-40" data-label-at="left">uplink drops</div>
-    <div class="wire strong" data-from="noroute@b:32" data-to="routed@t:32" data-label-at="on"><div class="wire-label wash">re-applied</div></div>
-    <div class="wire strong" data-from="routed@b:-40" data-to="fwdoff@t:-40" data-label-at="left">systemctl stop tvgw</div>
-    <div class="wire strong" data-from="fwdoff@l" data-to="rulegone@r" data-label-at="above">ip rule del</div>
-    <div class="wire strong" data-from="rulegone@l" data-to="down@b" data-label-at="above">inet tvgw deleted</div>
+    <div class="wire accent" data-from="tv@b" data-to="fw@t" data-align="from" data-label-at="right">a lookup</div>
+    <div class="wire accent" data-from="fw@b" data-to="filter@t" data-align="from" data-label-at="right">every lookup, to one resolver</div>
+    <div class="wire accent" data-from="filter@r" data-to="net@l" data-mid="408" data-label-seg="2" data-label-at="above">allowed<span class="sub">its real address</span></div>
+    <div class="wire stop" data-from="filter@r" data-to="none@l" data-label-t="0.62" data-label-at="above">blocked<span class="sub">answered <span class="mono">0.0.0.0</span></span></div>
+    <div class="wire accent" data-from="filter@r" data-to="url@l" data-mid="408" data-label-seg="2" data-label-at="above">LG's file service <span class="tag">LG profile</span><span class="sub">the gateway's address</span></div>
   </div>
-  <figcaption class="fig-caption"><b>Fail closed.</b> Forwarding is the last thing <code>tvgw-apply</code> switches on and the first thing a stop switches off, so every state but one leaves the TV dark, never unfiltered; around every state the guard, loaded by <code>tvgw-guard.service</code> before the network and never unloaded, lets only DHCP, DNS, the web filter and pings from the TV reach the gateway, and a load that fails changes nothing.</figcaption>
+  <figcaption class="fig-caption"><b>What a lookup goes through.</b> The firewall sends every DNS lookup of the TV to the filter and refuses the encrypted ways around it; the filter answers an allowed name with its address, a blocked one with <code>0.0.0.0</code>, kept for 60 s, which the TV keeps asking for, and, with the LG profile, LG's file-service names with the gateway's own address, so those downloads reach the URL filter.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

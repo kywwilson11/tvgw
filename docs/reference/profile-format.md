@@ -11,8 +11,8 @@ The TOML is data: `from_dict` builds a `Profile` from it, and `Profile.adguard_r
 - Category patterns, strip prefixes, clock hosts, apex zones, must-allow hosts and URL-filter hosts are lower-cased at load.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-15-profile.dark.png">
-  <img alt="lg-webos.toml holds data only: its policy tables (profile, categories, must_allow, adguard, url_filter) generate AdGuard Home's custom rules through adguard_rules(), in order: @@ exceptions from must_allow, $dnsrewrite rules to the gateway for the url_filter hosts, a $dnstype rule for the TV only from strip_qtypes, and the rules file lg-webos.rules appended last. Its reference tables (generations, hardware, checklist, lan_api, privacy_setting) are only printed by tvgw profile." src="../diagrams/fig-15-profile.light.png" width="960">
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-13-profile.dark.png">
+  <img alt="lg-webos.toml holds data only: its policy tables (profile, categories, must_allow, adguard, url_filter) generate AdGuard Home's custom rules through adguard_rules(), in order: @@ exceptions from must_allow, $dnsrewrite rules to the gateway for the url_filter hosts, a $dnstype rule for the TV only from strip_qtypes, and the rules file lg-webos.rules appended last. Its reference tables (generations, hardware, checklist, lan_api, privacy_setting) are only printed by tvgw profile." src="../diagrams/fig-13-profile.light.png" width="960">
 </picture>
 
 *The anatomy of a profile: the TOML is data, the rules AdGuard receives are generated from it plus the rules file, and the reference records feed only tvgw profile.*
@@ -384,7 +384,7 @@ A second set of checks, the strict lint (`Profile.lint(strict=True)`, [design de
 | A block or rewrite that covers or sits under a URL-filter host | `block rule` or `rewrite rule`, then `meets` |
 | A `/regex/` holding `[:`, which Go reads as a POSIX class where Python reads a set, so the lint's own probes of the zone cannot be trusted | `regex rule`, then `holds a POSIX class` |
 
-The strict checks run in the machine's file (`autoblock.admissible`) and in the analyst's vetting, where only what the added rule brings counts (`Profile.added_problems`), and in the unit tests over every bundled profile and each country of its `[regions]`. `tvgw profile`, `tvgw adguard diff` and `apply` do not run them, so a profile's own apply never changes.
+The strict checks run in the machine's file (`localrules.machine_admissible`) and in the analyst's vetting, where only what the added rule brings counts (`Profile.added_problems`), and in the unit tests over every bundled profile and each country of its `[regions]`. `tvgw profile`, `tvgw adguard diff` and `apply` do not run them, so a profile's own apply never changes.
 
 The same lint runs in four places:
 

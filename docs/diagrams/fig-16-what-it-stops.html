@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Who may change the rules</title>
+<title>What it stops, and what it cannot</title>
 <!-- inline:diagram.css -->
 <style>
 /* tvgw diagram system: tokens, components, connectors.
@@ -898,62 +898,41 @@
 
 <!-- /inline:art.svg -->
 <!-- figure -->
-<figure class="fig" id="fig-judgement" data-audience="engineer">
-  <div class="stage" data-size="960x552" style="width:960px;height:552px">
+<figure class="fig" id="fig-16-what-it-stops" data-audience="user">
+  <div class="stage" data-size="960x448" style="width:960px;height:448px">
 
-    <!-- Left: what is known -->
-    <div class="card gate" data-id="verify" style="left:32px;top:24px;width:184px;height:96px">
-      <div class="glyph"><svg class="i"><use href="#i-list-checks"/></svg></div>
-      <div class="body"><div class="title">Verifier</div><div class="sub">every 10 minutes; changes nothing</div></div>
+    <!-- The one road, y = 232: the TV's cable into the gateway, the gateway's cable out to the router. -->
+    <div class="art-caption" style="left:40px;top:112px;width:160px">
+      <div class="title">Your smart TV</div><div class="sub">one cable, to the gateway</div>
     </div>
-    <div class="card stack obs" data-id="store" style="left:32px;top:192px;width:184px;height:328px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-database"/></svg></div><div class="title">The store</div></div>
-      <div class="id" style="margin-top:8px">tvgw.db</div>
-      <div class="sub" style="margin-top:12px">every lookup, connection, verdict and rule</div>
-    </div>
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:32px;top:168px;width:192px;height:128px"><use href="#art-tv"/></svg>
 
-    <!-- Middle: who acts -->
-    <div class="card stack judge" data-id="models" style="left:376px;top:24px;width:240px;height:112px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-message-square-text"/></svg></div><div><div class="title">Claude</div><div class="sub" style="margin-top:0">proposes blocks</div></div></div>
-      <div class="head" style="margin-top:8px"><div class="glyph"><svg class="i"><use href="#i-search-check"/></svg></div><div><div class="title">Second model</div><div class="sub" style="margin-top:0">tries to refute each one</div></div></div>
+    <div class="art-caption" style="left:360px;top:112px;width:240px">
+      <div class="title">The gateway</div><div class="sub">sees only the cable</div>
     </div>
-    <div class="card judge" data-id="analyst" style="left:376px;top:192px;width:240px;height:72px">
-      <div class="glyph"><svg class="i"><use href="#i-calendar-clock"/></svg></div>
-      <div class="body"><div class="title">Daily analyst</div><div class="id">tvgw analyst</div></div>
-    </div>
-    <div class="card judge" data-id="judge" style="left:376px;top:320px;width:240px;height:72px">
-      <div class="glyph"><svg class="i"><use href="#i-gavel"/></svg></div>
-      <div class="body"><div class="title">Hourly judge</div><div class="id">tvgw autoblock check</div></div>
-    </div>
-    <div class="card" data-id="owner" style="left:376px;top:448px;width:240px;height:72px">
-      <div class="glyph" style="background:var(--ink);color:var(--bg)"><svg class="i"><use href="#i-terminal"/></svg></div>
-      <div class="body"><div class="title">Owner</div><div class="id">tvgw brief, tvgw undo</div></div>
+    <svg class="art" data-id="gw" viewBox="0 0 200 112" style="left:392px;top:176px;width:176px;height:99px"><use href="#art-gateway"/></svg>
+
+    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:776px;top:184px;width:128px;height:83px"><use href="#art-router"/></svg>
+    <div class="art-caption" style="left:760px;top:280px;width:160px">
+      <div class="title">Your router</div><div class="sub">to the internet</div>
     </div>
 
-    <!-- Right: the rules -->
-    <div class="card stack gate focus" data-id="rules" style="left:728px;top:136px;width:200px;height:384px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-shield"/></svg></div><div class="title">AdGuard Home</div></div>
-      <div class="id" style="margin-top:8px">auto.rules</div>
-      <div class="sub" style="margin-top:12px">the machine's rules, one on probation at a time</div>
-    </div>
+    <svg class="art" data-id="phone" viewBox="0 0 64 112" style="left:116px;top:360px;width:40px;height:70px"><use href="#art-phone"/></svg>
 
-    <div class="legend" style="left:728px;top:40px">
-      <div class="legend-row"><svg viewBox="0 0 40 12"><path class="k accent" d="M0 6 H40"/></svg>changes a rule</div>
-      <div class="legend-row"><svg viewBox="0 0 40 12"><path class="k" style="stroke:var(--wire-strong)" d="M0 6 H40"/></svg>reads or records</div>
+    <div class="tag obs" style="left:408px;top:80px">LG webOS 5, once paired: checked every hour</div>
+
+    <div class="card world" style="left:448px;top:344px;width:288px">
+      <div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div>
+      <div class="body"><div class="title">Nothing installed on the TV</div><div class="sub">no rooting, its software unchanged</div></div>
     </div>
 
     <!-- Wires -->
-    <div class="wire strong" data-from="verify@b" data-to="store@t" data-align="from" data-label-at="right">verdicts, counters</div>
-    <div class="wire strong" data-from="store@r:-128" data-to="analyst@l" data-align="from" data-label-at="below">evidence pack<span class="sub">daily, minimized</span></div>
-    <div class="wire strong" data-from="store@r" data-to="judge@l" data-align="from" data-label-at="below">streaming volume<span class="sub">hourly</span></div>
-    <div class="wire strong" data-from="store@r:128" data-to="owner@l" data-align="from" data-label-at="below">the brief<span class="sub">every morning</span></div>
-    <div class="wire strong" data-from="analyst@t:-64" data-to="models@b" data-align="from" data-label-at="left">only when<span class="sub">something is new</span></div>
-    <div class="wire strong" data-from="models@b:64" data-to="analyst@t" data-align="from" data-label-at="right">a block both<span class="sub">agree on</span></div>
-    <div class="wire accent" data-from="analyst@r" data-to="rules@l" data-align="from" data-label-at="above">adds a rule<span class="sub">on probation</span></div>
-    <div class="wire accent" data-from="judge@r" data-to="rules@l" data-align="from" data-label-at="above">reverts it<span class="sub">if streaming fell</span></div>
-    <div class="wire accent" data-from="owner@r" data-to="rules@l" data-align="from" data-label-at="above">undo<span class="sub">any rule, any time</span></div>
+    <div class="wire accent" data-from="@224,232" data-to="@400,232" data-label-at="above">the cable<span class="sub">all of it filtered</span></div>
+    <div class="wire accent" data-from="@560,232" data-to="@784,232" data-label-at="above">what it lets out</div>
+    <div class="wire stop" data-from="@216,168" data-to="router@t" data-via="216,72 840,72" data-end="arrow" data-label-at="above" data-label-seg="1">Wi-Fi and Wi-Fi Direct: must be off<span class="sub">and saved networks forgotten, or the TV can go around the gateway</span></div>
+    <div class="wire dashed" data-from="@136,296" data-to="@136,360" data-label-at="right">Bluetooth: outside its reach<span class="sub">the TV's presence, to phones nearby</span></div>
   </div>
-  <figcaption class="fig-caption"><b>Judgement: who may change the rules.</b> Three actors write to AdGuard Home's machine rules: the daily analyst adds a block only when Claude proposed it and a second model failed to refute it, and the block stays on probation for a day or more, one at a time; the hourly judge reverts one that hurt streaming; the owner can undo any of them. The verifier only records verdicts and counters.</figcaption>
+  <figcaption class="fig-caption"><b>What it stops, and what it cannot.</b> The gateway filters only the cable, so the TV's Wi-Fi and Wi-Fi Direct must be off with its saved networks forgotten (an LG TV on webOS 5, once paired, is checked every hour), and Bluetooth stays outside its reach; nothing is installed on the TV.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

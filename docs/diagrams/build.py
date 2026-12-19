@@ -51,7 +51,7 @@ def shared(name):
 TIMER_LANES = {
     "tvgw-verify": ("Checks itself", ""),
     "tvgw-analyze": ("Files the hour's record", ""),
-    "tvgw-autoblock": ("Rechecks the blocks it added", ""),
+    "tvgw-pause-fallback": ("Ends a pause that ran over", ""),  # (pause)
     "tvgw-doh-update": ("Updates its DNS server list", ""),
     "tvgw-backup": ("Backs up its record", ""),
     "tvgw-analyst": ("Asks the analyst", "if it has a key"),
@@ -66,7 +66,7 @@ TIMER_LANES = {
 }
 DAY_REPORT = ("Writes yesterday's report", "once the day has settled")  # tvgw-analyze, after SETTLE
 LANE_LEFT, LANE_TOP, LANE_PITCH = 32, 80, 48  # the first generated lane, under the static one at 32
-LANES_END = 464  # fig-23-day's clock axis is at 480, so no lane may start at or below this
+LANES_END = 464  # fig-20-day's clock axis is at 480, so no lane may start at or below this
 AXIS_X, PX_PER_HOUR = 320, 24  # 00:00 at x 320, 24:00 at x 896
 WEEKDAYS = {
     "Mon": "Mondays",
@@ -185,7 +185,7 @@ def gen_timers(root):
         room = (LANES_END - LANE_TOP) // LANE_PITCH
         raise ValueError(
             f"the day figure has room for {room} lanes and the timers need {len(lanes)}: move the axis "
-            "and the stage of fig-23-day.html down, and LANES_END with them"
+            "and the stage of fig-20-day.html down, and LANES_END with them"
         )
     out = []
     for i, (kind, minute, title, words, span) in enumerate(lanes):

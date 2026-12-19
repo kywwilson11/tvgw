@@ -93,14 +93,14 @@ To restore a copy when the record is damaged or lost, on the gateway:
 
 ```sh
 sudo ls -l /var/lib/tvgw/backup/
-sudo systemctl stop tvgw-analyze.timer tvgw-verify.timer tvgw-autoblock.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-backup.timer
-systemctl is-active tvgw-analyze tvgw-verify tvgw-autoblock tvgw-analyst tvgw-analyst-weekly tvgw-backup
+sudo systemctl stop tvgw-analyze.timer tvgw-verify.timer tvgw-pause-fallback.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-backup.timer
+systemctl is-active tvgw-analyze tvgw-verify tvgw-pause-fallback tvgw-analyst tvgw-analyst-weekly tvgw-backup
 sudo mv /var/lib/tvgw/tvgw.db /var/lib/tvgw/tvgw.db.old
 sudo mv /var/lib/tvgw/tvgw.db-journal /var/lib/tvgw/tvgw.db-journal.old   # only if it exists
 sudo install -m 640 -o root -g adm /var/lib/tvgw/backup/<copy> /var/lib/tvgw/tvgw.db
 sudo tvgw sql "PRAGMA quick_check"                                         # must print ok
 tvgw size
-sudo systemctl start tvgw-analyze.timer tvgw-verify.timer tvgw-autoblock.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-backup.timer
+sudo systemctl start tvgw-analyze.timer tvgw-verify.timer tvgw-pause-fallback.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-backup.timer
 sudo tvgw ingest
 ```
 
@@ -109,8 +109,6 @@ The copy holds the moment it was made. Lines written to the logs since then may 
 ```sh
 sudo rm /var/lib/tvgw/tvgw.db.old
 ```
-
-If the analyst may block on its own, compare its record with its rules file afterwards, as [taking a rule out](analyst.md#taking-a-rule-out) describes: `sudo tvgw autoblock list` against `sudo cat /var/lib/tvgw/auto.rules`.
 
 ### Keep a copy on another computer
 

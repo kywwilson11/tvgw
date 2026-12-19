@@ -6,6 +6,13 @@
 
 ### Status
 
+### The analyst only proposes: the gateway no longer adds or takes out a block on its own (2026-12-18)
+
+- **What went wrong.** With `ANALYST_APPLY=auto` the gateway could add a block at night and take it out again an hour later, without you, behind a second model's judgement. The setting has been `off` by default since 2026-11-11, yet `tvgw-autoblock.timer` still ran its hourly check on every gateway. It was the only code that could change what the filter refuses without you.
+- **Now.** The analyst writes its daily and weekly reports and the brief's one suggestion line as before, and nothing it proposes is applied. `tvgw autoblock`, `tvgw undo` and the hourly check are gone, with the settings `ANALYST_APPLY`, `ANALYST_VERIFIER_MODEL`, `ANALYST_VERIFIER_EFFORT`, `DECISIONS_DAYS` and `JUDGE2_CLEAN_HOURS`. A rule the gateway added before stays in force and listed. The pause's hourly safety check runs on its own timer, `tvgw-pause-fallback.timer`. `tvgw verify`'s jobs check warns at most.
+- **What you must do.** Nothing. The update removes the old timer. A settings file that still sets one of the five settings loads; `tvgw doctor` says once that `ANALYST_APPLY` is no longer read, and you may delete those lines. To take out a rule the gateway added, run `sudo tvgw allow NAME`, or delete its line from `/var/lib/tvgw/auto.rules` and run `sudo tvgw adguard apply`.
+- For developers: `src/tvgw/autoblock.py` and `judge2.py` are deleted; what the owner's commands read of them is in `localrules.py` (`machine_rules`, `remove_machine_rule`, `exclusive`); [design decision 142](docs/design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own).
+
 ### The DoH update says what it wrote on every path, and the units lose a line that did nothing (2026-12-18)
 
 - **What went wrong.** Every tvgw job says `tvgw: this run wrote <N> bytes to disk` as it ends, but the daily DoH list update ended by handing itself over to the firewall apply, and a script that hands itself over never gets to say it. The day the list changed, the day the update wrote most, it said nothing. Separately, 24 units still asked systemd to count disk writes by service, a count `tvgw writes` stopped reading in 0.8.0.
