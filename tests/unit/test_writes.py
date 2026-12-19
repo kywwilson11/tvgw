@@ -384,8 +384,7 @@ def test_the_command_refuses_a_day_count_below_one(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("unit", sorted(p.name for p in UNITS.glob("*.service")))
-def test_every_tvgw_service_asks_for_io_accounting_in_its_service_section(unit):
-    """Nothing reads it since decision 134; the lines go when the units are next rewritten."""
-    text = (UNITS / unit).read_text(encoding="utf-8")
-    assert text.count("IOAccounting=yes\n") == 1
-    assert text.split("[Service]\n", 1)[1].startswith("IOAccounting=yes\n")
+def test_no_tvgw_service_asks_for_io_accounting(unit):
+    """Decision 131 gave every unit the line so `io.stat` could be read; decision 134 stopped reading it and
+    decision 138 took it out. It switches the io controller on for the whole slice and nothing reads it."""
+    assert "IOAccounting" not in (UNITS / unit).read_text(encoding="utf-8")

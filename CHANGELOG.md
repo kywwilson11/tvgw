@@ -28,6 +28,13 @@
 - **What you must do.** Nothing. Where one of the thirteen finds its worst, its line in `sudo tvgw verify` now starts with `FAIL`, and its fix is in [what tvgw verify checks](docs/reference/verify-checks.md).
 - For developers: `updates.failing_now`, `updates.blamed` and `updates.system_verdict`; a run in `update_runs` may say `verify: "as before: ..."`, and `failing_before` beside `failed: ...`; `verify.PROMOTED` holds the thirteen; decision 137.
 
+### The DoH update says what it wrote on every path, and the units lose a line that did nothing (2026-12-18)
+
+- **What went wrong.** Every tvgw job says `tvgw: this run wrote <N> bytes to disk` as it ends, but the daily DoH list update ended by handing itself over to the firewall apply, and a script that hands itself over never gets to say it. The day the list changed, the day the update wrote most, it said nothing. Separately, 24 units still asked systemd to count disk writes by service, a count `tvgw writes` stopped reading in 0.8.0.
+- **Now.** The update runs the apply as its last command and then says the sentence, with the apply's writes in it; its exit status is still the apply's. The units no longer have the `IOAccounting=yes` line, and the page of the units no longer mentions it.
+- **What you must do.** Nothing. The first run of the update after the install that changes the list says its line once.
+- For developers: the last line of `deploy/bin/tvgw-doh-update` (no `exec`), `deploy/systemd/*.service`, `tests/unit/test_doh_update.py` and `test_writes.py`; [design decision 138](docs/design-decisions.md#138-the-units-ioaccountingyes-lines-go).
+
 ## 0.8.0 (2026-12-17)
 
 ### Highlights

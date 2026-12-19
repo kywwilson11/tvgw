@@ -133,9 +133,9 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 | 128 | [`tvgw review` runs the evaluation's queries on the gateway and prints counts, so the record does not leave it](history/design-decisions-126-136.md#128-tvgw-review-runs-the-evaluations-queries-on-the-gateway-and-prints-counts-so-the-record-does-not-leave-it) | in force |
 | 129 | [The Pi's other programs cannot reach what tvgw keeps](history/design-decisions-126-136.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps) | in force |
 | 130 | [`tvgw status` says what changed since you last looked, from a log the 10-minute check keeps](history/design-decisions-126-136.md#130-tvgw-status-says-what-changed-since-you-last-looked-from-a-log-the-10-minute-check-keeps) | in force |
-| 131 | [`tvgw writes` says who writes to the system disk, and every tvgw service is counted for it](history/design-decisions-126-136.md#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it) | changed by 134 |
+| 131 | [`tvgw writes` says who writes to the system disk, and every tvgw service is counted for it](history/design-decisions-126-136.md#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it) | changed by 134, 138 |
 | 133 | [The switches in each service's own account are a list the owner acts on, read from the services' own pages and marked done by hand](history/design-decisions-126-136.md#133-the-switches-in-each-services-own-account-are-a-list-the-owner-acts-on-read-from-the-services-own-pages-and-marked-done-by-hand) | in force |
-| 134 | [`tvgw writes` reads each process's own count, and every tvgw job says what it wrote as it ends](history/design-decisions-126-136.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends) | in force |
+| 134 | [`tvgw writes` reads each process's own count, and every tvgw job says what it wrote as it ends](history/design-decisions-126-136.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends) | changed by 138 |
 | 135 | [The mutation job carries its results from one run to the next](history/design-decisions-126-136.md#135-the-mutation-job-carries-its-results-from-one-run-to-the-next) | in force |
 | 136 | [An apply says when it changed nothing](history/design-decisions-126-136.md#136-an-apply-says-when-it-changed-nothing) | in force |
 
@@ -162,6 +162,22 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - A promoted check's failure now makes `tvgw verify` exit 1, so `install.sh` and the package's postinst report it (exit 76), `tvgw status` names it as failed, and the night's restart is held while it fails. On the reference none of the thirteen failed in 1,126 runs, so nothing is expected to change there.
 - `tvgw status` still says "The gateway's own checks pass." while the home router is silent or has given no address, when the only failed checks are `uplink_router` and `uplink_ipv4`; a run that failed any other check leaves it out.
 - Not built: a second ask after the system's updates, which put nothing back, so one reading after them is enough.
+
+## 138. The units' `IOAccounting=yes` lines go
+
+*2026-12-18. Package LO. It changes [decision 131](history/design-decisions-126-136.md#131-tvgw-writes-says-who-writes-to-the-system-disk-and-every-tvgw-service-is-counted-for-it) and the last point of [decision 134](history/design-decisions-126-136.md#134-tvgw-writes-reads-each-processs-own-count-and-every-tvgw-job-says-what-it-wrote-as-it-ends).*
+
+**Context.** Decision 131 gave every tvgw service unit the line `IOAccounting=yes` so that `tvgw writes` could read each service's count from its cgroup's `io.stat`. Decision 134 found that count is 0 on a kernel started without the memory controller, read each process's own count instead, and left the lines, which nothing reads now.
+
+**Decision.**
+
+- **The line is removed** from the 24 service units under `deploy/systemd/`, and the page of the units no longer speaks of it. `deploy/install.sh` writes it into no drop-in. The test that held every unit to the line now holds that none has it.
+- **Nothing else changes.** `tvgw writes` counts as decision 134 says; no unit's other lines move.
+
+**Consequences.**
+
+- With no unit asking for it, systemd no longer switches the `io` controller on for `system.slice` at the next start of a tvgw service. The controller was on only for numbers no one reads; a gateway that has it on keeps it until the next boot.
+- Not built: anything that switches the controller off on a running gateway.
 
 ## Owner decisions pending (2026-11-01)
 
