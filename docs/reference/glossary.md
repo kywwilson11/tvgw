@@ -60,6 +60,10 @@ The group a name falls into under the profile, such as `Streaming`, `LG telemetr
 
 A name the TV must look up to set its clock, because webOS has no battery clock and takes the time from LG's SDP reply. The profile lists the patterns in `clock_hosts`, and the brief raises a red line when one is blocked or never looked up. See [the red lines](../use/daily-brief.md#red-lines).
 
+### clock port
+
+UDP port 123, where the TV may ask a clock server for the time over NTP; `CLOCK_PORT` says which servers it may reach. Open to any server, its rule counts the TV's NTP as `NTP from the TV, let through`, and the brief says how many times it let it through; closed, its rule counts what it refused. The gateway will not close it while the TV sent NTP in the last 14 days. See [the clock port](../../deploy/nftables/README.md#the-clock-port).
+
 ### co-tenant
 
 (guard) A unit of other software on the gateway that never talks to the TV, such as Samba, xrdp, shairport-sync, avahi, sshd or JupyterHub, named in `CO_TENANT_UNITS`. Each installed one gets the drop-in `10-tvgw-not-from-tv.conf` with `IPAddressDeny=TV_NET` and `IPAddressAllow=GW_IP/32`, a cgroup filter that keeps the TV subnet off it with every nftables table gone, and each but the session services also gets `20-tvgw-kept-out.conf`, which keeps it out of tvgw's files ([design decision 129](../history/design-decisions-126-136.md#129-the-pis-other-programs-cannot-reach-what-tvgw-keeps)). dnsmasq, nginx, AdGuard Home and tvgw's own units are refused, since they serve the TV. See [design decision 42](../history/design-decisions-1-95.md#42-the-pi-is-closed-to-the-tv-whatever-nftables-holds).

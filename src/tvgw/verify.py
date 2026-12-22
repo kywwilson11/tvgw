@@ -393,53 +393,6 @@ def counters_from_table(text: str | dict) -> list[tuple[str, int, int]]:
     return [(comment, packets, nbytes) for comment, (packets, nbytes) in series.items()]
 
 
-# (ntp) the table tvgw-apply counts the TV's NTP in, by server, and its set (design decision 17's note)
-NTP_TABLE = ("inet", "tvgw_ntp")
-NTP_SET = "ntp4"
-
-
-def ntp_counters(text: str, stored: int | None = None) -> list[tuple[str, int, int]]:
-    """(ntp) What `tvgw verify --record` keeps of the NTP count's set, from an `nft -j list table inet
-    tvgw_ntp` listing. First `queries.NTP_SET_ROW`: (it, how many addresses the set holds, its size), the
-    mark that the set was listed at this snapshot. Then the `stored` (`queries.NTP_STORED`) addresses
-    requested most recently (the latest expiry first, then the most requests), each as
-    (`queries.NTP_SERIES` + the address, its requests, its seconds to expiry), from the element's own
-    counter and expiry; -1 when nft gave no expiry. nft lists an element that carries statements as
-    `{"elem": {"val": ..., "expires": ..., "counter": {...}}}`; one without a counter is held but not
-    stored. A value that is not an IPv4 address is skipped, so nothing but an address reaches a row's
-    name. No set in the listing: no rows."""
-    stored = queries.NTP_STORED if stored is None else stored
-    out: list[tuple[str, int, int]] = []
-    for obj in (_json(text) or {}).get("nftables", []):
-        s = obj.get("set") if isinstance(obj, dict) else None
-        if not isinstance(s, dict) or s.get("name") != NTP_SET:
-            continue
-        elems = s.get("elem") or []
-        found: dict[ipaddress.IPv4Address, tuple[int, int]] = {}
-        for item in elems:
-            e = item.get("elem") if isinstance(item, dict) else None
-            c = e.get("counter") if isinstance(e, dict) else None
-            if not isinstance(c, dict) or not isinstance(e.get("val"), str):
-                continue
-            try:
-                expires = int(e["expires"]) if "expires" in e else -1
-                found[ipaddress.IPv4Address(e["val"])] = (int(c.get("packets", 0)), expires)
-            except (TypeError, ValueError):
-                continue
-        try:
-            size = int(s.get("size") or 0)
-        except (TypeError, ValueError):
-            size = 0
-        out.append((queries.NTP_SET_ROW, len(elems), size))
-        # the most recently requested: `update` gives each request a whole timeout again, so the latest
-        # expiry is the latest request. By lifetime count, a pool's old addresses, kept 10 days, would
-        # crowd out the ones the TV uses today
-        top = sorted(found, key=lambda a: (-found[a][1], -found[a][0], int(a)))[:stored]
-        out += [(f"{queries.NTP_SERIES}{addr}", *found[addr]) for addr in top]
-        break
-    return out
-
-
 def _addresses(elem) -> int:
     """How many addresses one element of an interval set covers: nft merges neighbours into prefixes
     and ranges, so counting elements would undercount what the set covers."""
@@ -892,10 +845,6 @@ def _counters(c: _Run) -> None:
         r.counters += counters_from_table(listing)
     if c.drops is not None:  # (events) a series of its own, read as the counters are (flowlog.DROPS_RULE)
         r.counters.append((flowlog.DROPS_RULE, c.drops, 0))
-    # 8b. (ntp) the clock servers' count, from one listing of its table: the rule's total and a series
-    #     per address in its set, each from the element's own counter, which a re-apply keeps
-    ntp = run(["nft", "-j", "list", "table", *NTP_TABLE])
-    r.counters += counters_from_table(ntp) + ntp_counters(ntp)
     r.counters += c.fill_series  # (inpath) the filler's own counts, when it is bound and its status fresh
     r.counters += c.names_series  # (namebound) the live count's own counts, likewise
     pair = [(c.mtime(path), c.read(path)) for path in RELOADS]
@@ -3231,7 +3180,6 @@ def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Re
             {rule for rule, _packets, _bytes in r.counters},
             r.probe is not None,
             os.path.exists(os.path.join(s.state_dir, LIVE_STOOD_DOWN)),
-            tvprobe.applied_clock(tvprobe.Env(applied=SETTINGS_APPLIED)),  # (decision 112)
         )
         counting.observe(conn, obs, r.t)
         conn.commit()

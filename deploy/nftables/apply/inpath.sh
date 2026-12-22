@@ -125,7 +125,7 @@ fi
 # resolved4_inpath, and a chain of its own one priority after the in-path count (design decision 71). An
 # address is admitted when either set holds it (the passive feeder's set too, so a filler that died costs
 # the first request to a new server, never the clock), and an address admitted once stays admitted while
-# the TV keeps asking it, ten days after its last request (ntp_ok4, as the NTP count keeps its servers),
+# the TV keeps asking it, ten days after its last request (ntp_ok4, as the NTP count kept its servers),
 # though the gate forgets an address a day after its lookup. A full ntp_ok4 admits nothing new by itself,
 # and the two sets still admit what they hold. Only CLOCK_USED=resolved gets here, which a live gateway
 # never has while CLOCK_RESOLVED_SUPPORTED=no. The probe's port crosses none of the gate's table. The load

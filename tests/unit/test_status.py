@@ -240,15 +240,15 @@ def test_what_is_counting_follows_the_three_lines_and_changes_no_exit_tier(statu
     status_file.write_text(f"fail {T} services\n", encoding="utf-8")
     counting_file = status_file.parent / counting.FILE
     counting_file.write_text(
-        "ntp counting 2026-10-23 2026-11-06\nprobe off - -\nlive stopped 2026-10-20 -\n", encoding="utf-8"
+        "probe counting 2026-10-23 2026-11-06\nlive stopped 2026-10-20 -\n", encoding="utf-8"
     )
     os.utime(counting_file, (NOW - 300, NOW - 300))
     out = []
     assert status.main(str(status_file), now=NOW, out=out.append) == 1
     assert out[3:] == [
         "Counting, and refusing nothing until you decide:",
-        "  the TV's requests to time servers: since 23 October; its two weeks end on 6 November. To close the"
-        " clock port: CLOCK_PORT=none",
+        "  a test from the TV's place every 10 minutes: since 23 October; its two weeks end on 6 November. To let"
+        " the gateway undo a change that fails it: APPLY_CONFIRM=revert",
     ]
     os.utime(counting_file, (NOW - 7200, NOW - 7200))
     out = []
@@ -344,7 +344,7 @@ def test_what_changed_since_the_last_look_comes_in_plain_words_after_the_three_l
 
 def test_the_words_come_before_what_is_counting(monkeypatch, status_file, since_log):
     counting_file = status_file.parent / "counting.txt"
-    counting_file.write_text("ntp counting 2026-10-23 2026-11-06\n", encoding="utf-8")
+    counting_file.write_text("probe counting 2026-10-23 2026-11-06\n", encoding="utf-8")
     os.utime(counting_file, (FRI - 300, FRI - 300))
     said, _ = look(monkeypatch, status_file, since_log, WEEK_OF[2:3])
     assert said[:2] == ["Since you last looked, 4 days ago:", "  Wednesday 04:31: the gateway restarted"]
@@ -419,7 +419,7 @@ def test_a_section_that_fails_leaves_the_output_and_the_exit_status_as_they_were
     status_file.write_text(f"fail {T} services\n", encoding="utf-8")
     (status_file.parent / verify.NOTES).write_text(f"{updates.NOTE_WAITING} {int(NOW - 20 * 86400)}\n")
     counting_file = status_file.parent / "counting.txt"
-    counting_file.write_text("ntp counting 2026-10-23 2026-11-06\n", encoding="utf-8")
+    counting_file.write_text("probe counting 2026-10-23 2026-11-06\n", encoding="utf-8")
     os.utime(counting_file, (NOW - 300, NOW - 300))
     today = []
     code = status.main(str(status_file), now=NOW, out=today.append)  # no log

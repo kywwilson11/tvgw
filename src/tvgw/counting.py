@@ -2,13 +2,13 @@
 and the earliest day its two weeks end (design decision 72).
 
 A new wall counts for two weeks before it may refuse anything (design decision 17's two clean weeks, the
-rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Six
-mechanisms count today (`MECHANISMS`): the clock servers the TV asks (the NTP count), the address gate's
-in-path filler, the live name count (design decision 112), (byname) admission by name (design decision
-116), the probe from the TV's position, and the live reading of the app in front. A later one adds one
-`Mechanism` to the tuple.
-Only two have a wall built that a setting switches on (`Mechanism.wall`): the clock port and the probe's
-undo of a failed apply. The others only count, whatever the owner decides.
+rule decision 20 and research pass 4 kept), and whether it then refuses is the owner's decision. Five
+mechanisms count today (`MECHANISMS`): the address gate's in-path filler, the live name count (design
+decision 112), (byname) admission by name (design decision 116), the probe from the TV's position, and the
+live reading of the app in front. A later one adds one `Mechanism` to the tuple. (decision 146) The clock
+servers' count is gone: the clock port's own rule counts what it lets through, and `tvgw ports` reads it.
+Only one has a wall built that a setting switches on (`Mechanism.wall`): the probe's undo of a failed
+apply. The others only count, whatever the owner decides.
 
 **The runs.** A mechanism's two weeks are one run without a break. Every 10 minutes `tvgw verify --record`
 looks at what its own run shows of each (`observe()`: the counters it stored, the probe's verdict, the live
@@ -21,19 +21,16 @@ list at the next look; the next sight begins a new one. A mechanism the store ha
 start from its own record (`Mechanism.backfill`): the first snapshot of its current run in fw_counters or
 gw_samples. The live reading has none: its record is the TV's own events, whose
 times say when the TV was watched, so its run starts at the first `verify --record` that sees it on; the name
-count takes none either. The NTP count shows only while the last apply left the clock
-port open (`Observation.clock`): a closed port keeps the count's table loaded, but its wall then stands, and
-the first look that reads it closed ends the count's run.
+count takes none either.
 
 **The judging.** Once a run's two weeks have passed, `status()` judges them where the record can, and
 holds each judgement to what there was to refuse (design decision 97): the events a wall would have
 refused, the exposure in the mechanism's own unit (`Mechanism.exposure`), the local days that exposure fell
-on, and the rate the count rules out (`evidencekit.bound`). The NTP count's unit is the TV's starts, a wake
-from standby or a boot (`starts()`), since a TV asks for the time when it starts and not each hour it is
-on; the in-path count's, connections; the probe's, its runs.
+on, and the rate the count rules out (`evidencekit.bound`). The in-path count's unit is connections; the
+probe's, its runs.
 Two weeks are clean only with no event, the exposure on at least `evidencekit.MIN_DAYS` local days, and a
 bound of at least 1 in CLEAN_ONE_IN; short of that the owner judges, and the words say what they hold
-("14 starts on 1 day of 15"). The probe also needs a passing run on every day (a run that could not judge
+("14 runs on 1 day of 15"). The probe also needs a passing run on every day (a run that could not judge
 is no evidence either way). The in-path count's misses, the name count's mismatches, (byname) what a wall
 admitting by name would refuse and the live reading's bar are the owner's
 to judge: each miss and refusal needs a cause, and decision 67's bar is what `tvgw receipt --replay`
@@ -67,7 +64,6 @@ Nothing here refuses or changes anything. A count that reaches two weeks changes
 from __future__ import annotations
 
 import dataclasses
-import itertools
 import json
 import math
 import os
@@ -99,14 +95,12 @@ STATES = (COUNTING, REACHED, STOPPED, OFF)
 @dataclass
 class Observation:
     """What one `tvgw verify --record` run shows: the settings it ran with, the counter and series names
-    it stored, whether the probe ran, whether the live reading stood down, and the
-    clock port as the last apply built it."""
+    it stored, whether the probe ran, and whether the live reading stood down."""
 
     s: object  # config.Settings
     counters: set[str] = field(default_factory=set)
     probed: bool = False
     stood_down: bool = False
-    clock: str = "any"  # CLOCK_PORT_USED in settings.applied (probe.applied_clock): any, resolved or none
 
 
 @dataclass
@@ -116,7 +110,7 @@ class Judgement:
     said: str  # plain words: the same, for the plain brief's line
     events: int | None = None  # what the wall would have refused in them; None: the record could not count
     exposure: float | None = None  # how much there was to refuse, in `unit`s
-    unit: str = ""  # the exposure's unit, singular: start, connection, run
+    unit: str = ""  # the exposure's unit, singular: connection, run
     days: int = 0  # the local days the exposure fell on
     bound: str = ""  # the rate the count rules out, in words (`evidencekit.Bound.words`)
 
@@ -139,7 +133,7 @@ class Mechanism:
     # what there was to refuse in [since, until): (amount, unit, local days it fell on); None when the owner
     # judges by other means and nothing is bounded
     exposure: Callable[[sqlite3.Connection, float, float], tuple[float, str, int]] | None = None
-    cut: str = ""  # what a clean bound rules out, after it: "would have been cut off"
+    cut: str = ""  # what a clean bound rules out, after it: "could have failed"
     event: str = ""  # the word after a count in `tvgw status`, where the count needs one: "0 failed"
     wall: str = ""  # how the owner switches the mechanism's wall on, for `tvgw status`; "" when none is built
 
@@ -181,13 +175,6 @@ def _no_backfill(conn: sqlite3.Connection, now: float) -> tuple[float, float] | 
     is never read from them, and starts at the first `verify --record` that sees the reading on. The name
     count's and (byname) admission by name's runs start so too."""
     return None
-
-
-def _ntp_active(o: Observation) -> bool:
-    """The count's table, with the clock port open: closed, the table stays loaded but its wall stands."""
-    from tvgw import queries
-
-    return queries.NTP_SET_ROW in o.counters and o.clock != "none"
 
 
 def _inpath_active(o: Observation) -> bool:
@@ -247,35 +234,6 @@ def _exposure(unit: str, by_day: dict[str, float]) -> tuple[float, str, int]:
     return float(sum(by_day.values())), unit, sum(1 for v in by_day.values() if v > 0)
 
 
-def starts(conn: sqlite3.Connection, since: float, until: float) -> dict[str, int]:
-    """The TV's starts in [since, until), by local day: each wake from standby and each boot. On a day the
-    live reading wrote power events, a start is an event that is on or idle after one that was off; on any
-    other day, the TV port's carrier changes between two samples of one boot, where a loss and its return
-    are two changes. A day's odd change is not counted, so the count never says more than the record does."""
-    from tvgw import appfront
-
-    out: dict[str, int] = {}
-    before = None
-    for t, state, processing in conn.execute(
-        "SELECT t, COALESCE(value, ''), COALESCE(detail, '') FROM tv_events WHERE kind = 'power'"
-        " AND t >= ? AND t < ? ORDER BY t, id",
-        (since, until),
-    ):
-        day, now = _day(t), appfront.power_class(state, processing)
-        out[day] = out.get(day, 0) + (before == appfront.OFF and now not in (None, appfront.OFF))
-        before = now or before
-    changes: dict[str, int] = {}
-    samples = conn.execute(
-        "SELECT t, boot_id, tv_cc FROM gw_samples WHERE t >= ? AND t < ? ORDER BY t", (since, until)
-    )
-    for (_t0, boot0, cc0), (t1, boot1, cc1) in itertools.pairwise(samples):
-        day = _day(t1)
-        if day in out or cc0 is None or cc1 is None or (boot0 and boot1 and boot0 != boot1):
-            continue
-        changes[day] = changes.get(day, 0) + max(0, cc1 - cc0)  # a count that went down was reset
-    return out | {day: n // 2 for day, n in changes.items()}
-
-
 def _connections(conn: sqlite3.Connection, since: float, until: float) -> dict[str, int]:
     """The TV's connections the record holds as ended in [since, until) (flows' index is on the end), by
     the local day each began."""
@@ -313,21 +271,6 @@ def apps_in_front(conn: sqlite3.Connection, since: float, until: float) -> tuple
 
 
 # ---- what two weeks hold ---------------------------------------------------------------------------------
-def _ntp_judge(conn, since, until, profile) -> Judgement:
-    from tvgw import queries
-
-    n = queries.ntp_servers(conn, since, until, profile)
-    if not n["counted"]:
-        return Judgement(None, "no snapshot of the count's table", "its record has a hole")
-    req, addresses = n["requests"], n["addresses"]
-    if req:
-        servers = "1 time server" if addresses == 1 else f"{addresses} time servers"
-        return Judgement(
-            False, f"{req} requests to {addresses} addresses", f"the TV asked {servers} {req} times", req
-        )
-    return Judgement(True, "0 requests", "the TV asked no time server", 0)
-
-
 def _probe_judge(conn, since, until, profile) -> Judgement:
     runs = fails = unknown = 0
     passed_on: set[str] = set()  # the local days with a passing run
@@ -476,22 +419,6 @@ def judge(m: Mechanism, conn: sqlite3.Connection, since: float, until: float, pr
 
 MECHANISMS: tuple[Mechanism, ...] = (
     Mechanism(
-        "ntp",
-        "NTP count (the clock servers the TV asks, inet tvgw_ntp)",
-        "The clock-server count",
-        "the TV's requests to time servers",
-        "",
-        _ntp_active,
-        lambda conn, now: _series(_ntp_set_row())(conn, now),
-        _ntp_judge,
-        "So the clock port could be closed for this TV. Nothing changes unless you decide it.",
-        "Closing the clock port would cut those off; tvgw brief --full names the servers.",
-        exposure=lambda conn, a, b: _exposure("start", starts(conn, a, b)),
-        cut="would have been cut off",
-        wall="To close the clock port: CLOCK_PORT=none",
-        breaks=lambda o: o.clock == "none",
-    ),
-    Mechanism(
         "inpath",
         "Address gate, in-path filler",
         "The address check",
@@ -562,12 +489,6 @@ MECHANISMS: tuple[Mechanism, ...] = (
         breaks=_live_ends,
     ),
 )
-
-
-def _ntp_set_row() -> str:
-    from tvgw import queries
-
-    return queries.NTP_SET_ROW
 
 
 def _miss_rule() -> str:

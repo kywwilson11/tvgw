@@ -11,8 +11,7 @@ This folder holds a copy of the gateway built from Linux network namespaces: a n
 | `test_virtual_home.py` | (home) The home-side wall in the namespace gateway beside `inet tvgw` and the guard: from the home side ssh's, `HOME_PORTS`' and the page's ports answer and the rest ends at its final drop, a connection open before the load lives through it, the gateway keeps its address and answers a ping, the TV's side is as it was, and deleting the table opens the home side again. |
 | `test_virtual_checks.py` | Two of verify's new checks on a kernel: `disk` on a filesystem that really fills, and `forward_policy` and `input_policy` against another firewall's drop policy in the namespace gateway. |
 | `test_virtual_gate.py` | The DNS gate's set on a real kernel: an address answered again starts its day again. |
-| `test_virtual_ntp.py` | The count of the clock servers the TV sends NTP to, on a kernel. |
-| `test_virtual_clock.py` | The clock port narrowed, on a kernel. |
+| `test_virtual_clock.py` | The clock port narrowed, and counted where it is open, on a kernel. |
 | `test_virtual_inpath.py` | The DNS gate's in-path filler: `DNSGATE_FILL=inpath` applied to the gateway namespace and the real `tvgw.inpath` process run in it, as its unit would. |
 | `test_virtual_inplace.py` | The tables changed in place on a kernel. |
 | `test_virtual_names.py` | The live name count on a kernel. |
@@ -147,7 +146,7 @@ A killed run can also leave the empty mount points it created; `sudo rmdir /etc/
 | `matrix.txt` | The reachability matrix. |
 | `conftest.py` | The skip-or-fail rule and the session-wide topology. |
 | `__init__.py` | Makes the folder a package, so its `conftest.py` and the unit suite's do not shadow each other when both are collected. |
-| `test_virtual_rulesets.py`, `test_virtual_gate.py`, `test_virtual_ntp.py`, `test_virtual_clock.py`, `test_virtual_gateway.py`, `test_virtual_discover.py`, `test_virtual_uplink.py`, `test_virtual_tvport.py`, `test_virtual_inpath.py`, `test_virtual_names.py`, `test_virtual_inplace.py` | The eleven test files above. |
+| `test_virtual_rulesets.py`, `test_virtual_gate.py`, `test_virtual_clock.py`, `test_virtual_gateway.py`, `test_virtual_discover.py`, `test_virtual_uplink.py`, `test_virtual_tvport.py`, `test_virtual_inpath.py`, `test_virtual_names.py`, `test_virtual_inplace.py` | The eleven test files above. |
 | `test_virtual_drills.py` | The drills above; the pure parts it uses are unit-tested in `tests/unit/test_drills.py`. |
 | `test_virtual_probe.py`, `tlspeer.py` | The probe's test file above, and its TLS stand-in, run with `python -I` inside the internet namespace. |
 | `test_virtual_path.py`, `pathbench.py` | The path's test file above, and the two ends of its connection, run with `python -I` inside the internet and TV namespaces. |

@@ -34,7 +34,6 @@ import os
 import re
 import shutil
 import sqlite3
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -134,8 +133,9 @@ META_FORGET = (
     "threat_matched",  # (threats)
 )
 # rows that go from a table forget otherwise keeps: (table, condition, why). (attention) The attention count's
-# counters say when the TV was idle or on an input (design decision 69). (ntp) The NTP count names the
-# TV's time servers by address, and its total counts what the TV asked them (design decision 90)
+# counters say when the TV was idle or on an input (design decision 69). (ntp) The retired clock-server count
+# (design decision 146) named the TV's time servers by address, and its total counted what the TV asked them
+# (design decision 90): their rows stay in the store until retention removes them
 ROWS_FORGET: tuple[tuple[str, str, str], ...] = (
     (
         "fw_counters",
@@ -186,9 +186,6 @@ JOURNAL_CURSORS = ("oddport", "gate", "adport", "gate_inpath", "flowlog")
 # `tvgw prune-pcaps` deletes each once the capture has moved on and ingest has read it, and the key goes
 # with the floor
 PCAPS_KEY = "forget_pcaps"
-NTP_SET = ("inet", "tvgw_ntp", "ntp4")  # the kernel's list of the TV's time servers (tvgw-apply)
-# why that list was not emptied when its count could not be kept first (`residue` prints it)
-UNREAD = "what it holds could not be read first: that needs root, and a gateway that counts NTP"
 # what a failing check may say of the TV's last reading: its time. The verify history is kept, the TV
 # is read only while it is on, and so a failure that named its reading's time was a mark of an hour of
 # use. Since design decision 90 no failure says it; rows stored before are rewritten without it
@@ -505,18 +502,11 @@ def run(
     backup: Callable[[str, str], object] | None = None,
     lock: bool = True,
     now: Callable[[], float] | None = None,  # time.time, read at the call (the tests pin it)
-    listed: Callable[[], int | None] | None = None,  # ntp_set_requests, read at the call
-    flush: Callable[[], str | None] | None = None,  # flush_ntp_set, read at the call
 ) -> Result:
     """Forget, or with `dry_run` only say what would go. Holds the ingest lock for the whole run, so
     no ingest writes between the store and the files. `backup(db_path, backup_dir)` makes the one
-    fresh copy afterwards (`backup.run` by default). The clock port's guard (tvgw-apply) reads the
-    kernel's list of the TV's time servers beside the record, so that list is handled with care:
-    `listed()` says how many requests it holds, None when it cannot be read; the store keeps the larger
-    of that and its own count; and only then does `flush()` empty it, answering None or why it could
-    not. A list that could not be read, or a forget with no store to keep the count, leaves it alone."""
+    fresh copy afterwards (`backup.run` by default)."""
     out = Result()
-    unflushed: str | None = None
     named = False  # whether the capture files left open were noted for deletion
     lock_fh = None
     if lock and not dry_run:
@@ -537,16 +527,9 @@ def run(
             out.steps.extend(plan_files(s, held, querylog))
             if not dry_run:
                 if conn is not None:
-                    t, read = (now or time.time)(), listed or ntp_set_requests
-                    holds = _forget_store(conn, s, t, querylog, held, read, out)
+                    _forget_store(conn, s, (now or time.time)(), querylog, held, out)
                     named = True
-                    # at once, with only the commit since the list was read: a request the TV makes
-                    # between that read and this flush is lost to the count. Closing those milliseconds
-                    # would take a set swapped in one nft transaction
-                    unflushed = UNREAD if holds is None else (flush or flush_ntp_set)()
                     _compact(conn, s, out)
-                else:
-                    unflushed = "there is no store to keep the count the clock port's guard reads"
                 _forget_files(s, out)
         finally:
             if conn is not None:
@@ -556,7 +539,7 @@ def run(
     finally:
         if lock_fh:
             lock_fh.close()
-    out.residue = residue(s, querylog, held, unflushed, named or dry_run)
+    out.residue = residue(s, querylog, held, named or dry_run)
     return out
 
 
@@ -567,38 +550,6 @@ def floor(conn: sqlite3.Connection) -> float | None:
     except sqlite3.Error:
         return None
     return float(at) if at else None
-
-
-def ntp_set_requests() -> int | None:
-    """How many requests the kernel's list of the TV's time servers holds (NTP_SET; an address counts at
-    least once). None when that cannot be told: not root, no nft, or a gateway that does not count NTP."""
-    from tvgw import verify  # at the call: verify reads half the package
-
-    if os.geteuid() != 0:
-        return None
-    try:
-        done = subprocess.run(
-            ["nft", "-j", "list", "table", *verify.NTP_TABLE], capture_output=True, text=True, timeout=30
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    rows = verify.ntp_counters(done.stdout, stored=1 << 20) if done.returncode == 0 else []
-    if not rows:
-        return None
-    (_set_row, addresses, _size), *servers = rows
-    return max(addresses, sum(requests for _name, requests, _expiry in servers))
-
-
-def flush_ntp_set() -> str | None:
-    """Empty the kernel's list of the TV's time servers (NTP_SET), which `tvgw verify --record` would
-    otherwise write back into the store at its next run. None when it is empty now; else why not."""
-    if os.geteuid() != 0:
-        return "it needs root"
-    try:
-        done = subprocess.run(["nft", "flush", "set", *NTP_SET], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return f"nft could not be run ({type(e).__name__})"
-    return None if done.returncode == 0 else "nft refused, or the gateway does not count NTP"
 
 
 def _open_pcaps(pcap_dir: str, live: set[str] | None) -> list[str]:
@@ -628,14 +579,11 @@ def _forget_store(
     t: float,
     querylog: bool,
     live: set[str] | None,
-    read: Callable[[], int | None],
     out: Result,
-) -> int | None:
+) -> None:
     """Every forgotten table emptied with secure_delete on, in one transaction with the counters'
     timeline, the floor, the cursor resets, the names of the capture files left open and the count the
-    clock port's guard reads. That count is the record's or the kernel's list's (`read`), whichever
-    holds more, and the list is read last, so that what the TV asks while the rows go is counted.
-    Returns what the list held, None when that could not be told: the caller empties it only then."""
+    clock port's guard reads, which the record held before its counters were folded into one total each."""
     # at the call: ports reads walls, which reads ingest, which reads this module
     from tvgw import ports
 
@@ -669,9 +617,7 @@ def _forget_store(
                 [(_without_reading_times(failures), rowid) for rowid, failures in stamped],
             )
         db.set_meta(conn, PCAPS_KEY, json.dumps(_open_pcaps(s.pcap_dir, live)))
-        holds = read()  # last: only the commit stands between this and the caller's flush
-        ports.keep_ntp_seen(conn, t, max(recorded, holds or 0))
-    return holds
+        ports.keep_ntp_seen(conn, t, recorded)
 
 
 def _without_reading_times(failures: str) -> str:
@@ -796,7 +742,7 @@ def drop_late(conn: sqlite3.Connection, now: float | None = None) -> int:
     n = 0
     try:
         # the counters' kept rows sit at the floor: one below it is a `verify --record` that began
-        # before the forget and wrote after it, with the time servers' addresses among its rows
+        # before the forget and wrote after it
         for table, col in {**TIME_COLUMNS, "fw_counters": "t"}.items():
             if not _exists(conn, table):
                 continue
@@ -816,12 +762,10 @@ def residue(
     s,
     querylog: bool = False,
     live: set[str] | None = frozenset(),
-    unflushed: str | None = None,
     named: bool = True,
 ) -> list[str]:
-    """What tvgw cannot reach, each with how long it lasts: printed on every run, dry or not. `unflushed`
-    is why the kernel's list of the TV's time servers was not emptied, None when it was or on a dry
-    run. `named` is whether the capture files left open could be noted for deletion (there was a
+    """What tvgw cannot reach, each with how long it lasts: printed on every run, dry or not. `named` is
+    whether the capture files left open could be noted for deletion (there was a
     store to note them in)."""
     days = getattr(s, "journal_days", "14")
     out = [
@@ -856,10 +800,5 @@ def residue(
         out.append(
             "the capture's open file: up to an hour before now; it is deleted within about two hours,"
             " once the capture has moved on and ingest has read it (it drops the rows)"
-        )
-    if unflushed:
-        out.append(
-            f"the kernel's list of the TV's time servers was not emptied ({unflushed}): `tvgw verify"
-            " --record` stores its addresses again for as long as the list holds them"
         )
     return out

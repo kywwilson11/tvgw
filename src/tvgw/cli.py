@@ -270,41 +270,15 @@ CLOCK_REFUSED = (
     "Clock port closed: it refused the TV's NTP {n}; the TV's clock may drift, and sign-in and paid video"
     " can then fail (sudo tvgw refused names the servers; CLOCK_PORT=any, then sudo tvgw-apply, opens it)"
 )
-NTP_NOT_COUNTED = (
-    "Clock servers (NTP): not counted: no snapshot of the count's table in the window"
-    " (sudo tvgw-apply loads it, and says why when it cannot)"
-)
+# (ports) the engineering brief's line when the clock port let the TV's NTP through (design decision 146)
+CLOCK_LET_THROUGH = "Clock port open: it let the TV's NTP through {n}"
 
 
 def ntp_line(ntp: dict | None) -> str | None:
-    """(ntp) `Clock servers (NTP): R requests to N addresses: <address> (<name>) <requests>, ...`: the
-    NTP_TOP most used, each with its first name (`+K` for the K further names its answers gave, `no
-    lookup` for none), `, M more` for the rest, and the requests no stored address accounts for, with
-    `(its set is full)` when that is why. NTP_NOT_COUNTED when the gateway checked itself in the window
-    and no snapshot listed the count's set, so a missing or refused table is not read as a TV without
-    NTP. None when the count saw no NTP, and when nothing was checked at all."""
-    if not ntp:
-        return None
-    if not ntp.get("counted", True):
-        return NTP_NOT_COUNTED if ntp.get("checked") else None
-    if not ntp.get("requests"):
-        return None
-    shown = []
-    for x in ntp["servers"][: queries.NTP_TOP]:
-        names, more = x.get("names") or [], x.get("names_n", len(x.get("names") or [])) - 1
-        name = (names[0] + (f" +{more}" if more > 0 else "")) if names else "no lookup"
-        shown.append(f"{x['dst']} ({name}) {x['requests']}")
-    rest = ntp["addresses"] - len(shown)
-    line = f"Clock servers (NTP): {_count(ntp['requests'], 'request')}"
-    if shown:
-        line += f" to {_count(ntp['addresses'], 'address', 'addresses')}: " + ", ".join(shown)
-        line += f", {rest} more" if rest > 0 else ""
-    unplaced = ntp.get("unplaced", 0)
-    if unplaced:
-        line += "; " if shown else ", "
-        line += f"{unplaced} of them to addresses the count did not keep"
-        line += " (its set is full)" if ntp.get("full") else ""
-    return line
+    """(ports) CLOCK_LET_THROUGH, with how many requests the clock port let through in the window; None
+    when it let none through."""
+    requests = (ntp or {}).get("requests") or 0
+    return CLOCK_LET_THROUGH.format(n=_count(requests, "time")) if requests else None
 
 
 def health_line(h: dict | None) -> str | None:
@@ -653,7 +627,7 @@ def _brief_state(o: dict):
     if clock and clock.get("hosts"):
         first = ts(clock["first"], "%H:%M")
         yield f"Clock hosts: {clock['lookups']} lookups ({clock['blocked']} blocked), first at {first}"
-    # (ntp) the clock servers the TV sent NTP to; (reliability) the gateway's own hardware, and whether
+    # (ports) the TV's NTP the clock port let through; (reliability) the gateway's own hardware, and whether
     # refused QUIC attempts fall back; each says nothing when it has nothing to say
     for make, key in ((ntp_line, "ntp"), (health_line, "gateway_health"), (quic_line, "quic_fallback")):
         if line := make(o.get(key)):
@@ -1371,12 +1345,13 @@ def cmd_ports(a, s, prof) -> int:
         now = time.time()
         try:
             conn = _ro(s)
-            ntp = queries.ntp_servers(conn, now - ports.READY_DAYS * 86400, now, prof)
+            requests = ports.ntp_seen_recorded(conn, now)
             kept = ports.ntp_seen_kept(conn, now)  # what a forget kept of the count it deleted
+            counted = ports.ntp_counted(conn, now - ports.READY_DAYS * 86400)
         except sqlite3.Error as e:  # a store that cannot be read says nothing: the port stays open
             sys.exit(f"tvgw ports: cannot read {s.db_path}: {e}")
-        record = "counted" if ntp["counted"] or kept else "none"
-        print(f"ntp_requests={ntp['requests'] + kept}\nntp_record={record}")
+        record = "counted" if counted or kept else "none"
+        print(f"ntp_requests={requests + kept}\nntp_record={record}")
         return 0
     try:
         with open(APPLIED, encoding="utf-8") as fh:

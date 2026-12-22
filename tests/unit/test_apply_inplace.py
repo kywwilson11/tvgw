@@ -531,23 +531,6 @@ def test_a_version_that_changes_a_chain_or_a_set_remakes_its_table_and_says_why(
     assert gw.kernel.tables == fresh_load.kernel.tables
 
 
-@pytest.mark.parametrize(
-    ("table", "listed"),
-    [
-        ("tvgw_ntp", "table inet tvgw_ntp {\n\tset ntp4 {\n\t\ttype ipv4_addr\n\t\tsize 64\n\t}\n}\n"),
-    ],
-    ids=["the NTP count"],
-)
-def test_a_count_with_a_set_of_other_properties_goes_after_the_queue_is_quieted(tmp_path, table, listed):
-    """Its `add set` would fail the whole load, so the table is made again, empty: a hook goes."""
-    gw = Gateway(tmp_path)
-    gw.apply(ALL_ON)
-    set_name = re.search(r"set (\w+) \{", listed)[1]
-    (tmp_path / "stub" / f"set.{table}.{set_name}").write_text(listed, encoding="utf-8")
-    step = gw.apply(ALL_ON)
-    assert step.at(DRAIN) < step.at(f"delete table inet {table}")
-
-
 def test_the_probe_switched_off_takes_its_chains_and_its_rules_with_it(tmp_path, fresh):
     probe = SETTINGS["the matrix's probe"]
     gw = Gateway(tmp_path)
@@ -588,25 +571,27 @@ def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_q
 
 
 @pytest.mark.parametrize("stands", [True, False], ids=["the table there", "no table"])
-def test_the_attention_table_an_older_version_loaded_goes_once_and_after_the_queue_is_quieted(
-    tmp_path, stands
+@pytest.mark.parametrize("table", ["tvgw_attn", "tvgw_ntp"], ids=["the attention count", "the NTP count"])
+def test_a_retired_counts_table_an_older_version_loaded_goes_once_and_after_the_queue_is_quieted(
+    tmp_path, table, stands
 ):
-    """(decision 144) The attention count is gone. A gateway where 0.8.0 or an older version loaded its
-    table loses it at the next apply, the in-path queue quieted first, as every table an apply takes away;
-    on any other the apply deletes nothing and runs exactly the commands it ran before."""
+    """(decisions 144 and 146) The attention count and the clock servers' count are gone. A gateway where
+    0.8.0 or an older version loaded the table loses it at the next apply, the in-path queue quieted
+    first, as every table an apply takes away; on any other the apply deletes nothing and runs exactly the
+    commands it ran before."""
     gw = Gateway(tmp_path)
     gw.apply(COUNTING)
     unchanged = gw.apply(COUNTING).calls
     if stands:
-        gw.nft("add", "table", "inet", "tvgw_attn")
+        gw.nft("add", "table", "inet", table)
     step = gw.apply(COUNTING)
     calls = step.calls[1 if stands else 0 :]  # the apply's own, after the one typed by hand
-    assert [c for c in calls if "tvgw_attn" in c] == ["delete table inet tvgw_attn"] * stands
+    assert [c for c in calls if table in c] == [f"delete table inet {table}"] * stands
     if stands:
-        assert step.at(DRAIN) < step.at("delete table inet tvgw_attn")
+        assert step.at(DRAIN) < step.at(f"delete table inet {table}")
     else:
         assert calls == unchanged
-    assert ("inet", "tvgw_attn") not in gw.kernel.tables
+    assert ("inet", table) not in gw.kernel.tables
 
 
 # ---- (ledger) an apply says when it changed nothing (design decision 136) -------------------------------

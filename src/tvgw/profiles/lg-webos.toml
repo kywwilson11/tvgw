@@ -47,9 +47,9 @@ you_check = "That the TV's Wi-Fi is off, until tvgw shows it can read it on your
 
 # What the firewall lets this TV reach beyond the web (design decision 71). ntp: which clock servers it may
 # send NTP (UDP 123) to: any, resolved (only an address one of its lookups returned) or none. webOS 5 takes
-# its clock from LG's SDP reply over 443, and the gateway counts the TV's NTP by server since 2026-11-07
-# (inet tvgw_ntp); `tvgw ports` says when that count has two clean weeks. Until the owner decides on that
-# evidence, the port stays open. CLOCK_PORT in the settings file overrides this for one gateway.
+# its clock from LG's SDP reply over 443, and the gateway counts the TV's NTP since 2026-11-07, on the clock
+# port's own rule since design decision 146; `tvgw ports` says when that count has two clean weeks. Until the
+# owner decides on that evidence, the port stays open. CLOCK_PORT in the settings file overrides this for one gateway.
 [firewall]
 ntp = "any"
 

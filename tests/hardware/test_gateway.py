@@ -792,10 +792,9 @@ def test_verify_leaves_its_verdict_by_check_name_in_the_status_file():
 def test_the_counting_file_names_each_count_by_key_state_and_time_only():
     """(counting) Every `tvgw verify --record` run replaces counting.txt beside the status file, 644 and
     root's: one line a count-only mechanism, its key, its state, two dates and two counts, and no detail.
-    The NTP count is loaded with the firewall whether the TV is on or off, so on this gateway it is counting
-    or has reached its two weeks, unless the last apply closed the clock port, when its run stopped at the
-    first look (design decision 112); the store's meta row agrees. Only keys and states are printed."""
-    from tvgw import counting, probe
+    (decision 146) The clock servers' count is gone, and no line names it. Only keys and states are
+    printed."""
+    from tvgw import counting
 
     path = counting.file_beside(verify.STATUS)
     if not os.path.exists(path):
@@ -808,16 +807,7 @@ def test_the_counting_file_names_each_count_by_key_state_and_time_only():
     lines, known, expected = len(text.splitlines()), len(parsed), len(counting.MECHANISMS)
     del text
     assert lines == known == expected, f"{known} of {lines} lines read, {expected} expected"
-    ntp = parsed.get("ntp")
-    running = (counting.COUNTING, counting.REACHED)
-    closed = probe.applied_clock(probe.Env(applied=verify.SETTINGS_APPLIED)) == "none"
-    assert ntp in ((*running, counting.STOPPED) if closed else running), ntp
-    conn = db.connect(S.db_path, readonly=True)
-    try:
-        kept = "ntp" in counting.load(conn)  # its times stay out of the log too
-    finally:
-        conn.close()
-    assert kept, "the store's meta holds no run of the NTP count"
+    assert "ntp" not in parsed
 
 
 def test_verify_prints_no_home_identifier():
@@ -1227,52 +1217,29 @@ def test_dns_gate_table_set_rule_and_feeder_are_in_place():
         )
 
 
-def test_the_live_ntp_set_matches_what_tvgw_apply_takes_for_its_own():
-    """(ntp) tvgw-apply deletes and remakes `inet tvgw_ntp` when the set's terse listing does not match
-    its four patterns (type, size, flags, timeout). Were this nft to print the set otherwise, every apply,
-    the dispatcher's every two hours among them, would remake the table and the counts would start again.
-    The patterns are read from the installed script itself and run with grep -E, as the script runs them,
-    against this gateway's listing. Read-only."""
-    script = Path("/usr/local/sbin/tvgw-apply").read_text(encoding="utf-8")
-    # (revert) the check lives in ntp_load(), which the apply and a restore both call; the sizes are set
-    # once for the script
-    start = script.index("ntp_load() {")
-    block = script[start : script.index("\n}\n", start)]
-    values = dict(re.findall(r"\b(NTP_SIZE|NTP_TIMEOUT)=(\S+)", script))
-    patterns = []
-    for quote, pattern in re.findall(r"grep -Eq (['\"])(.*?)\1 <<<\"\$ntp_have\"", block):
-        if quote == '"':  # the shell expands these before grep sees them
-            pattern = pattern.replace("$NTP_SIZE", values["NTP_SIZE"]).replace(
-                "$NTP_TIMEOUT", values["NTP_TIMEOUT"]
-            )
-            pattern = pattern.replace("\\$", "$")
-        patterns.append(pattern)
-    assert len(patterns) == 4, patterns
-    listing = sh("nft", "-t", "list", "set", "inet", "tvgw_ntp", "ntp4")
-    for pattern in patterns:
-        found = subprocess.run(["grep", "-Eq", pattern], input=listing, text=True, check=False)
-        assert found.returncode == 0, f"the apply's pattern {pattern!r} matches no line of: {listing}"
+def test_the_clock_port_counts_on_its_own_rule_and_the_retired_count_table_is_gone():
+    """(decision 146) The TV's NTP is counted on the clock port's own rule: with the port open to any
+    server, `tv_out` holds one rule commented `NTP from the TV, let through`, with a counter and no other
+    verdict than accept, and verify reads it as a counter; with the port closed or narrowed it holds none.
+    The table that counted the TV's NTP by server is gone after the first apply of this version.
+    Read-only; no count is printed."""
+    from tvgw import probe
 
-
-def test_the_ntp_count_table_set_and_rule_are_in_place_and_verify_reads_them():
-    """(ntp) `inet tvgw_ntp` as tvgw-apply writes it: the bounded dynamic set and the one counting rule,
-    with no verdict, and every element of the set is one verify reads, an address with its counter, so
-    `tvgw verify --record` stores what the kernel counted. Read-only; no count or address is printed,
-    since they name the TV's servers."""
-    listing = sh("nft", "-j", "list", "table", "inet", "tvgw_ntp")
-    objs = json.loads(listing)["nftables"]
-    (ntp4,) = [o["set"] for o in objs if (o.get("set") or {}).get("name") == verify.NTP_SET]
-    assert ntp4["size"] == 1024 and ntp4["timeout"] == 864000  # 10 days
-    assert {"dynamic", "timeout"} <= set(ntp4["flags"])
-    (rule,) = [o["rule"] for o in objs if "rule" in o]
-    assert rule["comment"] == queries.NTP_RULE
-    assert not {k for e in rule["expr"] for k in e} & {"accept", "drop", "reject", "jump", "goto", "queue"}
-    assert [c[0] for c in verify.counters_from_table(listing)] == [queries.NTP_RULE]
-    elements = ntp4.get("elem") or []
-    rows = verify.ntp_counters(listing)
-    assert rows[0] == (queries.NTP_SET_ROW, len(elements), 1024)
-    assert len(rows) - 1 == min(len(elements), queries.NTP_STORED), "an element verify cannot read"
-    assert all(expires >= 0 for _, _, expires in rows[1:]), "an element without its expiry"
+    assert "table inet tvgw_ntp" not in sh("nft", "list", "tables").splitlines(), "sudo tvgw-apply"
+    chain = json.loads(sh("nft", "-j", "list", "chain", "inet", "tvgw", "tv_out"))["nftables"]
+    opened = [o["rule"] for o in chain if (o.get("rule") or {}).get("comment") == queries.NTP_OPEN_RULE]
+    used = probe.applied_clock(probe.Env(applied=verify.SETTINGS_APPLIED))
+    assert len(opened) == (1 if used == "any" else 0), used
+    for rule in opened:
+        verdicts = {k for e in rule["expr"] for k in e} & {
+            "accept",
+            "drop",
+            "reject",
+            "jump",
+            "goto",
+            "queue",
+        }
+        assert verdicts == {"accept"} and any("counter" in e for e in rule["expr"]), rule["expr"]
 
 
 def test_the_in_path_filler_is_as_the_settings_say_and_its_hold_is_short():

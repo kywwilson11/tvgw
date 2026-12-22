@@ -14,11 +14,10 @@ it changes nothing:
   nothing in them, and the TV was online on at least ONLINE_DAYS of them, so that a clean count is not a
   TV that was off. Decision 17 also accepts entries that were looked up and accepted; this reading cannot
   know what the owner accepted, so any entry blocks it and is listed for the owner to judge.
-- **The clock port.** The NTP count (`inet tvgw_ntp`, design decision 17's note), as `queries.ntp_servers`
-  reads it: the servers the TV sent NTP to, each with the names the TV's own answers gave it. Ready to
-  close means: the count has run READY_DAYS, the TV sent NTP to no server in them, and it was online on
-  ONLINE_DAYS of them. Servers that each came from a lookup make `resolved` the narrowing that would keep
-  them; a server no lookup named blocks both.
+- **The clock port.** The counter on the rule that lets the TV's NTP through (design decision 146), as
+  `queries.clock_let_through` steps it, with the retired clock-server count's total while retention keeps
+  its rows. Ready to close means: the count has run READY_DAYS, the TV sent NTP to no server in them, and
+  it was online on ONLINE_DAYS of them. Any request blocks it.
 
 Once a wall is on, the same reading is its probation report: what it refused in the last READY_DAYS. Its
 undo is the setting back and an apply (with APPLY_CONFIRM=report the apply is probed before and after), and
@@ -26,7 +25,7 @@ undo is the setting back and an apply (with APPLY_CONFIRM=report the apply is pr
 
 A command and not a line of the daily brief: the decision is taken once, when the owner chooses, and needs
 a fortnight's window the daily brief does not read; the brief's daily lines (`Unexpected ports`, `Clock
-servers (NTP)`) are the evidence, and the readiness functions are here for the brief or a probation hook
+port open`) are the evidence, and the readiness functions are here for the brief or a probation hook
 to call.
 """
 
@@ -51,6 +50,8 @@ STRICT_SERIES = (
     "STRICT_PORTS"  # both of the odd-port rule's comments begin so: the count-only accept and the reject
 )
 CLOCK_SERIES = walls.BY_KEY["clock"].comment  # the clock port's refusing rules
+# the rows of the TV's NTP let through: the open rule's counter, and the retired count's total (queries)
+NTP_ROWS = f"rule IN ({', '.join('?' * len(queries.NTP_LET_THROUGH))})"
 READY, WAITING, BLOCKED, ON, NOT_COUNTED = "ready", "waiting", "blocked", "on", "not_counted"
 
 
@@ -133,15 +134,21 @@ def ntp_seen_kept(conn: sqlite3.Connection, now: float) -> int:
 
 def ntp_seen_recorded(conn: sqlite3.Connection, floor: float) -> int:
     """The NTP requests the record holds from READY_DAYS before `floor` on, read to its newest snapshot
-    wherever the clock stands now: what `tvgw forget` reads before it deletes them."""
-    return queries.ntp_servers(conn, floor - READY_DAYS * 86400)["requests"]
+    wherever the clock stands now: what `tvgw ports --ntp-seen` prints, and what `tvgw forget` reads
+    before it folds the counters' samples into one total each."""
+    return queries.clock_let_through(conn, floor - READY_DAYS * 86400)
+
+
+def ntp_counted(conn: sqlite3.Connection, since: float) -> bool:
+    """Whether the record holds a sample of the TV's NTP let through from `since` on."""
+    sql = f"SELECT 1 FROM fw_counters WHERE {NTP_ROWS} AND t >= ? LIMIT 1"
+    return _first(conn, sql, (*queries.NTP_LET_THROUGH, since)) is not None
 
 
 def keep_ntp_seen(conn: sqlite3.Connection, floor: float, seen: int) -> None:
-    """When `tvgw forget` deletes the NTP count at `floor`: keep, as one number, the requests `seen` (the
-    record's, `ntp_seen_recorded`, or the kernel's list's where that holds more: a request made since
-    the newest snapshot is in the list alone), with what an earlier forget still vouches for. The
-    caller commits."""
+    """When `tvgw forget` folds the NTP counters' samples into one total at `floor`: keep, as one number,
+    the requests `seen` (the record's, `ntp_seen_recorded`), with what an earlier forget still vouches
+    for. The caller commits."""
     seen += ntp_seen_kept(conn, floor)
     if seen:
         db.set_meta(conn, NTP_KEPT, json.dumps({"requests": seen, "until": floor + READY_DAYS * 86400}))
@@ -238,16 +245,10 @@ def clock_readiness(
 ) -> Readiness:
     """The clock port: ready to close on probation, or what blocks it; once narrowed, its probation report."""
     start = now - READY_DAYS * 86400
-    since = _first(conn, "SELECT MIN(t) FROM fw_counters WHERE rule = ?", (queries.NTP_SET_ROW,))
-    ntp = queries.ntp_servers(conn, start, now, profile)
+    since = _first(conn, f"SELECT MIN(t) FROM fw_counters WHERE {NTP_ROWS}", queries.NTP_LET_THROUGH)
+    counted = queries.clock_let_through(conn, start, now)
     online = online_days(conn, start, now)
-    rows = [
-        {"dst": x["dst"], "requests": x["requests"], "names": x["names"], "named": x["names_n"] > 0}
-        for x in ntp["servers"][:TOP]
-    ]
-    r = Readiness(
-        "clock", WAITING, "", in_force, since, online_days=online, counted=ntp["requests"], rows=rows
-    )
+    r = Readiness("clock", WAITING, "", in_force, since, online_days=online, counted=counted)
     undo = (
         "To undo it: set CLOCK_PORT=any in /etc/tvgw/tvgw.conf (or profile, the default), then run sudo"
         " tvgw-apply."
@@ -267,32 +268,21 @@ def clock_readiness(
     if since is None:
         r.state = NOT_COUNTED
         r.line = (
-            "Not counted yet: the gateway holds no count of the TV's clock servers. sudo tvgw-apply loads it,"
-            " and sudo tvgw verify --record keeps it every 10 minutes."
+            "Not counted yet: the gateway holds no count of the TV's NTP. sudo tvgw-apply loads it, and sudo"
+            " tvgw verify --record keeps it every 10 minutes."
         )
         return r
-    if ntp["requests"]:
+    if counted:
         r.state = BLOCKED
-        unnamed = [x for x in rows if not x["named"]]
-        servers = _times(ntp["addresses"], "server")
-        sent = _times(ntp["requests"], "NTP request")
-        r.line = f"Not ready: the TV sent {sent} to {servers} in the last {READY_DAYS} days"
-        if unnamed:
-            r.line += (
-                f", {unnamed[0]['dst']} among them, which no lookup of the TV's named: closing or narrowing"
-                " the clock port would cut it off."
-            )
-        else:
-            r.line += (
-                ", each one a lookup of the TV's named. Closing the port would cut its clock off. Letting"
-                " NTP go only to servers its lookups named (ntp = resolved) would keep these servers, but the"
-                " gateway cannot do that safely yet."
-            )
+        r.line = (
+            f"Not ready: the TV sent {_times(counted, 'NTP request')} in the last {READY_DAYS} days: closing"
+            " the port would cut its clock off."
+        )
         return r
     if now - since < READY_DAYS * 86400:
         r.due = since + READY_DAYS * 86400
         r.line = (
-            f"Not ready yet: the clock-server count started on {_date(since, now)}, and its {READY_DAYS} days"
+            f"Not ready yet: the NTP count started on {_date(since, now)}, and its {READY_DAYS} days"
             f" end on {_date(r.due, now)}. So far the TV sent NTP to no server."
         )
         return r
@@ -309,8 +299,8 @@ def clock_readiness(
     )
     r.how = [
         "To switch: set CLOCK_PORT=none in /etc/tvgw/tvgw.conf, then run sudo tvgw-apply. The apply keeps the"
-        " port open, and says so, if the count holds a server by then; with TV_PROBE=on the probe checks that"
-        " the port is refused.",
+        " port open, and says so, if the TV has sent NTP by then; with TV_PROBE=on the probe checks that the"
+        " port is refused.",
         undo,
     ]
     return r
@@ -361,16 +351,12 @@ def render(readings: list[Readiness], now: float, s: Settings, applied: dict) ->
         else:
             out.append(f"Clock port ({CLOCK_WORDS.get(used, used)}, as {asked} says{counting}):")
         out.append(f"  {r.line}")
-        for x in r.rows:
-            if r.wall == "strict":
-                name = f" ({x['name']})" if x["name"] else ""
-                out.append(
-                    f"    {x['proto'].upper()} port {x['dport']} at {x['dst']}{name}:"
-                    f" {_times(x['samples'], 'sample')}, last on {_date(x['last'], now)}"
-                )
-            else:
-                name = ", ".join(x["names"][:2]) if x["names"] else "no lookup named it"
-                out.append(f"    {x['dst']} ({name}): {_times(x['requests'], 'request')}")
+        for x in r.rows:  # the strict wall's: the clock port's count names no server
+            name = f" ({x['name']})" if x["name"] else ""
+            out.append(
+                f"    {x['proto'].upper()} port {x['dport']} at {x['dst']}{name}:"
+                f" {_times(x['samples'], 'sample')}, last on {_date(x['last'], now)}"
+            )
         out += [f"  {line}" for line in r.how]
         out.append("")
     out.append("tvgw ports read the gateway's own record; it changed nothing.")

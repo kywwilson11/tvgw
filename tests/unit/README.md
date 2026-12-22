@@ -55,7 +55,6 @@ The word `ALL`, alone, means the change is to `conftest.py`, which every test us
 | `quiet_adport` | autouse fixture | (acr) `ingest.journal_adport_lines` reports no adtech port wall samples; `JOURNAL_ADPORT_LINES` keeps the real reader for the test of its arguments. A test that wants samples passes `adport_lines=` to `ingest.run`. |
 | `quiet_flowlog` | autouse fixture | `ingest.journal_flowlog_lines` reports that conntrack lost no events. The test box has no `tvgw-flowlog` journal, and may have no `journalctl`; a test that wants losses passes `flowlog_lines=` to `ingest.run`. |
 | `uncapped` | autouse fixture | (decision 106) `lgwebos.cap_memory` does nothing, so `tvgw tvcheck` or `tvgw tvlive` run in-process never caps the test worker's address space; `CAP_MEMORY` keeps the real function for its own tests. |
-| `kernel_untouched` | autouse fixture | (forget) `forget.flush_ntp_set` is replaced by a stand-in that says the kernel's list of the TV's time servers was emptied and returns the calls made, so a run on a gateway, as root or not, never empties the real one. `FLUSH_NTP_SET` keeps the real function for the test that gives it a fake `nft`. |
 | `status_file` | autouse fixture | (plain) `verify.STATUS` points at `status.txt` in a directory of the test session's own, removed before each test, so a unit test run as root on a gateway never replaces its status. A test that reads the file asks for it by name. |
 | `lg` | fixture | `profile.load("lg-webos")`, the bundled profile. |
 | `load_tool(name)` | helper | A script of `tools/` as a module, loaded once: `load_tool("docgen")` is `tools/docgen.py`. |
@@ -208,7 +207,7 @@ ingest.run(
 | `test_nfnl.py` | tvgw.nfnl against fixed bytes: every message the in-path filler sends, written out here by hand from the kernel's headers (Linux 6.18: netlink.h, nfnetlink.h, nfnetlink_queue.h, nf_tables.h), and every message it reads. |
 | `test_novelty.py` | The analyst's novelty without the rotating video nodes: a first-seen name under a known registrable domain, in an expected category, allowed and carrying content, buys no daily request. |
 | `test_off_tripwire.py` | The notice for a TV that speaks while off. |
-| `test_ntp_count.py` | The count of the clock servers the TV sends NTP to. |
+| `test_ntp_count.py` | The count of the TV's NTP the clock port let through or refused, in the brief. |
 | `test_offbox_backup.py` | The copy that leaves the box and the drill that proves a copy restores. |
 | `test_one_copy.py` | Helpers written once and named in each module that had a copy: verify's run_cmd is guard's, its read_file scrub's, its file_mtime updates'; listguard's address test is profile's. |
 | `test_onscreen.py` | The on-screen record: the owner's dated answers about TV settings the TV does not report. |

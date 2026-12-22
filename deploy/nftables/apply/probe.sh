@@ -8,12 +8,10 @@
 # rule 60 and table 100; and the two files `tvgw verify` compares the gateway with. restore_state puts
 # all of it back: the filter first, in one transaction, then the switches, then the routes, as an apply
 # orders them, and each switch and route only where it differs (the 2026-10-30 incident: a route
-# rewritten unchanged cut live connections). Two things are not kept on purpose, by one rule: a restore
-# touches nothing that counts only and can take nothing from the TV. The NTP count table (`inet
-# tvgw_ntp`, policy accept) is left out: no state of it can take the TV's internet away, and putting a
-# listing of it back would end the counts a re-apply is written to keep. The in-path filler's half
-# (design decision 64: the sets and the two queue chains inside `inet tvgw_gate`) is not kept or put back
-# on its own either: it comes and goes with the gate table it lives in, as that table was listed, its
+# rewritten unchanged cut live connections). One thing is not kept on purpose, by one rule: a restore
+# touches nothing that counts only and can take nothing from the TV. The in-path filler's half (design
+# decision 64: the sets and the two queue chains inside `inet tvgw_gate`) is not kept or put back on its
+# own: it comes and goes with the gate table it lives in, as that table was listed, its
 # queue rules carry `bypass` so an in-path half put back before or without its filler refuses nothing,
 # and its sets are the filler's to fill again. What a restore cannot avoid: deleting a table removes
 # hooks, and the kernel drops whatever waits in the filler's queue at that moment (an answer or two,

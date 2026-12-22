@@ -715,6 +715,17 @@ def test_every_counter_switched_on_at_once_behind_every_wall_still_changes_no_pa
     assert counting == COUNTING  # a counting switch added to the promises is added here
 
 
+@pytest.mark.parametrize("walls", [QUIET, WALLS], ids=["no wall", "every wall"])
+def test_the_count_on_the_open_clock_port_changes_no_packets_end(walls):
+    """(decision 146) The clock servers' count is folded into the rule that lets NTP through: without that
+    rule, as the apply rendered the open port before, every class of the TV's packets ends where it ends
+    with it."""
+    settings = sorted({**walls, "CLOCK_PORT": "any"}.items())
+    opened = '\t\tudp dport 123 counter accept comment "NTP from the TV, let through"\n'
+    (off, _), (on, site) = gateway(*settings, edit=(opened, "")), gateway(*settings)
+    assert differing(off, on, site, {}, fwpolicy.same_end)[:10] == []
+
+
 def test_the_probes_port_ends_a_connection_where_the_tvs_port_would():
     """(probe) The test client stands where the TV stands (design decision 65): the first packet of a
     connection from the probe's port and address ends as the same packet from the TV's would, each
@@ -761,6 +772,8 @@ COUNTS = "it changes no packet's end, since the chain's last rule accepts too: i
 UNNOTICED = {
     'tcp dport != { 80, 443 } counter accept comment "STRICT_PORTS=no: count only"': COUNTS,
     'udp dport != { 123, 443 } counter accept comment "STRICT_PORTS=no: count only"': COUNTS,
+    # (decision 146) the clock port open: the rules after it leave UDP 123 alone, so the last accepts it
+    'udp dport 123 counter accept comment "NTP from the TV, let through"': COUNTS,
 }
 
 
@@ -844,10 +857,11 @@ def open_connection(site) -> tuple[dict, dict]:
 
 
 # settings: (rules crossed going up, coming down; named-set lookups going up, coming down). The stubs'
-# machine has no conntrack-event key, so `ct_events` holds no rule here: a gateway crosses one more each way
+# machine has no conntrack-event key, so `ct_events` holds no rule here: a gateway crosses one more each way.
+# (decision 146) One fewer each way than before: the retired clock-server count's forward rule
 PATH_LENGTH = {
-    "the matrix's direct": (SCENARIOS["direct"].settings, (15, 14, 0, 0)),
-    "every count and the probe on": (COUNTS_ON, (22, 21, 0, 0)),
+    "the matrix's direct": (SCENARIOS["direct"].settings, (14, 13, 0, 0)),
+    "every count and the probe on": (COUNTS_ON, (21, 20, 0, 0)),
 }
 
 

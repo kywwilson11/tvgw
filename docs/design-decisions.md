@@ -348,6 +348,47 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - An owner whose settings file moved a path gets the sentence above and finds tvgw using the default place again; the shell side never used the moved one.
 - Not built: a setting for any of the five features, which return with the release that reads them; a way to move the state directory, which would need the units, the scripts and the package to read it from one place.
 
+## 146. Every count ends: it becomes a wall, a line in the brief, or it goes
+
+*2026-12-21. Package CV1. It removes the count of clock servers that [decision 17](history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks)'s note of 2026-11-05 added, and gives an end to every count that [decision 112](history/design-decisions-96-125.md#112-what-is-counting-says-which-counts-no-setting-can-make-refuse-and-what-each-counted-and-lists-every-count-that-runs) lists.*
+
+**Context.**
+
+- On 17 December 2026 nine counts ran on the reference gateway, and none had ever concluded. A count that never ends costs code, firewall rules and a line in every brief that says it is still counting.
+- Others find the same. Of 449 sites that ran a report-only content security policy, 251 never enforced it (Roth et al., NDSS 2020). Cloud firewall practice is one to two weeks of real traffic in a counting mode before a rule may refuse (the AWS WAF guidance). One open rule set fails a report-only policy older than 30 days and says to enable it or delete it (TenantLens, rule CA-004).
+- The clock-server count answered its question. On 21 December 2026 the reference gateway's record held 7,202 samples of the count's total since 7 November, none above zero in 44 days. Its clock port has been closed (`CLOCK_PORT=none`) and refused 0 requests in the last 14 days, and the kernel's list of servers held 0 addresses. This TV does not use NTP. For a TV that does, what its owner needs before closing the port is whether the TV used it, and one counter on the clock port's own rule says that. The list of servers by address sat in a table of its own, with a set whose shape the script had to check at every apply, and it served no decision.
+
+**Decision.**
+
+- **The rule for every count.**
+  1. A count ends at the later of 14 days and one pass of each behavior it must see: for a TV, each kind of use its owner has, a live event among them.
+  2. At its end it becomes one of three things: a wall (it refuses), a line in the brief (it stays a reading, with no decision pending), or nothing (it is removed).
+  3. A count with no verdict 30 days after it could have ended is removed.
+  4. A wall made from a count starts on the probation the port walls already have: `tvgw ports` says what it refused in its first 14 days and how to undo it.
+- **The verdicts.**
+
+  | Count | Verdict | State |
+  |---|---|---|
+  | Upload budget | Removed | Decision 143 |
+  | Trial record | Removed | Decision 143 |
+  | Connections by what is on screen (the attention count) | Removed | Decision 144 |
+  | Clock servers | Folded into the clock wall | This decision |
+  | Server names against lookups (the name count) | A line in the brief | Decided 2026-12-21; the change follows |
+  | The test from the TV's place | Kept, and no longer a count: it confirms an apply and is a check | Decided 2026-12-21; the change follows |
+  | The reading of which app is in front | Kept; it never refused or proposed anything, and is not a count | Decided 2026-12-21; the change follows |
+  | Addresses the TV never looked up (the address check, and admission by name) | To decide on or after 26 December 2026 | It must first see a live event with many viewers |
+  | The hold of DNS answers that serves it (the in-path filler) | To decide with it | The same |
+
+- **The clock port counts on its own rule.** With `CLOCK_PORT=any`, and when `profile` resolves to `any`, the rule that lets the TV's UDP 123 through carries a counter and the comment `NTP from the TV, let through`, as the rule that refuses it with `none` does. `tvgw verify --record` stores it with the other counters. It lets through what was let through before. With `resolved` the rules stay in the gate's table as they were: one line there cannot count what is let through, since an address in either of the two sets of time servers' addresses is let through.
+- **The count's table goes.** `inet tvgw_ntp`, its set of servers and its script go, with its place in the restore and in the record's list of tables. The next apply quiets the in-path queue and deletes the table where an older version loaded it; that line may go a release after 0.9.0. `counting.MECHANISMS` loses the count, and `tvgw brief --full` no longer lists the clock servers by address.
+- **The hold forgets nothing.** `CLOCK_PORT=none` is still held back, and the port kept open, while the TV sent NTP in the last 14 days or the record of that cannot be read. The hold reads the open rule's live counter, the old set while that kernel still has it, the stored steps of the open rule and of the retired count, and what a `tvgw forget` kept. The old count's rows stay in the store until retention removes them, so a gateway upgraded today keeps its 14 days.
+
+**Consequences.**
+
+- An owner sees how many times the clock port let the TV's NTP through, and no longer which servers it asked. `tvgw ports` says the same sentences from the new counter.
+- No key is added or retired, and `CLOCK_PORT` keeps its four values.
+- Not built: a count on the `resolved` rules, a list of servers by address in the record, and a check that enforces the 30 days.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

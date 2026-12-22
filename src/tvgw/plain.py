@@ -85,8 +85,8 @@ RED_LINE_PLAIN: tuple[tuple[str, str, str, str], ...] = (
         " tethering.",
     ),
     # (pass 4) the clock rows say what the gateway saw, a lookup blocked or none at all, never what the TV
-    # did with its clock, which the gateway cannot see: a TV may also set it by NTP, which the count of its
-    # clock servers shows, and the line then says so
+    # did with its clock, which the gateway cannot see: a TV may also set it by NTP, which the clock port's
+    # counter shows, and the line then says so
     (
         "clock host lookups blocked:",
         "doctor",

@@ -43,8 +43,8 @@ drop_table() { # $1 $2: a table this apply does not load. Where it stands it goe
 # quieted first, and the apply says why. A table that is not there is made as rendered, which removes
 # nothing. These four tables hold no set a daemon fills, only sets the apply fills: an address list that
 # changed (the daily DoH list) changes what the load defines, and that apply remakes the table. The sets
-# the daemons fill live in the gate's and the NTP count's tables, which load with `add`
-# statements and keep them, as before.
+# the daemons fill live in the gate's table, which loads with `add` statements and keeps them, as
+# before.
 # (ledger) The record's third line is a hash of the load's whole text, which the change in place does not
 # need: it says whether a load in place was the same as the last, so that an apply can say it changed
 # nothing (design decision 136). The dispatcher reads the second line, so the lines keep their places.

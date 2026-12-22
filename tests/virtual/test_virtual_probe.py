@@ -201,7 +201,6 @@ class Gateway:
         vnet.run(["pkill", "-KILL", "-f", str(script)], check=False)
         for family, table in (
             ("inet", "tvgw"), ("netdev", "tvgw_l2"), ("inet", "tvgw_gate"), ("inet", "tvgw_capture"),
-            ("inet", "tvgw_ntp"),
         ):  # fmt: skip
             self.net.ns(self.net.gw, "nft", "delete", "table", family, table, check=False)
         self.net.ns(self.net.gw, "ip", "rule", "del", "priority", "60", check=False)
@@ -1035,10 +1034,10 @@ WEB_REFUSED = '\t\ttcp dport 80 counter reject comment "an injected refusal of t
 def test_the_port_steps_follow_strict_ports_and_the_clock_port(clean, net):
     """The web passes and the unusual port is let through; with STRICT_PORTS=yes the unusual port is
     refused; with the clock port closed, UDP 123 is refused too. Each verdict passes, and each moves no
-    counter of the TV's. The NTP count is emptied first, so that the apply closes the port as asked (the
-    TV's NTP of earlier modules would hold it open, as it must)."""
+    counter of the TV's. The apply before the closing one writes the open port's rule again, so its count
+    holds none of the TV's NTP of earlier modules, which would hold the port open, as it must (design
+    decision 146); the probe's twin carries no counter."""
     gw = clean
-    net.ns(net.gw, "nft", "flush", "set", "inet", "tvgw_ntp", "ntp4", check=False)
     for settings, used in (({"STRICT_PORTS": "yes"}, "any"), ({"CLOCK_PORT": "none"}, "none")):
         out = gw.apply(conf(**settings))
         assert out.returncode == 0, out.stderr

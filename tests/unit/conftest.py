@@ -20,7 +20,7 @@ import pytest
 from mutated import importable
 
 with importable():  # mutmut's check that the suite can fail must fail in the tests, not here
-    from tvgw import config, forget, ingest, lgwebos, pcaps, since, verify, walls
+    from tvgw import config, ingest, lgwebos, pcaps, since, verify, walls
     from tvgw import profile as profile_mod
     from tvgw.config import Settings
 
@@ -166,22 +166,6 @@ def quiet_firewall(monkeypatch):
     (walls.read_live); the test box is no gateway, so there is no firewall to read. A test that wants a
     reading passes `firewall=`."""
     monkeypatch.setattr(walls, "read_live", lambda since, until: None)
-
-
-# (forget) the real reading and flush of the kernel's list, for the tests that hand them a fake nft
-NTP_SET_REQUESTS, FLUSH_NTP_SET = forget.ntp_set_requests, forget.flush_ntp_set
-
-
-@pytest.fixture(autouse=True)
-def kernel_untouched(monkeypatch):
-    """(forget) `tvgw forget` reads and then empties the kernel's list of the TV's time servers; a test
-    run must never do that to a gateway it happens to run on, as root or not. The stand-ins say the list
-    holds nothing and was emptied; a test that wants another answer passes `listed=` or `flush=`. It
-    returns the flushes made."""
-    calls: list[None] = []
-    monkeypatch.setattr(forget, "ntp_set_requests", lambda: 0)
-    monkeypatch.setattr(forget, "flush_ntp_set", lambda: calls.append(None))
-    return calls
 
 
 @pytest.fixture(scope="session")

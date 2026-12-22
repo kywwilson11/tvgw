@@ -175,6 +175,18 @@ def probe_commands(tmp_path) -> list[str]:
     ]
 
 
+OPEN_CLOCK = 'udp dport 123 counter accept comment "NTP from the TV, let through"\n\t\t'
+
+
+def as_before_decision_146(script: str) -> str:
+    """(decision 146) inet tvgw without the open clock port's counted rule, held to its place first: once in
+    tv_out, on the odd-port rules' line, where it accepts only what they and the policy accepted anyway."""
+    if "chain tv_out {" not in script:
+        return script  # not the script of `inet tvgw`
+    assert script.count(OPEN_CLOCK) == 1 and f"\t\t{OPEN_CLOCK}tcp dport != {{ 80, 443 }}" in script
+    return script.replace(OPEN_CLOCK, "")
+
+
 # ---- with the defaults nothing changes ------------------------------------------------------------------
 
 
@@ -210,16 +222,21 @@ def test_with_the_probe_off_every_ruleset_is_byte_for_byte_what_the_script_befor
     (app in front) LIVE_READING, which came after the probe. (inplace) The calls design decision 110 adds
     and takes away are left out of the comparison: a look at which tables stand before each table is
     loaded or taken away, a listing after each load for its record, and no `delete table` of a table that
-    is not there (the stub's `list tables` names none); and its line that says how the tables went in."""
+    is not there (the stub's `list tables` names none); and its line that says how the tables went in.
+    (decision 146) The open clock port's counted rule is folded away, and the table of the count it
+    replaced, with the look at that table's set, is left out of what the script before loaded."""
     new = run_apply(tmp_path / "new", conf=conf)
     monkeypatch.setattr(test_apply, "APPLY", BEFORE)
     old = run_apply(tmp_path / "old", conf=conf.replace("TV_PROBE", "#").replace("APPLY_CONFIRM", "#"))
     assert (new.returncode, old.returncode) == (0, 0), new.stderr + old.stderr
     lg = "PROFILE=generic-tv" not in conf
     folded = [
-        one_rule_for_both_protocols(as_before_decision_87(text, lg)) for text in scripts(tmp_path / "new")
+        one_rule_for_both_protocols(as_before_decision_87(as_before_decision_146(text), lg))
+        for text in scripts(tmp_path / "new")
     ]
-    assert folded == scripts(tmp_path / "old")
+    before = scripts(tmp_path / "old")
+    (retired,) = [n for n, text in enumerate(before) if "inet tvgw_ntp" in text]  # (decision 146) its load
+    assert folded == before[:retired] + before[retired + 1 :]
     assert new.stdout.replace("tvgw: load: in place\n", "") == old.stdout
     for name in ("nft.calls", "ip.calls"):
         a, b = ((tmp_path / side / "stub" / name).read_text(encoding="utf-8") for side in ("new", "old"))
@@ -229,6 +246,14 @@ def test_with_the_probe_off_every_ruleset_is_byte_for_byte_what_the_script_befor
             ln for ln in a.splitlines(keepends=True) if "tvgw_gate clock" not in ln and "ntp_ok4" not in ln
         )
         if name == "nft.calls":
+            # (decision 146) the retired count's table: its two listings for the counters, the look at its
+            # set, and its load, the script fed in its place
+            fed = iter(range(len(before)))
+            b = "".join(
+                ln
+                for ln in b.splitlines(keepends=True)
+                if "tvgw_ntp" not in ln and not (ln == "-f -\n" and next(fed) == retired)
+            )
             a, b = (inplace_calls_left_out(calls) for calls in (a, b))
         assert a.replace(str(tmp_path / "new"), "") == b.replace(str(tmp_path / "old"), ""), name
     assert [row[:1] for row in spool(tmp_path / "new")] == [["apply"]]
@@ -1010,14 +1035,13 @@ def test_the_restore_reads_no_settings_and_compares_before_it_writes_a_route():
     assert "forwarding=0" not in body and "delete table inet tvgw\n" not in body.replace(
         "delete table %s", ""
     )
-    # the tables it saves are the ones the apply loads that can refuse or steer traffic; the NTP count (which
-    # refuses nothing and keeps its counts across applies) and the guard (its own unit's) are listed, not saved
+    # the tables it saves are the ones the apply loads that can refuse or steer traffic; the guard (its own
+    # unit's) is listed, not saved
     assert 'MANAGED_TABLES=("inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_capture")' in head
     assert (
-        'for t in "inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_ntp" "inet tvgw_capture" "inet tvgw_guard";'
-        " do" in APPLY
+        'for t in "inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_capture" "inet tvgw_guard"; do'
+        in APPLY
     )
-    assert "policy accept" in APPLY[APPLY.index("add table inet tvgw_ntp") : APPLY.index("# ---- (ntp) end")]
 
 
 # ---- the ledger reads what the apply wrote ---------------------------------------------------------------
@@ -1169,9 +1193,8 @@ def test_a_reverted_apply_is_held_until_its_inputs_change_and_says_what_it_chang
     assert "tvgw: applied" not in out.stdout and tvgw_calls(tmp_path) == []  # no probe, no apply
     good = tmp_path / "state" / "last-good"
     assert restores(tmp_path)[0] == f"-f {good}/inet-tvgw.nft"
-    # nothing of the apply's own is loaded: the one script nft is fed is the NTP count's table, which the
-    # restore leaves alone and a held apply loads as an apply does
-    assert [s.splitlines()[0] for s in scripts(tmp_path)[fed:]] == ["add table inet tvgw_ntp"]
+    # nothing of the apply's own is loaded: nft is fed no script
+    assert scripts(tmp_path)[fed:] == []
     assert spool(tmp_path)[-1] == ["confirm", "revert", "held", "ports"]
     assert held(tmp_path) == [at, kind, stage, fingerprint, changed]
     # the owner changes the settings: the hold goes, and the new ones are applied, confirmed
@@ -1423,10 +1446,9 @@ def test_last_good_keeps_no_element_of_the_gates_sets(tmp_path):
     assert "-s list table inet tvgw" in calls  # the filter's own table keeps its lists (DoH, block4)
 
 
-def test_a_held_apply_quiets_the_queue_first_and_loads_the_ntp_count(tmp_path):
+def test_a_held_apply_quiets_the_queue_first(tmp_path):
     """Review of 2026-11-08: a held apply deletes and makes tables, which drops what waits in the in-path
-    filler's queue, and the restore leaves the NTP count's table alone, so a hold that stood from a boot
-    on never loaded it. The queue is quieted before the first load, and the NTP table loaded after."""
+    filler's queue. The queue is quieted before the first load."""
     assert run_confirm(tmp_path, REVERT + "STRICT_PORTS=yes\n", post="fail ports").returncode == 3
     forget_calls(tmp_path)
     out = run_confirm(tmp_path, REVERT + "STRICT_PORTS=yes\n")
@@ -1437,8 +1459,7 @@ def test_a_held_apply_quiets_the_queue_first_and_loads_the_ntp_count(tmp_path):
     assert calls.index("list chain inet tvgw_gate forward_inpath") < quiet < first
     assert calls.index("delete chain inet tvgw_gate answers") < first
     # (fail closed) a held apply ends without a load of its own and looks for the filter: its last call
-    assert first < calls.index("-t list set inet tvgw_ntp ntp4") < len(calls) - 2
-    assert calls[-2:] == ["-f -", "list tables"]
+    assert calls[-1] == "list tables" and "-f -" not in calls[first:]
 
 
 @pytest.mark.parametrize(

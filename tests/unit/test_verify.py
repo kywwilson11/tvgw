@@ -878,16 +878,18 @@ def test_another_tables_rule_or_set_is_never_read_as_the_tables_own(lg):
 
 
 def test_the_counters_are_still_listed_at_the_end_of_the_run_after_what_it_sends(lg):
-    """(one listing) The snapshot's counters are not read out of the early listing: inet tvgw, the gate's
-    and the clock servers' tables are listed where they always were, after the run's own lookups and its
-    ping to the home router, so a packet the run itself causes is counted in the run that sent it."""
+    """(one listing) The snapshot's counters are not read out of the early listing: inet tvgw and the gate's
+    table are listed where they always were, after the run's own lookups and its ping to the home router,
+    so a packet the run itself causes is counted in the run that sent it. (decision 146) The retired clock
+    servers' table is listed no more."""
     lookups = []
     answer = resolver()
     host, calls = ran(gateway())
     r = verify.check(S, lg, **host, resolve=lambda name: lookups.append(len(calls)) or answer(name))
     assert r.ok and PING_ROUTER in calls
-    late = [calls.index(("nft", "-j", "list", "table", "inet", t)) for t in ("tvgw", "tvgw_gate", "tvgw_ntp")]
+    late = [calls.index(("nft", "-j", "list", "table", "inet", t)) for t in ("tvgw", "tvgw_gate")]
     assert min(late) > calls.index(PING_ROUTER) and min(late) >= max(lookups)
+    assert not [c for c in calls if "tvgw_ntp" in c]
     assert calls.index(WHOLE) < min(lookups)  # the one listing comes before anything the run sends
 
 

@@ -51,18 +51,26 @@ CLOCK_WANT=$CLOCK_PORT
 [ "$CLOCK_PORT" != profile ] || CLOCK_WANT=${CLOCK_PROFILE/unread/any}
 CLOCK_USED=$CLOCK_WANT
 # none is held back while the evidence says the TV uses NTP, or when nothing can say: closing the port
-# would cut its clock off. Two readings, since neither is whole alone: the NTP count's set in the kernel
-# (inet tvgw_ntp: a server the TV asked in its last 10 days, up to this minute, but empty after every
-# reboot), and the gateway's record of that count in the store (`tvgw ports --ntp-seen`: the TV's NTP
-# requests over the last 14 days, which a reboot keeps). A record that cannot be read (no store yet, say)
-# holds it back too, and says so. Once the port is closed the count sees nothing (it sits after every
-# chain that can refuse), and the closing rule's own counter and samples are the evidence from then on.
+# would cut its clock off. Two readings, since neither is whole alone: the counter of the rule that lets
+# NTP through (in tv_out, below: what the TV sent since the last apply, up to this minute, but zero after
+# every reboot and every apply), and the gateway's record (`tvgw ports --ntp-seen`: the TV's NTP requests
+# over the last 14 days, from that counter's samples, the samples of the count it replaced while
+# retention keeps them, and what a forget kept; a reboot keeps them all). A record that cannot be read
+# (no store yet, say) holds it back too, and says so. Once the port is closed nothing lets NTP through,
+# and the closing rule's own counter and samples are the evidence from then on.
 if [ "$CHECK_ONLY" = no ] && [ "$CLOCK_WANT" = none ]; then
-	clock_live=$({ nft list set inet tvgw_ntp ntp4 2>/dev/null || true; } | { grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}' || true; } | sort -u | grep -c . || true)
+	clock_live=$({ nft list chain inet tvgw tv_out 2>/dev/null || true; } |
+		sed -n -E '/ comment "NTP from the TV, let through"$/{s/.* counter packets ([0-9]+) .*/\1/p;q;}')
+	# (decision 146) retired with its table: until the apply below takes inet tvgw_ntp away, its set holds
+	# the servers the TV asked in its last 10 days. This line may go with that drop_table line
+	clock_old=$({ nft list set inet tvgw_ntp ntp4 2>/dev/null || true; } | { grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}' || true; } | sort -u | grep -c . || true)
 	clock_stored=$(tvgw_says ntp_requests ports --ntp-seen)
 	if [ "${clock_live:-0}" -gt 0 ]; then
 		CLOCK_USED=any
-		echo "tvgw: the clock port stays open: ntp=none was asked, but the TV sent NTP to $clock_live server(s) in the last 10 days (sudo nft list set inet tvgw_ntp ntp4), and closing the port would cut its clock off" >&2
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the TV sent $clock_live NTP request(s) since the last apply (sudo nft list chain inet tvgw tv_out), and closing the port would cut its clock off" >&2
+	elif [ "${clock_old:-0}" -gt 0 ]; then
+		CLOCK_USED=any
+		echo "tvgw: the clock port stays open: ntp=none was asked, but the TV sent NTP to $clock_old server(s) in the last 10 days (sudo nft list set inet tvgw_ntp ntp4), and closing the port would cut its clock off" >&2
 	elif ! [[ $clock_stored =~ ^[0-9]+$ ]]; then
 		CLOCK_USED=any
 		echo "tvgw: the clock port stays open: ntp=none was asked, but the gateway's record of the TV's NTP could not be read (tvgw ports --ntp-seen), so nothing says the TV can do without it" >&2
@@ -86,12 +94,17 @@ fi
 #@section rules
 # ---- (ports) begin: the clock port's rules, as decided before the confirmation (design decision 71) ----
 # none: in tv_out, ahead of the odd-port rules, so the probe's twin carries it; a sample in the log (prefix
-# tvgw-ntp, `tvgw refused` reads it), every packet in the counter. Rendered on the line of the odd-port log
-# rule, so that a ruleset without it is byte for byte what it was before the key existed. resolved: in the
-# gate's table, beside the sets it reads (the in-path block below)
+# tvgw-ntp, `tvgw refused` reads it), every packet in the counter. any: in the same place, the rule that
+# lets NTP through, with a counter: what the TV sent is the evidence the hold above reads, and `tvgw
+# verify --record` stores it with the other counters (design decision 146). It accepts what the chain's
+# last rule accepts anyway, since the odd-port rules after it leave UDP 123 alone. Both are rendered on
+# the line of the odd-port log rule. resolved: in the gate's table, beside the sets it reads (the in-path
+# block below)
 CLOCK_RULES=""
 if [ "$CLOCK_USED" = none ]; then
 	CLOCK_RULES="udp dport 123 limit rate 6/minute log prefix \"tvgw-ntp: \""$'\n\t\t'
 	CLOCK_RULES+="udp dport 123 counter reject comment \"clock port: closed, NTP to no server\""$'\n\t\t'
+elif [ "$CLOCK_USED" = any ]; then
+	CLOCK_RULES="udp dport 123 counter accept comment \"NTP from the TV, let through\""$'\n\t\t'
 fi
 # ---- (ports) end ----

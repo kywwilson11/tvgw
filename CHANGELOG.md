@@ -6,6 +6,13 @@
 
 ### Status
 
+### The clock port counts the TV's NTP on its own rule, and the count of clock servers is removed (2026-12-21)
+
+- **What went wrong.** The TV's requests for the time were counted by server, in a firewall table of its own whose shape every apply had to check, and the count never ended: it was still listed as counting weeks after it had answered its question. On the reference gateway it saw no request in 44 days. What an owner needs before closing the clock port is only whether the TV used it.
+- **Now.** With `CLOCK_PORT=any`, the rule that lets the TV's NTP through counts it, as the rule that refuses it with `CLOCK_PORT=none` already did. The brief says how many times the clock port let it through, and no longer lists the servers by address. The next apply deletes the table `inet tvgw_ntp`. The counting list has one line fewer. Closing the clock port is still held back while the TV sent NTP in the last 14 days, by the old count's record as well as the new one, so an upgrade forgets nothing. Every count now ends: it becomes a wall, a line in the brief, or it goes.
+- **What you must do.** Nothing.
+- For developers: `deploy/nftables/apply/ntp.sh`, `ntp_load`, `queries.ntp_servers`, `queries.NTP_SET_ROW`, `forget`'s reading of the kernel's list, `counting`'s `ntp` mechanism and `Observation.clock` are removed; `queries.clock_let_through` sums the open rule and the retired count; `deploy/nftables/apply/skeleton.sh` holds the retired `drop_table` line; [design decision 146](docs/design-decisions.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes).
+
 ### What the 0.9.0 removals left behind is tidied (2026-12-19)
 
 - **What went wrong.** After the removals of the threat lists, the analyst's own blocking, the upload budget, the trial record and the attention count, a few things still stood that nothing used or that said what was no longer true: the function that applies AdGuard Home's settings lived in the analyst's module, three kinds of change the gateway no longer makes were still named, a statistics helper had no caller, the settings code called its value checks "reserved", and several pages still described the removed features as running.

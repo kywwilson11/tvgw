@@ -48,15 +48,27 @@ PAIRS = {
     "every counting table, again": (COUNTING, COUNTING, True),
     "every counting table taken away": (COUNTING, DIRECT, True),
     "every counting table made": (DIRECT, COUNTING, True),
-    "a table an older version left, taken away": (DIRECT, DIRECT, True),
+    "the tables older versions left, taken away": (DIRECT, DIRECT, True),
 }
-# (decision 144) a table that 0.8.0 or an older version loaded and this one does not, made by hand between
-# the pair's two applies with a hook of its own, as that version made it: the second apply takes it away
+# (decisions 144, 146) the tables that an older version loaded and this one does not, made by hand between
+# the pair's two applies with a hook of their own, as that version made them: the second apply takes them away
 LEFT = {
-    "a table an older version left, taken away": (
+    "the tables older versions left, taken away": (
         "table inet tvgw_attn {\n"
         "\tchain forward {\n"
         "\t\ttype filter hook forward priority filter + 15; policy accept;\n"
+        "\t}\n"
+        "}\n"
+        "table inet tvgw_ntp {\n"
+        "\tset ntp4 {\n"
+        "\t\ttype ipv4_addr\n"
+        "\t\tsize 1024\n"
+        "\t\tflags dynamic,timeout\n"
+        "\t\ttimeout 10d\n"
+        "\t}\n"
+        "\n"
+        "\tchain forward {\n"
+        "\t\ttype filter hook forward priority filter + 20; policy accept;\n"
         "\t}\n"
         "}\n"
     ),
@@ -73,7 +85,6 @@ RUNTIME = {  # (table, set): what fills it as the gateway runs
     ("tvgw_gate", "seen4_inpath"): "the second count's own rule",
     ("tvgw_gate", "inpath_live"): "tvgw-dnsgate-inpath, its port once its queue is bound",
     ("tvgw_gate", "ntp_ok4"): "the clock port's rule, each server it admitted",
-    ("tvgw_ntp", "ntp4"): "the NTP count's rule, each server",
 }
 
 

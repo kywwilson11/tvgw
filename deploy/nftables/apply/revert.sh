@@ -146,32 +146,6 @@ confirm_arm() { # the restore, RESTORE_AFTER seconds from now unless confirm_can
 }
 # ---- (probe) end ----
 # ---- (revert) the hold, read before anything is changed ----
-# (ntp) the NTP count's table, as the (ntp) block below says; a function so that (revert) a held apply,
-# whose restore leaves that table alone, loads it too
-NTP_SIZE=1024 NTP_TIMEOUT=10d
-# what nft may print after a set's size and is no property of the set: from 1.1.6 it lists how many
-# elements the set holds (`size 1024	# count 3`). Read as another size, it would have every apply
-# delete the table and start its counts again
-NFT_COUNT='([[:space:]]+# count [0-9]+)?'
-ntp_load() {
-	local ntp_have
-	ntp_have=$(nft -t list set inet tvgw_ntp ntp4 2>/dev/null || true)
-	if [ -n "$ntp_have" ] && ! { grep -Eq '^[[:space:]]*type ipv4_addr$' <<<"$ntp_have" &&
-		grep -Eq "^[[:space:]]*size $NTP_SIZE$NFT_COUNT\$" <<<"$ntp_have" &&
-		grep -Eq "^[[:space:]]*timeout $NTP_TIMEOUT\$" <<<"$ntp_have" &&
-		grep -Eq '^[[:space:]]*flags (dynamic,timeout|timeout,dynamic)$' <<<"$ntp_have"; }; then
-		quiet_queue # (inplace) its chain's hook goes with it
-		nft delete table inet tvgw_ntp 2>/dev/null || true
-		echo "tvgw: inet tvgw_ntp held a set of other properties; it is made again, and its counts start at zero" >&2
-	fi
-	nft -f - <<EOF || echo "tvgw: NTP count table not loaded" >&2
-add table inet tvgw_ntp
-add set inet tvgw_ntp ntp4 { type ipv4_addr; flags dynamic, timeout; timeout $NTP_TIMEOUT; size $NTP_SIZE; }
-add chain inet tvgw_ntp forward { type filter hook forward priority filter + 20; policy accept; }
-flush chain inet tvgw_ntp forward
-add rule inet tvgw_ntp forward iifname "$TV_IF" ip saddr $TV_NET udp dport 123 counter update @ntp4 { ip daddr counter } comment "NTP from the TV, by server"
-EOF
-}
 held_table100() { # last-good's table 100, with its default route moved to the router WAN_GW_MODE=auto reads
 	# from the uplink's own route now, where last-good was kept with auto on the same uplink: the router
 	# moving is the network's doing, not the change held back. restore_state then writes the default route
@@ -186,14 +160,13 @@ held_table100() { # last-good's table 100, with its default route moved to the r
 	fi
 }
 held_restore() { # last-good again, for a held apply or one that found an apply that did not finish: the
-	# in-path queue quieted first (the restore deletes tables, which drops what waits in it), table 100 as
-	# held_table100 says, and the NTP count's table, which the restore leaves alone, loaded as an apply does
+	# in-path queue quieted first (the restore deletes tables, which drops what waits in it), and table 100
+	# as held_table100 says
 	# ---- (inpath) begin: (revert) the filler's queue, quieted before the restore deletes a table ----
 	inpath_drain || true
 	# ---- (inpath) end ----
 	held_table100 >"$LAST_GOOD/table100.now" 2>/dev/null || return 1
 	restore_state "$LAST_GOOD" "$LAST_GOOD/table100.now" || return 1
-	ntp_load
 }
 if [ -n "$GONE" ]; then # an earlier apply that did not finish, found above: what its timer would have done
 	rm -f "$LAST_GOOD/armed"

@@ -383,7 +383,7 @@ fi
 # so the brief sees the reset itself instead of losing what the counters gained since the last one.
 counters() {
 	local t
-	for t in "inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_ntp" "inet tvgw_capture" "inet tvgw_guard"; do # (capture), (guard), (ntp)
+	for t in "inet tvgw" "netdev tvgw_l2" "inet tvgw_gate" "inet tvgw_capture" "inet tvgw_guard"; do # (capture), (guard)
 		nft -j -t list table "${t% *}" "${t#* }" 2>/dev/null || true # -t: rules and counters, no set elements
 	done
 }
@@ -569,7 +569,11 @@ else
 	drop_table inet tvgw_gate # (inplace) the queue quieted first, where the table stands
 fi
 
-#@include ntp load
+# (decision 146) retired: the clock servers' count is folded into the clock port's own rule, and nothing
+# loads its table. A gateway where an older version loaded inet tvgw_ntp loses it here, the queue quieted
+# first as for every table an apply takes away; where it is not there, nothing is deleted. This line, and
+# the clock port's reading of the table's set, may go a release after 0.9.0.
+drop_table inet tvgw_ntp
 
 # (decision 144) retired: the count keyed to what is on screen is gone and nothing loads its table. A
 # gateway where 0.8.0 or an older version loaded inet tvgw_attn loses it here, the queue quieted first as

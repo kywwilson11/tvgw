@@ -230,7 +230,7 @@ sudo tvgw-apply
 
 ## Close the clock port
 
-The TV may ask a clock server for the time over NTP, on UDP port 123. An LG TV takes its time from LG's own servers instead. On such a TV this port may carry nothing at all, and closing it shuts one of the last paths open to any address. The gateway counts the TV's NTP by server, and `tvgw ports` says when that count has had two clean weeks.
+The TV may ask a clock server for the time over NTP, on UDP port 123. An LG TV takes its time from LG's own servers instead. On such a TV this port may carry nothing at all, and closing it shuts one of the last paths open to any address. The gateway counts the TV's NTP on the rule that lets it through, and `tvgw ports` says when that count has had two clean weeks.
 
 Close it only when `tvgw ports` says it is ready. Then, on the gateway:
 

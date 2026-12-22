@@ -2,7 +2,7 @@
 decision 71).
 
 A real store, written as `tvgw verify --record` and the hourly ingest leave it: counter snapshots every few
-hours (the odd-port rule's count and the NTP count's set), the odd-port rule's samples, the TV's flows (the
+hours (the odd-port rule's count and the open clock port's, design decision 146), the odd-port rule's samples, the TV's flows (the
 days it was online) and its answers (the names of an address). Each verdict is read back: not counted,
 not two weeks yet, an entry that blocks it, too few days online, ready, and the probation report once on."""
 
@@ -37,17 +37,16 @@ def snapshots(conn, start: float, end: float, rule: str, every: float = 6 * 3600
         t += every
 
 
-def ntp_count(conn, start: float, end: float, servers=None, every: float = 6 * 3600):
-    """The NTP count's snapshots: its set row each time, and `servers` {address: (since, requests a step)}."""
-    t, n = start, 0
-    while t < end:
-        held = {d: k * n for d, (since, k) in (servers or {}).items() if t >= since}
-        rows = [(t, queries.NTP_SET_ROW, len(held), 1024), (t, queries.NTP_RULE, sum(held.values()), 0)]
-        rows += [(t, f"{queries.NTP_SERIES}{d}", c, 800000) for d, c in held.items()]
-        conn.executemany("INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?,?,?,?)", rows)
-        conn.execute("INSERT OR REPLACE INTO verify(t, ok, failures) VALUES (?, 1, '[]')", (t,))
-        t += every
-        n += 1
+def ntp_count(conn, start: float, end: float, sent_from=None, rule: str = queries.NTP_OPEN_RULE):
+    """The snapshots of a count of the TV's NTP let through: the open clock port's counter, or the retired
+    clock-server count's total (decision 146). It grows by 2 at each snapshot from `sent_from` on."""
+    every = 6 * 3600
+    sent = (
+        (lambda t: 0)
+        if sent_from is None
+        else (lambda t: 0 if t < sent_from else 2 * (1 + int((t - sent_from) // every)))
+    )
+    snapshots(conn, start, end, rule, every, sent)
 
 
 def online(conn, days: list[int]):
@@ -155,17 +154,39 @@ def test_once_on_it_is_the_probation_report(conn):
     assert "sudo tvgw refused" in r.how[0] and "STRICT_PORTS=no" in r.how[1]
 
 
+def test_six_hundred_addresses_are_named_in_chunks_and_never_crash_the_reading(conn):
+    """The review's B: one scan of 2N LIKE terms passes SQLite's limit of 1,000 at 500 addresses and
+    raised "Expression tree is too large", which no caller catches. Each address is named from the TV's
+    answers NTP_NAMED_CHUNK at a time, an address as a whole token."""
+    addrs = [f"10.{i // 250}.{i % 250}.1" for i in range(600)]
+    answer(conn, NOW - 100, "a.example.com", addrs[0])
+    answer(conn, NOW - 100, "z.example.com", addrs[-1])
+    answer(conn, NOW - 100, "near.example.org", f"{addrs[1]}0")  # a longer address, not this one
+    scans = []
+    conn.set_trace_callback(lambda sql: scans.append(sql) if "FROM dns" in sql else None)
+    named = queries._answered(conn, addrs, NOW - DAY, NOW)
+    conn.set_trace_callback(None)
+    assert len(scans) == 3 and named[addrs[0]] == {"a.example.com": NOW - 100}
+    assert named[addrs[-1]] == {"z.example.com": NOW - 100} and named[addrs[1]] == {}
+
+
 # ---- the clock port --------------------------------------------------------------------------------------
 
 
-def test_the_clock_count_before_its_two_weeks_says_when_they_end(conn):
-    ntp_count(conn, NOW - 2 * DAY, NOW)
+COUNTS = pytest.mark.parametrize(
+    "rule", [queries.NTP_OPEN_RULE, queries.NTP_RULE], ids=["the open rule", "the retired count"]
+)
+
+
+@COUNTS
+def test_the_clock_count_before_its_two_weeks_says_when_they_end(conn, rule):
+    ntp_count(conn, NOW - 2 * DAY, NOW, rule=rule)
     online(conn, [0, 1])
     r = ports.clock_readiness(conn, NOW, None, "any")
     assert r.state == ports.WAITING and r.counted == 0
     assert r.line == (
-        "Not ready yet: the clock-server count started on 24 October, and its 14 days end on 7 November. So"
-        " far the TV sent NTP to no server."
+        "Not ready yet: the NTP count started on 24 October, and its 14 days end on 7 November. So far the TV"
+        " sent NTP to no server."
     )
 
 
@@ -181,26 +202,27 @@ def test_two_weeks_without_ntp_are_ready_to_close(conn, lg):
     assert r.how[0].startswith("To switch: set CLOCK_PORT=none in /etc/tvgw/tvgw.conf")
 
 
-def test_a_server_no_lookup_named_blocks_closing_and_narrowing(conn):
-    ntp_count(conn, NOW - 16 * DAY, NOW, {"203.0.113.9": (NOW - 4 * DAY, 2)})
+@COUNTS
+def test_ntp_let_through_in_the_two_weeks_blocks_closing(conn, rule):
+    """Sixteen snapshots in the last four days, each 2 more: 32 requests, and no server to name."""
+    ntp_count(conn, NOW - 16 * DAY, NOW, sent_from=NOW - 4 * DAY, rule=rule)
     online(conn, range(10))
     r = ports.clock_readiness(conn, NOW, None, "any")
-    assert r.state == ports.BLOCKED and r.counted > 0
-    assert "203.0.113.9 among them, which no lookup of the TV's named" in r.line
-    assert r.rows[0]["dst"] == "203.0.113.9" and not r.rows[0]["named"]
-
-
-def test_servers_each_a_lookup_named_point_at_resolved(conn):
-    ntp_count(conn, NOW - 16 * DAY, NOW, {"203.0.113.9": (NOW - 4 * DAY, 1)})
-    answer(conn, NOW - DAY, "time.example.net", "203.0.113.9")
-    online(conn, range(10))
-    r = ports.clock_readiness(conn, NOW, None, "any")
-    assert r.state == ports.BLOCKED and r.rows[0]["names"] == ["time.example.net"]
-    assert (
-        "each one a lookup of the TV's named" in r.line
-        and "(ntp = resolved) would keep these servers" in r.line
+    assert (r.state, r.counted, r.rows) == (ports.BLOCKED, 32, [])
+    assert r.line == (
+        "Not ready: the TV sent 32 NTP requests in the last 14 days: closing the port would cut its clock off."
     )
-    assert "decision" not in r.line  # plain words: no internal reference
+
+
+def test_a_gateway_upgraded_today_reads_the_retired_counts_requests_and_the_open_rules_together(conn):
+    """(decision 146) Weeks of the retired count's samples, then the open rule's since today's apply: the
+    TV's NTP before the upgrade still holds the port open, and what it sent since adds to it. Before, the
+    open rule's counter was read by nothing."""
+    upgraded = NOW - DAY / 2
+    ntp_count(conn, NOW - 16 * DAY, upgraded, sent_from=NOW - 2 * DAY, rule=queries.NTP_RULE)  # 12
+    ntp_count(conn, upgraded, NOW, sent_from=NOW - 6 * 3600)  # 2 since the upgrade
+    assert ports.ntp_seen_recorded(conn, NOW) == 14
+    assert ports.clock_readiness(conn, NOW, None, "any").counting_since == NOW - 16 * DAY
 
 
 def test_with_no_ntp_count_it_says_how_to_start_one(conn):
@@ -258,7 +280,7 @@ def test_the_command_prints_both_walls_and_changes_nothing(tmp_path, monkeypatch
     clock = out.index(
         "Clock port (NTP open to any server, as the profile's [firewall] ntp = any says; counted since 24 October):"
     )
-    assert out[clock + 1].startswith("  Not ready yet: the clock-server count started on 24 October")
+    assert out[clock + 1].startswith("  Not ready yet: the NTP count started on 24 October")
     assert out[-1] == "tvgw ports read the gateway's own record; it changed nothing."
     assert path.read_bytes() == before
     assert cli.main(["--conf", str(conf), "--db", str(path), "ports", "--json"]) == 0
@@ -267,21 +289,22 @@ def test_the_command_prints_both_walls_and_changes_nothing(tmp_path, monkeypatch
     assert [w["state"] for w in doc["walls"]] == ["ready", "waiting"]
 
 
-def test_ntp_seen_is_what_the_apply_reads_before_it_closes_the_clock_port(tmp_path, capsys):
-    """(review B2) The record the kernel's count cannot keep across a reboot: the TV's NTP requests the store
-    holds for the last 14 days. No store at all is no record; one that cannot be opened is an error."""
+@COUNTS
+def test_ntp_seen_is_what_the_apply_reads_before_it_closes_the_clock_port(tmp_path, capsys, rule):
+    """(review B2) The record the kernel's counter cannot keep across a reboot: the TV's NTP requests the
+    store holds for the last 14 days, from the open rule's samples (decision 146) or the retired count's.
+    No store at all is no record; one that cannot be opened is an error."""
     conf = tmp_path / "tvgw.conf"
     conf.write_text("")
     path = tmp_path / "tvgw.db"
     assert cli.main(["--conf", str(conf), "--db", str(path), "ports", "--ntp-seen"]) == 0
     assert capsys.readouterr().out == "ntp_requests=0\nntp_record=none\n" and not path.exists()
     c = db.connect(str(path))
-    ntp_count(c, NOW - 3 * DAY, NOW, {"203.0.113.9": (NOW - 2 * DAY, 2)})
+    ntp_count(c, NOW - 3 * DAY, NOW, sent_from=NOW - DAY, rule=rule)
     c.commit()
     c.close()
     assert cli.main(["--conf", str(conf), "--db", str(path), "ports", "--ntp-seen"]) == 0
-    out = capsys.readouterr().out.splitlines()
-    assert out[1] == "ntp_record=counted" and int(out[0].split("=")[1]) > 0
+    assert capsys.readouterr().out == "ntp_requests=8\nntp_record=counted\n"
     path.write_bytes(b"not a store")
     with pytest.raises(SystemExit) as stop:
         cli.main(["--conf", str(conf), "--db", str(path), "ports", "--ntp-seen"])

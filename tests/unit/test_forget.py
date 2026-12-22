@@ -429,26 +429,31 @@ REFUSAL = "DoT/DoQ"  # a refusal counter, kept as one total
 
 
 def _watched_evenings(conn: sqlite3.Connection, day0: float) -> set[int]:
-    """Three days of `verify --record` snapshots every 10 minutes, the TV watched 19:00 to 23:00: the
-    hours watched, as hour numbers."""
+    """Three days of `verify --record` snapshots every 10 minutes, the TV watched 19:00 to 23:00 and sending
+    one NTP request every 10 minutes of it: the hours watched, as hour numbers. The first two days hold
+    the retired clock-server count's rows (its total, its set's row and its server's), the third the open
+    clock port's counter, as a gateway upgraded between them holds them (design decision 146): 48
+    requests, then 24."""
     watched: set[int] = set()
     dns_total = ntp_total = refused = 0
     for step in range(3 * 144):
         t = day0 + step * 600
         on = 19 <= int((t - day0) // 3600) % 24 < 23
+        if step == 2 * 144:  # the upgrade: the open rule's counter starts at zero
+            ntp_total = 0
         if on:
             dns_total, ntp_total, refused = dns_total + 40, ntp_total + 1, refused + 2
             watched.add(int(t // 3600))
-        conn.executemany(
-            "INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?,?,?,?)",
-            [
-                (t, DNS_RULE, dns_total, dns_total * 70),
-                (t, REFUSAL, refused, refused * 60),
+        rows = [(t, DNS_RULE, dns_total, dns_total * 70), (t, REFUSAL, refused, refused * 60)]
+        if step < 2 * 144:
+            rows += [
                 (t, queries.NTP_RULE, ntp_total, ntp_total * 76),
-                (t, queries.NTP_SET_ROW, 1, 1024),
+                (t, f"{queries.NTP_SERIES}~set", 1, 1024),
                 (t, queries.NTP_SERIES + NTP_ADDR, ntp_total, 864000),
-            ],
-        )
+            ]
+        else:
+            rows.append((t, queries.NTP_OPEN_RULE, ntp_total, ntp_total * 76))
+        conn.executemany("INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?,?,?,?)", rows)
     conn.commit()
     return watched
 
@@ -486,10 +491,10 @@ def test_no_clock_server_of_the_tv_survives_a_forget(evenings):
     left = conn.execute(
         "SELECT rule FROM fw_counters WHERE rule LIKE 'ntp: %' OR rule = ?", (queries.NTP_RULE,)
     )
-    assert left.fetchall() == []  # 0.4.0: 432 rows of `ntp: 203.0.113.77`, and the rule's total
-    served = queries.ntp_servers(conn, day0, NOW)
+    assert left.fetchall() == []  # 0.4.0: a row of `ntp: 203.0.113.77` at every snapshot, and the total
+    let_through = queries.clock_let_through(conn, day0, NOW)
     conn.close()
-    assert served["servers"] == [] and served["requests"] == 0  # 0.4.0: 203.0.113.77, 72 requests
+    assert let_through == 0  # 0.4.0: 203.0.113.77, 72 requests
 
 
 def test_a_refusal_counter_keeps_one_total_at_the_floor_and_no_timeline(evenings):
@@ -582,24 +587,23 @@ def test_without_knowing_the_open_file_every_capture_is_named(tree):
 
 
 # ---- what must read the same after a forget (design decision 90) ------------------------------------
-def test_the_clock_ports_guard_reads_the_same_count_before_and_after_a_forget(evenings, kernel_untouched):
-    """tvgw-apply closes the clock port only when neither the kernel's list nor the record shows the TV
-    using NTP. Forget empties both, so it keeps the record's count as one number for the two weeks the
-    guard looks back, and empties the kernel's list only after that number is kept."""
+def test_the_clock_ports_guard_reads_the_same_count_before_and_after_a_forget(evenings):
+    """tvgw-apply closes the clock port only when the record does not show the TV using NTP. Forget
+    deletes the retired count's rows and folds the open rule's samples into one total, so it keeps the
+    record's count, both of theirs, as one number for the two weeks the guard looks back. (decision 146)
+    Before, it kept the retired count's alone, and the open rule's requests were forgotten."""
     s, _day0, _watched = evenings
 
     def seen(now: float) -> int:
         conn = db.connect(s.db_path, readonly=True)
         try:
-            since = now - ports.READY_DAYS * 86400
-            return queries.ntp_servers(conn, since, now)["requests"] + ports.ntp_seen_kept(conn, now)
+            return ports.ntp_seen_recorded(conn, now) + ports.ntp_seen_kept(conn, now)
         finally:
             conn.close()
 
     before = seen(NOW)
-    assert before > 0 and kernel_untouched == []
+    assert before == 48 + 24
     forget.run(s, live=live(s), lock=False, now=lambda: NOW)
-    assert kernel_untouched == [None]  # the kernel's list was emptied, once
     assert seen(NOW + 60) == before == seen(NOW + ports.READY_DAYS * 86400 - 1)
     assert seen(NOW + ports.READY_DAYS * 86400) == 0  # and stops vouching when the two weeks are over
     forget.run(s, live=live(s), lock=False, now=lambda: NOW + 3600)  # a second forget keeps the first's
@@ -613,47 +617,12 @@ def test_the_clock_ports_guard_reads_the_same_count_before_and_after_a_forget(ev
 def test_the_command_the_guard_asks_adds_what_a_forget_kept(evenings, monkeypatch, capsys):
     s, _day0, _watched = evenings
     conn = db.connect(s.db_path, readonly=True)
-    before = queries.ntp_servers(conn, NOW - ports.READY_DAYS * 86400, NOW)["requests"]
+    before = ports.ntp_seen_recorded(conn, NOW)
     conn.close()
     forget.run(s, live=live(s), lock=False, now=lambda: NOW)
     monkeypatch.setattr(cli.time, "time", lambda: NOW + 60)
     assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True})(), s, None) == 0
     assert capsys.readouterr().out == f"ntp_requests={before}\nntp_record=counted\n"
-
-
-@pytest.mark.parametrize("why", [None, "it needs root"], ids=["emptied", "not emptied"])
-def test_a_kernel_list_that_could_not_be_emptied_is_residue_with_its_reason(tree, why):
-    assert not any("time servers" in line for line in forget.run(tree, dry_run=True, live=live(tree)).residue)
-    r = forget.run(tree, live=live(tree), lock=False, now=lambda: NOW, flush=lambda: why)
-    said = [line.partition(":")[0] for line in r.residue if "time servers" in line]
-    assert said == ([f"the kernel's list of the TV's time servers was not emptied ({why})"] if why else [])
-
-
-@pytest.mark.parametrize(
-    ("uid", "nft", "answer"),
-    [
-        (1000, None, "it needs root"),
-        (0, 0, None),
-        (0, 1, "nft refused, or the gateway does not count NTP"),
-        (0, FileNotFoundError(), "nft could not be run (FileNotFoundError)"),
-    ],
-    ids=["not root", "emptied", "no such list", "no nft"],
-)
-def test_the_kernels_list_is_emptied_by_root_with_one_nft_command(monkeypatch, uid, nft, answer):
-    from conftest import FLUSH_NTP_SET
-
-    ran = []
-
-    def run(argv, **kw):
-        ran.append(argv)
-        if isinstance(nft, Exception):
-            raise nft
-        return subprocess.CompletedProcess(argv, nft, "", "")
-
-    monkeypatch.setattr(forget.os, "geteuid", lambda: uid)
-    monkeypatch.setattr(forget.subprocess, "run", run)
-    assert FLUSH_NTP_SET() == answer
-    assert ran == ([] if uid else [["nft", "flush", "set", "inet", "tvgw_ntp", "ntp4"]])
 
 
 def test_a_series_the_firewall_no_longer_has_is_not_dated_to_the_forget(gateway, lg):
@@ -785,7 +754,8 @@ def test_the_dry_run_counts_the_timeline_that_would_go(evenings):
     total = conn.execute("SELECT COUNT(*) FROM fw_counters").fetchone()[0]
     conn.close()
     ntp = next(n for what, n in plan.items() if "ntp: " in what)
-    assert (total, ntp, plan[forget.FW_TIMELINE]) == (432 * 5, 432 * 3, 431 * 2)  # two series keep one row
+    # the retired count's three series go whole; three series keep one row each
+    assert (total, ntp, plan[forget.FW_TIMELINE]) == (432 * 2 + 288 * 3 + 144, 288 * 3, 431 * 2 + 143)
 
 
 def test_the_hourly_prune_deletes_the_capture_a_forget_named_once_it_is_read(tree, monkeypatch, capsys):
@@ -816,7 +786,7 @@ def test_the_dry_run_counts_what_the_run_deletes_even_when_the_newest_snapshot_i
     conn = db.connect(s.db_path)
     conn.execute(
         "INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?, ?, 1, 1024)",
-        (NOW + 2 * 86400, queries.NTP_SET_ROW),
+        (NOW + 2 * 86400, f"{queries.NTP_SERIES}~set"),
     )
     conn.commit()
     before = conn.execute("SELECT COUNT(*) FROM fw_counters").fetchone()[0]
@@ -827,65 +797,11 @@ def test_the_dry_run_counts_what_the_run_deletes_even_when_the_newest_snapshot_i
     conn = db.connect(s.db_path, readonly=True)
     after = conn.execute("SELECT COUNT(*) FROM fw_counters").fetchone()[0]
     conn.close()
-    assert (planned, after) == (before - after, 2)  # the two series that are not the time servers' stay
+    assert (planned, after) == (before - after, 3)  # the three series that are not the time servers' stay
 
 
 # ---- the clock port's guard must never read "no NTP" because of a forget ---------------------------------
-@pytest.mark.parametrize(
-    ("listed", "kept"),
-    [(0, 72), (71, 72), (500, 500)],
-    ids=["an empty list", "a list that holds less", "a list that holds more than the record"],
-)
-def test_the_count_kept_is_the_larger_of_the_records_and_the_kernels(evenings, listed, kept):
-    """The TV's request since the last snapshot is in the kernel's list alone. Forget reads the list
-    before it touches the store, keeps the larger count, and empties the list only when that count is
-    in the store."""
-    s, _day0, _watched = evenings
-    at_the_flush = []
-
-    def flush():
-        conn = sqlite3.connect(s.db_path)
-        at_the_flush.append(ports.ntp_seen_kept(conn, NOW))
-        conn.close()
-
-    forget.run(s, live=live(s), lock=False, now=lambda: NOW, listed=lambda: listed, flush=flush)
-    assert at_the_flush == [kept]
-
-
-def test_the_list_is_read_as_the_store_work_ends_and_emptied_before_the_store_is_compacted(
-    evenings, monkeypatch
-):
-    """A request the TV makes while forget works on the store must be in the count. So the list is read
-    last, after every row has gone and before the commit; it is emptied as soon as that commit holds
-    the count; and the slow part, VACUUM and the integrity check, comes after. Before, the list was read
-    first and emptied last, with all of that between."""
-    s, _day0, _watched = evenings
-    connect, said, at = db.connect, [], {}
-
-    def traced(*args, **kwargs):
-        conn = connect(*args, **kwargs)
-        conn.set_trace_callback(said.append)
-        return conn
-
-    monkeypatch.setattr(forget.db, "connect", traced)
-    forget.run(
-        s,
-        live=live(s),
-        lock=False,
-        now=lambda: NOW,
-        listed=lambda: at.setdefault("the read", list(said)) and 500,
-        flush=lambda: at.setdefault("the flush", list(said)) and None,
-    )
-
-    def done(when: str, statement: str) -> bool:
-        return any(sql.startswith(statement) for sql in at[when])
-
-    assert done("the read", "DELETE FROM fw_counters") and not done("the read", "COMMIT")
-    assert done("the flush", "COMMIT") and not done("the flush", "VACUUM")
-    assert any(sql.startswith("VACUUM") for sql in said)
-
-
-def test_a_store_that_fails_after_the_list_was_read_keeps_its_rows_and_the_list(evenings, monkeypatch):
+def test_a_store_that_fails_while_the_count_is_kept_keeps_its_rows(evenings, monkeypatch):
     s, _day0, _watched = evenings
 
     def full(conn, floor, seen):
@@ -896,20 +812,10 @@ def test_a_store_that_fails_after_the_list_was_read_keeps_its_rows_and_the_list(
     before = conn.execute("SELECT COUNT(*) FROM dns").fetchone()[0]
     conn.close()
     with pytest.raises(sqlite3.OperationalError, match="full"):
-        forget.run(s, live=live(s), lock=False, now=lambda: NOW, flush=lambda: pytest.fail("emptied"))
+        forget.run(s, live=live(s), lock=False, now=lambda: NOW)
     conn = db.connect(s.db_path, readonly=True)
     assert conn.execute("SELECT COUNT(*) FROM dns").fetchone()[0] == before > 0
     conn.close()
-
-
-def test_a_list_that_cannot_be_read_is_left_alone_and_said_so(evenings, kernel_untouched):
-    s, _day0, _watched = evenings
-    r = forget.run(s, live=live(s), lock=False, now=lambda: NOW, listed=lambda: None)
-    assert kernel_untouched == [] and [line for line in r.residue if "time servers" in line] == [
-        "the kernel's list of the TV's time servers was not emptied (what it holds could not be read"
-        " first: that needs root, and a gateway that counts NTP): `tvgw verify --record` stores its"
-        " addresses again for as long as the list holds them"
-    ]
 
 
 def test_a_forget_run_with_the_clock_behind_the_newest_snapshot_still_keeps_the_count(evenings):
@@ -922,12 +828,9 @@ def test_a_forget_run_with_the_clock_behind_the_newest_snapshot_still_keeps_the_
     conn.close()
 
 
-def test_with_no_store_there_is_nowhere_to_keep_the_count_so_the_list_is_left(gateway, kernel_untouched):
+def test_with_no_store_there_is_nowhere_to_note_the_open_capture_file(gateway):
     assert not os.path.exists(gateway.db_path)
-    asked = []
-    r = forget.run(gateway, live=lambda d: {"open.pcap"}, lock=False, listed=lambda: asked.append(1) or 5)
-    assert asked == [] and kernel_untouched == []
-    assert any("there is no store to keep the count" in line for line in r.residue)
+    r = forget.run(gateway, live=lambda d: {"open.pcap"}, lock=False)
     assert any("with no store yet there is nowhere to note them" in line for line in r.residue)
 
 
@@ -941,62 +844,6 @@ def test_the_capture_is_residue_only_when_a_file_may_be_open_and_nothing_could_n
 ):
     lines = forget.residue(tree, live=open_files, named=named)
     assert any("nowhere to note them for deletion" in line for line in lines) == said
-
-
-def nft_listing(*servers: tuple[str, int | None]) -> str:
-    """`nft -j list table inet tvgw_ntp` with these addresses in the list, each with its requests (None:
-    an element with no counter)."""
-    elems = [
-        {
-            "elem": {
-                "val": address,
-                "expires": 600,
-                **({} if n is None else {"counter": {"packets": n, "bytes": 76 * n}}),
-            }
-        }
-        for address, n in servers
-    ]
-    return json.dumps({"nftables": [{"set": {"name": "ntp4", "size": 1024, "elem": elems}}]})
-
-
-@pytest.mark.parametrize(
-    ("uid", "nft", "holds"),
-    [
-        (1000, (0, nft_listing(("203.0.113.77", 9))), None),
-        (0, (0, nft_listing(("203.0.113.77", 9), ("203.0.113.78", 4))), 13),
-        (0, (0, nft_listing(("203.0.113.77", None), ("203.0.113.78", None))), 2),
-        (0, (0, nft_listing()), 0),
-        (0, (0, json.dumps({"nftables": []})), None),
-        (0, (1, nft_listing(("203.0.113.77", 9))), None),
-        (0, FileNotFoundError(), None),
-        (0, subprocess.TimeoutExpired("nft", 30), None),
-    ],
-    ids=[
-        "not root",
-        "two servers",
-        "addresses without counters count once each",
-        "an empty list",
-        "no such list",
-        "nft fails, whatever it printed",
-        "no nft",
-        "nft does not answer",
-    ],
-)
-def test_the_kernels_list_is_read_by_root_as_the_requests_it_holds(monkeypatch, uid, nft, holds):
-    from conftest import NTP_SET_REQUESTS
-
-    ran = []
-
-    def run(argv, **kw):
-        ran.append(argv)
-        if isinstance(nft, Exception):
-            raise nft
-        return subprocess.CompletedProcess(argv, nft[0], nft[1], "")
-
-    monkeypatch.setattr(forget.os, "geteuid", lambda: uid)
-    monkeypatch.setattr(forget.subprocess, "run", run)
-    assert NTP_SET_REQUESTS() == holds
-    assert ran == ([] if uid else [["nft", "-j", "list", "table", "inet", "tvgw_ntp"]])
 
 
 @pytest.mark.parametrize(
@@ -1041,7 +888,8 @@ def test_the_guards_command_stops_adding_the_kept_count_when_it_no_longer_vouche
     forget.run(s, live=live(s), lock=False, now=lambda: NOW)
     monkeypatch.setattr(cli.time, "time", lambda: NOW + ports.READY_DAYS * 86400)
     assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True})(), s, None) == 0
-    assert capsys.readouterr().out == "ntp_requests=0\nntp_record=none\n"
+    # the open rule's one total, folded to the forget's time, is still a count of the TV's NTP, of none
+    assert capsys.readouterr().out == "ntp_requests=0\nntp_record=counted\n"
 
 
 # ---- the kept verify history names no time of a TV reading -----------------------------------------------

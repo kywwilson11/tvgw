@@ -11,8 +11,6 @@ profile (`expected_categories`), not from a list hidden in here.
 from __future__ import annotations
 
 import bisect
-import fnmatch
-import ipaddress
 import itertools
 import json
 import re
@@ -792,6 +790,13 @@ def fw_activity(conn: sqlite3.Connection, since: float, until: float | None = No
     return sorted(acc.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
+def clock_let_through(conn: sqlite3.Connection, since: float, until: float | None = None) -> int:
+    """(ports) The TV's NTP requests the clock port let through in the window (design decision 146): the
+    steps of the counter on the rule that lets them through, and of the retired clock-server count's total
+    while retention keeps its rows (NTP_LET_THROUGH), as fw_activity steps every counter."""
+    return sum(n for rule, n in fw_activity(conn, since, until) if rule in NTP_LET_THROUGH)
+
+
 def flowlog_drops(conn: sqlite3.Connection, since: float, until: float | None = None) -> int:
     """(events) Events the flow logger's event socket dropped in the window, from its own series
     (`flowlog.DROPS_RULE`) only, read as ingest._event_drops reads it: the series' last snapshot in the
@@ -815,56 +820,10 @@ def flowlog_drops(conn: sqlite3.Connection, since: float, until: float | None = 
     return lost
 
 
-def _ntp_snapshots(conn: sqlite3.Connection, since: float, until: float) -> list[dict]:
-    """(ntp) The snapshots `tvgw verify --record` took of the NTP count's set in [since, until), in the
-    order they were stored: {"t", "held", "size", "rows"}, where `rows` maps each stored address to (its
-    requests, its seconds to expiry, -1 when the kernel gave none). Only a snapshot with the NTP_SET_ROW
-    row counts: verify listed the set then, so an address a whole snapshot lacks had left the set, while
-    a snapshot that stored fewer addresses than the set held (`held` over the rows) says nothing about
-    the ones it left out. The rows of one snapshot share its time; tvgw-apply's reload listings hold the
-    rule's total and none of these rows."""
-    end = NTP_SERIES[:-1] + chr(ord(NTP_SERIES[-1]) + 1)  # every series name sorts in [NTP_SERIES, end)
-    snaps: dict[float, dict] = {}
-    for t, rule, packets, nbytes in conn.execute(
-        "SELECT t, rule, SUM(packets), SUM(bytes) FROM fw_counters"
-        " WHERE rule >= ? AND rule < ? AND t >= ? AND t < ? GROUP BY t, rule ORDER BY MIN(rowid)",
-        (NTP_SERIES, end, since, until),
-    ):
-        snap = snaps.setdefault(t, {"t": t, "held": None, "size": 0, "rows": {}})
-        if rule == NTP_SET_ROW:
-            snap["held"], snap["size"] = packets or 0, nbytes or 0
-        else:
-            snap["rows"][rule[len(NTP_SERIES) :]] = (packets or 0, -1 if nbytes is None else nbytes)
-    return [s for s in snaps.values() if s["held"] is not None]
-
-
-def _ntp_total(conn: sqlite3.Connection, start: float, end: float) -> int | None:
-    """(ntp) The requests the NTP count's rule counted between two snapshots of the set, every address's
-    together: from the rule's row at `start` (stored with that snapshot) through the rows after it up to
-    `end`, each step in the order the rows were stored, a lower total being a re-apply that wrote the rule
-    again. tvgw-apply lists the table either side of its reload and the next verify run stores both under
-    the reload's own time, so a re-apply between the two snapshots costs nothing, and one after `end` is
-    the next window's, as the addresses' requests after that snapshot are. None when the rule has no row
-    at `start`."""
-    row = conn.execute(
-        "SELECT packets FROM fw_counters WHERE rule=? AND t=? ORDER BY rowid DESC", (NTP_RULE, start)
-    ).fetchone()
-    if row is None:
-        return None
-    prev, total = row[0], 0
-    for (packets,) in conn.execute(
-        "SELECT packets FROM fw_counters WHERE rule=? AND t > ? AND t <= ? ORDER BY rowid",
-        (NTP_RULE, start, end),
-    ):
-        total += packets - prev if packets >= prev else packets
-        prev = packets
-    return total
-
-
 def _answered(
     conn: sqlite3.Connection, dsts: list[str], since: float, until: float
 ) -> dict[str, dict[str, float]]:
-    """(ntp) For each address, the names whose A answers in [since, until) named it, with the time of the
+    """For each address, the names whose A answers in [since, until) named it, with the time of the
     latest such answer: one scan of the window's answers for each NTP_NAMED_CHUNK addresses, since SQLite
     refuses an expression of more than 1,000 terms (two LIKEs an address). An address matches
     as a whole token, as acr_port() names one, so `A:203.0.113.4` does not name 203.0.113.45."""
@@ -881,121 +840,6 @@ def _answered(
                 if names is not None:
                     names[qname] = max(t, names.get(qname, t))
     return out
-
-
-def _clock_rank(name: str, profile: Profile | None) -> int:
-    """(ntp) 0 for a name the profile gives as a clock host, 1 for a must-allow host or a name under one
-    (the vendor's platform), 2 for any other: the order in which an address's names are shown."""
-    if profile is None:
-        return 2
-    if any(fnmatch.fnmatchcase(name, pattern) for pattern in profile.clock_hosts):
-        return 0
-    if any(name == host or name.endswith("." + host) for host in profile.must_allow):
-        return 1
-    return 2
-
-
-def _bounded(acc: dict[str, int], total: int) -> dict[str, int]:
-    """(ntp) The addresses' requests scaled down to the rule's own total, which counted every request:
-    each its share, rounded down, and what the rounding left to the largest remainders first. A sum above
-    the total means a step was read wrong, so the total wins and no address keeps more than its share."""
-    whole = sum(acc.values())
-    shares = {d: n * total / whole for d, n in acc.items()}
-    out = {d: int(s) for d, s in shares.items()}
-    for d in sorted(shares, key=lambda d: (out[d] - shares[d], d))[: total - sum(out.values())]:
-        out[d] += 1
-    return {d: n for d, n in out.items() if n}
-
-
-def ntp_servers(
-    conn: sqlite3.Connection, since: float, until: float | None = None, profile: Profile | None = None
-) -> dict:
-    """(ntp) The addresses the TV sent NTP to in the window, from what the NTP count stores (tvgw-apply's
-    inet tvgw_ntp; `tvgw verify --record` keeps the rule's total, the NTP_SET_ROW row and the NTP_STORED
-    most recently requested addresses of each snapshot, each with its requests and its seconds to expiry).
-
-    {"counted", "checked", "requests", "placed", "unplaced", "full", "addresses", "servers"}. `counted` is
-    false when no snapshot in the window listed the set (the table missing or refused), and `checked` says
-    whether `tvgw verify` recorded a run in the window at all. An address's step is its increase since its
-    last stored snapshot, and its whole count when it was made again: a lower count, or the same count
-    with an expiry more than NTP_EXPIRY_SLACK later than the snapshot before gave it, since an unused
-    address keeps its expiry and a request to one still there raises its count. An address a whole
-    snapshot lacks has left the set, and one that comes back counts whole from zero; an address a
-    truncated snapshot left out keeps its last count. The baseline is the last snapshot in the FW_BASELINE
-    seconds before the window; without one, the window's first snapshot is. `requests` is the rule's total
-    between the same two snapshots (_ntp_total), else the addresses' sum (`placed`), and the addresses
-    never add up to more than it (_bounded); `unplaced` is what the total counted beyond the addresses'
-    steps: requests to addresses the set had no room for (`full`: a snapshot held its size), or that no
-    stored snapshot showed. Each server has `dst`, `requests`, `names` (up to five: the profile's clock
-    hosts first, then its platform's, then the most recently answered) and `names_n`, how many names the A
-    answers of the KNOWN_DAYS before the window's end gave it: on a shared address some may be unrelated
-    hosts, and an address no answer named is written into the TV's software or was looked up where the
-    gateway did not see it."""
-    until = _until(until)
-    window = _ntp_snapshots(conn, since, until)
-    before = _ntp_snapshots(conn, since - FW_BASELINE, since)
-    counted = bool(window)
-    full = any(s["size"] and s["held"] >= s["size"] for s in window)
-
-    def state(s: dict) -> dict[str, tuple[int, float | None]]:
-        # the absolute expiry: the snapshot's time is when its verify run began and the table is listed
-        # seconds later, with nft rounding down, so this is a few seconds early, the same each snapshot
-        return {d: (c, s["t"] + e if e >= 0 else None) for d, (c, e) in s["rows"].items()}
-
-    if before:
-        prev, start = state(before[-1]), before[-1]["t"]
-    elif window:
-        prev, start, window = state(window[0]), window[0]["t"], window[1:]
-    else:
-        prev, start = {}, None
-    acc: dict[str, int] = {}
-    for snap in window:
-        now = state(snap)
-        for dst, (count, expiry) in now.items():
-            if dst not in prev:
-                step = count
-            else:
-                was, before_expiry = prev[dst]
-                # an address no request reached keeps its expiry, give or take the listing's seconds; one
-                # made again after it left took a request past that expiry, so its expiry moved a whole
-                # timeout later; and a request to one still there raises its count
-                moved = None not in (expiry, before_expiry) and expiry > before_expiry + NTP_EXPIRY_SLACK
-                recreated = count < was or (moved and count <= was)
-                step = count if recreated else count - was
-            if step:
-                acc[dst] = acc.get(dst, 0) + step
-        prev = {**prev, **now} if snap["held"] > len(snap["rows"]) else now
-
-    total = _ntp_total(conn, start, window[-1]["t"]) if start is not None and window else None
-    if total is not None and sum(acc.values()) > total:
-        acc = _bounded(acc, total)
-
-    def order(item: tuple[str, int]) -> tuple:
-        try:
-            return (-item[1], 0, int(ipaddress.IPv4Address(item[0])))
-        except ValueError:  # a series a person wrote by hand: kept, after the addresses
-            return (-item[1], 1, item[0])
-
-    ranked = sorted(acc.items(), key=order)
-    named = _answered(conn, [d for d, _ in ranked], until - KNOWN_DAYS * 86400, until)
-    servers = []
-    for dst, n in ranked:
-        names = sorted(named[dst], key=lambda q: (_clock_rank(q, profile), -named[dst][q], q))
-        servers.append({"dst": dst, "requests": n, "names": names[:5], "names_n": len(names)})
-    placed = sum(acc.values())
-    requests = placed if total is None else total
-    # the gateway checked itself in the window, so a missing count means the table was, not the TV's NTP
-    checked = conn.execute("SELECT 1 FROM verify WHERE t >= ? AND t < ? LIMIT 1", (since, until)).fetchone()
-    return {
-        "counted": counted,
-        "checked": checked is not None,
-        "requests": requests,
-        "placed": placed,
-        "unplaced": requests - placed,
-        "full": full,
-        "addresses": len(servers),
-        "servers": servers,
-    }
 
 
 def verify_summary(conn: sqlite3.Connection, since: float, until: float | None = None) -> dict:
@@ -1373,24 +1217,19 @@ CAPTURE_RULE = "capture:"
 # chain, design decision 44): about the Pi, not the TV, so they are kept out of the firewall's
 # activity too. The flow logger's dropped events (flowlog.DROPS_RULE) are kept apart for the same reason
 LEAK_RULE = "pi leak:"
-# (ntp) the clock servers' count (tvgw-apply's table inet tvgw_ntp, design decision 17's note of 2026-11-05):
-# the rule's own total, and the `ntp: ` rows `tvgw verify --record` stores of its set (verify.ntp_counters).
-# The filter accepts NTP by design, so none of them is evidence that it held: they are kept out of the
-# firewall's activity, and so out of the analyst's pack, and read by ntp_servers()
+# (ports) the counter of the rule that lets the TV's NTP through, CLOCK_PORT any (design decision 146): what
+# the clock port's hold reads. The filter accepts NTP by design, so it is no evidence that the filter held:
+# kept out of the firewall's activity, and read by clock_let_through()
+NTP_OPEN_RULE = "NTP from the TV, let through"
+# (decision 146) retired: the clock servers' count, an older tvgw-apply's table inet tvgw_ntp. Its rule's
+# total and the `ntp: ` rows `tvgw verify --record` stored of its set stay in the store until retention
+# removes them: kept out of the firewall's activity as before, deleted by a forget, and the total read by
+# clock_let_through() while it lasts, so a gateway upgraded within two weeks of the TV's NTP keeps its clock
+# port open
 NTP_RULE = "NTP from the TV, by server"
-NTP_SERIES = "ntp: "  # `ntp: <address>`: packets, its requests; bytes, its seconds to expiry (-1: none given)
-NTP_SET_ROW = "ntp: ~set"  # packets, the addresses the set holds; bytes, its size: verify listed it then
-# the addresses one snapshot stores, the most requested first. The set holds up to 1024, and stored whole a
-# full set would be about 148,000 rows a day (1,025 rows at each of the 144 snapshots): a TV that sprays
-# NTP at new addresses, broken or hostile, must not grow the store with them. The rule's total still
-# counts every request, and the brief says how many no stored address accounts for
-NTP_STORED = 32
-# seconds an address's expiry may move between two snapshots without a request: the snapshot's time is
-# when verify began and nft rounds down, so an unused address's absolute expiry wobbles by a few seconds;
-# one made again after it left moves by the set's whole timeout (10 days), so an hour tells them apart
-NTP_EXPIRY_SLACK = 3600
+NTP_SERIES = "ntp: "
+NTP_LET_THROUGH = (NTP_OPEN_RULE, NTP_RULE)
 NTP_NAMED_CHUNK = 200  # addresses named per scan of the answers: SQLite refuses over 1,000 terms
-NTP_TOP = 3  # addresses the brief's line names, the most used first; the JSON lists every one stored
 # (inpath) the prefix of every counter and series of the gate's in-path filler (inpath.RULE_PREFIX,
 # design decision 64): kept out of the firewall's activity like the two above, and shown in the gate's
 # own section beside the passive count
@@ -1972,7 +1811,6 @@ def window_report(
         for r in must_allow_blocked(conn, a, b, profile)
     ]
     o["clock"] = clock_sync(conn, a, b, profile)
-    o["ntp"] = ntp_servers(conn, a, b, profile)  # (ntp) the clock servers the TV sent NTP to
     o["firewall"] = verify_summary(conn, a, b)
     activity = dict(fw_activity(conn, a, b))
     redirected = sum(n for r, n in activity.items() if r.startswith(RESOLVER_RULE))  # before any is set aside
@@ -1985,11 +1823,12 @@ def window_report(
     # (events) the Pi's leaks and the flow logger's drops are not the TV's firewall evidence
     o["vpn_leaks"] = {r[len(LEAK_RULE) :].strip(): n for r, n in activity.items() if r.startswith(LEAK_RULE)}
     o["flowlog_drops"] = flowlog_drops(conn, a, b)
-    # (ntp) nor the NTP count, which the filter accepts by design: ntp_servers() reads its series
+    # (ports) nor the TV's NTP the clock port let through, which the filter accepts by design: its own line
+    o["ntp"] = {"requests": sum(n for r, n in activity.items() if r in NTP_LET_THROUGH)}
     activity = {
         r: n
         for r, n in activity.items()
-        if not r.startswith((LEAK_RULE, NTP_SERIES)) and r not in (flowlog.DROPS_RULE, NTP_RULE)
+        if not r.startswith((LEAK_RULE, NTP_SERIES)) and r not in (flowlog.DROPS_RULE, *NTP_LET_THROUGH)
     }
     # (inpath) the in-path filler's counters and series measure the filler, not what the firewall held
     # (design decision 64): out of the firewall's activity, into the gate's own section below
@@ -2835,8 +2674,8 @@ def red_lines(o: dict, hours: bool = True) -> list[str]:
     if watched and clock.get("blocked"):
         out.append(f"clock host lookups blocked: {clock['blocked']} (the TV's clock comes from them)")
     elif watched and clock.get("hosts") and tv_on and whole_day and not clock.get("lookups"):
-        # (ntp) the gateway saw no lookup of the clock hosts; when the NTP count saw the TV ask a time
-        # server, its clock may be set that way, and the line says so rather than leave it unsaid
+        # (ntp) the gateway saw no lookup of the clock hosts; when the clock port let the TV's NTP through,
+        # its clock may be set that way, and the line says so rather than leave it unsaid
         ntp = (o.get("ntp") or {}).get("requests") or 0
         if ntp:
             out.append(

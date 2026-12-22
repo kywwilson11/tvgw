@@ -1,8 +1,9 @@
 """(ports) The clock port in tvgw-apply (design decision 71), against the stub commands of test_apply.py.
 
 CLOCK_PORT=profile (the default) builds what the profile's [firewall] ntp says, read through `tvgw profile
---firewall`; any, resolved and none say it outright. none closes UDP 123 in tv_out, ahead of the odd-port
-rules, unless the NTP count holds an address (the TV sent NTP within its ten days); resolved is held back
+--firewall`; any, resolved and none say it outright. any lets UDP 123 through in tv_out, ahead of the
+odd-port rules, with a counter (design decision 146); none closes it there, unless that counter, the
+retired count's set or the record says the TV sent NTP (within the last 14 days); resolved is held back
 on a live gateway (CLOCK_RESOLVED_SUPPORTED=no), and a copy with the line set to yes builds it in the gate's
 table beside the in-path filler's set. What the kernel makes of the rules is the namespace tier's
 (tests/virtual/test_virtual_clock.py); what the script asks of nft, and what it records, is checked here."""
@@ -25,7 +26,9 @@ CLOSE_LOG = 'udp dport 123 limit rate 6/minute log prefix "tvgw-ntp: "'
 CLOSE = 'udp dport 123 counter reject comment "clock port: closed, NTP to no server"'
 RESOLVED = "clock port: only to an address a lookup returned"
 ODD_LOG = 'tcp dport != { 80, 443 } limit rate 6/minute log prefix "tvgw-oddport: "'
-# nft as test_apply's stub, whose NTP count holds two servers the TV asked
+OPEN = 'udp dport 123 counter accept comment "NTP from the TV, let through"'
+# nft as test_apply's stub, on a kernel where an older version loaded the retired NTP count (decision 146),
+# whose set holds two servers the TV asked
 COUNTED = STUBS["nft"].replace(
     'case "$*" in\n',
     'case "$*" in\n"list set inet tvgw_ntp ntp4") printf \'table inet tvgw_ntp {\\n\\tset ntp4 {\\n'
@@ -34,6 +37,19 @@ COUNTED = STUBS["nft"].replace(
     " bytes 76 expires 9d }\\n\\t}\\n}\\n' ;;\n",
     1,
 )
+
+
+def live(packets: int) -> str:
+    """nft as test_apply's stub, whose tv_out (as nft lists it) lets NTP through with a counter that has
+    counted `packets`, after a rule whose counter has counted more."""
+    listing = (
+        "table inet tvgw {\n\tchain tv_out {\n"
+        '\t\toifname != "wlan0" counter packets 9 bytes 540 drop comment "only via the chosen uplink"\n'
+        f"\t\t{OPEN.replace('counter', f'counter packets {packets} bytes {76 * packets}')}\n"
+        "\t}\n}"
+    )
+    case = f"\"list chain inet tvgw tv_out\")\n\tcat <<'LISTED'\n{listing}\nLISTED\n\t;;\n"
+    return STUBS["nft"].replace('case "$*" in\n', 'case "$*" in\n' + case, 1)
 
 
 def tvgw_says(
@@ -77,7 +93,9 @@ def supported(text: str = APPLY) -> str:
 def test_without_the_key_the_port_is_open_and_the_record_says_why(tmp_path):
     out = run_apply(tmp_path)
     assert out.returncode == 0, out.stderr
-    assert "123" not in " ".join(line for line in chain(ruleset(tmp_path), "tv_out") if "dport 123" in line)
+    tv_out = chain(ruleset(tmp_path), "tv_out")
+    assert [line for line in tv_out if "dport 123" in line] == [OPEN]  # (decision 146) let through, counted
+    assert tv_out[tv_out.index(OPEN) + 1].startswith(ODD_LOG)
     assert "clock port" not in ruleset(tmp_path)
     got = applied(tmp_path)
     assert (got["CLOCK_PORT"], got["CLOCK_PORT_PROFILE"], got["CLOCK_PORT_USED"]) == (
@@ -112,7 +130,8 @@ def test_none_closes_the_port_ahead_of_the_odd_port_rules_with_a_count_and_a_sam
                         'comment "LG firmware fallback path"') < at  # fmt: skip
     got = applied(tmp_path)
     assert (got["CLOCK_PORT"], got["CLOCK_PORT_PROFILE"], got["CLOCK_PORT_USED"]) == ("none", "", "none")
-    assert "list set inet tvgw_ntp ntp4" in nft_calls(tmp_path)  # the live count was asked first
+    # the live counter was asked first, and the retired count's set where an older version left it
+    assert {"list chain inet tvgw tv_out", "list set inet tvgw_ntp ntp4"} <= set(nft_calls(tmp_path))
     assert calls(tmp_path) == ["ports --ntp-seen"]  # and the record, which a reboot keeps
     assert verify.apply_settings(CONF + "CLOCK_PORT=none\n")["CLOCK_PORT"] == "none"
 
@@ -125,14 +144,30 @@ def test_none_is_decided_before_the_confirmation_arms_its_timer():
     assert confirm < APPLY.index("confirm_arm || echo")
 
 
-def test_none_stays_open_while_the_ntp_count_holds_a_server(tmp_path, monkeypatch):
-    """The TV sent NTP to two servers within the count's ten days: closing the port would cut its clock
-    off, so the apply builds it open, says so, and records that it did."""
-    out = apply_with(tmp_path, monkeypatch, CONF + "CLOCK_PORT=none\n", tvgw=tvgw_says(""), nft=COUNTED)
+@pytest.mark.parametrize(
+    ("nft", "said"),
+    [
+        (live(3), "the TV sent 3 NTP request(s) since the last apply"),
+        (COUNTED, "the TV sent NTP to 2 server(s) in the last 10 days"),
+    ],
+    ids=["the open rule's counter", "the retired count's set"],
+)
+def test_none_stays_open_while_the_kernel_shows_the_tvs_ntp(tmp_path, monkeypatch, nft, said):
+    """The TV sent NTP since the last apply, which only the open rule's counter shows until the next
+    record (design decision 146), or within the ten days of the retired count's set, which a kernel an
+    older version loaded keeps until this apply takes the table away: closing the port would cut the TV's
+    clock off, so the apply builds it open, says so, and records that it did."""
+    out = apply_with(tmp_path, monkeypatch, CONF + "CLOCK_PORT=none\n", tvgw=tvgw_says(""), nft=nft)
     assert out.returncode == 0, out.stderr
-    assert "clock port" not in ruleset(tmp_path)
-    assert "the clock port stays open" in out.stderr and "2 server(s)" in out.stderr
+    assert "clock port" not in ruleset(tmp_path) and OPEN in ruleset(tmp_path)
+    assert "the clock port stays open" in out.stderr and said in out.stderr
     assert applied(tmp_path)["CLOCK_PORT_USED"] == "any"
+
+
+def test_none_closes_the_port_when_the_open_rules_counter_shows_no_ntp(tmp_path, monkeypatch):
+    out = apply_with(tmp_path, monkeypatch, CONF + "CLOCK_PORT=none\n", tvgw=tvgw_says(""), nft=live(0))
+    assert out.returncode == 0, out.stderr
+    assert CLOSE in ruleset(tmp_path) and OPEN not in ruleset(tmp_path) and "stays open" not in out.stderr
 
 
 @pytest.mark.parametrize(
@@ -156,19 +191,22 @@ def test_none_stays_open_while_the_record_holds_ntp_or_cannot_be_read(
     assert applied(tmp_path)["CLOCK_PORT_USED"] == "any"
 
 
-def test_the_probes_twin_carries_the_closed_port_and_not_its_count(tmp_path, monkeypatch):
-    out = apply_with(tmp_path, monkeypatch, CONF + "CLOCK_PORT=none\nTV_PROBE=on\n", tvgw=tvgw_says(""))
+@pytest.mark.parametrize(("port", "verdict"), [("none", "reject"), ("any", "accept")])
+def test_the_probes_twin_carries_the_clock_port_and_not_its_count(tmp_path, monkeypatch, port, verdict):
+    conf = CONF + f"CLOCK_PORT={port}\nTV_PROBE=on\n"
+    out = apply_with(tmp_path, monkeypatch, conf, tvgw=tvgw_says(""))
     assert out.returncode == 0, out.stderr
     loaded = test_apply.scripts(tmp_path)[0]
-    assert "add rule inet tvgw probe_out udp dport 123 reject\n" in loaded
-    assert "tvgw-ntp" not in "".join(ln for ln in loaded.splitlines(True) if " probe_" in ln)
+    assert f"add rule inet tvgw probe_out udp dport 123 {verdict}\n" in loaded
+    twin = "".join(ln for ln in loaded.splitlines(True) if " probe_" in ln)
+    assert "tvgw-ntp" not in twin and "NTP from the TV" not in twin
 
 
 def test_the_check_renders_none_without_asking_the_live_count(tmp_path):
     out = run_check(tmp_path, conf=CONF + "CLOCK_PORT=none\n")  # and no tvgw here to read a record with
     assert out.returncode == 0, out.stderr
     assert CLOSE in checked(tmp_path)[0] and "stays open" not in out.stderr
-    assert not [c for c in nft_calls(tmp_path) if c.startswith("list set")]
+    assert not [c for c in nft_calls(tmp_path) if c.startswith(("list set", "list chain"))]
 
 
 # ---- the profile -----------------------------------------------------------------------------------------
