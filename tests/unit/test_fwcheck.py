@@ -717,11 +717,11 @@ def test_every_counter_switched_on_at_once_behind_every_wall_still_changes_no_pa
 
 @pytest.mark.parametrize("walls", [QUIET, WALLS], ids=["no wall", "every wall"])
 def test_the_count_on_the_open_clock_port_changes_no_packets_end(walls):
-    """(decision 146) The clock servers' count is folded into the rule that lets NTP through: without that
-    rule, as the apply rendered the open port before, every class of the TV's packets ends where it ends
-    with it."""
+    """(decision 146) The clock servers' count is folded into a rule on the open clock port that only counts:
+    without that rule, as the apply rendered the open port before, every class of the TV's packets ends
+    where it ends with it."""
     settings = sorted({**walls, "CLOCK_PORT": "any"}.items())
-    opened = '\t\tudp dport 123 counter accept comment "NTP from the TV, let through"\n'
+    opened = '\t\tudp dport 123 counter comment "NTP from the TV, let through"\n'
     (off, _), (on, site) = gateway(*settings, edit=(opened, "")), gateway(*settings)
     assert differing(off, on, site, {}, fwpolicy.same_end)[:10] == []
 
@@ -772,8 +772,6 @@ COUNTS = "it changes no packet's end, since the chain's last rule accepts too: i
 UNNOTICED = {
     'tcp dport != { 80, 443 } counter accept comment "STRICT_PORTS=no: count only"': COUNTS,
     'udp dport != { 123, 443 } counter accept comment "STRICT_PORTS=no: count only"': COUNTS,
-    # (decision 146) the clock port open: the rules after it leave UDP 123 alone, so the last accepts it
-    'udp dport 123 counter accept comment "NTP from the TV, let through"': COUNTS,
 }
 
 

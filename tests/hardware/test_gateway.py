@@ -1219,8 +1219,8 @@ def test_dns_gate_table_set_rule_and_feeder_are_in_place():
 
 def test_the_clock_port_counts_on_its_own_rule_and_the_retired_count_table_is_gone():
     """(decision 146) The TV's NTP is counted on the clock port's own rule: with the port open to any
-    server, `tv_out` holds one rule commented `NTP from the TV, let through`, with a counter and no other
-    verdict than accept, and verify reads it as a counter; with the port closed or narrowed it holds none.
+    server, `tv_out` holds one rule commented `NTP from the TV, let through`, with a counter and no
+    verdict, so every packet goes on down the chain, and verify reads it as a counter; with the port closed or narrowed it holds none.
     The table that counted the TV's NTP by server is gone after the first apply of this version.
     Read-only; no count is printed."""
     from tvgw import probe
@@ -1239,7 +1239,7 @@ def test_the_clock_port_counts_on_its_own_rule_and_the_retired_count_table_is_go
             "goto",
             "queue",
         }
-        assert verdicts == {"accept"} and any("counter" in e for e in rule["expr"]), rule["expr"]
+        assert verdicts == set() and any("counter" in e for e in rule["expr"]), rule["expr"]
 
 
 def test_the_in_path_filler_is_as_the_settings_say_and_its_hold_is_short():

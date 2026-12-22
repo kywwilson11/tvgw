@@ -53,6 +53,9 @@ SETTINGS = {
 INJECTED = '\t\ttcp dport 443 counter drop comment "an injected fault"\n'
 # (cast) the cast door's variable stands at the head of the chain, empty unless CAST=airplay
 TV_OUT = '\tchain tv_out {\n\t\t${CAST_TIMING}oifname != "$OUT_IF" counter drop comment "only via the chosen uplink"\n'
+# (revert) the first block the script loads after the gate's table, well before the confirmation: a line
+# put in front of it runs once the gate's table stands (decision 146 took away the block that stood here)
+CAPTURE_BEGINS = "# ---- (capture) begin: position-based capture"
 
 
 def conf(**more: str) -> str:
@@ -665,7 +668,7 @@ def test_a_revert_puts_the_gates_rules_back_and_keeps_its_addresses(clean, net):
     extra = 'nft add rule inet tvgw_gate forward counter comment \\"an injected gate rule\\"'
     bad = gw.script(
         (TV_OUT, TV_OUT + INJECTED),
-        ("\n# ---- (ntp) begin:", f"\n{extra}\n{feeder}\n# ---- (ntp) begin:"),
+        (f"\n{CAPTURE_BEGINS}", f"\n{extra}\n{feeder}\n{CAPTURE_BEGINS}"),
     )
     out = gw.confirmed(conf(APPLY_CONFIRM="revert"), bad)
     net.save("probe/revert-gate.log", out.stdout + out.stderr)

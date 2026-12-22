@@ -334,12 +334,12 @@ def scripts(tmp_path) -> list[str]:
 
 def test_ntp_stays_open_to_any_address_in_the_filter_and_is_counted_where_it_is_let_through(tmp_path):
     """Design decision 17 keeps UDP 123 open, and 123 is still one of the two UDP ports the odd-port rules
-    leave alone. (decision 146) The rule that lets it through, ahead of them, counts it: the evidence the
+    leave alone. (decision 146) A rule ahead of them counts it and gives no verdict: the evidence the
     clock port's hold reads."""
     assert run_apply(tmp_path, conf=CONF + "STRICT_PORTS=yes\n").returncode == 0
     tv_out = chain(ruleset(tmp_path), "tv_out")
     assert [line for line in tv_out if "123" in line] == [
-        'udp dport 123 counter accept comment "NTP from the TV, let through"',
+        'udp dport 123 counter comment "NTP from the TV, let through"',
         'udp dport != { 123, 443 } limit rate 6/minute log prefix "tvgw-oddport: " comment "unexpected port"',
         "udp dport != { 123, 443 } counter reject with icmpx admin-prohibited"
         ' comment "STRICT_PORTS: only web, NTP and DNS"',

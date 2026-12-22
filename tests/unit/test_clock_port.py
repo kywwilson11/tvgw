@@ -10,6 +10,7 @@ table beside the in-path filler's set. What the kernel makes of the rules is the
 
 from __future__ import annotations
 
+import re
 import shutil
 
 import pytest
@@ -26,7 +27,7 @@ CLOSE_LOG = 'udp dport 123 limit rate 6/minute log prefix "tvgw-ntp: "'
 CLOSE = 'udp dport 123 counter reject comment "clock port: closed, NTP to no server"'
 RESOLVED = "clock port: only to an address a lookup returned"
 ODD_LOG = 'tcp dport != { 80, 443 } limit rate 6/minute log prefix "tvgw-oddport: "'
-OPEN = 'udp dport 123 counter accept comment "NTP from the TV, let through"'
+OPEN = 'udp dport 123 counter comment "NTP from the TV, let through"'
 # nft as test_apply's stub, on a kernel where an older version loaded the retired NTP count (decision 146),
 # whose set holds two servers the TV asked
 COUNTED = STUBS["nft"].replace(
@@ -191,13 +192,15 @@ def test_none_stays_open_while_the_record_holds_ntp_or_cannot_be_read(
     assert applied(tmp_path)["CLOCK_PORT_USED"] == "any"
 
 
-@pytest.mark.parametrize(("port", "verdict"), [("none", "reject"), ("any", "accept")])
-def test_the_probes_twin_carries_the_clock_port_and_not_its_count(tmp_path, monkeypatch, port, verdict):
+@pytest.mark.parametrize(("port", "twinned"), [("none", ["udp dport 123 reject"]), ("any", [])])
+def test_the_probes_twin_carries_the_clock_port_and_not_its_count(tmp_path, monkeypatch, port, twinned):
+    """The closed port's refusal has its twin; (decision 146) the open port's rule only counts, so the twin
+    has no copy of it, and the probe's NTP meets the rules it met before the count existed."""
     conf = CONF + f"CLOCK_PORT={port}\nTV_PROBE=on\n"
     out = apply_with(tmp_path, monkeypatch, conf, tvgw=tvgw_says(""))
     assert out.returncode == 0, out.stderr
     loaded = test_apply.scripts(tmp_path)[0]
-    assert f"add rule inet tvgw probe_out udp dport 123 {verdict}\n" in loaded
+    assert re.findall(r"^add rule inet tvgw probe_out (udp dport 123 .*)$", loaded, re.M) == twinned
     twin = "".join(ln for ln in loaded.splitlines(True) if " probe_" in ln)
     assert "tvgw-ntp" not in twin and "NTP from the TV" not in twin
 

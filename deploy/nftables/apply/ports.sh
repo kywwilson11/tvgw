@@ -94,17 +94,19 @@ fi
 #@section rules
 # ---- (ports) begin: the clock port's rules, as decided before the confirmation (design decision 71) ----
 # none: in tv_out, ahead of the odd-port rules, so the probe's twin carries it; a sample in the log (prefix
-# tvgw-ntp, `tvgw refused` reads it), every packet in the counter. any: in the same place, the rule that
-# lets NTP through, with a counter: what the TV sent is the evidence the hold above reads, and `tvgw
-# verify --record` stores it with the other counters (design decision 146). It accepts what the chain's
-# last rule accepts anyway, since the odd-port rules after it leave UDP 123 alone. Both are rendered on
-# the line of the odd-port log rule. resolved: in the gate's table, beside the sets it reads (the in-path
-# block below)
+# tvgw-ntp, `tvgw refused` reads it), every packet in the counter. any: in the same place, a rule that
+# counts the TV's NTP and gives no verdict: what the TV sent is the evidence the hold above reads, and
+# `tvgw verify --record` stores it with the other counters (design decision 146). Every packet goes on
+# down the chain as it did before the rule existed, and the probe's twin, which copies no rule that only
+# counts, has no copy of it. What it counts is let through: the walls stand above it, the odd-port rules
+# below it leave UDP 123 alone with STRICT_PORTS either way, and the chain's last rule accepts. Both are
+# rendered on the line of the odd-port log rule. resolved: in the gate's table, beside the sets it reads
+# (the in-path block below)
 CLOCK_RULES=""
 if [ "$CLOCK_USED" = none ]; then
 	CLOCK_RULES="udp dport 123 limit rate 6/minute log prefix \"tvgw-ntp: \""$'\n\t\t'
 	CLOCK_RULES+="udp dport 123 counter reject comment \"clock port: closed, NTP to no server\""$'\n\t\t'
 elif [ "$CLOCK_USED" = any ]; then
-	CLOCK_RULES="udp dport 123 counter accept comment \"NTP from the TV, let through\""$'\n\t\t'
+	CLOCK_RULES="udp dport 123 counter comment \"NTP from the TV, let through\""$'\n\t\t'
 fi
 # ---- (ports) end ----

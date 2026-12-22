@@ -18,7 +18,7 @@ import test_apply
 from conftest import ROOT
 from test_apply import CONF, STUBS, chain, ruleset, run_apply, scripts
 
-from tvgw import config, ledger, probe
+from tvgw import config, ledger, probe, queries
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="tvgw-apply is a bash script")
 
@@ -175,12 +175,12 @@ def probe_commands(tmp_path) -> list[str]:
     ]
 
 
-OPEN_CLOCK = 'udp dport 123 counter accept comment "NTP from the TV, let through"\n\t\t'
+OPEN_CLOCK = 'udp dport 123 counter comment "NTP from the TV, let through"\n\t\t'
 
 
 def as_before_decision_146(script: str) -> str:
     """(decision 146) inet tvgw without the open clock port's counted rule, held to its place first: once in
-    tv_out, on the odd-port rules' line, where it accepts only what they and the policy accepted anyway."""
+    tv_out, on the odd-port rules' line, where it only counts."""
     if "chain tv_out {" not in script:
         return script  # not the script of `inet tvgw`
     assert script.count(OPEN_CLOCK) == 1 and f"\t\t{OPEN_CLOCK}tcp dport != {{ 80, 443 }}" in script
@@ -357,6 +357,26 @@ def test_the_probes_chains_are_the_tvs_own_rules_without_what_records(tmp_path, 
     plain = tmp_path / "plain"
     assert run_apply(plain, conf=conf.replace("TV_PROBE=on\n", "")).returncode == 0
     assert text.replace("\n".join(cmds) + "\n", "") == ruleset(plain)
+
+
+@pytest.mark.parametrize("strict", ["no", "yes"])
+def test_the_open_clock_ports_count_gives_no_verdict_and_the_twin_has_no_copy_of_it(tmp_path, strict):
+    """(decision 146) The open clock port's rule only counts: every packet goes on down tv_out as before
+    the rule existed, and the probe's twin of tv_out is the twin of the chain without it, so the probe's
+    own NTP try is never counted as the TV's. The rule first carried an accept, and the twin took a
+    `udp dport 123 accept` the TV's chain had never had."""
+    out = run_apply(tmp_path, conf=ON + f"STRICT_PORTS={strict}\n")
+    assert out.returncode == 0, out.stderr
+    tv_out = chain(ruleset(tmp_path), "tv_out")
+    (counted,) = [line for line in tv_out if f'comment "{queries.NTP_OPEN_RULE}"' in line]
+    assert twin([counted]) == []  # no verdict
+    without = [line for line in tv_out if line != counted]
+    twins = [
+        c.removeprefix("add rule inet tvgw probe_out ")
+        for c in probe_commands(tmp_path)
+        if " probe_out " in c
+    ]
+    assert twins == twin(without)
 
 
 @pytest.mark.parametrize(
