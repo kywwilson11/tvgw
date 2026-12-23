@@ -53,17 +53,17 @@ Most blocked lookups are a few names asked again and again. A blocked answer may
 
 | Name | Lookups | Per hour on | What it is |
 |---|---|---|---|
-| `global.telemetry.insights.video.a2z.com` | 931 | 40.5 | Prime Video telemetry |
-| `unagi-na.amazon.com` | 931 | 40.5 | Prime Video client telemetry |
+| A subscription service's telemetry host | 931 | 40.5 | Its app's telemetry |
+| The same service's client-telemetry host | 931 | 40.5 | Its app's client telemetry |
 | `www.ueiwsp.com` | 925 | 40.2 | Universal Electronics QuickSet, which identifies HDMI devices |
 | `browser-intake-datadoghq.com` | 538 | 23.4 | Datadog's browser-SDK intake, used by an app |
 | `cws.conviva.com` | 228 | 9.9 | Conviva video analytics |
 | `us.rdx2.lgtvsdp.com` | 149 | 6.5 | LG telemetry |
 | `discovery.meethue.com` | 131 | 5.7 | Philips Hue bridge discovery |
 
-The two Prime Video names were asked exactly as often as each other, about 40 times an hour each. QuickSet kept the same pace. QuickSet and Hue stay blocked, with their cost written down in the profile: the TV cannot set up other remotes or devices by itself, and Hue sync does not work.
+That service's two names were asked exactly as often as each other, about 40 times an hour each. QuickSet kept the same pace. QuickSet and Hue stay blocked, with their cost written down in the profile: the TV cannot set up other remotes or devices by itself, and Hue sync does not work.
 
-A third Prime Video name, `<device-hash>.us-east-1.prod.service.minerva.devices.a2z.com`, was looked up 77 times and blocked. It carries a 63-character code that identifies the device, so the lookup alone tells any resolver on the path which device is asking.
+A third name of the same service, which begins with a hash of the device, was looked up 77 times and blocked. It carries a 63-character code that identifies the device, so the lookup alone tells any resolver on the path which device is asking.
 
 The rest of the day, from the brief's "Firewall held":
 
@@ -100,18 +100,18 @@ Over the week the firewall sent 6 DNS packets aimed at another server to the fil
 
 The TV's own background is small and steady. The apps are where the names come from.
 
-**The NFL app.** The day it was first used behind the gateway, the brief's New hosts table filled with names that, by their domains, belong to its stack:
+**A live-TV service's app.** The day it was first used behind the gateway, the brief's New hosts table filled with names that, by their domains, belong to its stack:
 
-- its own hosts: `api.nfl.com`, `flags.api.nfl.com`, `static.www.nfl.com`, `imagecomposer.nfl.com`;
+- its own hosts: `api.live.example`, `flags.api.live.example`, `static.www.live.example`, `imagecomposer.live.example`;
 - video delivery from Lura (`dcs.mp.lura.live` and its regional names, with an Akamai front) and the THEOplayer player (`license.theoplayer.com`, `discovery.theo.live`, `fastly.cdn.theo.live`);
 - PubNub's realtime channel (`ps6.pndsn.com`) and two SDK services, `app-us2.namiml.com` and `claspws.tv` (`sdk.`, `config.`, `ip.`);
-- blocked by the lists in force: Adobe Analytics (`smetrics.nfl.com`, `edge.adobedc.net`), Adobe Audience Manager (`dpm.demdex.net`), Sentry's ingest, Bitmovin's analytics, `events.claspws.tv` (asked 25 times) and Nielsen (`cdn-gl.imrworldwide.com`).
+- blocked by the lists in force: Adobe Analytics (`smetrics.live.example`, `edge.adobedc.net`), Adobe Audience Manager (`dpm.demdex.net`), Sentry's ingest, Bitmovin's analytics, `events.claspws.tv` (asked 25 times) and Nielsen (`cdn-gl.imrworldwide.com`).
 
-Two names under the app's own domains, `p.nfltags.com` and `sedge.nfl.com`, read like a tag server and an edge collector. They resolved, were allowed, and sit in "Allowed, outside the expected categories". A first-party name in front of a third-party service passes a name-based filter until someone decides to block it.
+Two names under the app's own domains, `p.livetags.example` and `sedge.live.example`, read like a tag server and an edge collector. They resolved, were allowed, and sit in "Allowed, outside the expected categories". A first-party name in front of a third-party service passes a name-based filter until someone decides to block it.
 
-**YouTube.** Its panel-research names are per device: `<uuid>-panelresearch.googlevideo.com`, whose label the brief flags as random, and `eligibility-panelresearch.googlevideo.com`. Both are blocked by the profile's rule for Google's TV viewing panel.
+**One ad-supported service.** Its panel-research names are per device: `<uuid>-panelresearch.video.example`, whose label the brief flags as random, and `eligibility-panelresearch.video.example`. Both are blocked by the profile's rule for its owner's TV viewing panel.
 
-**Disney+.** Its edge interface, `disney.api.edge.bamgrid.com`, carried 33.9 MB up and 2.3 MB down in 47 connections in the day. That is more than 14 times as much up as down, to an interface host, not a video host. It is in the Streaming category, which the profile expects, so the upload test for screen recognition does not look at it. An expected category is a judgment, and this is the kind of traffic it lets pass.
+**A second subscription service.** Its edge interface, `api.edge.subscription.example`, carried 33.9 MB up and 2.3 MB down in 47 connections in the day. That is more than 14 times as much up as down, to an interface host, not a video host. It is in the Streaming category, which the profile expects, so the upload test for screen recognition does not look at it. An expected category is a judgment, and this is the kind of traffic it lets pass.
 
 ## Four findings not in the public record
 
@@ -147,14 +147,14 @@ A detector that looks for a new connection every 10 to 20 seconds cannot fire on
 
 ## What the detectors found on day one
 
-The upload test, run on 2026-11-01 over the recorded week, fired twice. Both were on 2026-10-25, the first day of the record, when both names still resolved:
+The upload test, run on 2026-11-01 over the recorded week, fired twice. Both were on the first day of the record, in October 2026, when both names still resolved:
 
 ```text
-RED LINE: ACR-shaped upload: browser-intake-datadoghq.com:443 sent 2.7 MB up (17.6x down) in 7 connections in hour <HH> of 2026-10-25; Live Plus reads off
-RED LINE: ACR-shaped upload: amazon.com:443 sent 1.1 MB up (16.3x down) in 17 connections in hour <HH> of 2026-10-25; Live Plus reads off
+RED LINE: ACR-shaped upload: browser-intake-datadoghq.com:443 sent 2.7 MB up (17.6x down) in 7 connections in hour <HH> of 2026-10-<DD>; Live Plus reads off
+RED LINE: ACR-shaped upload: subscription.example:443 sent 1.1 MB up (16.3x down) in 17 connections in hour <HH> of 2026-10-<DD>; Live Plus reads off
 ```
 
-Both are upload-heavy telemetry, not screen recognition. They went to port 443: one to an analytics service, one to Amazon, where Prime Video's client telemetry was that day's biggest non-video upload (961 KB in 9 connections). Live Plus read off throughout. The test fires on this shape whatever the name: the line says what it saw, and you decide. Both names are blocked now, and the 24-hour brief lists them under "Blocked and still retried".
+Both are upload-heavy telemetry, not screen recognition. They went to port 443: one to an analytics service, one to the first subscription service's own domain, where its client telemetry was that day's biggest non-video upload (961 KB in 9 connections). Live Plus read off throughout. The test fires on this shape whatever the name: the line says what it saw, and you decide. Both names are blocked now, and the 24-hour brief lists them under "Blocked and still retried".
 
 ## The upload budget, measured on its own record
 
@@ -162,15 +162,15 @@ The upload budget was removed in 0.9.0: it refused nothing, and nothing had been
 
 The gateway holds what the TV uploads each hour to a service outside its everyday ones to a budget. Before the budget went in, its first design was run on this TV's own record of 12 days, on 2026-11-05. That run changed the design.
 
-Counted by the bytes the TV sent, the biggest upload of the 12 days went to a live-video host of the NFL app's player. It was one connection with a very large download, and 56 MB counted as sent. Those 56 MB were the TV's own replies saying what it had received. A budget of ten times that hour would have been 559 MB, and would never have caught anything.
+Counted by the bytes the TV sent, the biggest upload of the 12 days went to a live-video host of the live-TV app's player. It was one connection with a very large download, and 56 MB counted as sent. Those 56 MB were the TV's own replies saying what it had received. A budget of ten times that hour would have been 559 MB, and would never have caught anything.
 
 Counted by what each connection sent beyond what came back on it, the video host sent nothing. A second run on 2026-11-06, with the budget as it now counts, left only real uploads:
 
 | What | Sent beyond what came back, in its busiest hour |
 |---|---|
 | The analytics service of the record's first day, blocked since | 2.51 MB |
-| A shopping and video company's tracker the same day, blocked since | 1.01 MB |
-| The NFL app's own host | 0.86 MB |
+| The first subscription service's tracker the same day, blocked since | 1.01 MB |
+| The live-TV app's own host | 0.86 MB |
 | A server the gateway could not name | 0.59 MB |
 | Everything else | less |
 
@@ -178,7 +178,7 @@ So on this TV its ordinary uploads and an hour of screen recognition are only ab
 
 ## What gets through, by design
 
-- **Prime Video's ads.** They are stitched into the stream from the same servers as the show. Blocking the ad service did not remove them (tried 2026-10-25).
+- **The first subscription service's ads.** They are stitched into the stream from the same servers as the show. Blocking the ad service did not remove them (tried in October 2026).
 - **Everything inside encrypted connections.** tvgw decrypts nothing. It sees names, sizes and timing, never content.
 - **First-party telemetry until judged.** A collector under an app's own domain resolves until you or the analyst block it. The brief lists such names under "Allowed, outside the expected categories" every day.
 - **What the TV needs.** The clock server `us.lgtvsdp.com`, the update server `snu.lge.com` and the connectivity check stay reachable on purpose. webOS takes its time from LG, and a blocked clock server breaks every secure connection. LG sees the TV each time it starts.

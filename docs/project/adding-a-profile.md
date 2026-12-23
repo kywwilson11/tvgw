@@ -57,7 +57,7 @@ Write a profile in two phases: capture with nothing blocked, then write the poli
 
     [categories]
     strip_prefixes = []
-    Streaming = ["netflix.*", "googlevideo.com"]
+    Streaming = ["example-video.*", "example-cdn.net"]
     Infra = ["ocsp.*", "digicert.com"]
 
     [must_allow]

@@ -7,7 +7,7 @@ The TOML is data: `from_dict` builds a `Profile` from it, and `Profile.adguard_r
 - The top-level tables allowed are `TABLES` in src/tvgw/profile.py: `profile`, `categories`, `must_allow`, `adguard`, `url_filter`, `generations`, `hardware`, `checklist`, `lan_api`, `privacy_setting`, `category_labels`, `clock`, `support`, `regions` and (ports) `firewall`. Any other table fails the load with `<table>: unknown table`, because a misspelt `[must_alow]` would otherwise read as a profile with no must-allow hosts and a clean lint.
 - Every table is optional. A table that is absent gives the defaults below.
 - Keys inside a known table are not checked against a list, except in `[clock]`, `[support]`, (ports) `[firewall]` and the `[[lan_api]]` and `[[privacy_setting]]` records. A misspelt key such as `clock_host` is ignored and its default applies. Those five refuse a key they do not know, because a misspelt `source` would read as a record with no citation, and a misspelt `[clock]` key as a table that keeps the clock red line.
-- Data that TOML accepts but the profile would misread fails the load with a `ValueError` that names the key. Most often that is a bare string where a list was meant: `Streaming = "netflix.com"` would iterate as 11 one-character patterns.
+- Data that TOML accepts but the profile would misread fails the load with a `ValueError` that names the key. Most often that is a bare string where a list was meant: `Streaming = "vid.example"` would iterate as 11 one-character patterns.
 - Category patterns, strip prefixes, clock hosts, apex zones, must-allow hosts and URL-filter hosts are lower-cased at load.
 
 <picture>
@@ -44,7 +44,7 @@ A name is categorized like this (`Profile.categorize` in src/tvgw/profile.py):
 4. The longest pattern wins. Its score is its length without the `*` characters. On a tie, the pattern earlier in the file wins.
 5. A name that no pattern matches is `Other`.
 
-So `peacocktv.com` can be `Streaming` while `ingest.webcol.sdp.peacocktv.com` is a more specific `3rd-party ads` entry.
+So `video.example` can be `Streaming` while `ingest.video.example` is a more specific `3rd-party ads` entry.
 
 | Refused at load when | Why |
 |---|---|
@@ -277,7 +277,7 @@ An entry is verified when it was seen on a set this project ran, behind this gat
 | `capture` | The query log or a pcap shows the TV contacting the name, or shows it sending nothing. | A declined Voice Information agreement: a mic press, a consent prompt, no packet (lg-webos). |
 | `lan-api` | A reading from the TV's own LAN API. | `option.livePlus`, read hourly by `tvgw tvcheck` (lg-webos). |
 | `on-screen` | The TV's menu or screen, seen by the owner. | A menu path walked on the set. |
-| `breakage` | Blocking the name broke a named feature, and lifting the block restored it. | The Prime Video update that failed with the file service blocked (lg-webos, 2026-10-25). |
+| `breakage` | Blocking the name broke a named feature, and lifting the block restored it. | An app update that failed with the file service blocked (lg-webos, October 2026). |
 
 What each kind of entry needs before it is verified:
 
@@ -332,15 +332,14 @@ Write the file the way `lg-webos.rules` is written:
 - Keep rules you tried and rejected as comments, so nobody tries them again.
 - Never add the must-allow exceptions or the URL-filter rewrites; both are generated.
 
-One group from `lg-webos.rules`, a block with its evidence and a rejected try:
+A group in the form of those in `lg-webos.rules`, with invented names, a block with its evidence and a rejected try:
 
 ```text
-! Peacock's first-party telemetry ingest (86K uploaded in a 45-min session). Verified
-! 2026-10-25: playback, CDN switching, token refresh and pause/resume all fine with it blocked.
-||ingest.webcol.sdp.peacocktv.com^
-! Tried and rejected 2026-10-25: ||aiv-delivery.net^ (Prime Video's ad-pod service, ters-sgai1 /
-! ters-draper1). Ads still played with it blocked: the ad video is stitched into the stream
-! from the same CDNs as the show, so DNS cannot remove Prime ads. Don't bother again.
+! Example Video's first-party telemetry ingest (86K uploaded in a 45-min session). Verified
+! 2026-10: playback, CDN switching, token refresh and pause/resume all fine with it blocked.
+||ingest.video.example^
+! Tried and rejected 2026-10: ||ads.video.example^ (the service's ad-pod host). Ads still played with it blocked: the ad video is stitched into the stream
+! from the same CDNs as the show, so DNS cannot remove its ads. Don't bother again.
 ```
 
 ## Lint
