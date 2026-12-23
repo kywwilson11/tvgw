@@ -272,11 +272,13 @@ OPEN, ALLOWED, COMMAND = "open", "allowed", "command"
 @dataclass
 class Offered:
     """A name the helper offers to allow, why, and what the page may do: ask for it (OPEN), say that the
-    owner's own rules allow it already (ALLOWED), or leave it to the command line (COMMAND)."""
+    owner's own rules allow it already (ALLOWED), or leave a whole domain to the command line (COMMAND), with
+    `force` where `tvgw allow` takes it only with --force."""
 
     name: str
     why: str
     state: str
+    force: bool = False
 
 
 @dataclass
@@ -372,9 +374,10 @@ def _offered(o: Offered, left: int, csrf: str) -> str:
     if o.state == ALLOWED:
         return "<p>Allowed: your own rules let it through.</p>"
     if o.state == COMMAND:
+        force = " --force" if o.force else ""
         return (
-            "<p>It is a whole domain of known tracking, which the page never allows. On the gateway:"
-            f" <code>sudo tvgw allow {esc(o.name)} --force</code></p>"
+            "<p>It is a whole domain, which the page never allows. On the gateway:"
+            f" <code>sudo tvgw allow {esc(o.name)}{force}</code></p>"
         )
     return _allow_form(o.name, csrf) if left else ""
 

@@ -117,7 +117,7 @@ Then run the installer again. From then on:
 3. Open the page again. It names what the TV reached that the lists block, the likeliest cause first, three at most.
 4. Press "Allow" beside a name. The page asks once more, then lets that name through and writes it in your own rules.
 
-A name's own page has the same button when a shared list refused that name in the last 7 days. The page can do each of the two 3 times in 24 hours, and says so when one or none is left. It never allows a whole domain of known tracking. To take an allow back, run `sudo tvgw unallow NAME` on the gateway.
+A name's own page has the same button when a shared list refused that name in the last 7 days. The page can do each of the two 3 times in 24 hours, and says so when one or none is left. It never allows a whole domain. To take an allow back, run `sudo tvgw unallow NAME` on the gateway.
 
 ## Once a week
 

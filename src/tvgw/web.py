@@ -541,9 +541,12 @@ class Record:
         def state(name: str) -> str:
             if localrules.allowed_by_owner(name, allows):
                 return webpages.ALLOWED
-            return webpages.COMMAND if localrules.needs_force(name, self.prof) else webpages.OPEN
+            return webpages.COMMAND if localrules.whole_domain(name) else webpages.OPEN
 
-        return [webpages.Offered(o.name, o.why, state(o.name)) for o in act.offers(conn, self.clock())]
+        return [
+            webpages.Offered(o.name, o.why, state(o.name), localrules.needs_force(o.name, self.prof))
+            for o in act.offers(conn, self.clock(), self.s, self.prof)
+        ]
 
     def pausing(self, conn, last: listpause.Pause | None) -> webpages.Pausing:
         """The front page's card of the pause. What the `last` one's report found stays until the end of the

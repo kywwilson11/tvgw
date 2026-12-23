@@ -21,13 +21,15 @@ from pathlib import Path
 
 import pytest
 from conftest import NOW
-from test_act import WHOLE, looked_up, paused
+from test_act import looked_up, paused, scanned
 from test_web import AFTER, EVERY_PAGE, get, request, running, sign_in, site, store  # noqa: F401 (fixtures)
 
 from tvgw import act, db, listpause, privacy, receipt, since, status, updates, verify, web, webpages
 
 LISTED = "player.example.org"  # a shared list refused it an hour ago
 OWNED = "img.cdn.example.com"  # the same, and the owner's allow of cdn.example.com covers it since
+FORCE = "brightline.tv"  # a whole domain of tracking the profile does not block: `tvgw allow` needs --force
+PLAIN = "example.org"  # a whole domain nothing knows as tracking: `tvgw allow` takes it without --force
 YOUTUBE = "youtube.leanback.v4"
 HOUR = 3600
 
@@ -75,9 +77,10 @@ def reading(site):  # noqa: F811 (test_web.py's fixture)
 
 @pytest.fixture
 def acting(reading):
-    """The page with its actions on, on a store where a shared list refused three names."""
+    """The page with its actions on, on a store where a shared list refused four names."""
     with db.connect(reading.db_path) as conn:
-        for name in (LISTED, OWNED, WHOLE):
+        scanned(conn)
+        for name in (LISTED, OWNED, FORCE, PLAIN):
             looked_up(conn, name)
             conn.execute(
                 "INSERT INTO hosts(name, first_seen, last_seen, category, dns_n, last_blocked)"
@@ -167,14 +170,14 @@ NOT_NAMES = (
 def test_what_is_not_a_name_never_reaches_the_helper_even_when_the_store_offers_it(
     acting, lg, helper, monkeypatch, name
 ):
-    monkeypatch.setattr(act, "offers", lambda conn, now: (act.Offer(name, act.BY_LIST),))
+    monkeypatch.setattr(act, "offers", lambda conn, now, s, prof: (act.Offer(name, act.BY_LIST),))
     with running(acting, lg, wall=NOW, helper=helper.path) as httpd:
         code, _, body = signed_in(httpd).post("/allow", {"name": name, "confirm": "yes"})
     assert code == 404 and helper.got == [] and "<b>.example.org" not in body
 
 
 @pytest.mark.parametrize(
-    "form", [{"name": "never.example.org"}, {"name": OWNED}, {"name": WHOLE}, {}], ids=lambda f: f.get("name")
+    "form", [{"name": "never.example.org"}, {"name": OWNED}, {"name": FORCE}, {"name": PLAIN}, {}], ids=lambda f: f.get("name")
 )
 def test_a_name_not_offered_or_that_the_helper_would_refuse_is_not_asked_for(acting, lg, helper, form):
     with running(acting, lg, wall=NOW, helper=helper.path) as httpd:
@@ -429,15 +432,15 @@ def test_what_is_left_of_the_days_actions_is_said_only_when_little_is(acting, lg
 
 
 def test_the_last_pauses_report_offers_its_three_likeliest_names_each_as_far_as_the_page_may(acting, lg):
-    """A name the owner has allowed since, or that only --force allows, has no button."""
-    pause_row(acting, reached=(WHOLE, OWNED, "second.example.org", "fourth.example.org"))
+    """A name the owner has allowed since, or a whole domain, has no button."""
+    pause_row(acting, reached=(FORCE, OWNED, "second.example.org", "fourth.example.org"))
     with running(acting, lg, wall=NOW) as httpd:
         body = signed_in(httpd).page("/")
     shown = re.findall(r'<li><a href="/name/([^"]+)">.*?<br>(.*?)</li>', body)
-    assert [name for name, _ in shown] == [WHOLE, OWNED, "second.example.org"]
+    assert [name for name, _ in shown] == [FORCE, OWNED, "second.example.org"]
     assert [act.BY_PAUSE in rest for _, rest in shown] == [True] * 3
     assert ['action="/allow"' in rest for _, rest in shown] == [False, False, True]
-    assert f"sudo tvgw allow {WHOLE} --force" in shown[0][1] and "Allowed: your own rules" in shown[1][1]
+    assert f"sudo tvgw allow {FORCE} --force" in shown[0][1] and "Allowed: your own rules" in shown[1][1]
     assert "sudo tvgw pause --report" in body and LISTED not in body  # refused, but not in the pause
 
 
@@ -459,7 +462,8 @@ def test_the_last_pauses_report_is_shown_until_the_next_days_end(acting, lg, rea
     [
         (LISTED, True, f"sudo tvgw allow {LISTED}<"),
         (OWNED, False, f"sudo tvgw unallow {OWNED}<"),
-        (WHOLE, False, f"sudo tvgw allow {WHOLE} --force<"),
+        (FORCE, False, f"never allows. On the gateway: <code>sudo tvgw allow {FORCE} --force<"),
+        (PLAIN, False, f"never allows. On the gateway: <code>sudo tvgw allow {PLAIN}<"),
         ("us.lgtvsdp.com", False, "This page cannot change this name."),
     ],
 )
