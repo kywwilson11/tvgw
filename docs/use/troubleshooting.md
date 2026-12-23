@@ -29,7 +29,7 @@ If the TV still has no internet: move its cable from the gateway to your router;
 
 The doctor runs the same checks as `sudo tvgw verify`, which prints one `OK`, `WARN` or `FAIL` line per check. [What tvgw verify checks](../reference/verify-checks.md) says what each check proves.
 
-On an Ubuntu gateway the doctor may also warn that `AppArmor confines tshark, and /etc/apparmor.d/local/tshark has no tvgw lines that let it read /var/lib/tvgw/pcap, so no TLS name or HTTP request is read from the captures.` Run the installer again: `sudo /usr/lib/tvgw/deploy/install.sh` after installing the package, or `sudo ./install.sh` from `deploy/` in a checkout. It writes the two lines and loads the profile again ([design decision 152](../design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures)).
+On an Ubuntu gateway the doctor may also warn that `AppArmor confines tshark, and /etc/apparmor.d/local/tshark has no tvgw lines that let it read /var/lib/tvgw/pcap, so no TLS name or HTTP request is read from the captures.` Run the installer again: `sudo /usr/lib/tvgw/deploy/install.sh` after installing the package, or `sudo ./install.sh` from `deploy/` in a checkout. It writes the two lines and loads the profile again.
 
 A setting that this version no longer reads never stops the gateway. The doctor names it and says why ([the settings](../reference/settings.md#every-key)), and you can remove the line.
 
