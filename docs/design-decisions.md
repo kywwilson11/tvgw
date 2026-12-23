@@ -389,6 +389,16 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - No key is added or retired, and `CLOCK_PORT` keeps its four values.
 - Not built: a count on the `resolved` rules, a list of servers by address in the record, and a check that enforces the 30 days.
 
+## 147. The store drops the tables of the removed features
+
+*2026-12-22. Package ST9. It ends the rule that decisions [141](#141-the-threat-lists-are-removed) to [144](#144-the-attention-count-is-removed) followed: a removal leaves its tables in the store, so that one change of layout drops them all.*
+
+**Context.** The releases' 0.9.0 removals left five tables that nothing writes: `threat_hits`, `auto_queue`, `decisions`, `judge_shadow` and `attention`. They held names the TV looked up and times it was idle, and the retention code and `tvgw forget` still had to treat them. The change ledger still read `judge_shadow`.
+
+**Decision.** Schema 19 drops the five tables, with their indexes and the trigger, and deletes the attention count's `attention:` rows of `fw_counters`. The "On trial" line of the brief counts its clean hours itself and prints no second judge's verdict. The upgrade check expects exactly these drops from a release before schema 19.
+
+**Consequences.** The first start of 0.9.0 deletes the rows of the removed features, and they cannot be brought back except from a backup made before it; the copies `tvgw backup` made before the upgrade still hold them. `auto_rules` stays: the machine's rules file is still applied, and this table says when and why each rule was added, which is policy. `judgments`, which the analyst writes, stays, as do `gate` and `gate_inpath`, whose verdict is not yet in. The retired clock count's rows stay for decision 146's 14 days. No `VACUUM` runs at the step.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

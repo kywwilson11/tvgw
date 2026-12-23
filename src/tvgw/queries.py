@@ -1238,8 +1238,8 @@ INPATH_RULE = "in-path:"
 # "Firewall held", shown in the names section
 NAMES_RULE = "names:"
 # (attention) the prefix of the counters an older version's attention count stored (design decision 144
-# removed it): they stay in the store until TV_EVENTS_DAYS has passed, and stay out of the firewall's
-# activity, and so out of the analyst's pack, as they always were
+# removed it): layout 19 deletes them (design decision 147). A reader of a store no writer has migrated yet
+# still meets them, and they stay out of the firewall's activity, and so out of the analyst's pack
 ATTENTION_RULE = "attention:"
 # seconds: a gate sample this soon after an answer naming its address is the feeder arriving after the
 # TV's connect (it adds an address once the answer has left the Pi), not a forgotten lookup or a bypass

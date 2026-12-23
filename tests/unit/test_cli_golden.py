@@ -220,7 +220,7 @@ def test_brief_json_is_the_same_data(conf, capsys):
 def test_size_output(conf, capsys):
     assert cli.main(["--conf", str(conf), "size"]) == 0
     out = lines(capsys.readouterr().out)
-    assert out[:29] == [
+    assert out[:24] == [
         "flows               2",
         "dns                 2",
         "tls                 1",
@@ -235,23 +235,18 @@ def test_size_output(conf, capsys):
         "adport              0",  # (acr) schema 9
         "gate_inpath         0",  # (inpath) schema 11
         "answer_ip           1",  # (namebound) schema 15: the one allowed A answer's address
-        "attention           0",  # (attention) schema 17: no live reading ran here
         "hosts               4",
         "rules               5",
         "auto_rules          0",
         "judgments           0",
-        "decisions           0",  # schema 9
-        "auto_queue          0",  # schema 9
         "verify              0",
         "fw_counters         0",
         "pcaps_done          1",
         "ingest_runs         1",
         "changes             0",  # (ledger) schema 9: no spool, no samples, no machine rule in the fixture
         "gw_samples          0",
-        "judge_shadow         0",  # longer than the 11-character column
-        "threat_hits         0",  # (threats) schema 16: nothing writes it now
     ]
-    assert out[29] == "oldest dns row: 2026-10-26 09:14" and re.fullmatch(r"file: \d+\.\d MB", out[30])
+    assert out[24] == "oldest dns row: 2026-10-26 09:14" and re.fullmatch(r"file: \d+\.\d MB", out[25])
 
 
 def test_size_counts_every_table_but_the_bookkeeping(tmp_path):

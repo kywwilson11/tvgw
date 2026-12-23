@@ -1,8 +1,8 @@
 """The Python steps of the upgrade check (packaging/upgrade_check.py, docs/project/packaging.md#the-upgrade-check).
 
 The container run needs the published 0.8.0 and a built package, so CI and the release run it; here the
-comparison that decides is held to cases of its own: a row lost, a row changed, a table dropped, a column
-added, and a setting the doctor does not name."""
+comparison that decides is held to cases of its own: a row lost, a row changed, a table dropped that no
+layout names, a column added, and a setting the doctor does not name."""
 
 import importlib.util
 import json
@@ -33,54 +33,66 @@ def table(columns, rows):
 BEFORE = {
     "dns": table(["t", "qname"], [[1, "a.example"], [2, "b.example"]]),
     "old_feature": table(["x"], [[7]]),
-    "meta": table(["key", "value"], [["schema", "17"], ["last_run", "5"]]),
+    "meta": table(["key", "value"], [["schema", "19"], ["last_run", "5"]]),
 }
 
 
 @pytest.mark.parametrize(
     ("after", "found", "kept", "dropped", "said"),
     [
-        # the same rows, the layout's version moved, a table gone, a column added
+        # the same rows, the layout's version moved, a column added, and a table gone that no step names
         (
             {
                 "dns": table(["t", "qname", "extra"], [[2, "b.example", None], [1, "a.example", None]]),
                 "meta": table(["key", "value"], [["last_run", "5"], ["schema", "18"]]),
             },
-            [],
+            ["old_feature was dropped, and no layout step says so"],
             2,
             1,
             ["dropped: old_feature (1 rows)", "the new layout added the column extra"],
         ),
         # a row lost
         (
-            {"dns": table(["t", "qname"], [[1, "a.example"]]), "meta": BEFORE["meta"]},
+            {
+                "dns": table(["t", "qname"], [[1, "a.example"]]),
+                "meta": BEFORE["meta"],
+                "old_feature": BEFORE["old_feature"],
+            },
             ["dns held 2"],
-            1,
-            1,
+            2,
+            0,
             [],
         ),
         # a row changed
         (
-            {"dns": table(["t", "qname"], [[1, "a.example"], [2, "B.example"]]), "meta": BEFORE["meta"]},
+            {
+                "dns": table(["t", "qname"], [[1, "a.example"], [2, "B.example"]]),
+                "meta": BEFORE["meta"],
+                "old_feature": BEFORE["old_feature"],
+            },
             ["dns held 2"],
-            1,
-            1,
+            2,
+            0,
             [],
         ),
         # a column dropped: the rows are compared on the columns both layouts have
         (
-            {"dns": table(["t"], [[1], [2]]), "meta": BEFORE["meta"]},
+            {"dns": table(["t"], [[1], [2]]), "meta": BEFORE["meta"], "old_feature": BEFORE["old_feature"]},
             [],
-            2,
-            1,
+            3,
+            0,
             ["the new layout dropped the column qname"],
         ),
         # a row of meta other than the layout's version lost
         (
-            {"dns": BEFORE["dns"], "meta": table(["key", "value"], [["schema", "18"]])},
+            {
+                "dns": BEFORE["dns"],
+                "meta": table(["key", "value"], [["schema", "18"]]),
+                "old_feature": BEFORE["old_feature"],
+            },
             ["meta held 1"],
-            1,
-            1,
+            2,
+            0,
             [],
         ),
     ],
@@ -94,6 +106,46 @@ def test_the_comparison_names_a_table_whose_rows_changed_and_every_table_dropped
     assert all(any(f in p for p in problems) for f in found) and len(problems) == len(found)
     out = capsys.readouterr().out
     assert all(s in out for s in said)
+
+
+FIVE = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention")
+
+
+def counters(*rules):
+    return table(["t", "rule"], [[1, rule] for rule in rules])
+
+
+@pytest.mark.parametrize(
+    ("layout", "was", "gone", "left", "found"),
+    [
+        ("18", {}, FIVE, ["held"], []),
+        ("18", {}, FIVE[1:], ["held"], ["threat_hits was to be dropped"]),
+        (
+            "18",
+            {"attention": table(["x"], [])},
+            FIVE,
+            ["held"],
+            ["attention was to be dropped with its rows"],
+        ),
+        ("18", {}, FIVE, ["held", "attention: x"], ["fw_counters held"]),
+        ("18", {}, FIVE, [], ["fw_counters held"]),  # another rule's row went with them
+        ("18", {"fw_counters": counters("held")}, FIVE, ["held"], ["held no attention: row"]),
+        ("19", {}, (), ["held", "attention: x"], []),  # a release of this layout has nothing left to lose
+    ],
+)
+def test_below_layout_19_exactly_the_five_tables_and_the_attention_rows_may_go(
+    layout, was, gone, left, found
+):
+    before = {name: table(["x"], [[1]]) for name in FIVE}
+    before |= {
+        "fw_counters": counters("held", "attention: x"),
+        "meta": table(["key", "value"], [["schema", layout]]),
+    }
+    before |= was
+    after = {name: old for name, old in before.items() if name not in gone} | {"fw_counters": counters(*left)}
+    problems: list[str] = []
+    assert uc.compare(before, after, problems)[1] == len(gone)
+    assert len(problems) == len(found) and all(f in p for f, p in zip(found, problems, strict=True))
 
 
 def test_every_table_still_empty_gets_one_row_of_typed_placeholders_and_a_table_that_refuses_is_named(capsys):

@@ -9,14 +9,15 @@
 #      here) with apt, and its tvgw into a virtualenv from its wheelhouse as install-check.sh does;
 #   2. with that tvgw makes what an owner of it has: a settings file with every key it reads (the keys later
 #      releases remove set on), and a store of its own layout, made by its own ingest from the logs in
-#      packaging/upgrade-fixture/ and one placeholder row in each table still empty;
+#      packaging/upgrade-fixture/, one placeholder row in each table still empty and an attention count's row;
 #   3. installs the package under test over it with apt (an upgrade), and its tvgw into a second virtualenv;
 #   4. checks, in packaging/upgrade_check.py: the new tvgw loads the old settings file and `tvgw doctor`'s
 #      retired notices name every setting an owner chose that it no longer reads; the store opens at the new
 #      layout, intact; every table the new layout still has holds exactly the rows it held, compared by
-#      content (a table the new layout lacks is printed as dropped); a second open changes nothing; and two
-#      read-only commands that need no kernel, `tvgw size` and `tvgw brief` for the fixture's day, run to the
-#      end. The kept tables are learned from the upgraded store, so a later layout that drops a table passes.
+#      content; from a layout below 19 exactly the five tables of the removed features are printed as dropped,
+#      and fw_counters loses the attention count's rows and no other (design decision 147); any other table
+#      dropped, or one of the five kept, fails; a second open changes nothing; and two read-only commands that
+#      need no kernel, `tvgw size` and `tvgw brief` for the fixture's day, run to the end.
 # A row is added to FROM at each release (docs/project/packaging.md#releases).
 set -eu
 

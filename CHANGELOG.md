@@ -6,6 +6,13 @@
 
 ### Status
 
+### The store drops the tables of the removed features (2026-12-22)
+
+- **What went wrong.** The features this release removes left five tables in the store that nothing writes: names the TV looked up that a threat list covered, the record and queue of the gateway's own blocks, the second judge's verdicts and the attention count's samples.
+- **Now.** The first start of 0.9.0 deletes these tables and the attention count's counters. Their rows cannot be brought back except from a backup made before it; the copies `tvgw backup` made before the upgrade still hold them. The list of rules the gateway once added on its own (`auto_rules`) stays, because those rules are still applied and it says when and why each was added. The brief's "On trial" line no longer prints the second judge's verdict.
+- **What you must do.** Nothing.
+- For developers: `db.SCHEMA_VERSION` is 19 and `db.DROPPED_TABLES` names the five; `ledger._latest_shadow` is removed; `packaging/upgrade_check.py` expects exactly these drops from a layout below 19; [design decision 147](docs/design-decisions.md#147-the-store-drops-the-tables-of-the-removed-features).
+
 ### The clock port counts the TV's NTP on its own rule, and the count of clock servers is removed (2026-12-21)
 
 - **What went wrong.** The TV's requests for the time were counted by server, in a firewall table of its own whose shape every apply had to check, and the count never ended: it was still listed as counting weeks after it had answered its question. On the reference gateway it saw no request in 44 days. What an owner needs before closing the clock port is only whether the TV used it.

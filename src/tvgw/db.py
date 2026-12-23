@@ -52,7 +52,9 @@ import sqlite3
 #    (design decision 69); kept TV_EVENTS_DAYS, as tv_events is
 # 18: (writes) the fw_counters(rule, t) index dropped: it took a page of its own for each of the 83 series on
 #    every 10-minute run, and every reader does as well through fw_counters(t) (design decision 139)
-SCHEMA_VERSION = 18
+# 19: the tables of the features 0.9.0 removed dropped (DROPPED_TABLES), with the attention count's rows of
+#    fw_counters (design decision 147)
+SCHEMA_VERSION = 19
 # (reliability) EXTRA, not FULL. With a rollback journal FULL makes a commit atomic but not durable: the
 # journal's unlink, which is the commit, can still be lost to a power cut, and the next open then rolls the
 # committed transaction back. EXTRA fsyncs the directory after the unlink, one more fsync per commit
@@ -115,11 +117,6 @@ CREATE INDEX IF NOT EXISTS gate_t ON gate(t);
 CREATE TABLE IF NOT EXISTS gate_inpath(id INTEGER PRIMARY KEY, t REAL NOT NULL, proto TEXT, dst TEXT,
   dport INTEGER, raw TEXT);
 CREATE INDEX IF NOT EXISTS gate_inpath_t ON gate_inpath(t);
--- (attention) schema 17: the attention count's samples (design decision 69), read from the kernel's sets by
--- the hourly ingest: when the kernel first counted the connection, the TV's state then, and its tuple
-CREATE TABLE IF NOT EXISTS attention(id INTEGER PRIMARY KEY, t REAL NOT NULL, state TEXT NOT NULL, proto TEXT,
-  dst TEXT, sport INTEGER, dport INTEGER);
-CREATE INDEX IF NOT EXISTS attention_t ON attention(t);
 CREATE TABLE IF NOT EXISTS adport(id INTEGER PRIMARY KEY, t REAL NOT NULL, proto TEXT, dst TEXT,
   dport INTEGER, raw TEXT);
 CREATE INDEX IF NOT EXISTS adport_t ON adport(t);
@@ -128,18 +125,6 @@ CREATE TABLE IF NOT EXISTS auto_rules(rule TEXT PRIMARY KEY, name TEXT, added_t 
   decided_t REAL, reason TEXT, canary TEXT, trial_id INTEGER);
 CREATE TABLE IF NOT EXISTS judgments(name TEXT PRIMARY KEY, kind TEXT NOT NULL, t REAL NOT NULL, source TEXT,
   reason TEXT);
--- (autonomy) one row per gate decision, second-model answer, apply, canary and judge verdict; a later
--- outcome is a new row, never an edit, so a rule tried twice keeps both histories (schema 9)
-CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY, t REAL NOT NULL, stage TEXT NOT NULL,
-  outcome TEXT NOT NULL, rule TEXT, name TEXT, source TEXT, trial_id INTEGER, reason TEXT, margins TEXT,
-  model TEXT, effort TEXT, usage TEXT);
-CREATE INDEX IF NOT EXISTS decisions_t ON decisions(t);
-CREATE INDEX IF NOT EXISTS decisions_name ON decisions(name, t);
-CREATE TRIGGER IF NOT EXISTS decisions_append_only BEFORE UPDATE ON decisions
-  BEGIN SELECT RAISE(ABORT, 'decisions is append-only'); END;
--- (autonomy) vetted blocks the code's gates cleared while another rule was on trial: one trial at a time
-CREATE TABLE IF NOT EXISTS auto_queue(rule TEXT PRIMARY KEY, name TEXT NOT NULL, queued_t REAL NOT NULL,
-  source TEXT, proposer TEXT, risk TEXT, since REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS hosts(name TEXT PRIMARY KEY, first_seen REAL, last_seen REAL, category TEXT,
   dns_n INTEGER, tls_n INTEGER, http_n INTEGER, last_blocked INTEGER, last_rule TEXT, notes TEXT);
 CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL,
@@ -161,19 +146,6 @@ CREATE TABLE IF NOT EXISTS gw_samples(t REAL PRIMARY KEY, boot_id TEXT, tv_cc IN
   filter_mtimes TEXT, wan_addr_tag TEXT, tv_probe TEXT, soc_temp REAL, throttled INTEGER, mem_avail_pct REAL,
   mem_psi_some INTEGER, disk_dev TEXT, disk_sectors_written INTEGER, io_errors INTEGER,
   io_errors_store INTEGER, usb_resets INTEGER);
-CREATE TABLE IF NOT EXISTS judge_shadow(t REAL NOT NULL, rule TEXT NOT NULL, added_t REAL NOT NULL,
-  hour REAL NOT NULL, hour_class TEXT, v1 TEXT, v1_reason TEXT, v2 TEXT NOT NULL, v2_reason TEXT,
-  clean_hours INTEGER, k INTEGER, final INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(rule, added_t, hour));
-CREATE INDEX IF NOT EXISTS judge_shadow_t ON judge_shadow(t);
--- (threats) schema 16: one row per local day, name and list (tif or nrd) of the TV's names a downloaded
--- list covers, with the entry that matched, the list's label, copy day and newly-registered band, the
--- lookups and how many the filter answered with a public address, the first and last time, and why the
--- hit is more likely the list's error than the TV's, or NULL (design decision 80)
-CREATE TABLE IF NOT EXISTS threat_hits(day TEXT NOT NULL, name TEXT NOT NULL, list TEXT NOT NULL,
-  entry TEXT NOT NULL, source TEXT, copy TEXT, band TEXT, lookups INTEGER NOT NULL,
-  answered INTEGER NOT NULL, first REAL NOT NULL, last REAL NOT NULL, doubt TEXT,
-  PRIMARY KEY(day, name, list));
-CREATE INDEX IF NOT EXISTS threat_hits_last ON threat_hits(last);
 CREATE VIEW IF NOT EXISTS v_ip_names AS
   SELECT dst AS ip, sni AS name, COUNT(*) AS n, MAX(t) AS last_t FROM tls GROUP BY dst, sni;
 """
@@ -194,21 +166,16 @@ TABLES = (
     "adport",  # (acr) schema 9
     "gate_inpath",  # (inpath) schema 11
     "answer_ip",  # (namebound) schema 15
-    "attention",  # (attention) schema 17
     "hosts",
     "rules",
     "auto_rules",
     "judgments",
-    "decisions",  # (autonomy) schema 9
-    "auto_queue",  # (autonomy) schema 9
     "verify",
     "fw_counters",
     "pcaps_done",
     "ingest_runs",
     "changes",  # (ledger) schema 9
     "gw_samples",
-    "judge_shadow",
-    "threat_hits",  # (threats) schema 16
 )
 
 
@@ -248,7 +215,7 @@ def connect(path: str, readonly: bool = False, timeout: float = 60) -> sqlite3.C
     """Open the store. Writers get the schema applied; readers open `mode=ro` and need only read access.
     (reliability) A writer reads the recorded version first and raises StoreTooNew, having written
     nothing, when a newer tvgw wrote the store; it writes the version only when it rises. A reader opens
-    any store: reading changes nothing, and the schema only ever adds."""
+    any store: reading changes nothing, and no query needs what a newer layout dropped."""
     if readonly:
         return sqlite3.connect(f"file:{_uri_path(path)}?mode=ro", uri=True, timeout=timeout)
     new = not os.path.exists(path)
@@ -263,7 +230,7 @@ def connect(path: str, readonly: bool = False, timeout: float = 60) -> sqlite3.C
         # chance of corruption on power loss. (reliability) SYNCHRONOUS says why EXTRA and not FULL
         conn.execute(f"PRAGMA synchronous={SYNCHRONOUS}")
         conn.executescript(SCHEMA)
-        _migrate(conn)
+        _migrate(conn, found)
         if found != str(SCHEMA_VERSION):  # only ever upwards: too_new() refused a higher one above
             conn.execute(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),)
@@ -312,15 +279,25 @@ LATE_INDEXES = ("CREATE INDEX IF NOT EXISTS tls_ja4 ON tls(ja4, t)",)  # schema 
 # (dst, sport, t_end): no query leads with (dst, dport) any more; fw_counters_rule_t (schema 18) cost a page
 # for every series on every run and fw_counters_t answers the same questions (design decision 139)
 DROPPED_INDEXES = ("dns_q", "tls_dst", "flows_dst", "fw_counters_rule_t")
+# the tables of features removed since: the threat lists, the autonomy and its second judge, and the
+# attention count (design decision 147). A name here has also left SCHEMA, which would create it again
+DROPPED_TABLES = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention")
 
 
-def _migrate(conn: sqlite3.Connection) -> None:
+def _migrate(conn: sqlite3.Connection, found: str | None) -> None:
+    """Bring a store of the recorded version `found` to this layout; every step may run again."""
     for table, column, ctype in ADDED_COLUMNS:
         have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ctype}")
     for index in DROPPED_INDEXES:
         conn.execute(f"DROP INDEX IF EXISTS {index}")
+    for table in DROPPED_TABLES:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
+    # the attention count's counters in a kept table, once: a scan of fw_counters is not for every open. It
+    # commits with the version, so a run cut short deletes them on the next open
+    if found is None or int(found) < 19:
+        conn.execute("DELETE FROM fw_counters WHERE rule LIKE 'attention:%'")
     for statement in LATE_INDEXES:
         conn.execute(statement)
 

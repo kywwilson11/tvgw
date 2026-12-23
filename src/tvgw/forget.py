@@ -71,19 +71,12 @@ TABLES: dict[str, tuple[str, str]] = {
     "fw_counters": (KEEP, "the firewall's counters: one total of each stays, the proof that it held"),
     # research pass 2 (schema 9)
     "adport": (FORGET, "(acr) the TV's attempts on LG's ad-tech ports: destinations and times"),
-    "decisions": (FORGET, "(autonomy) every step the autonomy took, with the names and margins it was shown"),
-    "auto_queue": (FORGET, "(autonomy) blocks waiting their turn: names the analyst was shown"),
     "changes": (FORGET, "(ledger) the change ledger: TV link edges and consent flips say when it was used"),
     "gw_samples": (FORGET, "(ledger) ten-minute samples with the TV port's byte counters"),
-    "judge_shadow": (FORGET, "(ledger) judge v2's verdict per hour, with the hour's TV class"),
     # research pass 4 (schema 11)
     "gate_inpath": (FORGET, "(inpath) connections to addresses the in-path gate set did not hold"),
     # research pass 5 (schema 15)
     "answer_ip": (FORGET, "(namebound) the addresses each lookup's answer named, and when"),
-    # the competitive-gap pass (schema 16)
-    "threat_hits": (FORGET, "(threats) names the TV looked up that a threat list covers, with their times"),
-    # research pass 5 (schema 14)
-    "attention": (FORGET, "(attention) connections outside the essentials, with the TV's state at the time"),
 }
 # forgotten tables with a time column: what `drop_late` trims below meta.forget_before. A pair is
 # (column, fallback when it is NULL): a flow's start, or its end when conntrack never saw it begin
@@ -101,15 +94,10 @@ TIME_COLUMNS: dict[str, str | tuple[str, str]] = {
     "judgments": "t",
     "ingest_runs": "t",
     "adport": "t",
-    "decisions": "t",
-    "auto_queue": "queued_t",
     "changes": "t",
     "gw_samples": "t",
-    "judge_shadow": "t",
     "gate_inpath": "t",
     "answer_ip": "t",  # (namebound)
-    "threat_hits": "first",
-    "attention": "t",
 }
 # meta keys that carry viewing: the hosts watermark (row ids of forgotten rows), the last warnings
 # (which can name a pcap or a host), (budget) the upload budget's ceiling an older version stored,
@@ -132,16 +120,10 @@ META_FORGET = (
     "answer_ip_since",
     "threat_matched",  # (threats)
 )
-# rows that go from a table forget otherwise keeps: (table, condition, why). (attention) The attention count's
-# counters say when the TV was idle or on an input (design decision 69). (ntp) The retired clock-server count
-# (design decision 146) named the TV's time servers by address, and its total counted what the TV asked them
-# (design decision 90): their rows stay in the store until retention removes them
+# rows that go from a table forget otherwise keeps: (table, condition, why). (ntp) The retired
+# clock-server count (design decision 146) named the TV's time servers by address, and its total counted what
+# the TV asked them (design decision 90): their rows stay in the store until retention removes them
 ROWS_FORGET: tuple[tuple[str, str, str], ...] = (
-    (
-        "fw_counters",
-        "rule LIKE 'attention:%'",
-        "(attention) the attention count's counters, which say when the TV was idle or on an input",
-    ),
     (
         "fw_counters",
         f"rule LIKE '{queries.NTP_SERIES}%' OR rule = '{queries.NTP_RULE}'",
@@ -378,7 +360,7 @@ def plan_store(conn: sqlite3.Connection) -> list[Step]:
             continue
         n = conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
         steps.append(Step("delete-rows" if policy[0] == FORGET else "keep", t, n, why=policy[1]))
-    for table, where, why in ROWS_FORGET:  # (attention, ntp) rows of a kept table
+    for table, where, why in ROWS_FORGET:  # (ntp) rows of a kept table
         if table in tables:
             n = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()[0]
             steps.append(Step("delete-rows", f"{table} ({where})", n, why=why))
@@ -593,7 +575,7 @@ def _forget_store(
             if policy == FORGET and _exists(conn, table):
                 conn.execute(f"DELETE FROM {table}")
         recorded = ports.ntp_seen_recorded(conn, t)  # before its rows go
-        for table, where, _why in ROWS_FORGET:  # (attention, ntp)
+        for table, where, _why in ROWS_FORGET:  # (ntp)
             if _exists(conn, table):
                 conn.execute(f"DELETE FROM {table} WHERE {where}")
         if _exists(conn, "fw_counters"):  # design decision 90: one total of each series, at the floor

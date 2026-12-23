@@ -1182,14 +1182,6 @@ def prune(
     if tv_events_days is not None:  # (app in front) the finer record of the app in front, its own span
         with contextlib.suppress(sqlite3.OperationalError):  # a store from before schema 12
             n += conn.execute("DELETE FROM tv_events WHERE t < ?", (now - tv_events_days * 86400,)).rowcount
-        # (attention) the samples and counters an older version's attention count stored (design decision
-        # 144 removed it) say when the TV was idle or on an input: kept as long as the live record they came
-        # from, never past it (design decision 69)
-        with contextlib.suppress(sqlite3.OperationalError):  # a store from before schema 14
-            n += conn.execute("DELETE FROM attention WHERE t < ?", (now - tv_events_days * 86400,)).rowcount
-        n += conn.execute(
-            "DELETE FROM fw_counters WHERE rule LIKE 'attention:%' AND t < ?", (now - tv_events_days * 86400,)
-        ).rowcount
     n += namebound.prune(conn, now, days)  # (namebound) its own span, ANSWER_IP_DAYS at most
     for table, col in (
         ("flows", "t_end"),
@@ -1208,8 +1200,6 @@ def prune(
         ("ingest_runs", "t"),
         ("changes", "t"),  # (ledger) schema 9: the store's retention, like every evidence table
         ("gw_samples", "t"),
-        ("judge_shadow", "t"),
-        ("threat_hits", "last"),  # (threats) schema 16: the day's names on a list, by their last lookup
     ):
         n += conn.execute(f"DELETE FROM {table} WHERE {col} < ?", (cutoff,)).rowcount
     # a pcap's done-mark may only go once the file itself is gone, or it would be ingested twice; a

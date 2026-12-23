@@ -78,10 +78,6 @@ The line near the top of the brief that says, per source, how many rows landed i
 
 ## D
 
-### decisions table
-
-The append-only `decisions` table. An older version wrote one row per step of a block it added on its own, and (stage `trial`) the viewing days of the trial record; nothing writes it now. A trigger refuses any update, and `tvgw forget` empties it. See [the tables](data-model.md#tables).
-
 ### DNS-gated egress, gate and gate sample
 
 The count-only check of [design decision 18](../history/design-decisions-1-95.md#18-dns-gated-egress-starts-as-a-count-in-its-own-table): `tvgw-dnsgate` adds every IPv4 address the resolver hands the TV to the set `resolved4` in table `inet tvgw_gate`, and the gate counts each new connection to an address the set does not hold. A gate sample is one such connection, logged with the `tvgw-gate:` prefix and stored in the `gate` table; nothing is blocked. See [the firewall](../../deploy/nftables/README.md).
@@ -176,7 +172,7 @@ The first-seen ledger: the `hosts` table, with one row per public name seen in `
 
 ### judge v2 and shadow
 
-(ledger) A second judge of the blocks an older version added on its own, which recorded its verdicts beside the first one's in the `judge_shadow` table. Both judges are gone ([design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)); the brief's "Changes in effect" still shows the rows an older version wrote.
+(ledger) A second judge of the blocks an older version added on its own, which recorded its verdicts beside the first one's. Both judges are gone ([design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)), and schema 19 drops the record of its verdicts.
 
 ### judgment
 

@@ -335,11 +335,11 @@ A mechanism's run is what `tvgw verify --record` saw of it every 10 minutes, kep
 
 ### Changes in effect
 
-(ledger) What changed on the gateway in the window, grouped by where it acts (Gateway, Uplink, TV path, TV, Evidence), and how many of the TV's hours were clean, confounded or without demand. The brief prints "Changes in effect" after the red lines and the summary lines, before the tables and before "Rules the gateway added on its own", so what changed is read before what the machine concluded ([design decision 48](../history/design-decisions-1-95.md#48-one-ledger-of-changes-one-hour-classifier-and-a-second-judge-that-only-watches)). It appears once the change ledger has anything for the window: a sample, a change, or a machine rule on trial that an older version wrote. The "On trial" line and the second judge's verdict (`judge v2 (shadow)`) are printed only from rows an older version wrote; nothing writes them since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own). An example, with no real names:
+(ledger) What changed on the gateway in the window, grouped by where it acts (Gateway, Uplink, TV path, TV, Evidence), and how many of the TV's hours were clean, confounded or without demand. The brief prints "Changes in effect" after the red lines and the summary lines, before the tables and before "Rules the gateway added on its own", so what changed is read before what the machine concluded ([design decision 48](../history/design-decisions-1-95.md#48-one-ledger-of-changes-one-hour-classifier-and-a-second-judge-that-only-watches)). It appears once the change ledger has anything for the window: a sample, a change, or a machine rule on trial that an older version wrote. The "On trial" line is printed only from rows an older version wrote; nothing writes them since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own). An example, with no real names:
 
 ```text
 Changes in effect (11-02 00:00 .. 11-03 00:00; ~ marks a time known to 10 minutes):
-  On trial   ||beacon.example^   added 11-02 03:50; clean TV hours 3 of 6 needed; judge: watching; judge v2 (shadow): watching
+  On trial   ||beacon.example^   added 11-02 03:50; clean TV hours 3 of 6 needed; judge: watching
   Gateway    ~03:50 AdGuard restart   14:05 deploy (metric-affecting)   DHCP change (wlan0) x12   apply (nm-dispatcher) x12
   Uplink     ~20:10-20:40 PIA not connected (Reconnecting)   21:02 VPN up (tun0)
   TV path    TV link flaps: 0   conntrack: max 262144, peak 3% full

@@ -41,19 +41,14 @@ This is the only column reference for the store. The tables are listed in the or
 | `gate` | One kernel log line of the DNS gate | `tvgw ingest` | Yes |
 | `adport` | One kernel log line of the adtech port wall (acr) | `tvgw ingest` | Yes |
 | `gate_inpath` | One kernel log line of the DNS gate's second count (inpath) | `tvgw ingest` | Yes |
-| `attention` | One connection the attention count counted outside the TV's essentials, with the TV's state then (attention, schema 17); an older version wrote it and nothing writes it now | nothing | By `TV_EVENTS_DAYS` |
 | `auto_rules` | One block rule an older version applied on its own | none since design decision 142 | No |
 | `judgments` | The latest verdict on one proposed name | `tvgw analyst` | No |
-| `decisions` | The steps an older version took for the blocks it added on its own, and (stage `trial`) the viewing days an older version drew and measured for the trial record; never updated | nothing | No |
-| `auto_queue` | One vetted block waiting for the trial in progress | `tvgw analyst` | No |
 | `hosts` | One public name seen in `dns`, `tls` or `http` | `tvgw ingest` | No |
 | `rules` | One policy rule, with when it appeared and left | `tvgw ingest` | No |
 | `verify` | One `tvgw verify --record` run | `tvgw verify --record` | Yes |
 | `fw_counters` | One firewall counter in one snapshot | `tvgw verify --record` | Yes |
 | `changes` | One change on the gateway: a deploy, an apply, a link or VPN event, an AdGuard restart, a machine rule (schema 9) | `tvgw ingest` | Yes |
 | `gw_samples` | One 10-minute sample of the gateway's own counters (schema 9) | `tvgw verify --record` | Yes |
-| `judge_shadow` | Both judges' verdicts on one machine rule in one hour, as an older version wrote them (schema 9) | none since design decision 142 | Yes |
-| `threat_hits` | One name the TV looked up on one local day that a downloaded threat or newly-registered list covered (threats, schema 16); an older version wrote it and nothing writes it now | nothing | Yes |
 | `v_ip_names` | One address and TLS name pair (a view) | Derived from `tls` | Not stored |
 
 Times are epoch seconds (`real`) throughout. The natural key given for an evidence table is the set of columns the hardware suite's `test_ingest_twice_duplicates_nothing` treats as one event (`NATURAL_KEYS` in `tests/hardware/test_gateway.py`).
@@ -317,22 +312,6 @@ The same six columns as `oddport`, with index `gate_t` on `t` and natural key `(
 
 (inpath) The same six columns as `oddport`, with index `gate_inpath_t` on `t` and natural key `(t, raw)`. `ingest_gate_inpath` writes one row per journal line carrying the `tvgw-inpath` prefix: the sample, at most 6 a minute, of a new TV connection to an address the DNS gate's in-path set (`resolved4_inpath`) did not hold ([design decision 64](../history/design-decisions-1-95.md#64-the-gates-second-set-is-filled-in-the-path-of-the-answer-beside-the-passive-feeder-and-still-only-counts)). Nothing logs such a line unless `DNSGATE_FILL=inpath`, so on any other gateway the table stays empty. The prefix shares no word with `tvgw-gate`, so neither step can take the other's lines. The brief's DNS-gated egress section sets its count beside `gate`'s.
 
-### `attention`
-
-(attention) The attention count's samples ([design decision 69](../history/design-decisions-1-95.md#69-the-tvs-own-state-held-by-entries-that-expire-and-a-count-of-what-a-wall-keyed-to-it-would-refuse)), schema 17, which the hourly ingest copied from the kernel's sets until [design decision 144](../design-decisions.md#144-the-attention-count-is-removed) removed the count. Each row says when the TV was idle or on an input, so the `prune` step deletes rows older than `TV_EVENTS_DAYS`, as for `tv_events`, and `tvgw forget` removes them. The table stays in the store's layout so that a gateway's store opens as before; nothing writes or reads it now. A later release drops it with the other dead tables.
-
-| Column | Type | What it holds |
-|---|---|---|
-| `id` | `integer`, primary key | The row, in the order the samples were stored |
-| `t` | `real`, not null | When the kernel first counted the connection, to the second: the listing's time less what of the sample's 3-hour lifetime had passed |
-| `state` | `text`, not null | The state the TV was in by the kernel's entries: `idle` (the screen saver on), `input` (an HDMI or other external input in front) or `livetv` |
-| `proto` | `text` | `tcp` or `udp` |
-| `dst` | `text` | The server's IPv4 address |
-| `sport` | `integer` | The TV's source port |
-| `dport` | `integer` | The server's port |
-
-Index: `attention_t` on `t`, which the prune reads.
-
 ### `auto_rules`
 
 Nothing writes this table since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own): an older version wrote it as it applied and judged the blocks it added on its own.
@@ -351,7 +330,7 @@ Nothing writes this table since [design decision 142](../design-decisions.md#142
 | `decided_t` | `real` | When the verdict was reached |
 | `reason` | `text` | Why, cut at 500 characters |
 | `canary` | `text` | The live canary: `passed`, `reverted`, `armed` (waiting for the TV to be watched) or `unobserved` (the trial ended unwatched); NULL on rows from before schema 9 |
-| `trial_id` | `integer` | The `decisions` row of this trial's apply, so the trial's history can be read there |
+| `trial_id` | `integer` | The number of this trial's apply in the step record an older version kept, which layout 19 drops |
 
 An older version wrote these rows as it applied and judged the blocks it added on its own; nothing writes them since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own). The ledger copies them into `changes`, and `tvgw forget` empties the table. The machine's rules file, not this table, decides what AdGuard gets ([the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file)).
 
@@ -366,40 +345,6 @@ An older version wrote these rows as it applied and judged the blocks it added o
 | `reason` | `text` | The proposal's reason, cut at 300 characters |
 
 `analyst.remember` writes one row per proposal after each analyst run that made a request, replacing the name's earlier row. `analyst.remember_quiet` then writes a `quiet` row for each name that bought the request and drew no proposal (`analyst.asked_about`), with the reason `nothing proposed by the <stem> pass`; its upsert leaves a row of another kind alone while it is younger than 7 days. For an instruction-shaped name it writes `held` instead, with the reason `held for another look, the name reads like an instruction; evidence: <analyst.evidence>`; the daily novelty check counts that row only while the pack gives the same evidence, and the weekly review never counts it. `analyst.judged_recently` reads the verdicts of the last 7 days for the analyst's pack and its novelty check ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)).
-
-### `decisions`
-
-Nothing writes this table since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own) and [design decision 143](../design-decisions.md#143-the-upload-budget-and-the-trial-record-are-removed-two-counts-that-refuse-nothing-and-have-run-their-time): it holds only what an older version wrote.
-
-| Column | Type | What it holds |
-|---|---|---|
-| `id` | `integer`, primary key | The order rows were written in; a trial's `apply` row id is its trial id |
-| `t` | `real`, not null | When |
-| `stage` | `text`, not null | `gate`, `queue`, `verifier`, `apply`, `canary`, `judge`, `owner` or `trial`, which an older version wrote for the trial record |
-| `outcome` | `text`, not null | The stage's outcome: `ok` or `refused`; `queued`, `requeued` or `expired`; `agreed`, `vetoed` or `error`; `applied`, `failed`, `pushed`, `deferred: upstream down`, `deferred: upstream down (block queued)` or `reapply_failed`; `armed`, `passed`, `reverted` or `unobserved`; `passed`, `reverted`, `nodata` or `untested`; `reverted`. `pushed` says the rules file reached AdGuard after a revert; a push that reached it with a plan made before a later revert writes `reapply_failed` instead, with the reason `an apply landed that was planned before a later revert`; (trials) on `trial` rows, `drawn`, `measured` or `unmeasured` |
-| `rule`, `name` | `text` | The rule and the name it blocks |
-| `source` | `text` | The stem of the proposals file the block came from |
-| `trial_id` | `integer` | The trial's `apply` row, on rows after the apply |
-| `reason` | `text` | Why, cut at 1,000 characters |
-| `margins` | `text` | On gate rows, JSON: `conns`, `median_down`, `total_down`, `days_seen`, `answered` and `answers_used`; what the rule refuses besides the name (`reach_names`, `reach_expected` by category, `reach_median_down`, `reach_total_down`); and the `limits` the gate held them to. On judge rows: `before`, `n_before`, `after`, `n_after`, `after_share`, `low_run` (each hour with its share), `trial_until` and the `thresholds`. (trials) On `trial` rows: `drawn`, the `day`'s number, `unit`, `share`, `commit` and the key's fingerprint `key`, never the arm; `measured`, the `day`, its `arm`, the `reader` (`live`, `hourly` or `none`) and its app starts' counts (`exposed`, `analysed`, `bad`, `analysed_any`, `bad_any`, `bad_all`, `worked`, `no_big`) and medians (`delay_med` in seconds, `stay_med` in minutes); `unmeasured`, the `day` and `why` |
-| `model`, `effort` | `text` | On verifier rows, the second model and its effort |
-| `usage` | `text` | On verifier rows, JSON: its input, output and cache-read tokens |
-
-Indexes `decisions_t` on `t` and `decisions_name` on `(name, t)`. The trigger `decisions_append_only` refuses any `UPDATE`, so a later outcome is always a new row. Every row is what an older version wrote: the steps of the blocks it added on its own, which nothing writes since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own), and the trial record's rows of stage `trial`, which nothing writes since [design decision 143](../design-decisions.md#143-the-upload-budget-and-the-trial-record-are-removed-two-counts-that-refuse-nothing-and-have-run-their-time). Rows are never pruned; `tvgw forget` empties the table.
-
-### `auto_queue`
-
-Nothing writes this table since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own): an older version queued its blocks here.
-
-| Column | Type | What it holds |
-|---|---|---|
-| `rule` | `text`, primary key | The rule waiting its turn |
-| `name` | `text`, not null | The name it blocks |
-| `queued_t` | `real`, not null | When it joined the queue |
-| `source`, `proposer`, `risk` | `text` | The proposals file it came from, the model that proposed it, its risk |
-| `since` | `real`, not null | The start of the window it was judged on: at its turn the gates read the evidence from there |
-
-An older version queued its blocks here; nothing writes the table since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own), and `tvgw forget` empties it.
 
 ### `hosts`
 
@@ -450,7 +395,7 @@ An older version queued its blocks here; nothing writes the table since [design 
 | `packets` | `integer` | Its packet counter |
 | `bytes` | `integer` | Its byte counter |
 
-Index: `fw_counters_t` on `t`. (writes) Schema 17 and before also had `fw_counters_rule_t` on `(rule, t)`, which took a page of its own for each of the 83 series on every 10-minute run; schema 18 drops it ([design decision 139](../design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass)), and a reader of one series reads it through `t`. The table has no primary key. `verify.record` writes one row per commented counter in the tables `inet tvgw`, `netdev tvgw_l2`, `inet tvgw_gate`, `inet tvgw_capture` (with `CAPTURE_MODE=headers`) and (guard) `inet tvgw_guard`, and (events) one more series, `flowlog: event socket drops`: `packets` is the drops on `tvgw-flowlog`'s event socket since it opened and `bytes` is 0. `queries.flowlog_drops` reads that series alone, and `ingest._event_drops` warns when it grew. (ntp) The open clock port's rule, `NTP from the TV, let through`, is stored as any counted rule, and `queries.clock_let_through` reads it; the brief keeps it out of the firewall's activity, since the filter accepts NTP by design. An older version's count of clock servers stored `inet tvgw_ntp`'s rule, `NTP from the TV, by server`, and, from the same listing, `ntp: ~set` (how many addresses its set held) and one row per address, `ntp: <address>`. Nothing writes them since [design decision 146](../design-decisions.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes); `queries.clock_let_through` still adds the rule's steps while retention keeps them, the brief keeps all of them out of the firewall's activity, and `tvgw forget` deletes them. (attention) An older version's attention count stored `inet tvgw_attn`'s three counting rules, `attention: outside the essentials, ...`, which the brief keeps out of the firewall's activity and its Attention section reads; the `prune` step deletes those rows after `TV_EVENTS_DAYS`, not `DB_DAYS`, since they say when the TV was idle, and `tvgw forget` deletes them too. Before its own snapshot it stores the two listings `tvgw-apply` wrote either side of its last reload (`/run/tvgw/counters.before-apply` and `counters.after-apply`, `verify.RELOADS`), each under its file's time, once only and only when they are newer than every snapshot stored, so the brief sees each reset between the snapshots around it. Two rules that share a comment give two rows per snapshot (the two DNS redirects in `pre_nat` do), and `queries.fw_activity` sums them per snapshot. The Firewall held line reads it ([design decision 13](../history/design-decisions-1-95.md#13-counters-not-logs-prove-the-firewall-held)).
+Index: `fw_counters_t` on `t`. (writes) Schema 17 and before also had `fw_counters_rule_t` on `(rule, t)`, which took a page of its own for each of the 83 series on every 10-minute run; schema 18 drops it ([design decision 139](../design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass)), and a reader of one series reads it through `t`. The table has no primary key. `verify.record` writes one row per commented counter in the tables `inet tvgw`, `netdev tvgw_l2`, `inet tvgw_gate`, `inet tvgw_capture` (with `CAPTURE_MODE=headers`) and (guard) `inet tvgw_guard`, and (events) one more series, `flowlog: event socket drops`: `packets` is the drops on `tvgw-flowlog`'s event socket since it opened and `bytes` is 0. `queries.flowlog_drops` reads that series alone, and `ingest._event_drops` warns when it grew. (ntp) The open clock port's rule, `NTP from the TV, let through`, is stored as any counted rule, and `queries.clock_let_through` reads it; the brief keeps it out of the firewall's activity, since the filter accepts NTP by design. An older version's count of clock servers stored `inet tvgw_ntp`'s rule, `NTP from the TV, by server`, and, from the same listing, `ntp: ~set` (how many addresses its set held) and one row per address, `ntp: <address>`. Nothing writes them since [design decision 146](../design-decisions.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes); `queries.clock_let_through` still adds the rule's steps while retention keeps them, the brief keeps all of them out of the firewall's activity, and `tvgw forget` deletes them. (attention) An older version's attention count stored counters whose comment begins `attention:`; the step to schema 19 deletes those rows ([design decision 147](../design-decisions.md#147-the-store-drops-the-tables-of-the-removed-features)). Before its own snapshot it stores the two listings `tvgw-apply` wrote either side of its last reload (`/run/tvgw/counters.before-apply` and `counters.after-apply`, `verify.RELOADS`), each under its file's time, once only and only when they are newer than every snapshot stored, so the brief sees each reset between the snapshots around it. Two rules that share a comment give two rows per snapshot (the two DNS redirects in `pre_nat` do), and `queries.fw_activity` sums them per snapshot. The Firewall held line reads it ([design decision 13](../history/design-decisions-1-95.md#13-counters-not-logs-prove-the-firewall-held)).
 
 ### `changes`
 
@@ -502,41 +447,6 @@ Indexes: `changes_t` on `t`; `changes_event`, unique, on `(t, source, kind, subj
 
 `ledger.record_sample()` writes it; `health.read()` fills the health columns in the same run ([design decision 73](../history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box)); the ledger's ingest step and the hour classifier read it, and (reliability) `tvgw verify`'s `gateway_health` and the brief's Gateway health line read the health columns, and (uplink quality) so do the brief's [Uplink](brief-sections.md#uplink) section, `tvgw uplink` and verify's `uplink_quality`, which add no column.
 
-### `judge_shadow`
-
-(ledger) Two judges' verdicts on the blocks an older version added on its own, one row per rule and hour. Nothing writes it since [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own); the brief's "Changes in effect" still reads the rows.
-
-| Column | Type | What it holds |
-|---|---|---|
-| `t` | `real`, not null | When the shadow ran |
-| `rule`, `added_t` | `text`, `real`, primary key with `hour` | The machine rule and its trial's start |
-| `hour` | `real`, primary key with `rule` and `added_t` | The last full clock hour at that run |
-| `hour_class` | `text` | That hour's class for this rule: `off`, `no_demand`, `confounded` or `clean` |
-| `v1`, `v1_reason` | `text` | The first judge: its recorded verdict, or `watching` for none |
-| `v2`, `v2_reason` | `text` | Judge v2: `watching`, `reverted`, `suspended`, `passed` or `nodata` |
-| `clean_hours`, `k` | `integer` | Clean demand hours so far, and the number needed they were counted against |
-| `final` | `integer`, not null | 1 once no later hour can change v2's verdict |
-
-Index: `judge_shadow_t` on `t`. A second run in the same hour replaces its row.
-
-### `threat_hits`
-
-(threats) The names the TV looked up that a downloaded list covered, one row per local day, name and list, which the hourly ingest wrote until [design decision 141](../design-decisions.md#141-the-threat-lists-are-removed) removed the threat lists, and nothing writes it since. The table stays in the store's layout so that a gateway's store opens as before, and the prune and `tvgw forget` still treat it; nothing writes or reads it now. A later release drops it with the other dead tables.
-
-| Column | Type | What it holds |
-|---|---|---|
-| `day` | `text`, not null, primary key with `name` and `list` | The local day, `YYYY-MM-DD` |
-| `name` | `text`, not null | The name as the TV looked it up, lower case, no trailing dot |
-| `list` | `text`, not null | `tif` (a threat list: malware, botnet and phishing servers) or `nrd` (newly registered domains) |
-| `entry` | `text`, not null | The list's entry that covers the name: the name itself or a domain above it, the most specific one |
-| `source`, `copy` | `text` | The list's label (`HaGeZi Threat Intelligence Feeds`, or the file and host of another list) and the day its copy was downloaded |
-| `band` | `text` | A newly-registered list's band in days before its copy, `1-7` or `8-14`, from HaGeZi's file names; NULL for a threat list or a file name that does not say |
-| `lookups`, `answered` | `integer`, not null | The day's lookups of the name, and how many of them the filter answered with a public address (an answer of `0.0.0.0`, no address, or the gateway's own rewrite is not counted) |
-| `first`, `last` | `real`, not null | The first and the last of those lookups |
-| `doubt` | `text` | Why the hit is more likely the list's error than the TV's, the first that held: `must-allow`, `expected:<category>`, `apex:<zone>`, `allow-rule` (answered under an `@@` rule), `familiar:<days>` (looked up on at least 8 of the 14 days before); NULL for none. A doubted hit is never an act-tier red line |
-
-Index: `threat_hits_last` on `last`, which the prune reads. `meta.threat_matched` kept the days matched; nothing reads it now, and `tvgw forget` removes it with the rows.
-
 ### `v_ip_names`
 
 A view: `SELECT dst AS ip, sni AS name, COUNT(*) AS n, MAX(t) AS last_t FROM tls GROUP BY dst, sni`. It lists which TLS names were seen on which address. No module reads it; it is there for `tvgw sql`.
@@ -570,7 +480,7 @@ No table in the store declares a foreign key, so SQLite enforces none. Every rel
 
 *The context joins are by time as much as by value: the gate's samples, the TV's power readings and its firmware readings each meet the other tables in a window.*
 
-The control and bookkeeping tables join less. `fw_counters` rows share their `t` with the `verify` row of the same run, except the two listings `tvgw-apply` takes either side of a reload, which `verify --record` stores once each under their own times ([`fw_counters`](#fw_counters)). `queries.FW_LINES`, a constant in the code and not a table, maps each comment prefix to the label the brief prints, so `fw_counters.rule` matches it by prefix; renaming a comment in `tvgw-apply` drops its line from the brief ([design decision 13](../history/design-decisions-1-95.md#13-counters-not-logs-prove-the-firewall-held)). `auto_rules.name`, `judgments.name`, `decisions.name` and `auto_queue.name` are names the analyst saw, the same names `hosts` holds; `auto_rules.trial_id` joins `decisions.id` and `decisions.trial_id`. <!-- (fin-figures) -->`judge_shadow` keys each trial by `rule` and `added_t` and joins `auto_rules` on both; a `changes` row of a `machine_rule_*` kind names its rule in `subject`, and its rows with `source` `sampler` come from pairs of `gw_samples` rows; `queries.acr_port` reads the `adport` samples of a window beside the increase of the `LG adtech port` counter in `fw_counters`. `pcaps_done`, `ingest_state`, `ingest_runs` and `meta` join nothing.
+The control and bookkeeping tables join less. `fw_counters` rows share their `t` with the `verify` row of the same run, except the two listings `tvgw-apply` takes either side of a reload, which `verify --record` stores once each under their own times ([`fw_counters`](#fw_counters)). `queries.FW_LINES`, a constant in the code and not a table, maps each comment prefix to the label the brief prints, so `fw_counters.rule` matches it by prefix; renaming a comment in `tvgw-apply` drops its line from the brief ([design decision 13](../history/design-decisions-1-95.md#13-counters-not-logs-prove-the-firewall-held)). `auto_rules.name` and `judgments.name` are names the analyst saw, the same names `hosts` holds. <!-- (fin-figures) -->A `changes` row of a `machine_rule_*` kind names its rule in `subject`, and its rows with `source` `sampler` come from pairs of `gw_samples` rows; `queries.acr_port` reads the `adport` samples of a window beside the increase of the `LG adtech port` counter in `fw_counters`. `pcaps_done`, `ingest_state`, `ingest_runs` and `meta` join nothing.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-8-store-records.dark.png">
@@ -662,10 +572,8 @@ The `prune` step deletes, from these tables, the rows older than `DB_DAYS` days,
 | `ingest_runs` | `t` |
 | `changes` | `t` |
 | `gw_samples` | `t` |
-| `judge_shadow` | `t` |
-| `threat_hits` | `last` |
 
-`tvsettings`, `hosts`, `rules`, `auto_rules`, `judgments`, `auto_queue`, `decisions`, `meta` and `ingest_state` are never pruned; they grow slowly. (namebound) `answer_ip` is pruned by `t` at `ANSWER_IP_DAYS`, 35 days, or at `DB_DAYS` when that is shorter: it is derived from `dns`, which keeps the names, and no section reads it further back than a 28-day window and the day before it. (app in front) `tv_events` is pruned by its own `TV_EVENTS_DAYS`. A `pcaps_done` mark goes once its `done_at` is more than 7 days old and its file is gone from the pcap directory, because a mark deleted while its file remains would have the file ingested twice. No mark goes while the pcap directory itself is missing: a directory moved away for a while says nothing about the files in it. How long the pcap files themselves, and every other copy of the data, are kept is in [privacy and retention](../how-it-works/privacy-and-retention.md).
+`tvsettings`, `hosts`, `rules`, `auto_rules`, `judgments`, `meta` and `ingest_state` are never pruned; they grow slowly. (namebound) `answer_ip` is pruned by `t` at `ANSWER_IP_DAYS`, 35 days, or at `DB_DAYS` when that is shorter: it is derived from `dns`, which keeps the names, and no section reads it further back than a 28-day window and the day before it. (app in front) `tv_events` is pruned by its own `TV_EVENTS_DAYS`. A `pcaps_done` mark goes once its `done_at` is more than 7 days old and its file is gone from the pcap directory, because a mark deleted while its file remains would have the file ingested twice. No mark goes while the pcap directory itself is missing: a directory moved away for a while says nothing about the files in it. How long the pcap files themselves, and every other copy of the data, are kept is in [privacy and retention](../how-it-works/privacy-and-retention.md).
 
 Every 30 days, judged by `meta.last_vacuum`, the step checks the file's free pages. It records the attempt and commits first, so a `VACUUM` that fails on a full card is not retried every hour. It then runs `VACUUM` only when at least a quarter of the file's pages are free (`freelist_count * 4 >= page_count`). Steady-state churn reuses freed pages; only a lowered `DB_DAYS` or a deletion by hand leaves a file worth rewriting under an exclusive lock.
 
@@ -685,12 +593,13 @@ tvgw sql "SELECT COUNT(*) FROM gate"
 1. To add a table or an index, add its `CREATE ... IF NOT EXISTS` statement to `SCHEMA`.
 2. To add a column to a table that has shipped, add it to the `CREATE TABLE` statement and add `(table, column, type)` to `ADDED_COLUMNS`. `CREATE TABLE IF NOT EXISTS` leaves an existing table alone; `_migrate` runs `ALTER TABLE ... ADD COLUMN` for each listed column a table lacks.
 3. To drop an index, add its name to `DROPPED_INDEXES`; `_migrate` drops it on every open.
+   To drop a table, take it out of `SCHEMA` and add its name to `DROPPED_TABLES`; `_migrate` drops it on every open.
    An index on a column that `ADDED_COLUMNS` adds goes in `LATE_INDEXES`, not `SCHEMA`: `SCHEMA` runs before `_migrate`, and on an old store the column is not there yet, so the open would fail. `_migrate` creates these after the columns.
 4. Raise `SCHEMA_VERSION`. The hardware suite's `test_store_is_fresh_sound_and_at_the_current_schema` fails until the live store carries the new number.
 5. Add the version and what it changed to the comment above `SCHEMA_VERSION`.
 6. Add a test that opens a store in the old shape and checks the new one, as `test_pcaps_done_gains_its_newer_columns_on_an_old_store` and `test_ingest_state_gains_the_head_column_on_an_old_store` in `tests/unit/test_ingest.py` and `test_schema_3_drops_the_superseded_indexes_and_adds_the_time_indexes` in `tests/unit/test_parsers_gaps.py` and `test_a_schema_7_store_gains_the_new_columns_table_and_index` in `tests/unit/test_extractor_store.py` do.
 
-Changing a column's type or meaning has no mechanism: `_migrate` only adds columns and drops indexes. Old files are then yours to handle.
+Changing a column's type or meaning has no mechanism: `_migrate` adds columns and drops the indexes and tables a later layout removed. Old files are then yours to handle.
 
 (reliability) The version only goes up. A writer reads `meta.schema` before it writes anything, and a store whose version is higher than `SCHEMA_VERSION`, or is not a whole number, is refused with `db.StoreTooNew`, untouched: an older tvgw installed over a newer one, as a rollback does, no longer relabels the store with its lower number and leaves the newer tables behind. Every command that writes the store then prints `tvgw: the store <path> was written by a newer tvgw (schema <N>); this one knows schema <M> at most, so it does not write to it. ...` and exits 1, and `tvgw verify --record` cannot record its run. A reader still opens such a store, since reading changes nothing. The way back is the newer tvgw, or a copy of the store made before it, which `tvgw restore --check` tests first ([commands](commands.md)). The version row is written only when it rises, so a writer's open of an up-to-date store writes nothing ([design decision 73](../history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box)).
 
@@ -712,6 +621,7 @@ Changing a column's type or meaning has no mechanism: `_migrate` only adds colum
 | 16 | (threats) `threat_hits` and its `threat_hits_last` index, the TV's names on a downloaded threat or newly-registered list, kept in the layout after design decision 141 removed the lists. | The comment above `SCHEMA_VERSION`, CHANGELOG (Known-bad names), [design decision 80](../history/design-decisions-1-95.md#80-threat-and-newly-registered-domain-lists-are-downloaded-and-matched-on-the-gateway-counted-only-a-red-line-when-the-filter-answered-a-known-bad-name) |
 | 17 | (attention) `attention` and its `attention_t` index, the attention count's samples | The comment above `SCHEMA_VERSION`, CHANGELOG (Attention-keyed silence), [design decision 69](../history/design-decisions-1-95.md#69-the-tvs-own-state-held-by-entries-that-expire-and-a-count-of-what-a-wall-keyed-to-it-would-refuse) |
 | 18 | (writes) `fw_counters_rule_t` dropped (`DROPPED_INDEXES`): the layout step at a writer's open is `DROP INDEX IF EXISTS`, and the rows are untouched; no `VACUUM`, so the freed pages are reused by the store's growth | The comment above `SCHEMA_VERSION`, CHANGELOG, [design decision 139](../design-decisions.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass) |
+| 19 | The tables of the removed features dropped (`DROPPED_TABLES`): `threat_hits`, `auto_queue`, `decisions`, `judge_shadow` and `attention`, with their indexes and the trigger; the `attention:` rows of `fw_counters` deleted at the same step, once | The comment above `SCHEMA_VERSION`, CHANGELOG, [design decision 147](../design-decisions.md#147-the-store-drops-the-tables-of-the-removed-features), `test_schema_19_drops_the_removed_features_tables_and_their_counters_and_nothing_else` in `tests/unit/test_store_version.py` |
 | 9 | (acr) `adport` and its `adport_t` index; `decisions` (with its append-only trigger), `auto_queue`, `auto_rules.canary`, `auto_rules.trial_id`; (ledger) `changes`, `gw_samples`, `judge_shadow` and their indexes ([the change ledger](../how-it-works/analyst-and-autonomy.md#the-change-ledger)) | The comment above `SCHEMA_VERSION`, `ADDED_COLUMNS`, CHANGELOG (Research pass 2), `test_a_schema_8_store_gains_the_adport_table_and_keeps_its_rows` in `tests/unit/test_acr.py`, `test_a_schema_8_store_gains_the_ledger_tables` in `tests/unit/test_ledger_deploy.py`, and the whole path, `test_a_populated_schema_8_store_migrates_to_9_once` in `tests/unit/test_schema9.py` |
 
 On the gateway, the live schema:
