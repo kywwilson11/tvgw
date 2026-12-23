@@ -257,13 +257,14 @@ def test_the_page_can_send_the_helper_two_lines_and_no_third():
 
 def test_a_page_that_asks_the_helper_has_the_time_the_helper_takes(acting, lg, helper, monkeypatch):
     assert inspect.signature(act.ask).parameters["timeout"].default < web.ACTION_DEADLINE
-    monkeypatch.setattr(web, "RESPONSE_DEADLINE", 0.3)
     helper.wait = 1.0
     with running(acting, lg, wall=NOW, helper=helper.path) as httpd:
         me = Browser(httpd, sign_in(httpd)[3], "")
         me.csrf = httpd.app.sessions.get(
             me.session, httpd.app.clock(), web.webauth.mark(httpd.app.password())
         ).csrf
+        # only now: signing in hashes the password, which alone can take longer than this on a busy computer
+        monkeypatch.setattr(web, "RESPONSE_DEADLINE", 0.3)
         for path in ("/pause", "/allow"):
             assert "Done." in me.post(path, {"name": LISTED, "confirm": "yes"})[2]
 
