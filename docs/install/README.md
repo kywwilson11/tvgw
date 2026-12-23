@@ -221,7 +221,7 @@ It says whether the protection held, what the TV tried to reach, what was refuse
 
 ## Add the analyst, if you want it
 
-With an Anthropic API key, a Claude model reads a scrubbed summary of each day and proposes what to block. Nothing is applied on its own unless you switch that on.
+With an Anthropic API key, a Claude model reads a scrubbed summary of each day and proposes what to block. It only proposes: nothing is blocked until you run a command.
 
 Make the key on the API keys page of Anthropic's [Claude Console](https://platform.claude.com/settings/keys) (address read on 2026-11-04). Each request is billed to that account.
 

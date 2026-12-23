@@ -18,7 +18,7 @@ A small computer between your smart TV and the internet. It blocks the TV's trac
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fig-1-gateway.dark.png">
-  <img alt="Inside your home, the smart TV's only cable runs to a small computer with two network ports, the gateway. Known advertising, tracking and fingerprinting services are stopped at the gateway, and nothing from the TV reaches your phones or laptops. The rest goes out through your router to the internet. A card shows one measured day of the project's LG CX: every one of its 3,983 lookups of known tracking services was refused." src="docs/diagrams/fig-1-gateway.light.png" width="960">
+  <img alt="Inside your home, the smart TV's only cable runs to a small computer with two network connections, the gateway. Known advertising, tracking and fingerprinting services are stopped at the gateway, and nothing from the TV reaches your phones or laptops. The rest goes out through your router to the internet. A card shows one measured day of the project's LG CX: every one of its 3,983 lookups of known tracking services was refused." src="docs/diagrams/fig-1-gateway.light.png" width="960">
 </picture>
 
 *The TV's only way out is the gateway, which stops what it should, keeps the TV away from your other devices, and writes a brief every day.*
@@ -118,7 +118,7 @@ It works today on the project's LG CX, measured for a week. Because it works at 
 | Gateway computer | Status |
 |---|---|
 | Raspberry Pi 5 with Raspberry Pi OS (64-bit) | **In daily use** on the project's own gateway, installed from source; a fresh install is not yet tested |
-| Debian 13 with a desktop, or Ubuntu 24.04 or 26.04 Desktop | **Checked automatically**: every change is checked against its programs; no gateway runs it yet |
+| Debian 12, Debian 13 with a desktop, or Ubuntu 24.04 or 26.04 Desktop | **Checked automatically**: every change is checked against its programs; no gateway runs it yet |
 
 [Choose a gateway computer](docs/install/choosing-a-gateway.md) says what each status word means, for every system.
 

@@ -320,9 +320,9 @@ TV agreement Viewing Information (S_ADG) accepted (at <time>): an agreement was 
 machine rule <rule> has spent more than half of judge v2's 14-day ceiling with <N> of <K> clean TV hours
 ```
 
-**What it means.** This line appears only when the analyst may block on its own. A second, trial way of checking the gateway's own blocks has not yet seen enough ordinary TV hours to decide on one of them. That trial decides nothing.
+**What it means.** This line appears only where an older version added a block on its own and never finished checking it. That check counted the hours of ordinary TV use, and this brief holds too few of them. Nothing checks or changes the block now.
 
-**What to do.** Nothing. The line is information for the project's decision about the trial.
+**What to do.** Nothing. The block stays in force until you take it out ([taking a rule out](analyst.md#taking-a-rule-out)). The line can still appear after you do, because the record of the check stays.
 
 ### No lookups were recorded
 
