@@ -447,6 +447,25 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - Not built: the receipt on the page. The page's password is the household's, and which app was on screen when is not shown to it; the page keeps the promise of [decision 76](history/design-decisions-1-95.md#76-the-brief-on-your-phone-a-read-only-page-of-its-own-on-the-home-network-behind-https-and-a-password-closed-to-the-tv-and-off-by-default), and `tvgw receipt` is as before.
 - Not built: marking a privacy switch done, ending a pause early, any setting changed from the page, a native app, and notifications.
 
+## 153. The page is switched on in one step, and its address is shown as a QR code
+
+*2026-12-22.*
+
+**Context.** Switching the page on took four steps in a fixed order: the password, the certificate, `WEB=on` by hand in the settings file and the installer. Then the owner typed an address with a port into a phone. 0.10.0 makes the page the place an owner checks, so switching it on is one command that ends with the address on screen.
+
+**Decision.**
+
+1. **`sudo tvgw web on`** does the steps in order and keeps what is already there: a password if none is set (the function behind `tvgw web password`), a certificate if none can be read or it has under `CERT_WARN_DAYS` left (the one behind `tvgw web cert`), one question about the two actions of [decision 149](#149-the-page-on-the-home-network-may-ask-for-two-things-and-a-root-helper-behind-a-socket-decides) (default no; `--actions` and `--no-actions` answer it), `WEB` and `WEB_ACTIONS` written as `tvgw setup` writes a key, and the units.
+2. **The units alone, not an install.** The command writes the page's drop-in, reloads systemd and enables the two units as `install.sh` does, under the installer's lock. A unit that is up is restarted only when the settings or the drop-in changed.
+3. **The QR code is the system's `qrencode`** (`-t ANSIUTF8 -m 4`: dark on light with a four-module margin), run with a timeout. The package recommends it. Without it the command names the one line that installs it.
+4. **`sudo tvgw web off`** writes `WEB=off` and stops and disables both units. The password and the certificate stay.
+5. **A certificate lasts 397 days**, not 730: the longest a phone's browser accepts for a certificate it is asked to trust. An upgrade replaces none; the warning 30 days before the end already exists.
+
+**Consequences.**
+
+- The home-side wall of [decision 140](#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection) opens the page's port only once the installer has rendered it with `WEB=on`. The command says so when that wall is on, and does not render it.
+- Not built: a QR code made in Python, a certificate authority of the gateway's own, and renewal by itself.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

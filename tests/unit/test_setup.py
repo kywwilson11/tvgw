@@ -396,6 +396,7 @@ def test_first_install_guided_path_runs_every_step_in_order(tmp_path):
     assert "not one of the TV's user agreements" in text and "leave" in text
     assert "Live Plus (LG's viewing-data collection) is off" in text
     assert "Result: the gateway holds. All 2 checks passed" in text
+    assert "To see the gateway on your phone: sudo tvgw web on" in text
     assert "\x1b[" not in text  # no colour codes: a bare SSH terminal reads it as it is
 
 

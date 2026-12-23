@@ -2767,9 +2767,23 @@ def _add_web_parser(sub) -> None:
     w.add_argument(
         "web_action",
         metavar="ACTION",
-        choices=["serve", "cert", "password", "status", "dropin"],
-        help="status: how the page stands; cert: make its certificate; password: set its password;"
-        " serve: run it (its unit does); dropin: print its unit's address filter (install.sh runs this)",
+        choices=["on", "off", "serve", "cert", "password", "status", "dropin"],
+        help="on: switch the page on in one step and show its address; off: switch it off; status: how the"
+        " page stands; cert: make its certificate; password: set its password; serve: run it (its unit"
+        " does); dropin: print its unit's address filter (install.sh runs this)",
+    )
+    buttons = w.add_mutually_exclusive_group()
+    buttons.add_argument(
+        "--actions",
+        action="store_true",
+        default=None,
+        help="on: give the page its two buttons, without asking",
+    )
+    buttons.add_argument(
+        "--no-actions",
+        dest="actions",
+        action="store_false",
+        help="on: the page only reads, without asking",
     )
     w.set_defaults(fn=cmd_web)
 
@@ -2777,7 +2791,7 @@ def _add_web_parser(sub) -> None:
 def cmd_web(a, s, prof) -> int:
     from tvgw import web
 
-    return web.main(a.web_action, s, prof)
+    return web.main(a.web_action, s, prof, a.conf, a.actions)
 
 
 def cmd_act(a, s, prof) -> int:

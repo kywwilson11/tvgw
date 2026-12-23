@@ -195,6 +195,16 @@ tvgw brief
 
 It says whether the protection held, what the TV tried to reach, what was refused, and anything you should do. [Read your daily brief](../use/daily-brief.md) explains it.
 
+## See it on your phone
+
+The gateway can show its daily brief as a page on your home network. On the gateway:
+
+```sh
+sudo tvgw web on
+```
+
+It asks for a password and ends with the page's address. [Read it on your phone](../use/daily-brief.md#read-it-on-your-phone) has the rest.
+
 ## Add the analyst, if you want it
 
 With an Anthropic API key, a Claude model reads a scrubbed summary of each day and proposes what to block. Nothing is applied on its own unless you switch that on.

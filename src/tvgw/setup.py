@@ -1489,6 +1489,7 @@ class Setup:
                 "through the gateway, its DNS goes through the filter, and the services are running.\n"
                 "Read the first brief tomorrow with `tvgw brief`."
             )
+            self.ui.say("To see the gateway on your phone: sudo tvgw web on")
             if self.plan.dhcp_uplink:  # (uplink) a moved address cuts every stream the TV has open
                 self.ui.say(RESERVE)
             self._summary_resolver()

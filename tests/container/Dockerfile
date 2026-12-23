@@ -17,7 +17,7 @@ RUN echo 'wireshark-common wireshark-common/install-setuid boolean false' | debc
 	&& DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 		python3 python3-venv nftables iproute2 procps kmod util-linux network-manager dnsmasq nginx \
 		libnginx-mod-stream tcpdump conntrack tshark wireshark-common curl ca-certificates systemd \
-		logrotate \
+		logrotate qrencode \
 		systemd-sysv udev dbus \
 		busybox rsync \
 	&& rm -rf /var/lib/apt/lists/*

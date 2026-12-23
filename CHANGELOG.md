@@ -6,6 +6,13 @@
 
 ### Status
 
+### The page on your phone is switched on with one command (2026-12-22)
+
+- **What went wrong.** Switching the page on took four steps in a fixed order, one of them a line typed into the settings file, and then an address with a port had to be typed into a phone.
+- **Now.** `sudo tvgw web on` asks for a password if there is none, makes a certificate if there is no good one, asks whether the page gets its two buttons, starts the page and ends with its address and fingerprint, and the address as a QR code when `qrencode` is installed. `sudo tvgw web off` switches it off and keeps the password and certificate. A new certificate lasts 397 days, not 730.
+- **What you must do.** Nothing. A certificate you have is kept.
+- For developers: `web.switch_on`, `web.switch_off`, `web.qr_lines`, `web.CERT_DAYS`, `tvgw web on | off` in `cli.py`, one line at the end of `tvgw setup`, `Recommends: qrencode` in `packaging/nfpm.yaml`, `tests/unit/test_web_on.py`; [design decision 153](docs/design-decisions.md#153-the-page-is-switched-on-in-one-step-and-its-address-is-shown-as-a-qr-code).
+
 ### The page on your phone may be given two actions, which a separate helper decides and does (2026-12-22)
 
 - **What went wrong.** When an app stops working you have your phone in your hand, and the two commands that help, `tvgw pause` and `tvgw allow`, need a terminal on the gateway. The page could only show what was refused.

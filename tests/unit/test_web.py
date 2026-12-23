@@ -791,7 +791,7 @@ def test_the_certificate_command_is_built_as_browsers_need_it():
     cmd = web.openssl_command("/k", "/c", ["gw.local", "gw", "localhost"], ["192.0.2.5", "127.0.0.1"])
     text = " ".join(cmd)
     assert cmd[:4] == ["openssl", "req", "-x509", "-newkey"] and "ec_paramgen_curve:prime256v1" in cmd
-    assert cmd[cmd.index("-days") + 1] == "730" and "-nodes" in cmd and "-sha256" in cmd
+    assert cmd[cmd.index("-days") + 1] == "397" and "-nodes" in cmd and "-sha256" in cmd
     assert "subjectAltName=DNS:gw.local,DNS:gw,DNS:localhost,IP:192.0.2.5,IP:127.0.0.1" in cmd
     assert "basicConstraints=critical,CA:FALSE" in cmd and "extendedKeyUsage=serverAuth" in cmd
     assert (

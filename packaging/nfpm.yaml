@@ -49,6 +49,7 @@ depends:
   - systemd
 recommends:
   - logrotate
+  - qrencode # `tvgw web on` shows the page's address as a QR code with it
 
 contents:
   # the tree install.sh runs from, and the offline, hash-pinned wheelhouse it installs

@@ -14,7 +14,7 @@ The .deb is a carrier for the installer. It holds the same `deploy/` tree a chec
 | `/usr/lib/tvgw/SHA256SUMS` | The hash of every file in `wheels/`, made by the build. |
 | `/usr/share/doc/tvgw/` | The licences in Debian's machine-readable form (`copyright`, from packaging/copyright: MIT for the code and a `Files:` entry for the two files of the companies snapshot, CC BY-SA 4.0), `NOTICE`, which says the same in plain text, and this page. |
 
-The package depends on `python3 (>= 3.11)`, `python3-venv`, `nftables`, `iproute2`, `procps`, `kmod`, `util-linux`, `network-manager`, `dnsmasq`, `nginx`, `libnginx-mod-stream`, `tcpdump`, `conntrack`, `tshark`, `wireshark-common` (dumpcap, the capture), `curl`, `ca-certificates` and `systemd`, and recommends `logrotate`. It does not depend on AdGuard Home, which has no .deb ([AdGuard Home](../install/README.md#prepare-the-gateway)).
+The package depends on `python3 (>= 3.11)`, `python3-venv`, `nftables`, `iproute2`, `procps`, `kmod`, `util-linux`, `network-manager`, `dnsmasq`, `nginx`, `libnginx-mod-stream`, `tcpdump`, `conntrack`, `tshark`, `wireshark-common` (dumpcap, the capture), `curl`, `ca-certificates` and `systemd`, and recommends `logrotate` and `qrencode` (`tvgw web on` shows the page's address as a QR code with it). It does not depend on AdGuard Home, which has no .deb ([AdGuard Home](../install/README.md#prepare-the-gateway)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-9-install-paths.dark.png">

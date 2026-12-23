@@ -15,7 +15,8 @@ nothing else here reaches it. When a device last looked is a cookie of its own, 
 record reaches the journal: the server logs its start, its stop and each sign-in's outcome, with the time
 journald gives the line and nothing else.
 
-`sudo tvgw web cert` makes the certificate (`openssl`, P-256, about two years), `sudo tvgw web password`
+`sudo tvgw web on` switches the page on in one step (design decision 153) and `sudo tvgw web off` switches
+it off. `sudo tvgw web cert` makes the certificate (`openssl`, P-256, 397 days), `sudo tvgw web password`
 stores the password's scrypt hash, `sudo tvgw web status` says how the page stands, and `tvgw web dropin`
 prints the unit's address filter for install.sh.
 """
@@ -23,6 +24,7 @@ prints the unit's address filter for install.sh.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import grp
 import hashlib
 import heapq
@@ -33,6 +35,7 @@ import ipaddress
 import math
 import os
 import re
+import shutil
 import signal
 import socket
 import sqlite3
@@ -56,6 +59,9 @@ if TYPE_CHECKING:
     from tvgw import listpause
 
 UNIT = "tvgw-web"
+ACT_SOCKET = "tvgw-act.socket"  # the root helper's socket, there only with WEB_ACTIONS=on
+DROPIN = f"/etc/systemd/system/{UNIT}.service.d/not-from-tv.conf"  # where install.sh writes `dropin`
+QR_TIMEOUT = 10  # seconds qrencode is given to draw the address
 USER = GROUP = "tvgw-web"
 MAX_CONNECTIONS = 32  # connections at once; one more is closed unread
 MAX_REQUESTS = 16  # requests handled at once; one more gets 503
@@ -76,7 +82,7 @@ TABLE_DAYS = 14
 NAME_DAYS = 14  # days of lookups a name's page shows
 NEW_SHOWN = 50  # names first seen in a day the day's page lists
 UNDER_SHOWN = 50  # names under a domain its page lists
-CERT_DAYS = 730  # about two years
+CERT_DAYS = 397  # the longest a phone's browser accepts for a certificate it is asked to trust
 CERT_WARN_DAYS = 30  # tvgw verify warns this long before the certificate ends
 SESSION_COOKIE = "__Host-tvgw-session"
 FORM_COOKIE = "__Host-tvgw-form"
@@ -1605,6 +1611,21 @@ def set_password(
     return 0
 
 
+def _local_url(s: Settings, host: str) -> str | None:
+    """The page by the gateway's `.local` name, which only the home network's address answers to."""
+    if s.web_bind == "uplink" and _HOSTNAME.fullmatch(host or ""):
+        return f"https://{host.lower()}.local:{s.web_port}/"
+    return None
+
+
+def _cert_fingerprint(path: str) -> str | None:
+    try:
+        with open(path, encoding="ascii", errors="replace") as fh:
+            return fingerprint(fh.read())
+    except OSError:
+        return None
+
+
 def status_lines(
     s: Settings,
     run: Runner = run_cmd,
@@ -1635,19 +1656,15 @@ def status_lines(
     if heard:
         where = ", ".join(sorted(set(heard)))
         out.append(f"Port {s.web_port} is open on: {where}.")
-        host = hostname()
         urls = [f"https://{a}:{s.web_port}/" for a in sorted(set(heard)) if a not in ("0.0.0.0", "::")]
-        if _HOSTNAME.fullmatch(host or "") and s.web_bind == "uplink":
-            urls.insert(0, f"https://{host.lower()}.local:{s.web_port}/")
+        by_name = _local_url(s, hostname())
+        if by_name:
+            urls.insert(0, by_name)
         if urls and s.web == "on":
             out.append("Open it at: " + " or ".join(urls))
     else:
         out.append(f"Nothing listens on port {s.web_port}.")
-    try:
-        with open(s.web_cert, encoding="ascii", errors="replace") as fh:
-            fp = fingerprint(fh.read())
-    except OSError:
-        fp = None
+    fp = _cert_fingerprint(s.web_cert)
     if fp is None:
         out.append("There is no certificate yet: sudo tvgw web cert makes one.")
     else:
@@ -1673,9 +1690,236 @@ def status_lines(
     return out
 
 
-def main(action: str, s: Settings, prof: Profile) -> int:
+# ---- on and off, in one step (design decision 153) -----------------------------------------------------
+Systemctl = Callable[[list[str]], int]
+
+
+def _systemctl(args: list[str]) -> int:
+    """`systemctl args`: its exit status, 1 when it cannot be run or does not come back."""
+    try:
+        return subprocess.run(["systemctl", *args], check=False, timeout=60).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+
+
+def qr_lines(
+    url: str,
+    which: Callable[[str], str | None] = shutil.which,
+    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> list[str]:
+    """`url` as a QR code drawn by the system's qrencode, dark on light with a four-module margin; one
+    line instead when it is not installed or does not draw it."""
+    tool = which("qrencode")
+    if tool is None:
+        return ["To get the address as a QR code next time: sudo apt install qrencode"]
+    try:
+        done = run(
+            [tool, "-t", "ANSIUTF8", "-m", "4", url],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=QR_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        done = None
+    if done is None or done.returncode != 0:
+        return ["qrencode did not draw the QR code; type the address instead."]
+    return done.stdout.splitlines()
+
+
+def _write_settings(conf: str, s: Settings, want: dict[str, str], out: Callable[[str], None]) -> bool | None:
+    """Write the keys of `want` that `s`, read from `conf`, does not hold already, the way `tvgw setup`
+    writes them. True when the file changed, False when it already said so, None when it was refused."""
+    changes = {key: value for key, value in want.items() if getattr(s, key.lower()) != value}
+    said = " and ".join(f"{key}={value}" for key, value in (changes or want).items())
+    if not changes:
+        out(f"{conf} already has {said}.")
+        return False
+    try:
+        config.save_conf(conf, changes)
+    except (OSError, ValueError) as e:
+        out(f"{conf} was not written: {e}")
+        return None
+    out(f"Wrote {said} in {conf}.")
+    return True
+
+
+def _install_lock(out: Callable[[str], None]) -> contextlib.AbstractContextManager:
+    from tvgw import setup
+
+    return setup.install_lock(say=out)
+
+
+def switch_on(
+    s: Settings,
+    conf: str,
+    *,
+    actions: bool | None = None,
+    euid: Callable[[], int] = os.geteuid,
+    tty: Callable[[], bool] = lambda: sys.stdin.isatty(),
+    reply: Callable[[str], str] = input,
+    ask: Callable[[str], str] | None = None,
+    openssl: Callable[[list[str]], subprocess.CompletedProcess] | None = None,
+    query: Runner = run_cmd,
+    systemctl: Systemctl = _systemctl,
+    qr: Callable[[str], list[str]] = qr_lines,
+    find: Callable[[str], str | None] = ipv4_of,
+    hostname: Callable[[], str] = socket.gethostname,
+    gid: Callable[[], int] = _group_id,
+    lock: Callable = _install_lock,
+    dropin_path: str = DROPIN,
+    now: float | None = None,
+    out: Callable[[str], None] = print,
+) -> int:
+    """`sudo tvgw web on`: a password and a certificate where there is none, the buttons as answered, the
+    settings, the units, and the page's address last. Each step keeps what is already there."""
+    from tvgw import setup
+
+    if euid() != 0:
+        out("tvgw web on: it changes the settings and starts the page; run it with sudo: sudo tvgw web on")
+        return 1
+    if not os.path.isfile(conf):
+        out(f"tvgw web on: there is no {conf}: run sudo tvgw setup first")
+        return 1
+    now = time.time() if now is None else now
+
+    def restart(cmd: list[str]) -> str:
+        """make_cert's and set_password's restart, through the same systemctl as the units."""
+        systemctl(cmd[1:])
+        return ""
+
+    if webauth.read_hash(s.web_password) is not None:
+        out("A password is set; it is kept.")
+    elif not tty():
+        out("tvgw web on: no password is set and this is not a terminal: run sudo tvgw web password first")
+        return 2
+    elif rc := set_password(s, euid=euid, ask=ask, tty=tty, gid=gid, restart=restart, out=out):
+        return rc
+
+    ends = cert_end(s.web_cert, query)
+    if ends is not None and ends - now >= CERT_WARN_DAYS * 86400:
+        out(f"The certificate is valid until {datetime.fromtimestamp(ends):%Y-%m-%d}; it is kept.")
+    else:
+        said: list[str] = []
+        rc = make_cert(
+            s, euid=euid, run=openssl, find=find, hostname=hostname, gid=gid, restart=restart, out=said.append
+        )
+        # made, its first line says until when (the fingerprint comes at the end); not made, each line why
+        for line in said if rc else said[:1]:
+            out(line)
+        if rc:
+            return rc
+
+    if actions is None and tty():
+        try:
+            answer = reply(
+                "May the page also pause the shared lists for 15 minutes and allow a name they refused?"
+                " [y/N] "
+            )
+        except EOFError:
+            answer = ""
+        actions = answer.strip().lower() in ("y", "yes")
+    actions = bool(actions)
+    out(
+        "The page gets two buttons: pause the shared lists, and allow a name they refused."
+        if actions
+        else "The page only reads: it gets no buttons."
+    )
+
+    try:
+        with lock(out):
+            changed = _write_settings(conf, s, {"WEB": "on", "WEB_ACTIONS": "on" if actions else "off"}, out)
+            if changed is None:
+                return 1
+            s = dataclasses.replace(s, web="on", web_actions="on" if actions else "off")
+            text = dropin(s).encode("utf-8")
+            try:
+                with open(dropin_path, "rb") as fh:
+                    changed |= fh.read() != text
+            except FileNotFoundError:
+                changed = True
+            os.makedirs(os.path.dirname(dropin_path), mode=0o755, exist_ok=True)
+            _write_owned(dropin_path, text, 0o644, 0)
+            systemctl(["daemon-reload"])
+            units = [f"{UNIT}.service"]
+            if actions:
+                units.append(ACT_SOCKET)
+            else:
+                systemctl(["disable", "--now", ACT_SOCKET])
+            for unit in units:
+                # a running unit reads new settings and a new filter only when restarted
+                if systemctl(["enable", "--now", unit]) or (changed and systemctl(["restart", unit])):
+                    out(f"tvgw web on: {unit} did not start; see: journalctl -u {unit}")
+                    return 1
+    except (OSError, setup.SetupError) as e:
+        out(f"tvgw web on: {e}")
+        return 1
+    out(f"Enabled and started: {', '.join(units)}.")
+    if s.home_wall == "on" and s.web_bind == "uplink":
+        out(
+            "The home-side wall is on. If your phone cannot reach the page, run sudo tvgw setup, let it run"
+            " the installer, then run sudo tvgw home try."
+        )
+
+    address = LOOPBACK if s.web_bind == "loopback" else find(s.wan_if)
+    url = f"https://{address}:{s.web_port}/" if address else None
+    urls = [u for u in (url, _local_url(s, hostname())) if u]
+    out("")
+    if urls:
+        out("Open the page at: " + " or ".join(urls))
+    if url is None:
+        out(f"{s.wan_if} has no IPv4 address yet; sudo tvgw web status gives the address once it has one.")
+    out(f"The certificate's SHA-256 fingerprint: {_cert_fingerprint(s.web_cert)}")
+    out("Your browser warns once: go on only when the fingerprint on its warning page is this one.")
+    out('To open it like an app, use your phone browser\'s "Add to Home Screen".')
+    if s.web_bind == "loopback":
+        out("It listens on this computer alone (WEB_BIND=loopback), so a phone needs a tunnel to it.")
+    elif url:
+        for line in qr(url):
+            out(line)
+    return 0
+
+
+def switch_off(
+    s: Settings,
+    conf: str,
+    *,
+    euid: Callable[[], int] = os.geteuid,
+    systemctl: Systemctl = _systemctl,
+    lock: Callable = _install_lock,
+    out: Callable[[str], None] = print,
+) -> int:
+    """`sudo tvgw web off`: WEB=off and the units stopped and disabled. The password, the certificate and
+    WEB_ACTIONS stay, for the next `on`."""
+    from tvgw import setup
+
+    if euid() != 0:
+        out("tvgw web off: it changes the settings and stops the page; run it with sudo: sudo tvgw web off")
+        return 1
+    try:
+        with lock(out):
+            if os.path.isfile(conf) and _write_settings(conf, s, {"WEB": "off"}, out) is None:
+                return 1
+            if systemctl(["disable", "--now", f"{UNIT}.service", ACT_SOCKET]):
+                out(f"tvgw web off: the units did not stop; see: systemctl status {UNIT} {ACT_SOCKET}")
+                return 1
+    except (OSError, setup.SetupError) as e:
+        out(f"tvgw web off: {e}")
+        return 1
+    out("The page is off, its units stopped and disabled. Its password and certificate are kept.")
+    return 0
+
+
+def main(
+    action: str, s: Settings, prof: Profile, conf: str = "/etc/tvgw/tvgw.conf", actions: bool | None = None
+) -> int:
     if action == "serve":
         return serve(s, prof)
+    if action == "on":
+        return switch_on(s, conf, actions=actions)
+    if action == "off":
+        return switch_off(s, conf)
     if action == "cert":
         return make_cert(s)
     if action == "password":

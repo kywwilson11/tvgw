@@ -61,23 +61,24 @@ echo 'BRIEF_STYLE=plain' | sudo tee -a /etc/tvgw/tvgw.conf
 
 You can read the brief in your phone's browser, at home, without a terminal. The gateway serves it as a page behind a password, and the TV cannot reach it. It is off until you turn it on. Once on, it only shows: nothing on it changes the gateway unless you also turn on [the page's actions](#when-an-app-stops-working).
 
-To turn it on, on the gateway:
-
-1. Set the page's password: at least 12 characters. The gateway keeps only a scrambled form of it.
-2. Make the page's certificate, which encrypts the connection. Write down the fingerprint it prints.
-3. Turn the page on, and start it.
-4. Read the page's address from the status: use the one whose name ends in `.local`. Open it on your phone, on your home Wi-Fi.
-5. Your browser warns once that it cannot check the certificate. Compare the fingerprint on the warning page with the one from step 2, never with one a page shows. When they are the same, go on and sign in.
-
-On the gateway:
+To turn it on, run one command on the gateway:
 
 ```sh
-sudo tvgw web password
-sudo tvgw web cert                                   # prints the fingerprint
-echo 'WEB=on' | sudo tee -a /etc/tvgw/tvgw.conf
-sudo systemctl enable --now tvgw-web
-sudo tvgw web status                                 # the page's address, and whether it runs
+sudo tvgw web on
 ```
+
+1. It asks for the page's password, at least 12 characters. The gateway keeps only a scrambled form of it.
+2. It asks whether the page may also have [two buttons](#when-an-app-stops-working). Press Enter for no.
+3. It ends with the page's address and its fingerprint. Open the address on your phone, on your home Wi-Fi.
+4. Your browser warns once that it cannot check the certificate. Compare the fingerprint on the warning page with the one the command showed, never with one a page shows. When they are the same, go on and sign in.
+
+To have the address as a code for your phone's camera, install one small tool and run the command again:
+
+```sh
+sudo apt install qrencode
+```
+
+Running it again keeps the password and the certificate. `sudo tvgw web status` shows the address later, and whether the page runs. The certificate lasts 397 days, and the gateway's checks warn you before it ends.
 
 The first page answers three questions, from the top:
 
@@ -98,19 +99,18 @@ The page stays on your home network: the gateway never opens a port on your rout
 To change the password, run `sudo tvgw web password` again: everyone signed in is signed out. [Your household's privacy](privacy.md#the-page-on-your-phone) says who can read the page. To turn the page off again, on the gateway:
 
 ```sh
-echo 'WEB=off' | sudo tee -a /etc/tvgw/tvgw.conf
-sudo systemctl disable --now tvgw-web tvgw-act.socket   # the page, and the helper behind its two actions
+sudo tvgw web off   # keeps the password and the certificate
 ```
 
 ### When an app stops working
 
-The page can have two buttons for the evening an app stops working. They are off until you turn on the page's actions, on the gateway:
+The page can have two buttons for the evening an app stops working. They are off until you turn them on, on the gateway:
 
 ```sh
-echo 'WEB_ACTIONS=on' | sudo tee -a /etc/tvgw/tvgw.conf
+sudo tvgw web on --actions
 ```
 
-Then run the installer again. From then on:
+Running `sudo tvgw web on` later asks about the buttons again, and Enter means no. From then on:
 
 1. Press "Pause the shared lists for 15 minutes". The page first says what a pause lifts and what it keeps. Press the button there, and try the app.
 2. If the app works, wait until the pause is over. The lists come back on their own.
