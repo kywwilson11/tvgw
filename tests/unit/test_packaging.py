@@ -398,7 +398,8 @@ def test_install_sh_runs_the_same_check_before_it_writes_anything():
         or re.search(r"[^2&]>\s*/", line)
     ]
     early = [lines[i] for i in writes if i < check]
-    assert all("/run/tvgw" in line for line in early) and len(early) == 2, early  # the lock, nothing else
+    # the directory of the lock, the lock made closed to others, and the lock taken: nothing else
+    assert all("/run/tvgw" in line for line in early) and len(early) == 3, early
     assert check < lines.index("install -d -m 755 /etc/tvgw")
 
 
