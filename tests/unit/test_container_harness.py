@@ -584,6 +584,20 @@ def test_the_workflow_runs_the_tier_on_a_hosted_runner_and_cannot_skip_it():
     assert upload["if"] == "always()"
 
 
+def test_the_workflow_takes_the_runners_tshark_profile_off_before_the_tier_runs():
+    """The runner's AppArmor profile for /usr/bin/tshark held the Debian gateway's tshark too, and the hourly
+    run read no capture in CI while it read them on a computer without AppArmor. That one profile goes, and its
+    rules are in the log before it does."""
+    (job,) = load_workflow()["jobs"].values()
+    runs = [step.get("run", "") for step in job["steps"]]
+    (unload,) = (i for i, r in enumerate(runs) if "apparmor" in r)
+    assert unload < next(i for i, r in enumerate(runs) if "-m container tests/container" in r)
+    loaded, rules, removal = runs[unload].splitlines()
+    assert loaded == "sudo grep '^tshark ' /sys/kernel/security/apparmor/profiles || exit 0"
+    assert "'^profile tshark ' /etc/apparmor.d" in rules and rules.endswith("sudo cat")
+    assert removal == "printf tshark | sudo tee /sys/kernel/security/apparmor/.remove"
+
+
 def test_every_action_of_the_workflow_is_pinned_by_commit_with_its_version_named():
     uses = [line.strip() for line in WORKFLOW.read_text(encoding="utf-8").splitlines() if "uses:" in line]
     assert len(uses) == 3

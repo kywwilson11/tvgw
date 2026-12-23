@@ -63,6 +63,12 @@ ROWS = (
     "import json; from tvgw import config, db;"
     " print(json.dumps(db.counts(db.connect(config.load().db_path, readonly=True)), sort_keys=True))"
 )
+# why a job could not read what the TV left: who may, by mode and owner, and what the kernel refused whatever
+# those say. A container shares its host's kernel, so a profile of the host's is in that journal too
+WHO_MAY_READ = (
+    f"id nobody; stat -c '%A %U:%G %n' {STATE} {STATE}/pcap {STATE}/pcap/*;"
+    " journalctl -k -o cat --no-pager | grep -F 'apparmor=\"DENIED\"' | tail -n 20"
+)
 
 
 def ingested(gw: ctr.Gateway) -> None:
@@ -221,12 +227,30 @@ def run(gw: ctr.Gateway, job: Job, unit_text: str) -> Run:
     )
 
 
+def explained(gw: ctr.Gateway, job: Job, unsaid: list[str], bare: Run) -> str:
+    """What a reader of a failed baseline needs to judge it, whole: pytest cuts a value's repr short, never a
+    message that is text. Kept beside the job's journal too."""
+    readers = gw.sh(WHO_MAY_READ, check=False)
+    text = "\n".join(
+        [
+            f"{job.unit} without its sandbox did not say:",
+            *unsaid,
+            f"--- it said ({' '.join(bare.result.split())})",
+            *bare.said,
+            "--- who may read the captures, and what the kernel refused",
+            readers.stdout + readers.stderr,
+        ]
+    )
+    gw.keep(f"{job.unit}-unsaid.txt", text)
+    return text
+
+
 @pytest.mark.parametrize("job", JOBS.values(), ids=JOBS)
 def test_a_job_does_under_its_sandbox_what_it_does_without_one(gw, job):
     shipped = (UNITS / f"{job.unit}.service").read_text(encoding="utf-8")
     bare = run(gw, job, ctr.unconfined(shipped))
-    for words in job.says:
-        assert any(re.search(words, line) for line in bare.said), (words, bare)
+    unsaid = [words for words in job.says if not any(re.search(words, line) for line in bare.said)]
+    assert not unsaid, explained(gw, job, unsaid, bare)
     confined = run(gw, job, shipped)
     assert not [line for line in confined.said if REFUSED.search(line)]
     assert confined == bare
