@@ -13,12 +13,12 @@ The pause is a row in the store's `meta` (`META_KEY`: start, planned end, minute
 over when and how it ended, and the names its report found). AdGuard changes only through the plan:
 `adguardcfg.desired()` reads the row (`paused_urls()`) and renders the lists `enabled: false` while it is in
 force and on after its end, so any apply after the end, a reboot's included, takes the pause away. It ends on
-its own two independent ways: a transient systemd timer (`systemd-run --on-active`, unit `UNIT`) runs
-`tvgw pause --end --timer` at the end, and the hourly check (`tvgw pause --fallback`,
-tvgw-pause-fallback.timer) ends a pause it finds past its end (`fallback()`). A start that cannot set the
-timer pauses nothing. Every restart goes through AdGuard's restart guard: with the upstreams down a start
-pauses nothing and exits 3, and an end is tried again. Each start and end is an `owner_pause` line in the
-change ledger.
+its own two independent ways: a transient systemd timer (`systemd-run --on-active`, unit `UNIT`) runs `tvgw
+pause --end --timer` at the end, and sets itself again when the clock was set back meanwhile; and the hourly
+check (`tvgw pause --fallback`, tvgw-pause-fallback.timer) ends a pause it finds past its end (`fallback()`).
+A start that cannot set the timer pauses nothing. Every restart goes through AdGuard's restart guard: with
+the upstreams down a start pauses nothing and exits 3, and an end is tried again. Each start and end is an
+`owner_pause` line in the change ledger.
 
 At the end it reads AdGuard's query log for the pause's window as `tvgw refused` reads it, asks AdGuard's
 check_host, with the lists back, about the names the TV resolved (at most `ASKED`), keeps the ones a
@@ -51,6 +51,9 @@ MAX_MINUTES = 60  # a pause is a test, not a way to live without the lists
 REACHED = 20  # names of the end's report kept in the row, the likeliest first (`end_report()`)
 ASKED = 200  # distinct names the end asks AdGuard about, the likeliest first (`candidates()`)
 UNIT = "tvgw-pause-end"  # the transient timer and service systemd-run makes for one pause
+# the second name is for a timer set by the first one's own service: systemd takes no unit whose name one
+# that runs has
+UNITS = (UNIT, f"{UNIT}-again")
 TVGW = "/usr/local/bin/tvgw"  # where the units find tvgw when PATH does not
 LOCK_WAIT = 30.0  # seconds a start, and the owner's --end, wait for the hourly check or another rules change
 # seconds the timer's end waits for the rules lock before it ends the pause without it: protection does not
@@ -60,7 +63,7 @@ END_WAIT = 900.0
 FALLBACK_WAIT = 120.0
 RETRY_EVERY = 300.0  # seconds between the timer's tries while AdGuard holds its restart back
 RETRY_FOR = 7200.0  # how long the timer keeps trying; the hourly check tries every hour after that
-EARLY_TIMER = 60.0  # a timer that fires this long before the end is not this pause's: it ends nothing
+EARLY_TIMER = 60.0  # a timer that fires longer than this before the end ends nothing: it is set again
 # exit statuses: done, refused or failed with nothing changed, AdGuard held its restart back (the
 # upstreams are down, cli.DEFERRED_EXIT); (report) could not read the log or ask AdGuard
 OK, REFUSED, DEFERRED = 0, 1, 3
@@ -105,8 +108,9 @@ class Pause:
         return self.ended is None and self.start <= now < self.end
 
     def overdue(self, now: float) -> bool:
-        """Past its end and not yet recorded as over: its lists may still be off."""
-        return self.ended is None and now >= self.end
+        """Not yet recorded as over and not in force: its lists may still be off. It is past its end, or `now`
+        is before its start: the clock was set back, and cannot say when the end comes."""
+        return self.ended is None and not self.in_force(now)
 
     def as_json(self) -> str:
         return json.dumps(
@@ -286,45 +290,50 @@ def end_argv(conf: str | None = None, db_path: str | None = None) -> list[str]:
 
 def arm(seconds: int, argv: list[str]) -> str | None:
     """A transient timer that runs `argv` once, `seconds` from now: None when systemd took it, else why
-    not. A unit of the same name left from an earlier pause is stopped and cleared first; the pair is
-    collected once it has run, failed or not, and lives in /run, so a reboot forgets it (the next apply
-    and the hourly check end the pause then)."""
+    not. A timer left from an earlier pause is stopped and cleared first; the pair is collected once it has
+    run, failed or not, and lives in /run, so a reboot forgets it (the next apply and the hourly check end
+    the pause then). The first of UNITS that systemd takes is used."""
+    disarm()
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        _systemctl("stop", f"{UNIT}.timer")
-        _systemctl("reset-failed", f"{UNIT}.timer", f"{UNIT}.service")
-    cmd = [
-        "systemd-run",
-        f"--unit={UNIT}",
-        "--description=tvgw: bring back the shared blocklists a pause switched off",
-        f"--on-active={int(seconds)}",
-        "--timer-property=AccuracySec=1s",
-        "--collect",
-        "--setenv=PYTHONUTF8=1",
-        *argv,
-    ]
-    try:
-        r = subprocess.run(
-            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
-        )
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return str(e)
-    return None if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:] or f"exit {r.returncode}"
+        _systemctl("reset-failed", *(f"{unit}.{kind}" for unit in UNITS for kind in ("timer", "service")))
+    why = ""
+    for unit in UNITS:
+        cmd = [
+            "systemd-run",
+            f"--unit={unit}",
+            "--description=tvgw: bring back the shared blocklists a pause switched off",
+            f"--on-active={int(seconds)}",
+            "--timer-property=AccuracySec=1s",
+            "--collect",
+            "--setenv=PYTHONUTF8=1",
+            *argv,
+        ]
+        try:
+            r = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return str(e)
+        if r.returncode == 0:
+            return None
+        why = why or (r.stderr or r.stdout).strip()[-300:] or f"exit {r.returncode}"
+    return why
 
 
 def disarm() -> None:
     """Stop the pause's timer; one that is not there is not an error."""
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        _systemctl("stop", f"{UNIT}.timer")
+        _systemctl("stop", *(f"{unit}.timer" for unit in UNITS))
 
 
 def armed() -> bool | None:
     """Whether the pause's timer is waiting: True, False, or None when systemd could not be asked."""
     try:
-        r = _systemctl("show", "-P", "ActiveState", f"{UNIT}.timer")
+        r = _systemctl("show", "-P", "ActiveState", *(f"{unit}.timer" for unit in UNITS))
     except (OSError, subprocess.TimeoutExpired):
         return None
-    state = r.stdout.strip()
-    return None if r.returncode != 0 or not state else state == "active"
+    states = r.stdout.split()
+    return None if r.returncode != 0 or not states else "active" in states
 
 
 # ---- the lock and the apply ----------------------------------------------------------------------------
@@ -361,7 +370,8 @@ def _locked(
     note = (
         f"tvgw pause{verb}: the hourly check was still at work, so the lists came back without waiting for it"
     )
-    return dataclasses.replace(done, lines=[note, *done.lines]) if done.code == OK else done
+    ended = done.code == OK and done.pause is not None  # else no list came back: none was off, or not yet
+    return dataclasses.replace(done, lines=[note, *done.lines]) if ended else done
 
 
 def _apply(apply_fn: Callable[[tuple[str, ...]], object], paused: tuple[str, ...], sleep) -> None:
@@ -393,6 +403,15 @@ def _spool(s: Settings, fields: list[str], t: float) -> None:
         ledger.append_spool(ledger.spool_path(s), ["owner", "pause", *fields], t)
 
 
+def _late(p: Pause, now: float) -> str:
+    """How a pause that is not over missed its end, after "the pause"."""
+    from tvgw.refused import clock
+
+    if now < p.start:
+        return "began before the gateway's clock was set back"
+    return f"should have ended at {clock(p.end, now)}"
+
+
 # ---- starting -------------------------------------------------------------------------------------------
 def refusal(prof: Profile, p: Pause | None, now: float) -> Outcome | None:
     """Why a pause cannot start now, or None: the profile has no tracker list to switch off, a pause is
@@ -415,15 +434,15 @@ def refusal(prof: Profile, p: Pause | None, now: float) -> Outcome | None:
         return Outcome(
             REFUSED,
             [
-                f"tvgw pause: the pause that should have ended at {clock(p.end, now)} is still in force;"
-                " nothing changed. Run sudo tvgw pause --end first."
+                f"tvgw pause: the pause that {_late(p, now)} is still in force; nothing changed. Run sudo"
+                " tvgw pause --end first."
             ],
         )
     return None
 
 
-def _lists_off(s: Settings, urls: tuple[str, ...]) -> bool:
-    """Whether AdGuard's live YAML has any of `urls` switched off; False when it cannot be read, since a
+def _lists_off(s: Settings, urls: tuple[str, ...]) -> bool | None:
+    """Whether AdGuard's live YAML has any of `urls` switched off; None when it cannot be read, since a
     file nobody can read is not known to hold a paused list."""
     from tvgw import adguardcfg
 
@@ -433,7 +452,7 @@ def _lists_off(s: Settings, urls: tuple[str, ...]) -> bool:
             isinstance(f, dict) and f.get("url") in urls and f.get("enabled") is False for f in filters
         )
     except Exception:
-        return False
+        return None
 
 
 def start(
@@ -530,14 +549,26 @@ def start(
 
 # ---- ending ---------------------------------------------------------------------------------------------
 def _minutes(p: Pause, ended: float) -> int:
-    return max(1, round((ended - p.start) / 60))
+    """How long it lasted; as planned when the clock was set back past its start, which leaves no other
+    measure."""
+    return p.minutes if ended < p.start else max(1, round((ended - p.start) / 60))
+
+
+def _lasted(p: Pause, ended: float, now: float) -> str:
+    from tvgw.refused import _times, clock
+
+    if ended < p.start:
+        return f"planned for {_times(p.minutes, 'minute')}, and the gateway's clock was set back during it"
+    return f"{_times(_minutes(p, ended), 'minute')}, from {clock(p.start, now)} to {clock(ended, now)}"
 
 
 def end(
     s: Settings,
     prof: Profile,
     how: str,
+    argv: list[str] | None = None,
     apply_fn: Callable[[tuple[str, ...]], object] | None = None,
+    arm_fn: Callable[[int, list[str]], str | None] | None = None,
     disarm_fn: Callable[[], None] | None = None,
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
@@ -549,7 +580,9 @@ def end(
     renders the lists on, and an end cut short there, by an interrupt, a kill or a reboot, is finished by
     the timer's next try, or the hourly check (`fallback`) or `--end` when the timer's own end was killed.
     A refused or deferred apply puts the row back as it was, in force, to be tried again. With no pause in
-    force there is nothing to do.
+    force there is nothing to do. A timer that finds the pause's end still to come, the clock set back since
+    its start, is spent, so it sets the next one (`argv`, its command) for what is left; one it cannot set is
+    a failed try, and `end_by_timer` tries again.
 
     A store that takes no write does not keep the lists off: they are applied on all the same, the outcome is
     a failed try that says so, and the timer, which is left set, or the hourly check writes the row when one
@@ -560,7 +593,7 @@ def end(
     from tvgw.refused import clock as hhmm
 
     apply_fn = apply_fn or _default_apply(s, prof)
-    disarm_fn = disarm_fn or disarm
+    arm_fn, disarm_fn = arm_fn or arm, disarm_fn or disarm
     verb = " --end"
 
     def unread(why: sqlite3.Error) -> Outcome:
@@ -596,10 +629,12 @@ def end(
             # nothing ended here: no pause in the outcome, so no report follows
             if p is None or p.ended is not None:
                 return Outcome(OK, [f"tvgw pause{verb}: no pause is in force; nothing changed"])
-            if how == TIMER and now < p.end - EARLY_TIMER:
-                return Outcome(
-                    OK, [f"tvgw pause{verb}: this pause ends at {hhmm(p.end, now)}, not now; nothing changed"]
-                )
+            if how == TIMER and p.start <= now < p.end - EARLY_TIMER:
+                not_now = f"tvgw pause{verb}: this pause ends at {hhmm(p.end, now)}, not now; nothing changed"
+                why = arm_fn(math.ceil(p.end - now), argv or end_argv())
+                if why is None:
+                    return Outcome(OK, [f"{not_now}, and its timer is set again for then"])
+                return Outcome(REFUSED, [f"{not_now}, and its timer could not be set again ({why})"], p)
             # past its end from here on, and not yet over: recorded as ended only once the lists are back
             _recorded(conn, dataclasses.replace(p, end=max(p.start, min(p.end, now))))
             try:
@@ -634,14 +669,12 @@ def end(
             conn.close()
         if how != TIMER:  # the timer that fired needs no stopping
             disarm_fn()
-        minutes = _minutes(done, done.ended)
-        _spool(s, ["end", str(minutes), how], done.ended)
-        start_at, end_at = hhmm(done.start, done.ended), hhmm(done.ended, done.ended)
+        _spool(s, ["end", str(_minutes(done, done.ended)), how], done.ended)
         return Outcome(
             OK,
             [
-                f"tvgw pause{verb}: the shared blocklists are back on: paused {minutes} minute"
-                f"{'s' if minutes != 1 else ''}, from {start_at} to {end_at}, ended {ENDED_BY[how]}"
+                f"tvgw pause{verb}: the shared blocklists are back on: paused"
+                f" {_lasted(done, done.ended, done.ended)}, ended {ENDED_BY[how]}"
             ],
             done,
         )
@@ -659,8 +692,8 @@ def end_by_timer(
 ) -> Outcome:
     """The timer's end: `end()` with TIMER, waiting END_WAIT for the lock, tried again every RETRY_EVERY
     seconds for RETRY_FOR while AdGuard holds its restart back or does not take the change, or the store
-    takes no row, though the lists are back by then. Each failed try is said as it happens (the unit's
-    journal)."""
+    takes no row, though the lists are back by then, or a pause whose end the clock now puts later gets no
+    new timer. Each failed try is said as it happens (the unit's journal)."""
     deadline = clock() + RETRY_FOR
     wait = kw.pop("wait", END_WAIT)
     while True:
@@ -688,10 +721,13 @@ def fallback(s: Settings, prof: Profile, clock: Callable[[], float] = time.time,
 
 
 # ---- status ---------------------------------------------------------------------------------------------
-def status(s: Settings, now: float | None = None, timer: Callable[[], bool | None] | None = None) -> Outcome:
+def status(
+    s: Settings, prof: Profile, now: float | None = None, timer: Callable[[], bool | None] | None = None
+) -> Outcome:
     """`tvgw pause --status`: whether a pause is in force and until when, the last one otherwise. Needs
-    read access to the store only (adm). Exit 1 for a pause past its end whose lists may still be off,
-    or a store it cannot read."""
+    read access to the store only (adm); with no pause in force, whether the lists are on is AdGuard's own
+    YAML's to say, which root alone reads, and without it the line says so. Exit 1 for a pause past its end
+    whose lists may still be off, a list that is off with no pause, or a store it cannot read."""
     from tvgw.refused import _times, clock
 
     now = time.time() if now is None else now
@@ -716,20 +752,27 @@ def status(s: Settings, now: float | None = None, timer: Callable[[], bool | Non
         return Outcome(
             REFUSED,
             [
-                f"The pause of the shared blocklists should have ended at {clock(p.end, now)}, and it is not"
-                " over yet: sudo tvgw pause --end ends it now; otherwise the hourly check does."
+                f"The pause of the shared blocklists {_late(p, now)}, and it is not over yet: sudo tvgw pause"
+                " --end ends it now; otherwise the hourly check does."
             ],
             p,
         )
-    lines = ["No pause is in force: the shared blocklists are on."]
+    off = _lists_off(s, tuple(url for _, url in prof.tracking_filters()))
+    lines = [
+        {
+            False: "No pause is in force: the shared blocklists are on.",
+            True: "No pause is in force, but a shared blocklist is off: sudo tvgw adguard apply switches it"
+            " on.",
+            None: "No pause is in force. Whether the shared blocklists are on could not be read from AdGuard"
+            " Home: run it with sudo.",
+        }[off]
+    ]
     if p is not None and p.ended is not None:
-        minutes = _minutes(p, p.ended)
         lines.append(
-            f"The last pause: {minutes} minute{'s' if minutes != 1 else ''}, from {clock(p.start, now)} to"
-            f" {clock(p.ended, now)}, ended {ENDED_BY.get(p.how or '', 'early')}. sudo tvgw pause --report"
-            " names what the lists would have stopped."
+            f"The last pause: {_lasted(p, p.ended, now)}, ended {ENDED_BY.get(p.how or '', 'early')}. sudo"
+            " tvgw pause --report names what the lists would have stopped."
         )
-    return Outcome(OK, lines, p)
+    return Outcome(REFUSED if off else OK, lines, p)
 
 
 def diff_note(prof: Profile, s: Settings, now: float | None = None) -> str | None:
@@ -749,8 +792,8 @@ def diff_note(prof: Profile, s: Settings, now: float | None = None) -> str | Non
         )
     if p is not None and p.overdue(now):
         return (
-            f"The pause of the shared blocklists should have ended at {clock(p.end, now)} and is not over:"
-            " sudo tvgw pause --end ends it now."
+            f"The pause of the shared blocklists {_late(p, now)} and is not over: sudo tvgw pause --end ends"
+            " it now."
         )
     return None
 
@@ -795,6 +838,15 @@ def report(
 
     now = time.time() if now is None else now
     until = p.ended if p.ended is not None else now
+    if until < p.start:  # no time in the query log says what belongs to the pause
+        return Outcome(
+            UNREAD,
+            [
+                "tvgw pause: the gateway's clock was set back during the pause, so the names the TV looked up"
+                " in it cannot be told from the others"
+            ],
+            p,
+        )
     try:
         cfg = adguardcfg.load_yaml(s.adguard_yaml)
     except (OSError, yaml.YAMLError) as e:

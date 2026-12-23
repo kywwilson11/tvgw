@@ -2400,7 +2400,7 @@ def cmd_pause(a, s, prof) -> int:
     if extra or (a.timer and not a.end):
         return _usage("MINUTES and --yes go with a start alone, --timer with --end", "pause")
     if a.status:
-        return show(listpause.status(s))
+        return show(listpause.status(s, prof))
     if a.fallback:  # the hourly unit's, as root; the unit's journal has no terminal
         return 1 if _pause_fallback(s, prof) else 0
     if os.geteuid() != 0:
@@ -2413,7 +2413,12 @@ def cmd_pause(a, s, prof) -> int:
         return show(listpause.last_report(s, prof, ask=ask))
     if a.end:
         if a.timer:  # the transient unit's journal: no terminal, no password asked
-            done = listpause.end_by_timer(s, prof, say=lambda line: print(clean(line), flush=True))
+            done = listpause.end_by_timer(
+                s,
+                prof,
+                say=lambda line: print(clean(line), flush=True),
+                argv=listpause.end_argv(a.conf, a.db),
+            )
         else:
             done = listpause.end(s, prof, listpause.EARLY)
         code = show(done)

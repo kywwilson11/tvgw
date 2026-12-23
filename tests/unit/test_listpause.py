@@ -522,10 +522,117 @@ def test_an_apply_that_finds_adguards_lock_held_is_tried_again(site, lg):
 
 def test_the_timer_ends_the_pause_and_a_stray_early_timer_ends_nothing(site, lg):
     started(site, lg)
-    early = listpause.end(site.s, lg, listpause.TIMER, clock=lambda: NOW + 2 * MIN, **site.hooks())
+    early = listpause.end(
+        site.s, lg, listpause.TIMER, arm_fn=site.arm, clock=lambda: NOW + 2 * MIN, **site.hooks()
+    )
     assert early.code == 0 and "ends at 10:10, not now" in early.lines[0] and site.row().ended is None
     done = listpause.end(site.s, lg, listpause.TIMER, clock=lambda: NOW + 10 * MIN, **site.hooks())
     assert done.code == 0 and site.row().how == "timer" and site.disarmed == 0  # the fired timer is gone
+
+
+# ---- a clock set back during a pause -----------------------------------------------------------------------
+@pytest.mark.parametrize("way", ["timer", "fallback"])
+def test_a_clock_set_back_before_a_pauses_start_ends_it_at_the_next_try(site, lg, way):
+    """The timer counts on a clock of its own and came on time, but the row was read against the clock on the
+    wall: a day back, the timer said "not now" and was spent, the hourly check saw nothing past its end,
+    and the lists stayed off until that clock caught up."""
+    started(site, lg)
+    now = NOW - DAY + 10 * MIN
+    assert site.row().overdue(now)
+    end = listpause.end_by_timer if way == "timer" else listpause.fallback
+    said = {"say": lambda line: None} if way == "timer" else {}
+    done = end(site.s, lg, clock=lambda: now, **said, **site.hooks())
+    assert done.code == listpause.OK and all(site.enabled().values()) and site.row().how == way
+    assert "planned for 10 minutes, and the gateway's clock was set back during it" in done.lines[0]
+    assert site.spool()[-1].detail["minutes"] == 10
+    said = listpause.status(site.s, lg, now).lines
+    assert "The last pause: planned for 10 minutes, and the gateway's clock" in said[1]
+    told = listpause.report(site.s, lg, site.row(), now)
+    assert told.code == listpause.UNREAD and "cannot be told from the others" in told.lines[0]
+
+
+def test_a_clock_set_back_within_a_pause_sets_the_timer_again_for_what_is_left(site, lg):
+    started(site, lg)
+    now, clock = clock_at(NOW + 6 * MIN + 0.5)  # the timer's ten minutes are over; the clock lost four
+    argv = ["tvgw", "pause", "--end", "--timer"]
+    done = listpause.end_by_timer(
+        site.s, lg, pytest.fail, clock=clock, argv=argv, arm_fn=site.arm, **site.hooks()
+    )
+    assert done.code == listpause.OK and done.pause is None and site.armed[1:] == [(240, argv)]
+    assert "ends at 10:10, not now; nothing changed, and its timer is set again for then" in done.lines[0]
+    assert site.row().in_force(now[0]) and not any(site.enabled()[u] for u in (LG_LIST, PRO))
+    now[0] += 240
+    done = listpause.end_by_timer(site.s, lg, pytest.fail, clock=clock, arm_fn=site.arm, **site.hooks())
+    assert site.row().how == "timer" and all(site.enabled().values()) and len(site.armed) == 2
+
+
+def test_a_timer_that_cannot_be_set_again_stays_and_tries_until_the_end(site, lg):
+    started(site, lg, minutes=15)
+    now, clock = clock_at(NOW + 6 * MIN)
+    said = []
+    hooks = site.hooks(sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+    done = listpause.end_by_timer(
+        site.s, lg, said.append, clock=clock, arm_fn=lambda *a: "Failed to connect to bus", **hooks
+    )
+    assert done.code == listpause.OK and site.row().ended == NOW + 16 * MIN and all(site.enabled().values())
+    assert "its timer could not be set again (Failed to connect to bus)" in said[0]
+
+
+def test_a_pause_not_due_is_not_said_to_be_over_when_the_hourly_check_held_the_lock(site, lg):
+    started(site, lg)
+    with localrules.exclusive(site.s.state_dir):
+        done = listpause.end(
+            site.s, lg, listpause.TIMER, arm_fn=site.arm, clock=lambda: NOW, wait=0, **site.hooks()
+        )
+    assert len(done.lines) == 1 and "not now" in done.lines[0]
+
+
+class Systemd:
+    """systemctl and systemd-run: which units it holds, and what it was asked."""
+
+    def __init__(self, *held: str, states: str = ""):
+        self.held, self.states, self.asked = held, states, []
+
+    def run(self, cmd, **kw):
+        self.asked.append(cmd)
+        unit = next((a.removeprefix("--unit=") for a in cmd if a.startswith("--unit=")), None)
+        said = f"Unit {unit}.service was already loaded" if unit in self.held else ""
+        return subprocess.CompletedProcess(cmd, bool(said), self.states, said)
+
+
+@pytest.mark.parametrize(
+    ("held", "tried", "why"),
+    [
+        ((), 1, None),
+        (("tvgw-pause-end",), 2, None),  # asked by the first one's own service
+        (("tvgw-pause-end", "tvgw-pause-end-again"), 2, "Unit tvgw-pause-end.service was already loaded"),
+    ],
+)
+def test_a_timer_takes_the_second_name_while_a_service_has_the_first(monkeypatch, held, tried, why):
+    """systemd refuses a transient unit under the name of one that runs, and the timer's own service is
+    what sets it again."""
+    systemd = Systemd(*held)
+    monkeypatch.setattr(subprocess, "run", systemd.run)
+    assert listpause.arm(240, ["tvgw", "pause"]) == why
+    runs = [cmd for cmd in systemd.asked if cmd[0] == "systemd-run"]
+    assert [cmd[1] for cmd in runs] == ["--unit=tvgw-pause-end", "--unit=tvgw-pause-end-again"][:tried]
+    assert all("--on-active=240" in cmd and cmd[-2:] == ["tvgw", "pause"] for cmd in runs)
+    timers = ["tvgw-pause-end.timer", "tvgw-pause-end-again.timer"]
+    assert systemd.asked[0] == ["systemctl", "stop", *timers]  # never two of them at once
+
+
+@pytest.mark.parametrize(
+    ("states", "set_"),
+    [
+        ("active\n\ninactive\n", True),
+        ("inactive\n\nactive\n", True),
+        ("inactive\n\ninactive\n", False),
+        ("", None),
+    ],
+)
+def test_the_timer_is_set_when_either_of_its_names_waits(monkeypatch, states, set_):
+    monkeypatch.setattr(subprocess, "run", Systemd(states=states).run)
+    assert listpause.armed() is set_
 
 
 def test_the_timer_tries_again_while_the_upstreams_are_down_then_gives_way_to_the_hourly_check(site, lg):
@@ -610,7 +717,7 @@ def test_an_end_cut_short_is_a_pause_past_its_end_that_any_way_back_finishes(
         listpause.end(site.s, lg, how, clock=lambda: NOW + at, **{**site.hooks(), "apply_fn": stopped})
     row = site.row()
     assert during == [()] and row.ended is None and row.overdue(NOW + at) and row.start == NOW
-    said = listpause.status(site.s, now=NOW + at + 1, timer=lambda: True)
+    said = listpause.status(site.s, lg, now=NOW + at + 1, timer=lambda: True)
     assert said.code == listpause.REFUSED and "and it is not over yet" in said.lines[0]
     done = finish(site, lg, at, site.hooks())
     assert done.code == 0 and all(site.enabled().values()) and site.row().ended is not None
@@ -1180,11 +1287,64 @@ def test_status_needs_no_root_and_says_whether_a_pause_is_in_force(site, lg, con
         == "The shared blocklists are paused until 10:07, 7 minutes from now: HaGeZi LG webOS and HaGeZi Pro."
     )
     assert (
-        listpause.status(site.s, NOW, timer=lambda: False)
+        listpause.status(site.s, lg, NOW, timer=lambda: False)
         .lines[-1]
         .startswith("The timer that ends the pause is not")
     )
-    assert listpause.status(site.s, NOW + 8 * MIN).code == listpause.REFUSED  # past its end, not over
+    assert listpause.status(site.s, lg, NOW + 8 * MIN).code == listpause.REFUSED  # past its end, not over
+
+
+@pytest.mark.parametrize(
+    ("yaml", "code", "said"),
+    [
+        ("on", 0, "No pause is in force: the shared blocklists are on."),
+        (
+            "off",
+            1,
+            "No pause is in force, but a shared blocklist is off: sudo tvgw adguard apply switches it on.",
+        ),
+        (
+            "gone",
+            0,
+            "No pause is in force. Whether the shared blocklists are on could not be read from AdGuard Home:"
+            " run it with sudo.",
+        ),
+    ],
+)
+def test_status_says_the_lists_are_on_only_when_adguard_home_has_them_on(
+    site, conf, capsys, yaml, code, said
+):
+    """It read the pause's row alone, and said "on" of lists that were off."""
+    if yaml == "off":
+        site.apply((PRO,))
+    elif yaml == "gone":
+        os.unlink(site.s.adguard_yaml)
+    assert cli.main(["--conf", conf, "pause", "--status"]) == code
+    assert capsys.readouterr().out == f"{said}\n"
+
+
+def test_after_a_clock_set_back_every_word_about_the_pause_says_it_is_not_over(
+    site, lg, conf, monkeypatch, capsys
+):
+    """With the clock before the pause's start and its lists off, `--status` said they were on."""
+    started(site, lg, at=NOW + 3600)
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    late = "began before the gateway's clock was set back"
+    assert cli.main(["--conf", conf, "pause", "--status"]) == 1
+    assert f"{late}, and it is not over yet: sudo tvgw pause --end ends it now" in capsys.readouterr().out
+    assert cli.main(["--conf", conf, "pause", "--yes"]) == 1
+    assert f"the pause that {late} is still in force; nothing changed" in capsys.readouterr().out
+    assert late in listpause.diff_note(lg, site.s, NOW)
+
+
+def test_the_timers_command_hands_the_next_timer_its_settings(site, conf, monkeypatch):
+    got = {}
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(
+        listpause, "end_by_timer", lambda s, prof, **kw: got.update(kw) or listpause.Outcome(0, ["done"])
+    )
+    assert cli.main(["--conf", conf, "--db", site.s.db_path, "pause", "--end", "--timer"]) == 0
+    assert got["argv"][1:] == ["--conf", conf, "--db", site.s.db_path, "pause", "--end", "--timer"]
 
 
 @pytest.mark.parametrize(

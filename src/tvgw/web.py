@@ -1067,7 +1067,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(404, webpages.error(404, "The gateway has no record yet.", csrf))
         with contextlib.closing(open_store(app.s.db_path)) as conn:
             left = act.left(conn, now)[act.PAUSE]
-        why_not = listpause.refusal(app.prof, listpause.status(app.s, now, timer=lambda: None).pause, now)
+        paused = listpause.status(app.s, app.prof, now, timer=lambda: None).pause
+        why_not = listpause.refusal(app.prof, paused, now)
         lines = why_not.lines if why_not else listpause.describe(app.prof, app.s, act.PAGE_MINUTES, now)
         return self.respond(200, webpages.pause(lines, why_not is None, left, csrf))
 
@@ -1107,7 +1108,7 @@ class Handler(BaseHTTPRequestHandler):
 
         now, path = app.wall(), app.status_path or verify.STATUS
         lines, tier = status.lines(status.read_status(path), now)
-        paused = listpause.status(app.s, now, timer=lambda: None)
+        paused = listpause.status(app.s, app.prof, now, timer=lambda: None)
         switches, pausing = 0, None
         brief = None
         none_yet = "The gateway has no record yet. The first brief is ready the morning after it starts."
