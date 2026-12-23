@@ -74,7 +74,9 @@ When you turn on the page that shows the brief on your phone ([read it on your p
 
 The page is encrypted, so others on your Wi-Fi cannot read it on the way. It answers only addresses inside your home network, never the TV and never the internet. It keeps no record of who read it: the gateway notes only that someone signed in, or that a sign-in failed, and when. The page is off unless you turn it on.
 
-The page changes nothing on the gateway unless you also turn on its two actions, a setting of their own ([the settings](../reference/settings.md)). Then whoever has its password may pause the shared tracker lists for 15 minutes, or allow one name those lists refused the TV, each at most 3 times in 24 hours. The gateway's system log notes each request, with the name. The buttons for these come in the same release.
+The page changes nothing on the gateway unless you also turn on its two actions, a setting of their own ([the settings](../reference/settings.md)). Then whoever has its password may pause the shared tracker lists for 15 minutes, or allow one name those lists refused the TV, each at most 3 times in 24 hours.
+
+The page can never allow a name that your TV's profile or your own rules block. The gateway's system log notes each request, with the name. The buttons for these come in the same release.
 
 ## The services' own accounts
 

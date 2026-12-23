@@ -14,6 +14,7 @@ import json
 import os
 import random
 import signal
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime
@@ -657,6 +658,118 @@ def test_an_end_adguard_fails_in_any_way_is_said_and_tried_again_by_the_timer(si
     assert said[0].startswith("tvgw pause --end: AdGuard Home did not take the change ('filters')")
     assert done.code == 0 and all(site.enabled().values()) and site.row().how == "timer"
     assert site.row().end == NOW + 10 * MIN  # the planned end, as it was
+
+
+# ---- an end the store cannot record ------------------------------------------------------------------------
+@pytest.fixture
+def reader(site, monkeypatch):
+    """Another account's connection that may only read the store: `reader()` begins a read, which refuses
+    every write until `reader.close()`. A writer waits 20 ms for it here, 60 s on a gateway."""
+    connect, held = db.connect, []
+
+    def begin():
+        conn = sqlite3.connect(f"file:{site.s.db_path}?mode=ro", uri=True, isolation_level=None)
+        held.append(conn)
+        conn.execute("BEGIN")
+        conn.execute("SELECT COUNT(*) FROM meta").fetchone()
+
+    def close():
+        while held:
+            held.pop().close()
+
+    monkeypatch.setattr(db, "connect", lambda path, readonly=False, timeout=60: connect(path, readonly, 0.02))
+    begin.close = close
+    yield begin
+    close()
+
+
+def test_the_timer_brings_the_lists_back_though_the_store_takes_no_write_and_records_it_when_it_can(
+    site, lg, reader
+):
+    """A reader's lock on the store once ended every end with `database is locked` before its apply: whoever
+    could start a pause and read the store could keep the lists off."""
+    started(site, lg)
+    reader()
+    now, clock = clock_at(NOW + 10 * MIN)
+    said, lists = [], []
+
+    def apply(paused):
+        listpause.read(site.s.db_path)  # the refused write holds no reader out
+        return site.apply(paused)
+
+    def sleep(seconds):
+        lists.append(set(site.enabled().values()))
+        now[0] += seconds
+        if len(lists) == 2:
+            reader.close()
+
+    done = listpause.end_by_timer(
+        site.s, lg, said.append, clock=clock, sleep=sleep, apply_fn=apply, disarm_fn=site.disarm
+    )
+    assert lists == [{True}, {True}]  # back at the first try
+    assert "are back on, but the gateway could not record the pause's end" in said[0]
+    assert done.code == listpause.OK and (site.row().how, site.row().ended) == ("timer", now[0])
+    assert [c.subject for c in site.spool()] == ["start", "end"]  # the end is one line, once recorded
+
+
+def test_an_owners_end_the_store_cannot_record_leaves_the_timer_to_record_it(site, lg, reader):
+    """Until then the row still says the pause is in force, which no later apply takes past its planned end."""
+    started(site, lg)
+    reader()
+    done = listpause.end(site.s, lg, listpause.EARLY, clock=lambda: NOW + 4 * MIN, **site.hooks())
+    assert done.code == listpause.REFUSED and "back on" in done.lines[0]
+    assert all(site.enabled().values()) and site.disarmed == 0 and len(site.spool()) == 1
+    assert listpause.paused_urls(lg, site.s, NOW + 10 * MIN - 1) and not listpause.paused_urls(
+        lg, site.s, NOW + 10 * MIN
+    )
+    reader.close()
+    done = listpause.fallback(site.s, lg, clock=lambda: NOW + 70 * MIN, **site.hooks())
+    assert done.code == listpause.OK and site.row().how == "fallback"
+
+
+@pytest.mark.parametrize(
+    ("fault", "code"),
+    [
+        (adguardcfg.Deferred("upstreams down"), listpause.DEFERRED),
+        (RuntimeError("refused"), listpause.REFUSED),
+    ],
+)
+def test_an_end_refused_by_adguard_and_the_store_is_a_failed_try_and_no_traceback(
+    site, lg, reader, fault, code
+):
+    """The store stops taking writes after the row's end was moved: it stays a pause past its end."""
+    started(site, lg)
+
+    def refusing(paused):
+        reader()
+        raise fault
+
+    done = listpause.end(
+        site.s, lg, listpause.EARLY, clock=lambda: NOW + MIN, **{**site.hooks(), "apply_fn": refusing}
+    )
+    assert done.code == code and "stay off for now" in done.lines[0]
+    reader.close()
+    assert site.row().overdue(NOW + MIN)
+
+
+@pytest.mark.parametrize("fault", [None, RuntimeError("no")], ids=["applied", "refused by AdGuard too"])
+@pytest.mark.parametrize("where", ["connect", "read"])
+def test_an_end_that_cannot_read_the_store_brings_the_lists_back_and_is_tried_again(
+    site, lg, monkeypatch, where, fault
+):
+    started(site, lg)
+    site.guard = fault
+
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as m:
+        m.setattr(*((db, "connect") if where == "connect" else (listpause, "_row")), locked)
+        done = listpause.end(site.s, lg, listpause.TIMER, clock=lambda: NOW + 10 * MIN, **site.hooks())
+    assert done.code == listpause.REFUSED and "(database is locked)" in done.lines[0]
+    assert ("may still be off" in done.lines[0]) == (fault is not None)
+    assert all(site.enabled().values()) == (fault is None)
+    assert site.row().ended is None and len(site.spool()) == 1
 
 
 def test_the_hourly_checks_end_keeps_the_names_of_its_report_too(site, lg, monkeypatch, capsys):

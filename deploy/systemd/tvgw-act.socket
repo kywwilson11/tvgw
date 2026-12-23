@@ -15,6 +15,11 @@ RemoveOnStop=yes
 # one tvgw-act@.service for each connection, and one connection at a time
 Accept=yes
 MaxConnections=1
+# more than 12 connections in a minute are not a person's: systemd then fails this unit, and the page has no
+# helper until it is restarted (systemctl restart tvgw-act.socket) or the installer runs again, once the minute
+# is over: a restart does not reset the count
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=12
 
 [Install]
 WantedBy=sockets.target

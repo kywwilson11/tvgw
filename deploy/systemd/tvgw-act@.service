@@ -12,7 +12,8 @@ StandardInput=socket
 StandardOutput=socket
 StandardError=journal
 ExecStart=/usr/local/bin/tvgw act
-# the wait for the rules lock and an AdGuard apply; the page itself waits 150 seconds
+# the wait for the rules lock and an AdGuard apply; the page itself waits 150 seconds. Past it, the stop signal
+# waits for the action's end (act.py holds it off), for the 90 seconds systemd gives a stop
 TimeoutStartSec=3min
 UMask=0027
 # root, since it changes AdGuard's config, restarts it and sets the timer that ends a pause; it takes two

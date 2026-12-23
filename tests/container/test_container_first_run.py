@@ -470,11 +470,15 @@ def test_a_pause_and_an_allow_from_the_page_are_done_under_the_helpers_sandbox(g
     assert all(lists_on(gw).values())
 
     refused = "ads.example.com"
+    # refused by a tracker list, under the id the scan of AdGuard Home's lists recorded for it
     row = (
-        "import sys, time; from tvgw import db; c = db.connect(sys.argv[1]); c.execute('INSERT INTO dns(t,"
-        " qname, qtype, blocked, filter_id) VALUES (?, ?, ?, 1, 48)', (time.time(), sys.argv[2], 'A'));"
-        " c.commit(); c.close()"
+        "import sys, time; from tvgw import config, db, listguard, profile; c = db.connect(sys.argv[1]);"
+        " urls = {u for _, u in profile.load(config.load().profile).tracking_filters()};"
+        " ids = [e['id'] for e in listguard.load_state(c)['lists'] if e['url'] in urls];"
+        " c.execute('INSERT INTO dns(t, qname, qtype, blocked, filter_id) VALUES (?, ?, ?, 1, ?)',"
+        " (time.time(), sys.argv[2], 'A', ids[0])); c.commit(); c.close()"
     )
+    gw.sh("tvgw lists --scan", check=False)  # exits 1 for a finding in a list, which is not this test's
     assert ask_as(gw, "tvgw-web", f"allow {refused}")[0] == "refused"  # the TV never asked for it
     gw.py(row, DB, refused)
     word, said = ask_as(gw, "tvgw-web", f"allow {refused}")
