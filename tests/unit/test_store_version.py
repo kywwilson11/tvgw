@@ -216,7 +216,7 @@ def test_schema_19_drops_the_removed_features_tables_and_their_counters_and_noth
     conn = db.connect(path)
     assert removed_traces(conn) == set()
     assert kept_rows(conn) == expected and len(expected["fw_counters"]) == 2
-    assert db.get_meta(conn, "schema") == "19" == str(db.SCHEMA_VERSION)
+    assert db.get_meta(conn, "schema") == str(db.SCHEMA_VERSION)
     # the rows go at the move to 19 only: a later open does not scan the counters for them again
     conn.execute("INSERT INTO fw_counters VALUES (2, 'attention: left alone', 1, 1)")
     conn.commit()
@@ -245,3 +245,38 @@ def test_a_writers_open_drops_the_retired_counts_row_and_keeps_every_other(tmp_p
         assert conn.execute("SELECT * FROM meta ORDER BY key").fetchall() == expected
         assert conn.total_changes == (1 if _open == "first" else 0)
         conn.close()
+
+
+def test_schema_20_drops_the_holds_table_its_counters_and_its_place_in_the_journal_and_nothing_else(tmp_path):
+    """(decision 148) A store of layout 19, as main had it for a day, with what the hold of DNS answers wrote."""
+    path = str(tmp_path / "v19.db")
+    old = db.connect(path)
+    old.executescript("""
+CREATE TABLE gate_inpath(id INTEGER PRIMARY KEY, t REAL NOT NULL, proto TEXT, dst TEXT,
+  dport INTEGER, raw TEXT);
+CREATE INDEX gate_inpath_t ON gate_inpath(t);
+INSERT INTO gate_inpath(t, proto, dst, dport) VALUES (1, 'tcp', '203.0.113.7', 443);
+INSERT INTO gate(t, proto, dst, dport) VALUES (1, 'tcp', '203.0.113.7', 443);
+INSERT INTO ingest_state(source, last_t) VALUES ('gate', 1), ('gate_inpath', 1);
+""")
+    for rule in ("in-path: answers released late", "TV to an address DNS never returned", "attention: later"):
+        old.execute("INSERT INTO fw_counters VALUES (1, ?, 2, 80)", (rule,))
+    old.execute("UPDATE meta SET value = '19' WHERE key = 'schema'")
+    old.commit()
+    old.close()
+
+    conn = db.connect(path)
+    assert "gate_inpath" in db.DROPPED_TABLES and removed_traces(conn) == set()
+    assert db.get_meta(conn, "schema") == str(db.SCHEMA_VERSION)
+    assert [r[0] for r in conn.execute("SELECT rule FROM fw_counters ORDER BY rule")] == [
+        "TV to an address DNS never returned",
+        "attention: later",  # layout 19's step is not taken again
+    ]
+    assert conn.execute("SELECT source FROM ingest_state").fetchall() == [("gate",)]
+    assert conn.execute("SELECT t, dst FROM gate").fetchall() == [(1.0, "203.0.113.7")]
+    conn.execute("INSERT INTO fw_counters VALUES (2, 'in-path: left alone', 1, 1)")
+    conn.commit()
+    conn.close()
+    before = fingerprint(path)[:2]
+    db.connect(path).close()  # the rows go at the move to 20 only
+    assert fingerprint(path)[:2] == before

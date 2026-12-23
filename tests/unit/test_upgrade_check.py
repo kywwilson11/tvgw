@@ -33,7 +33,7 @@ def table(columns, rows):
 BEFORE = {
     "dns": table(["t", "qname"], [[1, "a.example"], [2, "b.example"]]),
     "old_feature": table(["x"], [[7]]),
-    "meta": table(["key", "value"], [["schema", "19"], ["last_run", "5"]]),
+    "meta": table(["key", "value"], [["schema", "20"], ["last_run", "5"]]),
 }
 
 
@@ -108,7 +108,7 @@ def test_the_comparison_names_a_table_whose_rows_changed_and_every_table_dropped
     assert all(s in out for s in said)
 
 
-FIVE = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention")
+SIX = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention", "gate_inpath")
 
 
 def counters(*rules):
@@ -118,27 +118,40 @@ def counters(*rules):
 @pytest.mark.parametrize(
     ("layout", "was", "gone", "left", "found"),
     [
-        ("18", {}, FIVE, ["held"], []),
-        ("18", {}, FIVE[1:], ["held"], ["threat_hits was to be dropped"]),
+        ("18", {}, SIX, ["held"], []),
+        ("18", {}, SIX[1:], ["held"], ["threat_hits was to be dropped"]),
         (
             "18",
             {"attention": table(["x"], [])},
-            FIVE,
+            SIX,
             ["held"],
             ["attention was to be dropped with its rows"],
         ),
-        ("18", {}, FIVE, ["held", "attention: x"], ["fw_counters held"]),
-        ("18", {}, FIVE, [], ["fw_counters held"]),  # another rule's row went with them
-        ("18", {"fw_counters": counters("held")}, FIVE, ["held"], ["held no attention: row"]),
-        ("19", {}, (), ["held", "attention: x"], []),  # a release of this layout has nothing left to lose
+        ("18", {}, SIX, ["held", "attention: x"], ["fw_counters held"]),
+        ("18", {}, SIX, ["held", "in-path: x"], ["fw_counters held"]),
+        ("18", {}, SIX, [], ["fw_counters held"]),  # another rule's row went with them
+        (
+            "18",
+            {"fw_counters": counters("held")},
+            SIX,
+            ["held"],
+            ["held no attention: row", "held no in-path: row"],
+        ),
+        (
+            "20",
+            {},
+            (),
+            ["held", "attention: x", "in-path: x"],
+            [],
+        ),  # a release of this layout has nothing left to lose
     ],
 )
-def test_below_layout_19_exactly_the_five_tables_and_the_attention_rows_may_go(
+def test_below_layout_20_exactly_the_six_tables_and_the_removed_counts_rows_may_go(
     layout, was, gone, left, found
 ):
-    before = {name: table(["x"], [[1]]) for name in FIVE}
+    before = {name: table(["x"], [[1]]) for name in SIX}
     before |= {
-        "fw_counters": counters("held", "attention: x"),
+        "fw_counters": counters("held", "attention: x", "in-path: x"),
         "meta": table(["key", "value"], [["schema", layout]]),
     }
     before |= was

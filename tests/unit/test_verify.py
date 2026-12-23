@@ -9,7 +9,7 @@ import time
 import pytest
 from conftest import NOW, pin_paths, plan, statements
 
-from tvgw import config, db, dnsq, flowlog, guard, health, ingest, inpath, probe, queries, updates, verify
+from tvgw import config, db, dnsq, flowlog, guard, health, ingest, probe, queries, updates, verify
 from tvgw.config import Settings
 
 
@@ -116,30 +116,6 @@ GATE_TABLE = """table inet tvgw_gate {
 	}
 }
 """
-# (inpath) inet tvgw_gate as nft lists it after an apply with DNSGATE_FILL=inpath, the filler live
-INPATH_TABLE = (
-    GATE_TABLE[: GATE_TABLE.rindex("}")]
-    + """	set resolved4_inpath {
-		type ipv4_addr
-		size 65536
-		flags timeout
-	}
-	set inpath_live {
-		type inet_service
-		elements = { 53 }
-	}
-	chain answers {
-		type filter hook output priority filter + 5; policy accept;
-		oifname "eth0" ip daddr 10.10.10.0/24 udp sport @inpath_live counter packets 41 bytes 4100 queue flags bypass to 53053 comment "in-path: UDP answers offered to the filler"
-		oifname "eth0" ip daddr 10.10.10.0/24 tcp sport @inpath_live tcp flags & (syn | rst) == 0 counter packets 1 bytes 90 queue flags bypass to 53053 comment "in-path: TCP answers offered to the filler"
-	}
-	chain forward_inpath {
-		type filter hook forward priority filter - 4; policy accept;
-		iifname "eth0" ip saddr 10.10.10.0/24 ct state new ip daddr != 10.10.10.1 ip daddr != @resolved4_inpath counter packets 2 bytes 120 limit rate 6/minute log prefix "tvgw-inpath: " comment "in-path: TV to an address the filler never added"
-	}
-}
-"""
-)
 GATE_SET_JSON = json.dumps(
     {
         "nftables": [
@@ -279,7 +255,6 @@ SHARED = (
     ("table", "netdev", "tvgw_l2"),
     ("set", "inet", "tvgw", "doh4"),
     ("set", "inet", "tvgw_gate", "resolved4"),
-    ("set", "inet", "tvgw_gate", inpath.SET),
     ("table", "inet", "tvgw_guard"),
 )
 
@@ -477,8 +452,7 @@ def test_healthy_gateway_passes_every_check(lg):
         "list_sentinels",  # (lists)
         "adguard_pinned",
         "dnsgate",
-        "dnsgate_inpath",  # (inpath) OK, "not in use", on a gateway that never asked for it
-        "names_tap",  # (namebound) OK, "not in use", likewise
+        "names_tap",  # (namebound) OK, "not in use", on a gateway that never asked for it
         "capture",
         "guard_present",  # (guard)
         "guard_quiet",
@@ -727,18 +701,6 @@ def ran(host):
     return {**host, "run": lambda cmd: calls.append(tuple(cmd)) or real(cmd)}, calls
 
 
-def filled(overrides=None):
-    """(inpath) A gateway whose in-path filler is bound, live and wrote its status a moment ago, so its
-    check reaches the fill of its set: (the settings, the scripted gateway)."""
-    files = {
-        inpath.PROC_QUEUES: f"{inpath.QUEUE}   4242     0 2 65531     0     0     1234  1\n",
-        inpath.STATUS: json.dumps({"t": NOW - 5, "started": NOW - 3600, "live": True, "stats": {}}),
-    }
-    fill = json.dumps({"nftables": [{"set": {"name": inpath.SET, "size": 65536, "elem": ["203.0.113.1"]}}]})
-    cmds = {("nft", "list", "table", "inet", "tvgw_gate"): INPATH_TABLE, asked(SHARED[3]): fill}
-    return dataclasses.replace(S, dnsgate_fill="inpath"), gateway({**cmds, **(overrides or {})}, files=files)
-
-
 def test_the_whole_listing_answers_for_a_table_it_holds_and_asks_for_any_other():
     """(one listing) `Listing` gives a table's and a set's part of `nft -j list ruleset`, in the listing's
     order and from that table alone; what the listing does not hold it asks nft for, as before."""
@@ -797,14 +759,12 @@ def test_a_run_lists_the_ruleset_once_and_asks_again_only_for_what_it_does_not_h
     that listing holds. With a listing that cannot be read, each is asked for by itself, in the order it
     is needed, and every check that reads one of them says what it said."""
     shared = [asked(part) for part in SHARED]
-    on, host = filled()
-    host, calls = ran(host)
-    healthy = verify.check(on, lg, **host, resolve=resolver())
+    host, calls = ran(gateway())
+    healthy = verify.check(S, lg, **host, resolve=resolver())
     assert healthy.ok and calls.count(WHOLE) == 1 and not set(shared) & set(calls)
-    assert "bound and holding" in next(c.detail for c in healthy.checks if c.name == "dnsgate_inpath")
     for unreadable in ("", "junk"):
-        host, calls = ran(filled({WHOLE: unreadable})[1])
-        alone = verify.check(on, lg, **host, resolve=resolver())
+        host, calls = ran(gateway({WHOLE: unreadable}))
+        alone = verify.check(S, lg, **host, resolve=resolver())
         assert [c for c in calls if c in shared] == shared and calls.count(WHOLE) == 1
         assert alone.counters == healthy.counters
         # all but the three checks that read the whole listing itself, which say it could not be read

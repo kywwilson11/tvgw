@@ -735,10 +735,10 @@ def _brief_filter(o: dict):
 
 
 def _brief_gate(o: dict):
-    """(dnsgate) New connections to addresses no lookup had returned, with samples, and (inpath) the in-path
-    filler beside the passive feeder; each counts and refuses nothing."""
+    """(dnsgate) New connections to addresses no lookup had returned, with samples; it counts and
+    refuses nothing."""
     gate = o.get("gate") or {}
-    if not (gate.get("new_connections") or gate.get("examples") or gate.get("inpath")):
+    if not (gate.get("new_connections") or gate.get("examples")):
         return
     yield (
         f"\nDNS-gated egress (count-only): {gate.get('new_connections', 0)} new connections to addresses"
@@ -752,24 +752,6 @@ def _brief_gate(o: dict):
             " server or a resolver bypass; what the gate is for):"
         )
         yield _samples(gate["unexplained"], late=False)
-    fill = gate.get("inpath")
-    if fill:
-        # (inpath) the two fillers side by side (design decision 64); nothing is refused by either
-        did = fill.get("filler") or {}
-        yield (
-            f"  in-path filler (count-only, beside the passive feeder): passive feeder"
-            f" {gate.get('new_connections', 0)} misses, in-path {fill.get('new_connections', 0)} misses;"
-            f" answers offered {fill.get('offered', 0)}: held {did.get('held', 0)},"
-            f" released at once {did.get('known', 0)}, late {did.get('late', 0)},"
-            f" unadded {did.get('failed', 0)}, not parsed {did.get('unparsed', 0)},"
-            f" passed by the kernel {max(fill.get('offered', 0) - did.get('received', 0), 0)}"
-        )
-        if fill.get("examples"):
-            yield (
-                "  in-path misses, logged samples (`just looked up`: an answer the filler did not hold;"
-                " otherwise an address the TV kept from before the list knew it):"
-            )
-            yield _samples(fill["examples"])
 
 
 def _samples(rows: list[dict], late: bool = True):
@@ -1585,13 +1567,6 @@ def cmd_dnsgate_feed(a, s, prof) -> int:
     return dnsgate.main(s)
 
 
-def cmd_dnsgate_inpath(a, s, prof) -> int:
-    """(inpath) The in-path filler of design decision 64; exits 0 at once unless DNSGATE_FILL=inpath."""
-    from tvgw import inpath
-
-    return inpath.main(s)
-
-
 def cmd_names_tap(a, s, prof) -> int:
     """(namebound) The live name count of design decision 70; exits 0 at once unless NAME_BINDING=count."""
     from tvgw import nametap
@@ -1924,11 +1899,6 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "dnsgate-feed", help="feed the DNS-gate set from the resolver's answers to the TV (runs as a service)"
     ).set_defaults(fn=cmd_dnsgate_feed)
-    sub.add_parser(
-        "dnsgate-inpath",
-        help="hold each DNS answer to the TV until its addresses are in the gate's in-path set"
-        " (runs as a service, with DNSGATE_FILL=inpath)",
-    ).set_defaults(fn=cmd_dnsgate_inpath)
     sub.add_parser(
         "names-tap",
         help="count each TLS connection of the TV against the names its answers gave the address"

@@ -2,18 +2,17 @@
 
 `tvgw refused` read AdGuard Home's query log alone, so every refusal the kernel makes was invisible to it:
 QUIC, encrypted lookups around the filter, the address blocks, the home network, LG's advertising ports,
-an unusual port under STRICT_PORTS=yes, the clock port once it is narrowed, and the address gate if it ever
+an unusual port under STRICT_PORTS=yes, the clock port once it is closed, and the address gate if it ever
 refuses. Before any of those walls refuses on probation, the report that answers "why did an app stop?"
 has to see them. This reads two things the gateway already keeps, and writes nothing:
 
-- **The counters.** Every refusing rule of `inet tvgw` (and the clock port's resolved chain in `inet
-  tvgw_gate`) carries a counter and a comment. The count in the window is the live counter now, less the
-  newest snapshot `tvgw verify --record` stored at or before the window's start (it takes one every ten
-  minutes), stepped through the snapshots and the apply's own listings either side of a reload in
-  between, as `queries.fw_activity` steps them: a lower count is a reload, whose whole count is new. So
-  a count may reach back to that snapshot, up to ten minutes before the window, and the line says from
-  when it counts. With no snapshot in the hour before (no store, a stopped timer), it counts from the
-  last apply's listing, and says so.
+- **The counters.** Every refusing rule of `inet tvgw` carries a counter and a comment. The count in the
+  window is the live counter now, less the newest snapshot `tvgw verify --record` stored at or before the
+  window's start (it takes one every ten minutes), stepped through the snapshots and the apply's own listings
+  either side of a reload in between, as `queries.fw_activity` steps them: a lower count is a reload, whose
+  whole count is new. So a count may reach back to that snapshot, up to ten minutes before the window, and
+  the line says from when it counts. With no snapshot in the hour before (no store, a stopped timer), it
+  counts from the last apply's listing, and says so.
 - **The samples.** The rules whose refusals name a destination log a sample, at most six a minute (`tvgw-
   oddport`, `tvgw-ntp`, `tvgw-adport`, and `tvgw-gate` once the gate refuses): the kernel journal holds
   them at once, while the store has them only after the hourly ingest. They give an unusual port's or a

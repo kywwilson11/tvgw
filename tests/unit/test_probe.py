@@ -1744,7 +1744,7 @@ COUNTS = [{"match": {"op": "==", "left": {"meta": {"key": "iifname"}}, "right": 
     [
         ((1, ""), "absent"),
         ((0, gate_table(COUNTS, [{"log": {"prefix": "tvgw-gate: "}}])), "counts"),
-        ((0, gate_table([{"queue": {"num": 53053, "flags": "bypass"}}])), "counts"),  # the in-path queue
+        ((0, gate_table([{"queue": {"num": 53053, "flags": "bypass"}}])), "counts"),  # a queue that lets go
         ((0, gate_table([{"queue": {"num": 53053, "flags": ["bypass"]}}])), "counts"),
         ((0, gate_table(COUNTS, [*COUNTS, {"drop": None}])), "refuses"),
         ((0, gate_table([{"reject": {"type": "icmpx"}}])), "refuses"),

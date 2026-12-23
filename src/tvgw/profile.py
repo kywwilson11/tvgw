@@ -79,10 +79,12 @@ _FILLS = ("", "0", "zz", "zz-", "us")
 _PLAIN_BLOCK = re.compile(r"\|\|([a-z0-9_.-]+)\^")  # `||name^` with no wildcard and no modifier
 IMPORTANT = "$important"
 # (ports) [firewall] ntp: which clock servers the TV may send NTP (UDP port 123) to, the default first and
-# what a profile without the key gets: any server, as before the key existed; only an address one of the
-# TV's own lookups returned; or none (design decision 71). tvgw-apply reads it through `tvgw profile
-# --firewall`, and CLOCK_PORT in the settings can override it
-NTP_POLICIES = ("any", "resolved", "none")
+# what a profile without the key gets: any server, as before the key existed; or none (design decision 71).
+# tvgw-apply reads it through `tvgw profile --firewall`, and CLOCK_PORT in the settings can override it.
+# RETIRED_NTP was a third, only an address one of the TV's own lookups returned: a profile that still says it
+# loads and gets any, which is all any live gateway ever built for it (design decision 148)
+NTP_POLICIES = ("any", "none")
+RETIRED_NTP = "resolved"
 # (pause) what an [adguard] filters entry is for: a list of trackers, which `tvgw pause` may switch off
 # for a few minutes, or the list of encrypted-DNS servers that closes a bypass of the filter, which it
 # never does (design decision 79). `role` defaults to the first
@@ -1177,6 +1179,8 @@ def from_dict(data: dict, custom_rules: tuple[str, ...] = ()) -> Profile:
             sentinels[f["url"]] = sentinel
     clock = _table(data, "clock", frozenset({"model"}))  # (profile)
     firewall = _table(data, "firewall", frozenset({"ntp"}))  # (ports)
+    if firewall.get("ntp") == RETIRED_NTP:
+        firewall = {**firewall, "ntp": NTP_POLICIES[0]}
     support, tested_on, you_check = _support(data)
     does, can_check, cannot_check = _reading(data)  # (samsung)
     checklist, wifi_off, wifi_off_confirmed = _checklist(data)

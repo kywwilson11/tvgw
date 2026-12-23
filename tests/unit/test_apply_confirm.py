@@ -190,15 +190,14 @@ def as_before_decision_146(script: str) -> str:
 # ---- with the defaults nothing changes ------------------------------------------------------------------
 
 
+HOLD_CALL = re.compile(r"inpath|tvgw_gate answers")
 INPLACE_CALLS = re.compile(r"^(list tables|-s list table \w+ \w+|delete table \w+ \w+)\n", re.M)
 
 
 def inplace_calls_left_out(calls: str) -> str:
     """(inplace) nft's calls without the looks at which tables stand, the listings for the records and the
-    deletes of tables, and with one look for the in-path half where design decision 110 made it two."""
-    calls = INPLACE_CALLS.sub("", calls)
-    look = "list chain inet tvgw_gate forward_inpath\n"
-    return calls.replace(look + look, look)
+    deletes of tables."""
+    return INPLACE_CALLS.sub("", calls)
 
 
 @pytest.mark.parametrize(
@@ -224,7 +223,9 @@ def test_with_the_probe_off_every_ruleset_is_byte_for_byte_what_the_script_befor
     loaded or taken away, a listing after each load for its record, and no `delete table` of a table that
     is not there (the stub's `list tables` names none); and its line that says how the tables went in.
     (decision 146) The open clock port's counted rule is folded away, and the table of the count it
-    replaced, with the look at that table's set, is left out of what the script before loaded."""
+    replaced, with the look at that table's set, is left out of what the script before loaded. (decision 148)
+    So are the looks for the hold of DNS answers and the deletes of its chains and sets, on either side, and
+    its key's line in the record."""
     new = run_apply(tmp_path / "new", conf=conf)
     monkeypatch.setattr(test_apply, "APPLY", BEFORE)
     old = run_apply(tmp_path / "old", conf=conf.replace("TV_PROBE", "#").replace("APPLY_CONFIRM", "#"))
@@ -240,11 +241,9 @@ def test_with_the_probe_off_every_ruleset_is_byte_for_byte_what_the_script_befor
     assert new.stdout.replace("tvgw: load: in place\n", "") == old.stdout
     for name in ("nft.calls", "ip.calls"):
         a, b = ((tmp_path / side / "stub" / name).read_text(encoding="utf-8") for side in ("new", "old"))
-        # (ports) the one call more: the in-path half's cleanup also takes the clock port's resolved chain
-        # and its set, which only CLOCK_PORT=resolved makes (design decision 71)
-        a = "".join(
-            ln for ln in a.splitlines(keepends=True) if "tvgw_gate clock" not in ln and "ntp_ok4" not in ln
-        )
+        # (decision 148) the hold's: one look at the gate's table now, each chain and set by name before
+        a = re.sub(r"^-t list table inet tvgw_gate\n", "", a, count=1, flags=re.M)
+        b = "".join(ln for ln in b.splitlines(keepends=True) if not HOLD_CALL.search(ln))
         if name == "nft.calls":
             # (decision 146) the retired count's table: its two listings for the counters, the look at its
             # set, and its load, the script fed in its place
@@ -267,9 +266,9 @@ def test_with_the_probe_off_every_ruleset_is_byte_for_byte_what_the_script_befor
     was = (tmp_path / "old" / "run" / "tvgw" / "settings.applied").read_text(encoding="utf-8")
     assert used.pop("NAME_BINDING") == "off"
     assert used.pop("LIVE_READING") == "off"
-    assert {k: v for k, v in used.items() if not k.startswith(("TV_PROBE", "CLOCK_PORT"))} == dict(
-        ln.split("=", 1) for ln in was.splitlines()
-    )
+    before_it = dict(ln.split("=", 1) for ln in was.splitlines())
+    assert before_it.pop("DNSGATE_FILL") == "passive"  # (decision 148) the hold's key, recorded no more
+    assert {k: v for k, v in used.items() if not k.startswith(("TV_PROBE", "CLOCK_PORT"))} == before_it
 
 
 @pytest.mark.parametrize(("key", "value"), [("TV_PROBE", "On"), ("TV_PROBE", "yes"), ("APPLY_CONFIRM", "on")])
@@ -1466,18 +1465,13 @@ def test_last_good_keeps_no_element_of_the_gates_sets(tmp_path):
     assert "-s list table inet tvgw" in calls  # the filter's own table keeps its lists (DoH, block4)
 
 
-def test_a_held_apply_quiets_the_queue_first(tmp_path):
-    """Review of 2026-11-08: a held apply deletes and makes tables, which drops what waits in the in-path
-    filler's queue. The queue is quieted before the first load."""
+def test_a_held_apply_loads_the_last_good_tables_and_ends_with_a_look_for_the_filter(tmp_path):
     assert run_confirm(tmp_path, REVERT + "STRICT_PORTS=yes\n", post="fail ports").returncode == 3
     forget_calls(tmp_path)
     out = run_confirm(tmp_path, REVERT + "STRICT_PORTS=yes\n")
     assert out.returncode == 0 and "tvgw: held:" in out.stdout, out.stderr
     calls = nft_calls(tmp_path)
-    quiet = calls.index("flush chain inet tvgw_gate answers; delete set inet tvgw_gate inpath_live")
     first = calls.index(f"-f {tmp_path}/state/last-good/inet-tvgw.nft")
-    assert calls.index("list chain inet tvgw_gate forward_inpath") < quiet < first
-    assert calls.index("delete chain inet tvgw_gate answers") < first
     # (fail closed) a held apply ends without a load of its own and looks for the filter: its last call
     assert calls[-1] == "list tables" and "-f -" not in calls[first:]
 

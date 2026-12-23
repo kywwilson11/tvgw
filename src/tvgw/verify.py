@@ -36,7 +36,6 @@ from tvgw import (
     health,
     homewall,
     ingest,
-    inpath,
     ledger,
     lgkeys,
     lgwebos,
@@ -74,7 +73,6 @@ APPLY_KEYS = (
     "ADTECH_PORT_WALL",  # (acr)
     "PROFILE",  # (profile) the port wall is LG's, so it follows the profile (design decision 62)
     "WAN_GW_MODE",  # (uplink) how tvgw-apply finds the router; absent is literal
-    "DNSGATE_FILL",  # (inpath) whether the in-path filler's rules are loaded; absent is passive
     "NAME_BINDING",  # (namebound) whether the live name count's table is loaded; absent is off
     *("TV_PROBE", "TV_PROBE_IP"),  # (probe) the probe's rules stand only while it is on, for its address
     "CLOCK_PORT",  # (ports) the clock port's rule follows it; absent is profile (design decision 71)
@@ -231,6 +229,9 @@ def apply_settings(conf_text: str) -> dict[str, str]:
     the script defaults them (`${KEY:=value}`, kept equal to Settings by the deploy lint), and the port
     wall off for a profile it does not stand in front of, as the script turns it off."""
     conf, defaults = config.parse_conf(conf_text), Settings()
+    for key, values in config.RETIRED_VALUES.items():  # (retired) as the script reads them
+        if conf.get(key) in values:
+            conf[key] = values[conf[key]]
     used = {
         key: conf.get(key)
         or (str(getattr(defaults, config.CONF_KEYS[key])) if key in config.CONF_KEYS else "")
@@ -499,8 +500,7 @@ class _Run:
     whole: Listing = field(init=False)  # 2: the one listing of the ruleset
     l2: dict | str = ""  # 2: netdev tvgw_l2, out of it or asked alone, for its counters (8)
     record: dict[str, str] | None = None  # 7b2: what the store records, read once
-    fill_series: list[tuple[str, int, int]] = field(default_factory=list)  # 7c2: the in-path filler's counts
-    names_series: list[tuple[str, int, int]] = field(default_factory=list)  # 7c3: the live name count's
+    names_series: list[tuple[str, int, int]] = field(default_factory=list)  # 7c2: the live name count's
     guard_json: dict | str = ""  # 7e: inet tvgw_guard, as l2
     drops: int | None = None  # 7f: the events the flow log's socket dropped
 
@@ -738,10 +738,9 @@ def _adguard(c: _Run) -> Iterator[Check]:
 def _gate(c: _Run) -> Iterator[Check]:
     """7c. The DNS gate (count-only): its table carries the set and the counting rule. An empty set with the
     TV on would mean the feeder sees nothing, which verify cannot tell from a TV that is off, so the address
-    count is the detail and the structure is the check. Then, each OK when not in use and a WARN at most:
-    7c2. (inpath) the gate's in-path filler (design decision 64); 7c3. (namebound) the live name count
-    (design decision 70). 7d. The capture: exactly
-    one of the two units, and in headers mode the rule that feeds it."""
+    count is the detail and the structure is the check. Then, OK when not in use and a WARN at most:
+    7c2. (namebound) the live name count (design decision 70). 7d. The capture: exactly one of the two units,
+    and in headers mode the rule that feeds it."""
     s, run, read, now = c.s, c.run, c.read, c.r.t
     if s.dnsgate != "off":
         gate = run(["nft", "list", "table", "inet", "tvgw_gate"])
@@ -757,8 +756,6 @@ def _gate(c: _Run) -> Iterator[Check]:
         if full:
             detail = f"{n} of {size} addresses in the set, over {GATE_FULL:.0%}: what is the TV resolving?"
         yield Check("dnsgate", not missing, detail, warn=full)
-    fill, c.fill_series = inpath_check(s, run, read, now, gate if s.dnsgate != "off" else None, c.whole)
-    yield fill
     names, c.names_series = names_check(s, run, read, now)
     yield names
     yield capture_check(s, run)
@@ -845,8 +842,7 @@ def _counters(c: _Run) -> None:
         r.counters += counters_from_table(listing)
     if c.drops is not None:  # (events) a series of its own, read as the counters are (flowlog.DROPS_RULE)
         r.counters.append((flowlog.DROPS_RULE, c.drops, 0))
-    r.counters += c.fill_series  # (inpath) the filler's own counts, when it is bound and its status fresh
-    r.counters += c.names_series  # (namebound) the live count's own counts, likewise
+    r.counters += c.names_series  # (namebound) the live count's own counts, when its status is fresh
     pair = [(c.mtime(path), c.read(path)) for path in RELOADS]
     (t0, before), (t1, after) = pair
     if t0 is not None and t1 is not None and t1 > t0 and before.strip() and after.strip():
@@ -1485,112 +1481,6 @@ def flowlog_check(
     return Check("flowlog_events", True, detail), drops
 
 
-# (inpath) what tvgw-apply's in-path block loads into inet tvgw_gate, as the listing prints it
-INPATH_NEEDLES = (
-    ("set resolved4_inpath", "the in-path set"),
-    ("set inpath_live", "the live switch"),
-    (inpath.OFFERED_RULES[0], "the UDP queue rule"),
-    (inpath.OFFERED_RULES[1], "the TCP queue rule"),
-    (inpath.MISS_RULE, "the second counting rule"),
-)
-INPATH_UNIT = "tvgw-dnsgate-inpath"
-
-
-def inpath_check(
-    s: Settings,
-    run: Runner,
-    read: Callable[[str], str],
-    now: float,
-    gate_listing: str | None = None,
-    whole: Listing | None = None,
-) -> tuple[Check, list[tuple[str, int, int]]]:
-    """(inpath) The DNS gate's in-path filler (design decision 64), and its counts for the store.
-
-    OK, saying so, when the settings do not ask for it. With DNSGATE_FILL=inpath: its rules and sets are
-    in inet tvgw_gate, a process is bound to its queue (the kernel's own table of queues), that process
-    wrote its status within the last minute and is live, and the kernel dropped nothing. The detail then
-    then says how long it has run and its median hold, and names no count of answers (the detail is
-    printed where others may read it). None of it is an outage: without the filler the kernel passes the
-    TV's DNS answers itself, so every finding is a WARN, and the one of FAIL level (the kernel's own drop
-    counters moving, which only a queue without fail-open does) is held at WARN until the check is
-    promoted. The second value is the status file's counts as fw_counters series, among them the
-    verdicts the kernel refused (answers it had dropped), empty unless the filler is bound and its
-    status fresh: a stale file must not repeat an old count as a new snapshot. `whole` is the run's one
-    listing of the ruleset, where the in-path set's fill is then read; left out, the set is listed alone."""
-    name = "dnsgate_inpath"  # held()'s key
-    if not inpath.wanted(s):
-        why = "DNSGATE=off" if s.dnsgate == "off" else "DNSGATE_FILL=passive"
-        return Check(
-            "dnsgate_inpath", True, f"not in use ({why}): the passive feeder alone fills the gate's set"
-        ), []
-    gate = run(["nft", "list", "table", "inet", "tvgw_gate"]) if gate_listing is None else gate_listing
-    missing = [what for needle, what in INPATH_NEEDLES if needle not in gate]
-    if missing:
-        detail = "missing: " + ", ".join(missing) + "; answers pass unheld (sudo tvgw-apply)"
-        return Check("dnsgate_inpath", *held(name, WARN, detail)), []
-    q = inpath.bound_queues(read(inpath.PROC_QUEUES)).get(inpath.QUEUE)
-    if q is None:
-        detail = (
-            f"no process is bound to queue {inpath.QUEUE}: the kernel passes the TV's DNS answers itself,"
-            f" unheld (systemctl status {INPATH_UNIT})"
-        )
-        return Check("dnsgate_inpath", *held(name, WARN, detail)), []
-    dropped = q["dropped"] + q["user_dropped"]
-    if dropped:
-        # the kernel counts a drop here only when a queue is not configured fail-open; the filler's is,
-        # so this says the queue was bound by something that is not the filler, or the filler changed
-        detail = (
-            f"the kernel dropped {dropped} DNS answers for want of room in the queue: it is not configured"
-            " fail-open, as the filler configures it"
-        )
-        return Check("dnsgate_inpath", *held(name, FAIL, detail)), []
-    doc = _json(read(inpath.STATUS))
-    stats = doc.get("stats") if isinstance(doc, dict) else None
-    written = _number(doc.get("t")) if isinstance(doc, dict) else None
-    if not isinstance(stats, dict) or written is None or not 0 <= now - written <= inpath.STATUS_STALE:
-        age = "missing" if written is None else f"{_ago(max(now - written, 0))} old"
-        detail = f"bound, but its status file is {age} (journalctl -u {INPATH_UNIT} -n 20)"
-        return Check("dnsgate_inpath", *held(name, WARN, detail)), []
-
-    def n(*fields: str) -> int:
-        return sum(int(v) for f in fields if (v := _number(stats.get(f))) is not None)
-
-    series = [(rule, n(*fields), 0) for _key, fields, rule in inpath.SERIES]
-    # The detail names no count of answers: `tvgw verify` is printed where others may read it (the
-    # hardware suite's output, an issue), and how many answers the TV received over a known time is
-    # how much TV was watched (design decision 63). The counts go to the store as the series above,
-    # and the brief shows them; the status file has them for a reader on the gateway.
-    if not doc.get("live"):
-        detail = "bound, but no answer is offered to it: inpath_live is empty (as for seconds after an apply)"
-        return Check("dnsgate_inpath", *held(name, WARN, detail)), series
-    if q["waiting"] >= inpath.MAXLEN // 2:
-        detail = "DNS answers are piling up in the queue: the filler is not keeping up"
-        return Check("dnsgate_inpath", *held(name, WARN, detail)), series
-    dropped_1h = _number(doc.get("dropped_1h")) or 0
-    if dropped_1h:
-        # the kernel drops what waits in a queue when any hook is removed, and its own counters never
-        # show it; the filler sees it as a verdict the kernel refuses, for an answer it no longer holds
-        detail = (
-            "in the last hour the kernel dropped DNS answers that were waiting in the queue, a hook"
-            " removed while they waited (the TV asks again); the number is in the store and in"
-            f" {inpath.STATUS}"
-        )
-        return Check("dnsgate_inpath", *held(name, WARN, detail)), series
-    # (one listing) the in-path set out of the run's one listing of the ruleset, when the caller has one
-    fill_n, fill_size = set_fill((whole or Listing("", run)).set("inet", "tvgw_gate", inpath.SET))
-    if fill_n > fill_size * GATE_FULL:
-        detail = f"over {GATE_FULL:.0%} of {inpath.SET} is in use: an add past its size would be refused"
-        return Check("dnsgate_inpath", *held(name, WARN, detail)), series
-    hold = doc.get("hold_us") if isinstance(doc.get("hold_us"), dict) else {}
-    median = _number(hold.get("p50")) or 0.0
-    detail = (
-        f"bound and holding, up {_ago(max(now - (_number(doc.get('started')) or now), 0))}; the median"
-        f" hold is {median / 1000:.2f} ms; its counts are in the store (tvgw verify --record) and in"
-        f" {inpath.STATUS}"
-    )
-    return Check("dnsgate_inpath", True, detail), series
-
-
 # (namebound) the live name count's table, its rules as tvgw-apply writes them, and its unit
 NAMES_TABLE = ("inet", "tvgw_names")
 NAMES_NEEDLES = tuple(
@@ -1724,10 +1614,10 @@ def must_allow_check(
 # 137) Thirteen were promoted at once, after 8 days of the reference's runs with none failing, each named in
 # the changelog, once an update was put back only for a check it broke: before, a full disk or a silent
 # router would have undone every night's update. (decision 142) `jobs` left them, since it can only warn.
-# (decision 146) tv_probe followed once it was no longer a count. dnsgate_inpath waits for the end of its
-# count. Until it is promoted, a check's finding of FAIL level says so in its detail (HELD). Every detail
-# here is built from counts, check names, interface names, paths of tvgw's own and fixed words: never an
-# address, a MAC or a host name: a detail is printed where others may read it.
+# (decision 146) tv_probe followed once it was no longer a count. Until it is promoted, a check's finding of
+# FAIL level says so in its detail (HELD). Every detail here is built from counts, check names, interface
+# names, paths of tvgw's own and fixed words: never an address, a MAC or a host name: a detail is printed
+# where others may read it.
 OK, WARN, FAIL = "ok", "warn", "fail"
 # (decision 114) a check's level as a recorded run keeps it: HELD_BACK is a finding of FAIL level that held()
 # keeps a warning (Check.held)
@@ -1746,8 +1636,6 @@ FAIL_AFTER: dict[str, str] = {
     # (uplink quality) never more (design decision 78): a weak or dropping link to the router is worth a
     # look, and the TV may buffer, but the gateway still passes its traffic
     "uplink_quality": WARN,
-    # (inpath) the kernel dropped DNS answers it had queued for the filler; every other finding is a WARN
-    "dnsgate_inpath": FAIL,
     "tv_probe": FAIL,  # (probe) the test from the TV's position failed, with the gateway's own uplink working
     # (reliability) the firmware slowing the gateway, disk errors, a USB device resetting: worth the owner's
     # look, never an outage of the TV's path (design decision 73)
@@ -3348,14 +3236,6 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Run sudo tvgw-apply. A warning alone needs no fix: the TV, or the program that fills the list, "
         "is doing something new.",
     ),
-    "dnsgate_inpath": (
-        "The part that holds each of the TV's lookup answers until its addresses are on the gateway's "
-        "list is switched on in the settings but is not working.",
-        "Nothing on the TV: its lookups are answered as before. "
-        "The gateway's second count of connections to addresses the TV never looked up is wrong meanwhile.",
-        "Run sudo tvgw-apply, then sudo systemctl restart tvgw-dnsgate-inpath. "
-        "If the warning stays, see why with journalctl -u tvgw-dnsgate-inpath -n 20.",
-    ),
     "names_tap": (
         "The part that checks the name in each of the TV's secure connections against its lookups, as "
         "they happen, is switched on in the settings but is not working.",
@@ -3624,7 +3504,6 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "adguard_version",
         "adguard_pinned",
         "dnsgate",
-        "dnsgate_inpath",  # (inpath)
         "names_tap",  # (namebound)
     ),
     # (bounds) tv_side_others

@@ -6,6 +6,13 @@
 
 ### Status
 
+### The hold of DNS answers is removed (2026-12-23)
+
+- **What went wrong.** With `DNSGATE_FILL=inpath` a program stood in the path of every DNS answer to the TV and held it until its addresses were noted, so that a second count of the addresses the TV never looked up had no false alarms. It was built to make a wall possible. No wall can be made from what it counted, so it was a program, a unit and a queue in the path of the TV's lookups that served one number.
+- **Now.** The program, its unit, its firewall rules, its check and its count in the brief are gone, and every answer goes to the TV without waiting. Nothing the firewall refuses changes. The brief still lists the connections to addresses the TV never looked up, and marks those that follow a lookup by moments. `CLOCK_PORT=resolved`, which needed the hold and was never allowed on a live gateway, is gone too. The install stops and removes the unit, the next apply takes its rules out, and the first start deletes its rows from the store, which cannot be brought back except from a backup made before it.
+- **What you must do.** Nothing. A settings file that still has `DNSGATE_FILL` or `CLOCK_PORT=resolved` loads. `CLOCK_PORT=resolved` is read as `profile`, and `tvgw doctor` names both lines.
+- For developers: `src/tvgw/inpath.py`, `deploy/nftables/apply/inpath.sh`, `quiet_queue` and `queries.gate_inpath` are removed; `read_dns`, `write_status` and `notify` are in `nametap.py`; `config.RETIRED_VALUES` holds a removed value of a key that stays; `db.SCHEMA_VERSION` is 20 and `packaging/upgrade_check.py` expects six dropped tables from a layout below 19; [design decision 148](docs/design-decisions.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief).
+
 ### Nothing is counting toward a wall any more, and the test from the TV's place can fail (2026-12-23)
 
 - **What went wrong.** The gateway kept a list of what was counting toward two clean weeks, in `tvgw status`, in the brief and in a file of its own, though no count was left that would end that way. The test from the TV's place, with `TV_PROBE=on`, could only warn, so a gateway whose path for the TV had broken still passed its checks.

@@ -77,7 +77,6 @@ STARTS_FIREWALL = frozenset(
         "tvgw-pcap-headers",
         "tvgw-flowlog",
         "tvgw-dnsgate",
-        "tvgw-dnsgate-inpath",
         "tvgw-tvlive",
         "tvgw-names",  # (namebound)
         "tvgw-doh-update",
@@ -107,6 +106,7 @@ RETIRED = {
     "UPLOAD_CEILING": "the upload budget was removed (design decision 143)",
     "TRIAL": "the trial record was removed (design decision 143)",
     "ATTENTION_WALL": "the attention count was removed (design decision 144)",
+    "DNSGATE_FILL": "the hold of DNS answers was removed (design decision 148)",
     # (design decision 145) five settings nothing ever read
     "TV_PAIR_MANIFEST": "nothing read it; each pairing records its own manifest",
     "TV_DHCP": "nothing read it; DHCP answers any device on the TV's port",
@@ -130,6 +130,7 @@ RETIRED |= {
 # nothing, so the owner is not told. Not listed, and so told, are ATTENTION_WALL=count (design decision 144)
 # and ANALYST_APPLY=auto: the first was a count that ran by default, the second an opt-in
 RETIRED_DEFAULTS = {
+    "DNSGATE_FILL": "passive",
     "UPLOAD_CEILING": "auto",
     "ANALYST_VERIFIER_MODEL": "claude-fable-5-1",
     "ANALYST_VERIFIER_EFFORT": "xhigh",
@@ -401,11 +402,6 @@ def plan_for(
             "A warning alone needs no fix: the gateway keeps blocking what it blocked before, and blocks what"
             " the update adds. If the list's source meant the change, sudo tvgw-doh-update --accept takes it."
         )
-    elif name == "dnsgate_inpath":
-        # (inpath) never an outage: without the filler the TV's lookups are answered all the same
-        # (design decision 64). Missing rules are tvgw-apply's to load; anything else is the filler's
-        p.notes.append("The TV's lookups are answered whether this part works or not.")
-        p.fixes.append(APPLY_FIX if "missing:" in c.detail else restart("tvgw-dnsgate-inpath"))
     elif name == "names_tap":
         # (namebound) never an outage: the live name count reads copies (design decision 70). Missing
         # rules are tvgw-apply's to load; anything else is the counting process's
@@ -715,7 +711,7 @@ def retired_notes(conf_text: str) -> list[str]:
     """(retired) One sentence for each retired key the settings file sets to anything but its default, off
     (auto for UPLOAD_CEILING): nothing reads it, so the owner learns here why changing it changes nothing.
     A path set somewhere else than where tvgw keeps it is named with its value, since that conf's owner
-    expects tvgw to use it."""
+    expects tvgw to use it. And one for each value a key no longer takes, with what is read in its place."""
     conf = config.parse_conf(conf_text)
     fixed = config.Settings()
     notes = []
@@ -726,6 +722,12 @@ def retired_notes(conf_text: str) -> list[str]:
             notes.append(moved_path_note(key, value, what, getattr(fixed, field_name)))
         elif value not in ("off", RETIRED_DEFAULTS.get(key, "off")):
             notes.append(f"{key} is no longer read: {why}.")
+    for key, values in config.RETIRED_VALUES.items():
+        if (value := conf.get(key)) in values:
+            notes.append(
+                f"{key}={value} was removed (design decision 148): it is read as {values[value]}, the"
+                " default."
+            )
     return notes
 
 

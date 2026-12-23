@@ -48,7 +48,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `ingest.py` | Incremental ingest of every source into the store. | `cli` |
 | `homewall.py` | The home-side wall, `inet tvgw_home`: tried with its way back armed first and the programs it would refuse named, confirmed only from a new ssh connection, loaded at boot only as confirmed, and taken down. | `cli` (`tvgw home`), which `tvgw-home.service` and the try's timer run; `verify` (`home_wall`) |
 | `health.py` | The gateway's own health, sampled every 10 minutes beside the change ledger's counters, and the findings that need the owner. | `verify`, `queries` |
-| `inpath.py` | DNS-gated egress, the in-path filler: hold each DNS answer the Pi sends the TV until its addresses are in `inet tvgw_gate resolved4_inpath`, then let it go. | `tvgw dnsgate-inpath` |
 | `later.py` | A module named at the head of another and read at its first use: `later.module("tvgw.queries")` stands in for the module until an attribute of it is asked for. | `cli` (the seven modules its commands share), `lgwebos` (`asyncio`, `ssl`) |
 | `ledger.py` | The change ledger and the hour classifier. | `ingest`, `verify`, `queries`, `cli`, `policy` |
 | `localrules.py` | Site rules: the owner's own allow and block rules for AdGuard Home. | `cli`, `adguardcfg`, `analyst`, `namecheck`, `rulestats`, `listpause` and `resolver` (the rules lock) |
@@ -64,7 +63,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `namebound.py` | Name-bound egress, stage 1: which names the filter answered with which address, and whether each TLS connection the TV made named one of them. | `ingest`, `queries`, `plain`, `cli` |
 | `nametap.py` | Name-bound egress, stage 2: the live count, read beside the packet path. | `tvgw names-tap`, `verify`, `queries` |
 | `names.py` | Which names are public internet names, which addresses are the home LAN (`LAN_NETS`, the firewall's `lan4` set), registrable domains, and Shannon entropy for random-looking labels. | `ingest`, `queries` |
-| `nfnl.py` | nfnetlink, the few messages the in-path gate filler speaks. | `inpath.py`, `nametap.py` |
+| `nfnl.py` | nfnetlink, the few messages the live name count speaks. | `nametap.py` |
 | `onscreen.py` | On-screen confirmations: the owner's dated word on a TV setting the TV does not report. | none yet |
 | `ownwrote.py` | The sentence every tvgw job says as it ends, how many bytes its process wrote, with the standard library only so that saying it loads nothing else; `writes` imports it. | `cli`, `writes` |
 | `pcaps.py` | The pcap directory as a store: which files the capture has finished with, and which may go. | `ingest`, `cli` |

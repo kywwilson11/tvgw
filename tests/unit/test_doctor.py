@@ -216,6 +216,28 @@ def test_a_settings_file_that_still_sets_a_removed_key_loads_and_the_doctor_says
     assert fake.said[-1] == doctor.BYPASS
 
 
+def test_an_old_file_that_asked_for_the_hold_of_dns_answers_loads_and_the_doctor_names_both_lines(
+    lg, tmp_path
+):
+    """Design decision 148 removed the hold and CLOCK_PORT=resolved, which needed it. A value of a key that is
+    still read would stop every command that loads the file, so the old one is read as the default."""
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text("DNSGATE_FILL=inpath\nCLOCK_PORT=resolved\n", encoding="utf-8")
+    assert config.load(conf) == config.Settings()
+    fake = Fake([OK_RUN])
+    env = dataclasses.replace(fake.env(), notes=doctor.live_env(S, lg, str(conf)).notes)
+    assert doctor.main(S, lg, env) == 0
+    for note in (
+        "DNSGATE_FILL is no longer read: the hold of DNS answers was removed (design decision 148).",
+        "CLOCK_PORT=resolved was removed (design decision 148): it is read as profile, the default.",
+    ):
+        assert fake.said.count(note) == 1, fake.said
+    assert doctor.retired_notes("CLOCK_PORT=none\n") == []
+    conf.write_text("CLOCK_PORT=Resolved\n", encoding="utf-8")  # any other value stops, as before
+    with pytest.raises(ValueError, match="CLOCK_PORT"):
+        config.load(conf)
+
+
 RETIRED_142 = (
     "ANALYST_APPLY=auto\nANALYST_VERIFIER_MODEL=claude-opus-5-5\nANALYST_VERIFIER_EFFORT=max\n"
     "DECISIONS_DAYS=30\nJUDGE2_CLEAN_HOURS=9\n"
@@ -270,6 +292,7 @@ V080_RETIRED_DEFAULTS = {
     "THREAT_LIST_URLS": "tif=https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.mini.txt",
     "TV_PAIR_MANIFEST": "auto",
     "TV_DHCP": "open",
+    "DNSGATE_FILL": "passive",
     "BACKUP_KEEP": "7",
     "TV_PORT_MANAGER": "auto",
     "NETWATCH": "auto",
@@ -451,33 +474,6 @@ def test_dnsmasq_nginx_and_the_recording_units_are_restarted_and_their_journal_s
     assert fake.locked_runs == [("systemctl", "restart", unit), journal]
     # the journal's lines are shown with MACs and addresses outside the TV's subnet replaced
     assert "    DHCPACK(eth0) 10.10.10.17 <mac> tv" in fake.said and "    via <address>" in fake.said
-
-
-@pytest.mark.parametrize(
-    ("detail", "steps"),
-    [
-        (
-            "no process is bound to queue 53053: the kernel passes the TV's DNS answers itself, unheld",
-            [
-                ("systemctl", "restart", "tvgw-dnsgate-inpath"),
-                ("journalctl", "-u", "tvgw-dnsgate-inpath", "-n", "5", "-o", "cat"),
-            ],
-        ),
-        ("bound, but its status file is missing", None),
-        ("missing: the in-path set, the live switch; answers pass unheld (sudo tvgw-apply)", [("apply",)]),
-    ],
-)
-def test_the_in_path_fillers_warning_is_a_restart_or_an_apply_and_says_the_tv_is_fine(lg, detail, steps):
-    """(inpath) design decision 64: the check only ever warns, and its fix is the filler's or the apply's."""
-    fake = Fake([result(Check("dnsgate_inpath", True, detail, warn=True)), OK_RUN])
-    assert doc(fake, lg, yes=True) == 0
-    if steps is None:
-        assert fake.locked_runs[0] == ("systemctl", "restart", "tvgw-dnsgate-inpath")
-    elif steps == [("apply",)]:
-        assert not [run for run in fake.locked_runs if "tvgw-dnsgate-inpath" in run] and fake.locked_runs
-    else:
-        assert fake.locked_runs == steps
-    assert any("The TV's lookups are answered whether this part works or not." in line for line in fake.said)
 
 
 def test_several_units_down_get_one_fix_each_and_the_firewall_first(lg):

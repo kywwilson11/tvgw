@@ -183,8 +183,6 @@ ingest.run(
 | `test_imports.py` | Every module of the package imports first, in an interpreter that has read nothing of tvgw: a cycle between modules shows only for the module read first. |
 | `test_ingest.py` | End-to-end ingest on the fake gateway: counts, idempotency, rotation, hosts, rules, pruning, broken sources. |
 | `test_ingest_gaps.py` | Ingest behaviours the first suite never pinned: persisted keys, cursors, limits, boundaries, locking. |
-| `test_inpath.py` | The DNS gate's in-path filler without a kernel. |
-| `test_inpath_record.py` | What the gateway records of the DNS gate's in-path filler and what it ships to run it. |
 | `test_install_passes.py` | install.sh's two setup passes, run whole against stub commands with every path it touches moved under tmp_path (the stub pattern of test_packaging.py). |
 | `test_killed_writers.py` | Writers killed at a random instant. |
 | `test_list_changes.py` | "List changes": the names a blocklist's own update began or stopped blocking that the TV had been using, from the dns table alone, on hand-seeded stores. |
@@ -203,7 +201,7 @@ ingest.run(
 | `test_namecheck.py` | `tvgw check NAME`: AdGuard Home's own check_host answer, asked with tvgw's credentials, said in plain words with where the rule comes from and the fix. |
 | `test_names.py` | Public names, LAN and public addresses as the firewall's `lan4` set sees them, reverse names, registrable domains, entropy. |
 | `test_nametap.py` | The live name count, stage 2 of design decision 70, without a kernel. |
-| `test_nfnl.py` | tvgw.nfnl against fixed bytes: every message the in-path filler sends, written out here by hand from the kernel's headers (Linux 6.18: netlink.h, nfnetlink.h, nfnetlink_queue.h, nf_tables.h), and every message it reads. |
+| `test_nfnl.py` | tvgw.nfnl against fixed bytes, written out here by hand from the kernel's headers (Linux 6.18: netlink.h, nfnetlink.h, nfnetlink_log.h): what the live name count reads. |
 | `test_novelty.py` | The analyst's novelty without the rotating video nodes: a first-seen name under a known registrable domain, in an expected category, allowed and carrying content, buys no daily request. |
 | `test_off_tripwire.py` | The notice for a TV that speaks while off. |
 | `test_ntp_count.py` | The count of the TV's NTP the clock port let through or refused, in the brief. |

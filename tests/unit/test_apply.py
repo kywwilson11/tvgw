@@ -197,7 +197,6 @@ def test_the_settings_an_apply_used_are_what_verify_reads_from_the_same_conf(tmp
             "BLOCK_QUIC": "yes",
             "STRICT_PORTS": "no",
             "DNSGATE": "count",
-            "DNSGATE_FILL": "passive",  # (inpath) absent from the conf: the default
             "NAME_BINDING": "off",  # (namebound) absent from the conf: the default
             # (packaging) the TV side, defaulted as Settings defaults it
             "TV_IF": "eth0",
@@ -218,7 +217,7 @@ def test_the_settings_an_apply_used_are_what_verify_reads_from_the_same_conf(tmp
     )
 
 
-# (key, what the settings file says, what an older apply recorded): decision 123's key and decision 144's
+# (key, what the settings file says, what an older apply recorded): decision 123's key, 144's and 148's
 RETIRED = [
     ("MINT", "MINT=shadow\n", "shadow"),
     ("MINT", "MINT=off\n", "shadow"),
@@ -226,6 +225,8 @@ RETIRED = [
     ("ATTENTION_WALL", "ATTENTION_WALL=count\n", "count"),
     ("ATTENTION_WALL", "ATTENTION_WALL=refuse\n", "count"),
     ("ATTENTION_WALL", "", "count"),
+    ("DNSGATE_FILL", "DNSGATE_FILL=inpath\n", "inpath"),
+    ("DNSGATE_FILL", "", "inpath"),
 ]
 
 
@@ -235,10 +236,10 @@ RETIRED = [
 def test_an_apply_records_no_retired_key_and_a_settings_file_that_keeps_one_reads_as_applied(
     tmp_path, key, line, was
 ):
-    """Design decision 123 removed the made-up-address shadow (MINT) and 144 the attention count
-    (ATTENTION_WALL): the apply reads neither key and records no line for it, and neither a settings file
-    that still has the key nor the record of an older apply that wrote one is a difference
-    applied_current reports."""
+    """Design decision 123 removed the made-up-address shadow (MINT), 144 the attention count
+    (ATTENTION_WALL) and 148 the hold of DNS answers (DNSGATE_FILL): the apply reads none of the keys and
+    records no line for one, and neither a settings file that still has the key nor the record of an older
+    apply that wrote one is a difference applied_current reports."""
     assert run_apply(tmp_path, conf=CONF + line).returncode == 0
     used = (tmp_path / "run" / "tvgw" / "settings.applied").read_text(encoding="utf-8")
     assert key not in config.parse_conf(used)
@@ -377,7 +378,7 @@ def listing(*tables: str) -> str:
 @pytest.mark.parametrize("left", [(), ("inet tvgw_capture",)], ids=["none", "left over"])
 def test_full_mode_loads_no_capture_table_and_removes_a_left_over_one(tmp_path, left):
     """(inplace) Taken away where it stands, and only there: a delete of a table that is not there would
-    quiet the in-path queue for nothing (design decision 110)."""
+    be refused, and hold the kernel's lock while it is undone."""
     assert run_apply(tmp_path, stubs={"nft": listing(*left)}).returncode == 0
     assert not [s for s in scripts(tmp_path) if "tvgw_capture" in s]
     calls = (tmp_path / "stub" / "nft.calls").read_text(encoding="utf-8").splitlines()

@@ -31,9 +31,8 @@ pytestmark = pytest.mark.virtual
 
 SCENARIOS = {s.name: s.settings for s in vnet.parse_matrix(vnet.MATRIX.read_text(encoding="utf-8"))}
 DIRECT = SCENARIOS["direct"]
-COUNTING = {  # every table of a counting switch: the in-path half, the capture, the names
+COUNTING = {  # every table of a counting switch: the gate, the capture, the names
     **DIRECT,
-    "DNSGATE_FILL": "inpath",
     "CAPTURE_MODE": "headers",
     "NAME_BINDING": "count",
 }
@@ -81,10 +80,6 @@ KEPT = re.compile(r"^tvgw: load: (in place|unchanged)$", re.M)
 RUNTIME = {  # (table, set): what fills it as the gateway runs
     ("tvgw_gate", "resolved4"): "tvgw-dnsgate, from the answers it captures",
     ("tvgw_gate", "seen4"): "the gate's own rule, each counted tuple",
-    ("tvgw_gate", "resolved4_inpath"): "tvgw-dnsgate-inpath, before each answer leaves",
-    ("tvgw_gate", "seen4_inpath"): "the second count's own rule",
-    ("tvgw_gate", "inpath_live"): "tvgw-dnsgate-inpath, its port once its queue is bound",
-    ("tvgw_gate", "ntp_ok4"): "the clock port's rule, each server it admitted",
 }
 
 
@@ -199,6 +194,40 @@ def test_one_apply_after_another_ends_as_a_fresh_load_ends(gw, fresh, pair):
     made_again = {t for t in LOADED if t in before and t in after and before[t] != after[t]}
     assert made_again == (set() if in_place else {"tvgw"})
     assert bool(KEPT.search(second.stdout)) == in_place
+
+
+# what 0.8.0 left in the gate's table with DNSGATE_FILL=inpath, its process stopped; its rules sent each answer
+# to a queue, which this kernel may not have, so here they only count
+HOLD = """\
+add set inet tvgw_gate resolved4_inpath { type ipv4_addr; flags timeout; size 65536; }
+add set inet tvgw_gate seen4_inpath { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
+add set inet tvgw_gate inpath_live { type inet_service; }
+add element inet tvgw_gate inpath_live { 53 }
+add element inet tvgw_gate resolved4_inpath { 203.0.113.7 timeout 1h }
+add chain inet tvgw_gate answers { type filter hook output priority filter + 5; policy accept; }
+add chain inet tvgw_gate forward_inpath { type filter hook forward priority filter - 4; policy accept; }
+add rule inet tvgw_gate answers udp sport @inpath_live counter
+add rule inet tvgw_gate forward_inpath ip daddr != @resolved4_inpath add @seen4_inpath { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter
+"""
+
+
+def test_the_retired_hold_of_dns_answers_leaves_the_gates_table_and_the_gate_keeps_its_addresses(gw, fresh):
+    """(decision 148) The gate's table is added to and never made again, so an apply takes the hold's chains and
+    sets out of it by name; the set the passive feeder fills keeps what it holds, in the same table."""
+    net = gw
+    want = fresh(DIRECT)
+    clear(net)
+    run_dir = Path(tempfile.mkdtemp(dir=net.sandbox))
+    apply(net, DIRECT, run_dir, "hold-old")
+    net.ns(net.gw, "nft", "-f", "-", input=HOLD)
+    net.ns(net.gw, "nft", "add", "element", "inet", "tvgw_gate", "resolved4", "{ 203.0.113.9 timeout 1h }")
+    before = handles(net)
+    assert "tvgw: load: in place" in apply(net, DIRECT, run_dir, "hold-new").stdout
+    assert handles(net) == before
+    assert "203.0.113.9" in net.ns(net.gw, "nft", "list", "set", "inet", "tvgw_gate", "resolved4").stdout
+    net.ns(net.gw, "nft", "flush", "set", "inet", "tvgw_gate", "resolved4")  # as a fresh load leaves it
+    assert ruleset(net) == want
+    assert "tvgw: load: unchanged" in apply(net, DIRECT, run_dir, "hold-again").stdout
 
 
 def test_a_connection_held_open_lives_through_three_applies_in_place(gw):

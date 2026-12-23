@@ -93,8 +93,7 @@ MAIN = START | PARSER | SETTINGS
 # queries, read for its constants by appfront, nametap and tvlive, and what its own head reads
 QUERIES = {"queries", "activity", "adguard", "coverage", "dnsmsg", "flowlog", "gfts", "health", "lgkeys"}
 QUERIES |= {"lgwebos"}
-FILLER = {"inpath", "dnsgate", "dnsmsg", "nfnl"}
-NAMES = {"nametap", "namebound", "clienthello", "dnsq", "probe", "minimize"} | FILLER | QUERIES
+NAMES = {"nametap", "namebound", "clienthello", "dnsgate", "dnsq", "nfnl", "probe", "minimize"} | QUERIES
 STANDS_DOWN = "DNSGATE=off\nNAME_BINDING=off\nLIVE_READING=off\n"
 # what runs; what its own code then reads where it is in use; the package's modules it may hold; and
 # which of an event loop and TLS are its to read (the name count's probe module speaks TLS)
@@ -106,7 +105,6 @@ STARTS = {
     "the parser": (None, "tvgw.cli.build_parser()", START | PARSER, set()),
     "tvgw sql": (["sql", "SELECT 1"], "", MAIN, set()),
     "tvgw pcap-ring": (["pcap-ring"], "", MAIN | {"pcaps"}, set()),
-    "the in-path filler": (["dnsgate-inpath"], "", MAIN | FILLER, set()),
     "the passive feeder": (["dnsgate-feed"], "", MAIN | {"dnsgate", "dnsmsg"}, set()),
     "the name count": (
         ["names-tap"],

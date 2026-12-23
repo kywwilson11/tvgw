@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tvgw import config, db, dnsq, guard, inpath, names, nametap, pcaps, profile, queries, scrub, verify
+from tvgw import config, db, dnsq, guard, names, nametap, pcaps, profile, queries, scrub, verify
 
 pytestmark = pytest.mark.hardware
 if not shutil.which("nft") or os.geteuid() != 0:
@@ -95,7 +95,6 @@ NATURAL_KEYS = {
     "oddport": ("t", "raw"),
     "gate": ("t", "raw"),
     "adport": ("t", "raw"),  # (acr) schema 9
-    "gate_inpath": ("t", "raw"),  # (inpath) schema 11
     "answer_ip": ("dns_id", "ip"),  # (namebound) schema 15: the backfill and the live rows never meet
     "changes": ("t", "source", "kind", "subject"),  # (ledger) schema 9: the spool read once
 }
@@ -1174,12 +1173,15 @@ def test_capture_runs_as_the_capture_user_with_two_capabilities():
 
 
 def test_dns_gate_table_set_rule_and_feeder_are_in_place():
-    """DNSGATE=count: the gate table holds the set and the counting rule, the feeder runs, and after an
+    """DNSGATE=count: the gate table holds its two sets and the counting rule's chain and nothing an older
+    version added (design decision 148), the feeder runs, and after an
     hour of the TV being on the set holds addresses (the TV looks names up every few minutes)."""
     if S.dnsgate == "off":
         pytest.skip("DNSGATE=off")
     listing = sh("nft", "list", "table", "inet", "tvgw_gate")
     assert "set resolved4" in listing and "TV to an address DNS never returned" in listing, listing[:400]
+    holds = set(re.findall(r"^\t(?:chain|set) (\w+) \{$", listing, re.M))
+    assert holds == {"resolved4", "seen4", "forward"}, "sudo tvgw-apply"
     assert sh("systemctl", "is-active", "tvgw-dnsgate.service").strip() == "active"
     n = verify.set_size(sh("nft", "-j", "list", "set", "inet", "tvgw_gate", "resolved4"))
     states = _store().execute("SELECT power FROM tvstate ORDER BY t DESC LIMIT 2").fetchall()
@@ -1219,49 +1221,6 @@ def test_the_clock_port_counts_on_its_own_rule_and_the_retired_count_table_is_go
             "queue",
         }
         assert verdicts == set() and any("counter" in e for e in rule["expr"]), rule["expr"]
-
-
-def test_the_in_path_filler_is_as_the_settings_say_and_its_hold_is_short():
-    """(inpath) Design decision 64. With DNSGATE_FILL=passive, the default, nothing of the in-path
-    filler exists: no rule, no set, no queue, and its unit neither runs nor comes back at boot. With
-    inpath its rules and sets are loaded, its unit is active and enabled, its process is bound to the
-    queue with whole packets copied, the kernel has dropped nothing, verify's check passes without a
-    warning, and, once it has held twenty answers, the median hold it measured is under 10 ms (it is
-    well under one on a Pi 5; the bound an answer may wait is inpath.HOLD_BOUND, 20 ms)."""
-    unit = "tvgw-dnsgate-inpath.service"
-    listing = sh("nft", "list", "table", "inet", "tvgw_gate")
-    queue = inpath.bound_queues(sh("cat", inpath.PROC_QUEUES)).get(inpath.QUEUE)
-    if not inpath.wanted(S):
-        assert "inpath" not in listing and "in-path" not in listing and "queue" not in listing, listing[:400]
-        assert queue is None, "a process is bound to the in-path queue with DNSGATE_FILL=passive"
-        assert sh("systemctl", "is-active", unit).strip() != "active"
-        assert sh("systemctl", "is-enabled", unit).strip() != "enabled"
-        return
-    for needle, what in verify.INPATH_NEEDLES:
-        assert needle in listing, f"{what} is not loaded"
-    assert sh("systemctl", "is-active", unit).strip() == "active", f"{unit} must be running"
-    assert sh("systemctl", "is-enabled", unit).strip() == "enabled", f"{unit} would not start at boot"
-    assert queue is not None, f"no process is bound to queue {inpath.QUEUE}"
-    copy_mode, dropped, waiting = (
-        queue["copy_mode"],
-        queue["dropped"] + queue["user_dropped"],
-        queue["waiting"],
-    )
-    assert copy_mode == 2, "the queue does not copy whole packets"
-    assert dropped == 0, "the kernel dropped answers it had queued: the queue is not failing open"
-    assert waiting < inpath.MAXLEN // 2, "answers are waiting in the queue: the filler is not keeping up"
-    check, _series = verify.inpath_check(S, verify.run_cmd, verify.read_file, time.time(), listing)
-    # the messages below name no count: the filler's counts say how much the TV looked up, and this log
-    # is public (design decision 63). `sudo tvgw verify` on the gateway shows them
-    assert check.ok and not check.warn, "dnsgate_inpath warns: run sudo tvgw verify on the gateway"
-    doc = json.loads(Path(inpath.STATUS).read_text(encoding="utf-8"))
-    assert doc["live"], "the filler is bound but not switched on"
-    assert doc["stats"]["errors"] == 0, "the filler released an answer after an internal error"
-    hold = doc["hold_us"]
-    if hold["n"] >= 20:
-        assert hold["p50"] < 10_000, f"the median hold is {hold['p50'] / 1000:.2f} ms"
-    watchdog = sh("systemctl", "show", "-p", "WatchdogUSec", "--value", unit).strip()
-    assert watchdog in ("2s", "2000000"), watchdog  # a hung filler is killed within two seconds
 
 
 def test_the_live_name_count_is_as_the_settings_say():

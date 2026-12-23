@@ -29,6 +29,23 @@ def dns(conn, rows):
     conn.executemany("INSERT INTO dns(t, qname, blocked, rule) VALUES (?,?,?,?)", rows)
 
 
+# ---- a counter's own snapshots ---------------------------------------------------------------------------
+def test_a_series_gains_what_its_own_snapshots_say_through_a_restart(tmp_path):
+    rule, at_t = "names: TLS connections name-bound", D1_NOON
+    rows = [(at_t - 600, rule, 100), (at_t + 600, rule, 130), (at_t + 1200, rule, 5), (at_t + 1800, rule, 9)]
+    # another rule's snapshot between them (an apply's reload listing) is no baseline of this series
+    rows.append((at_t - 60, "TV to an address DNS never returned", 0))
+    insert = "INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?, ?, ?, 0)"
+    store = db.connect(str(tmp_path / "s.db"))
+    store.executemany(insert, rows)
+    assert queries.series_gain(store, rule, at_t, at_t + 3600) == 30 + 5 + 4
+    assert queries.series_gain(store, rule, at_t + 700, at_t + 3600) == 5 + 4  # a restart: all of 5 is new
+    assert queries.series_gain(store, "names: not assessed", at_t, at_t + 3600) == 0
+    fresh = db.connect(str(tmp_path / "t.db"))
+    fresh.executemany(insert, [(at_t + 600, rule, 130), (at_t + 1200, rule, 140)])
+    assert queries.series_gain(fresh, rule, at_t, at_t + 3600) == 10  # no baseline: the first is one
+
+
 # ---- time arguments -------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("text", "seconds"),

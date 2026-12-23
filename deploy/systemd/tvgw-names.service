@@ -42,8 +42,8 @@ OOMScoreAdjust=500
 # outlives the process that wrote it
 RuntimeDirectory=tvgw-names
 RuntimeDirectoryMode=0750
-# Runs only with NAME_BINDING=count (exit 0 runs, 1 skips, 255 fails), as tvgw-dnsgate-inpath's
-# condition reads DNSGATE_FILL: wherever the unit is started, the settings decide
+# Runs only with NAME_BINDING=count (exit 0 runs, 1 skips, 255 fails): wherever the unit is started, the
+# settings decide
 ExecCondition=/bin/sh -c 'if [ -e /etc/tvgw/tvgw.conf ]; then . /etc/tvgw/tvgw.conf || exit 255; fi; case "$${NAME_BINDING:-off}" in count) exit 0 ;; off) exit 1 ;; *) echo "tvgw-names: NAME_BINDING=$${NAME_BINDING} in /etc/tvgw/tvgw.conf: expected off or count" >&2; exit 255 ;; esac'
 ExecStart=/usr/local/bin/tvgw names-tap
 # a clean stop stays down; a crash or a group it could not bind comes back, at 5 s doubling to 5 min

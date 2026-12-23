@@ -14,9 +14,9 @@ import re
 
 import pytest
 from conftest import NOW, ROOT, UNITS
-from test_verify import INPATH_TABLE, ROUTER, S, gateway, resolver, vfs
+from test_verify import ROUTER, S, gateway, resolver, vfs
 
-from tvgw import backup, health, ingest, inpath, ledger, probe, scrub, status, verify
+from tvgw import backup, health, ingest, ledger, probe, scrub, status, verify
 
 NEW = (
     "disk",
@@ -29,7 +29,6 @@ NEW = (
     "input_policy",
     "tv_port_neighbours",
     "uplink_quality",  # (uplink quality) design decision 78: a WARN for good
-    "dnsgate_inpath",  # (inpath) design decision 64
     "tv_probe",  # (probe) the test from the TV's position: its own tests are in test_probe.py
     "gateway_health",  # (reliability) design decision 73: its own tests are in test_health.py
     "quic_fallback",  # (reliability) its own tests are in test_quic_fallback.py
@@ -82,15 +81,14 @@ def level(c: verify.Check) -> str:
 # ---- the promotion rule ---------------------------------------------------------------------------------
 def test_every_new_check_names_the_level_it_is_promoted_to_and_thirteen_are_promoted():
     """(decision 137) Twelve were promoted together once an update was put back only for a check it broke, and
-    (decision 146) the probe once it was no longer a count. The filler's check waits for the end of its count, and a check of WARN level never becomes more."""
+    (decision 146) the probe once it was no longer a count. No check of FAIL level waits, and a check of WARN
+    level never becomes more."""
     assert tuple(verify.FAIL_AFTER) == NEW
     assert set(verify.FAIL_AFTER.values()) <= {verify.WARN, verify.FAIL}
     assert verify.FAIL_AFTER["tv_port_neighbours"] == verify.WARN  # never more (design 4.6)
     assert verify.FAIL_AFTER["jobs"] == verify.WARN and "jobs" not in verify.PROMOTED  # (decision 142)
     assert verify.PROMOTED == PROMOTED and all(verify.FAIL_AFTER[n] == verify.FAIL for n in PROMOTED)
-    assert {n for n in NEW if n not in PROMOTED and verify.FAIL_AFTER[n] == verify.FAIL} == {
-        "dnsgate_inpath",
-    }
+    assert all(verify.FAIL_AFTER[n] == verify.WARN for n in NEW if n not in PROMOTED)
 
 
 def test_each_promotion_is_listed_in_the_changelog():
@@ -101,12 +99,14 @@ def test_each_promotion_is_listed_in_the_changelog():
 
 
 def test_held_findings_warn_until_promoted_and_fail_after(monkeypatch):
-    assert verify.held("dnsgate_inpath", verify.OK, "fine") == (True, "fine", False)
-    assert verify.held("dnsgate_inpath", verify.WARN, "low") == (True, "low", True)
-    assert verify.held("dnsgate_inpath", verify.FAIL, "full") == (True, "full" + verify.HELD, True)
+    # no check of FAIL level waits for its promotion today (decision 146), so the probe's is taken back here
+    monkeypatch.setattr(verify, "PROMOTED", verify.PROMOTED - {"tv_probe"})
+    assert verify.held("tv_probe", verify.OK, "fine") == (True, "fine", False)
+    assert verify.held("tv_probe", verify.WARN, "low") == (True, "low", True)
+    assert verify.held("tv_probe", verify.FAIL, "full") == (True, "full" + verify.HELD, True)
     assert verify.held("disk", verify.FAIL, "full") == (False, "full", False)  # promoted (decision 137)
-    monkeypatch.setattr(verify, "PROMOTED", frozenset({"dnsgate_inpath", "tv_port_neighbours"}))
-    assert verify.held("dnsgate_inpath", verify.FAIL, "full") == (False, "full", False)
+    monkeypatch.setattr(verify, "PROMOTED", frozenset({"tv_probe", "tv_port_neighbours"}))
+    assert verify.held("tv_probe", verify.FAIL, "full") == (False, "full", False)
     # a WARN-only check stays a warning, promoted or not
     assert verify.held("tv_port_neighbours", verify.FAIL, "x") == (True, "x", True)
 
@@ -142,8 +142,6 @@ def broken_host():
             ),
             ("ip", "-j", "route", "show", "table", "100", "default"): "[]",
             ("nft", "-j", "list", "ruleset"): ufw,
-            # (inpath) the in-path rules loaded, and a queue the kernel dropped answers from
-            ("nft", "list", "table", "inet", "tvgw_gate"): INPATH_TABLE,
             ("ip", "-j", "neigh", "show", "dev", "eth0"): json.dumps(
                 [
                     {"dst": "10.10.10.17", "lladdr": TV_MAC, "state": ["REACHABLE"]},
@@ -162,7 +160,6 @@ def broken_host():
             "/proc/net/ip_tables_names": "filter\nnat\n",  # (reliability) a legacy iptables user
             "/proc/4343/cgroup": "0::/system.slice/unlisted.service\n",  # (decision 129)
             "/etc/hostname": "gateway-under-test\n",
-            inpath.PROC_QUEUES: f"{inpath.QUEUE}   4242     0 2 65531     3     0     1234  1\n",
             "/proc/net/tcp": "  sl  local_address rem_address   st\n   0: 00000000:20FB 00000000:0000 0A 0 0 0\n",
         },
         "free": vfs(100 * 2**20),
@@ -204,12 +201,10 @@ def broken_host():
 
 
 def test_whatever_they_find_only_the_promoted_new_checks_fail_and_none_carries_an_identifier(lg):
-    # (inpath) with DNSGATE_FILL=inpath, so the in-path filler's check has something to find; (namebound)
-    # and NAME_BINDING=count, so the live name count's has too
+    # (namebound) with NAME_BINDING=count, so the live name count's check has something to find
     s = dataclasses.replace(
         S,
         tv_mac=TV_MAC,
-        dnsgate_fill="inpath",
         name_binding="count",
         update_check="weekly",
         cast="airplay",  # (cast) and the door open, so the cast check runs and finds no record
@@ -1050,10 +1045,10 @@ def test_a_held_finding_is_one_of_fail_level_that_only_warns(name, level, is_hel
         (
             [
                 verify.Check("ruleset", True),
-                verify.Check("dnsgate_inpath", *verify.held("dnsgate_inpath", verify.FAIL, "dropped")),
+                verify.Check("other", True, "found" + verify.HELD, warn=True),
                 verify.Check("tv_probe", True, "failed" + verify.HELD, warn=True),
             ],
-            "ok 1793026800 3 held dnsgate_inpath tv_probe\n",
+            "ok 1793026800 3 held other tv_probe\n",
         ),
         (
             [

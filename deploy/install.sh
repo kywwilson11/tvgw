@@ -681,6 +681,13 @@ install -m 644 systemd/*.service systemd/*.timer /etc/systemd/system/
 systemctl disable --now tvgw-attention.service >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/tvgw-attention.service /var/lib/tvgw/.unit-stamps/tvgw-attention
 rm -rf /run/tvgw-attention /run/tvgw-tvlive
+# (decision 148) retired: the process that held the TV's DNS answers, tvgw-dnsgate-inpath, is gone. A
+# gateway whose settings ran it stops it here, before the firewall below is applied again: its stop empties
+# its queue, and without it the kernel passes every answer itself. It loses its unit file, its restart stamp
+# and its runtime directory. These lines may go a release after 0.9.0.
+systemctl disable --now tvgw-dnsgate-inpath.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/tvgw-dnsgate-inpath.service /var/lib/tvgw/.unit-stamps/tvgw-dnsgate-inpath
+rm -rf /run/tvgw-dnsgate-inpath
 # (threats) the threat lists are removed (design decision 141): a gateway that ran their timer stops it
 # and loses its units and the copies it downloaded; the next daemon-reload forgets the units
 systemctl disable --now tvgw-threat-update.timer >/dev/null 2>&1 || true
@@ -934,9 +941,8 @@ started_with() {
 			grep -E '^[[:space:]]*CAPTURE_MODE=' /etc/tvgw/tvgw.conf || true
 			;;
 		tvgw-flowlog) echo "TV_IP=$TV_IP" ;;
-		# (inpath) the in-path filler reads the same two things; (app in front) the live reading reads
-		# LIVE_READING, TV_IP and TV_IF at start
-		tvgw-dnsgate | tvgw-dnsgate-inpath | tvgw-tvlive | tvgw-names | tvgw-web)
+		# (app in front) the live reading reads LIVE_READING, TV_IP and TV_IF at start
+		tvgw-dnsgate | tvgw-tvlive | tvgw-names | tvgw-web)
 			cat /etc/tvgw/tvgw.conf
 			# the package it runs: the checkout's sources, or the wheel the .deb carries (packaging)
 			if [ "$MODE" = package ]; then
@@ -957,20 +963,6 @@ restart_changed() {
 	done
 }
 restart_changed tvgw-pcap tvgw-flowlog tvgw-dnsgate tvgw-tvlive
-# (inpath) The DNS gate's in-path filler runs only with DNSGATE=count and DNSGATE_FILL=inpath (design
-# decision 64): enabled here and nowhere else, and disabled again when the settings say passive, so a
-# gateway that never asked for it has no such unit running. It never fails the install: without it the
-# kernel passes the TV's DNS answers itself and the passive gate counts as before.
-if [ "${DNSGATE:-count}" = count ] && [ "${DNSGATE_FILL:-passive}" = inpath ]; then
-	if systemctl enable --now tvgw-dnsgate-inpath.service; then
-		restart_changed tvgw-dnsgate-inpath ||
-			echo "tvgw: WARNING: tvgw-dnsgate-inpath did not restart (journalctl -u tvgw-dnsgate-inpath); the TV's DNS answers pass unheld" >&2
-	else
-		echo "tvgw: WARNING: tvgw-dnsgate-inpath did not start (journalctl -u tvgw-dnsgate-inpath); the TV's DNS answers pass unheld" >&2
-	fi
-else
-	systemctl disable --now tvgw-dnsgate-inpath.service >/dev/null 2>&1 || true
-fi
 # (reliability) With VPN_DNS_SEAL=on, tvgw-vpnseal holds this computer's own plain lookups off the uplink
 # when the VPN client stops (design decision 73); with it off, its start and its stop remove that table.
 # Restarted on every install, so a changed setting takes effect now; it never stops the install

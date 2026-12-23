@@ -1,7 +1,7 @@
 """A module named at the head of another and read at its first use.
 
 Every start of `tvgw` reads `cli.py`, and with it every module `cli.py` imports at its head, whatever
-the command: the in-path filler held the reports' modules for as long as it ran, and a command that
+the command: a service held the reports' modules for as long as it ran, and a command that
 wanted one constant of the TV client's read an event loop and TLS to get it. `later.module("tvgw.queries")`
 stands in the importing module's namespace for the module of that name. Nothing is read until an
 attribute of it is asked for; from then on `queries.x` is the module's own `x`, read, set or deleted, so

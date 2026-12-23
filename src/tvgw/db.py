@@ -54,7 +54,9 @@ import sqlite3
 #    every 10-minute run, and every reader does as well through fw_counters(t) (design decision 139)
 # 19: the tables of the features 0.9.0 removed dropped (DROPPED_TABLES), with the attention count's rows of
 #    fw_counters (design decision 147)
-SCHEMA_VERSION = 19
+# 20: gate_inpath dropped with the hold of DNS answers, its rows of fw_counters and its place in the journal
+#    (design decision 148)
+SCHEMA_VERSION = 20
 # (reliability) EXTRA, not FULL. With a rollback journal FULL makes a commit atomic but not durable: the
 # journal's unlink, which is the commit, can still be lost to a power cut, and the next open then rolls the
 # committed transaction back. EXTRA fsyncs the directory after the unlink, one more fsync per commit
@@ -113,10 +115,6 @@ CREATE INDEX IF NOT EXISTS oddport_t ON oddport(t);
 CREATE TABLE IF NOT EXISTS gate(id INTEGER PRIMARY KEY, t REAL NOT NULL, proto TEXT, dst TEXT,
   dport INTEGER, raw TEXT);
 CREATE INDEX IF NOT EXISTS gate_t ON gate(t);
--- (inpath) schema 11: gate's twin for the in-path filler's count (design decision 64)
-CREATE TABLE IF NOT EXISTS gate_inpath(id INTEGER PRIMARY KEY, t REAL NOT NULL, proto TEXT, dst TEXT,
-  dport INTEGER, raw TEXT);
-CREATE INDEX IF NOT EXISTS gate_inpath_t ON gate_inpath(t);
 CREATE TABLE IF NOT EXISTS adport(id INTEGER PRIMARY KEY, t REAL NOT NULL, proto TEXT, dst TEXT,
   dport INTEGER, raw TEXT);
 CREATE INDEX IF NOT EXISTS adport_t ON adport(t);
@@ -164,7 +162,6 @@ TABLES = (
     "oddport",
     "gate",
     "adport",  # (acr) schema 9
-    "gate_inpath",  # (inpath) schema 11
     "answer_ip",  # (namebound) schema 15
     "hosts",
     "rules",
@@ -279,9 +276,10 @@ LATE_INDEXES = ("CREATE INDEX IF NOT EXISTS tls_ja4 ON tls(ja4, t)",)  # schema 
 # (dst, sport, t_end): no query leads with (dst, dport) any more; fw_counters_rule_t (schema 18) cost a page
 # for every series on every run and fw_counters_t answers the same questions (design decision 139)
 DROPPED_INDEXES = ("dns_q", "tls_dst", "flows_dst", "fw_counters_rule_t")
-# the tables of features removed since: the threat lists, the autonomy and its second judge, and the
-# attention count (design decision 147). A name here has also left SCHEMA, which would create it again
-DROPPED_TABLES = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention")
+# the tables of features removed since: the threat lists, the autonomy and its second judge, the attention
+# count (design decision 147), and the hold of DNS answers (design decision 148). A name here has also left
+# SCHEMA, which would create it again
+DROPPED_TABLES = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention", "gate_inpath")
 # meta rows of features removed since: the runs of the count-only mechanisms (design decision 146)
 RETIRED_META_KEYS = ("counting",)
 
@@ -299,10 +297,13 @@ def _migrate(conn: sqlite3.Connection, found: str | None) -> None:
     for key in RETIRED_META_KEYS:  # read first: a delete that finds nothing still takes the write lock
         if get_meta(conn, key) is not None:
             conn.execute("DELETE FROM meta WHERE key = ?", (key,))
-    # the attention count's counters in a kept table, once: a scan of fw_counters is not for every open. It
+    # what the removed counts left in kept tables, once: a scan of fw_counters is not for every open. It
     # commits with the version, so a run cut short deletes them on the next open
     if found is None or int(found) < 19:
         conn.execute("DELETE FROM fw_counters WHERE rule LIKE 'attention:%'")
+    if found is None or int(found) < 20:
+        conn.execute("DELETE FROM fw_counters WHERE rule LIKE 'in-path:%'")
+        conn.execute("DELETE FROM ingest_state WHERE source = 'gate_inpath'")
     for statement in LATE_INDEXES:
         conn.execute(statement)
 
