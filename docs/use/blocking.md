@@ -60,6 +60,8 @@ ads.example is blocked for the TV.
   Fix: sudo tvgw allow ads.example
 ```
 
+### What each line says
+
 The `Rule:` line says where the block comes from. It can be a shared blocklist by its name, your TV's profile, your own rules, or a rule the gateway added on its own. A `Company:` line follows `Kind:` when the gateway knows the company behind the name, as in `Company: LG Group`. `Kept reachable on purpose` says whether the TV needs the name to keep working. Such a name is never blocked. If one is, the `Fix:` line sends you to `sudo tvgw doctor` instead.
 
 The gateway may not keep the filter's password. Then the command asks for it: the one you chose on the filter's first-run page. It uses the password for this one question and keeps it nowhere.

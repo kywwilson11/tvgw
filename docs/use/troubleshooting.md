@@ -37,6 +37,13 @@ A `RED LINE:` in the brief has its own fix in [the red lines](daily-brief.md#red
 
 Move the TV's cable from the gateway to your router. The TV then works, without the gateway's protection, while you find the cause, and tvgw keeps its settings for when you move the cable back.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-23-way-back.dark.png">
+  <img alt="Two arrangements of the same three devices. Every day, the TV's cable runs to the gateway, and a second cable runs from the gateway to the router. When the TV has no internet, the TV's cable runs straight to the router and the gateway is left out." src="../diagrams/fig-23-way-back.light.png" width="960">
+</picture>
+
+*Moving one cable gives the TV its internet back, without the protection, until you move it back.*
+
 Then look for the cause, on the gateway:
 
 1. **A check that fails.** Run `sudo tvgw doctor` and do what it says for each problem.
@@ -98,6 +105,8 @@ day                  TV in use  signal       weak     slowest link  drops  most 
 2026-10-25           4.0 h      -79/-79 dBm  120 min  300 Mbit/s    0/0    6.0 of 300 Mbit/s  weak
 ```
 
+### What each verdict means
+
 | Verdict | What it means | What to do |
 |---|---|---|
 | `good` | The gateway's link to your router was fine while the TV was on. | Look at the TV, the router or your internet connection. |
@@ -109,6 +118,8 @@ day                  TV in use  signal       weak     slowest link  drops  most 
 | `no samples` | The gateway kept no figures that day. | Run `sudo tvgw doctor`. |
 
 A day with a problem also gets one note in the daily brief, and the doctor warns when the last hour's link was weak or dropped. The figures behind each verdict are in [the Uplink section of the full brief](../reference/brief-sections.md#uplink).
+
+### When your router stops answering
 
 When your router stops answering the gateway, `tvgw status` says so in plain words: "The TV has had no internet since 13:53: your router is not answering the gateway." The day's brief says it too, with when it began and ended. Restart your router. If the TV is still offline after that, restart the gateway. `sudo tvgw verify --levels` says how long each check spent at each level.
 

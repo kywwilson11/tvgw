@@ -90,6 +90,8 @@ The list is short on purpose. A switch is in it only when it was read on the ser
 
 `sudo tvgw forget` deletes the gateway's record of what your household watched, and keeps the gateway itself working. Use it when someone in the household asks, after guests, or before the gateway or its card changes hands. It is all or nothing: there is no way to delete one day or one name. The marks you made with `tvgw privacy` stay.
 
+### What goes, and what stays
+
 **What goes:** the detailed record, every capture, every report and proposal, the copies kept for recovery, and the gateway's logs of the TV. With `--querylog`, the filter's own log of lookups goes too.
 
 **What stays:** the settings, the rules with your own allows and blocks, the results of the gateway's own checks, the TV's settings history and the pairing key. Three things stay for a while, or in part:
@@ -100,25 +102,29 @@ The list is short on purpose. A switch is in it only when it was read on the ser
 
 The exact lists are in [forgetting](../how-it-works/privacy-and-retention.md#forgetting).
 
+### How to delete it
+
 On the gateway:
 
 1. See what would go. It prints counts and sizes, never a name:
-   ```sh
-   sudo tvgw forget --dry-run
-   ```
+    ```sh
+    sudo tvgw forget --dry-run
+    ```
 2. Pick a time away from the analyst's runs, which by default start at 03:50 every day and at 04:10 on Mondays. A run that read the record before the delete writes its proposals after it.
 3. Delete. It asks you to type `forget`:
-   ```sh
-   sudo tvgw forget
-   ```
+    ```sh
+    sudo tvgw forget
+    ```
 4. Check the result. The counts are near zero, and the record checks out as `ok`:
-   ```sh
-   tvgw size
-   sudo tvgw sql "PRAGMA integrity_check"      # ok
-   ```
+    ```sh
+    tvgw size
+    sudo tvgw sql "PRAGMA integrity_check"      # ok
+    ```
 5. If you ever copied backups of the gateway to your own computer, delete those copies too.
 
-What it cannot reach, which it says every time it runs:
+### What it cannot reach
+
+It says this every time it runs:
 
 - the computer's system log, which cannot delete chosen lines and keeps its own span;
 - the capture's open file, for up to about two hours, as above;

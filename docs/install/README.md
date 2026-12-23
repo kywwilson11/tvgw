@@ -12,7 +12,15 @@ This guide takes you from an empty Raspberry Pi to a working gateway, and to you
 
 You need no networking knowledge. Copy every command below as it is written. A word in angle brackets, such as `<username>`, is yours to fill in: replace it, brackets included.
 
-The install has five parts, each a section below: prepare the gateway, install from source, connect the TV, run setup, and check that it worked.
+The install has five parts, each a section below. This is where each one leaves you:
+
+| Part | When it is done |
+|---|---|
+| 1. [Prepare the gateway](#prepare-the-gateway) | you can type on the gateway from your own computer, and the programs tvgw needs are on it |
+| 2. [Install from source](#install-from-source) | tvgw's code is on the gateway |
+| 3. [Connect the TV](#connect-the-tv) | the cable to the gateway is the TV's only connection |
+| 4. [Run setup](#run-setup) | setup says `Result: the gateway holds.` |
+| 5. [Check that it worked](#how-to-tell-it-worked) | the TV plays, and the first brief comes the next morning |
 
 ## Prepare the gateway
 
@@ -21,22 +29,22 @@ The install has five parts, each a section below: prepare the gateway, install f
 3. When Imager offers to customize the system, set a hostname (for example `tvgw`), a username and a password. Set **your Wi-Fi network and its password**, and your time zone. Under remote access, turn on **SSH** with password login.
 4. Write the card, put it in the Pi, and power the Pi on. **Leave the Pi's network port empty for now**: it is for the TV.
 5. After two minutes, open a terminal on your own computer:
-   - **Windows:** open PowerShell from the Start menu.
-   - **macOS:** open Terminal, in Applications > Utilities.
-   - **Linux:** open your terminal.
+    - **Windows:** open PowerShell from the Start menu.
+    - **macOS:** open Terminal, in Applications > Utilities.
+    - **Linux:** open your terminal.
 6. In that terminal, connect to the Pi. Use the username and hostname you chose:
-   ```sh
-   ssh <username>@tvgw.local
-   ```
-   If the terminal says the name is not known, wait a minute and try again. If it still fails, your router's app or web page lists the Pi under its hostname, with an address: use `ssh <username>@<address>` instead.
+    ```sh
+    ssh <username>@tvgw.local
+    ```
+    If the terminal says the name is not known, wait a minute and try again. If it still fails, your router's app or web page lists the Pi under its hostname, with an address: use `ssh <username>@<address>` instead.
 
-   Answer `yes` to the first-time question and give the password. You are now typing on the gateway, and every command below runs there.
+7. Answer `yes` to the first-time question and give the password. You are now typing on the gateway, and every command below runs there.
 
 `sudo` at the start of a command runs it as the administrator. It may ask for your password.
 
 ### Install what tvgw needs
 
-On the gateway, paste these lines one at a time. The first one answers a question about packet capture in advance, so that tvgw's own capture account can run it:
+**The programs.** On the gateway, paste these lines one at a time. The first one answers a question about packet capture in advance, so that tvgw's own capture account can run it:
 
 ```sh
 echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
@@ -44,7 +52,7 @@ sudo apt update
 sudo apt install -y tcpdump conntrack dnsmasq tshark wireshark-common nginx libnginx-mod-stream python3-venv python3-yaml git
 ```
 
-Then install the filter tvgw sets up for the TV (AdGuard Home), from the release tvgw is tested with. The second line checks the download against the fingerprint tvgw expects. It must print `OK`; if it does not, stop and run the lines again later:
+**The filter.** Then install the filter tvgw sets up for the TV (AdGuard Home), from the release tvgw is tested with. The second line checks the download against the fingerprint tvgw expects. It must print `OK`; if it does not, stop and run the lines again later:
 
 ```sh
 curl -fsSLO https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.1/AdGuardHome_linux_arm64.tar.gz
@@ -53,7 +61,7 @@ sudo tar -xzf AdGuardHome_linux_arm64.tar.gz -C /opt
 sudo /opt/AdGuardHome/AdGuardHome -s install
 ```
 
-The filter needs its first-run page completed once. The address server you installed above holds the port the filter needs, so stop it first; tvgw sets it up again later, to hand out the TV's address only:
+**The filter's first-run page.** The filter needs this page completed once. The address server you installed above holds the port the filter needs, so stop it first; tvgw sets it up again later, to hand out the TV's address only:
 
 ```sh
 sudo systemctl stop dnsmasq
@@ -87,7 +95,11 @@ sudo git clone https://github.com/kywwilson11/tvgw.git /opt/tvgw/src
 2. Switch the TV on.
 3. On the TV, first make it **forget every saved Wi-Fi network**, then turn **Wi-Fi off**, so its only connection is the cable. On some TVs the saved networks are hidden once Wi-Fi is off. Turn Wi-Fi Direct and screen sharing off as well. [Your TV's page](../tv/README.md) says where each switch is.
 
-This step matters: the gateway can only filter what passes through it. [What it stops, and what it cannot](../what-it-stops.md) explains why.
+<div class="tv-must" markdown>
+
+> **What you must do.** Keep this cable the TV's only connection. The gateway can only filter what passes through it. [What it stops, and what it cannot](../what-it-stops.md) explains why.
+
+</div>
 
 ## Run setup
 
@@ -98,9 +110,9 @@ cd /opt/tvgw/src
 sudo PYTHONPATH=src python3 -m tvgw setup
 ```
 
-On a first install, the gateway's TV port is not set up yet, so the TV has had nowhere to get an address. Setup says so and asks to run the installer first. Answer yes. The installer takes a few minutes and sets up only the TV's port: nothing from the TV goes further yet. Setup then looks for the TV again.
+**What you see first.** On a first install, the gateway's TV port is not set up yet, so the TV has had nowhere to get an address. Setup says so and asks to run the installer first. Answer yes. The installer takes a few minutes and sets up only the TV's port: nothing from the TV goes further yet. Setup then looks for the TV again.
 
-If setup does not find the TV, check the cable and that the TV is on. Unplug the TV's cable for five seconds and plug it back in, then answer `y` to look again.
+**If setup does not find the TV**, check the cable and that the TV is on. Unplug the TV's cable for five seconds and plug it back in, then answer `y` to look again.
 
 ## What setup does
 
@@ -118,7 +130,7 @@ Write these changes to /etc/tvgw/tvgw.conf? [Y/n]:
 Run the installer to apply them now? [Y/n]:
 ```
 
-What each one means:
+### What each question means
 
 1. **Which device is the TV.** Setup lists what answered on the TV's cable, with what it found out about each, and offers the likeliest one.
 2. **A name for the TV.** It shows up in the gateway's own logs.
@@ -129,12 +141,16 @@ What each one means:
 7. **The changes.** Setup shows the lines it would write to the settings file, and asks before it writes them.
 8. **Apply.** Setup runs the installer again, which takes a few minutes, and then checks its own work.
 
+### How setup ends
+
 It ends with one of two lines:
 
 - `Result: the gateway holds.` Everything works. The TV has internet again, filtered.
 - `Result: NOT done.` The `FAIL` lines above it say what is wrong. Run `sudo tvgw doctor`: it explains each one in plain words and offers the fixes it can make. Then run setup again: it is safe to repeat.
 
 When your router lends this computer its address, the line that says the gateway holds adds a tip: reserve this computer's address in your router's settings. A router that gives the gateway a new address cuts every stream the TV has open.
+
+### Which profile your TV gets
 
 tvgw has a profile for each TV brand it knows: what to block and what to keep working. Setup picks your TV's profile when the TV shows its brand clearly. When it is not sure, it may ask you, for example: `This looks like a Samsung TV. Is it? [Y/n]`. Any other TV gets the general profile. It keeps the TV away from your other devices, reports every day, and blocks known trackers from shared lists. [Which TVs work](../tv/README.md) says more.
 
@@ -159,7 +175,9 @@ Every other message, with the unattended ones, is in [other ways to install](adv
 
 ## How to tell it worked
 
-At any time, on the gateway:
+### On the gateway
+
+At any time, run:
 
 ```sh
 tvgw status
@@ -175,7 +193,7 @@ Nothing needs your attention.
 
 Below them it says what changed since you last looked, such as a restart or updates installed ([your daily check](../use/daily-brief.md#your-daily-check) says more).
 
-If it says no check has run yet, wait 10 minutes and run it again. Then check the TV itself: open a streaming app and play something. It plays as it did before.
+If it says no check has run yet, wait 10 minutes and run it again.
 
 When `tvgw status` says to run the doctor, run:
 
@@ -185,9 +203,15 @@ sudo tvgw doctor
 
 The doctor says what is wrong in plain words and offers to fix each problem it can. Type `y` to let it. [Fix a problem](../use/troubleshooting.md) has the rest.
 
+### On the TV
+
+Then check the TV itself: open a streaming app and play something. It plays as it did before.
+
 If the TV ever has no internet, the quick fix is to move its cable from the gateway to your router. The TV then works without the gateway's protection, and tvgw keeps its settings for when you move the cable back.
 
-The next morning, read the first brief:
+### The next morning
+
+Read the first brief, on the gateway:
 
 ```sh
 tvgw brief
