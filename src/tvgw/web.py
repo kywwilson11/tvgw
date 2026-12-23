@@ -84,6 +84,8 @@ NEW_SHOWN = 50  # names first seen in a day the day's page lists
 UNDER_SHOWN = 50  # names under a domain its page lists
 CERT_DAYS = 397  # the longest a phone's browser accepts for a certificate it is asked to trust
 CERT_WARN_DAYS = 30  # tvgw verify warns this long before the certificate ends
+START_WAIT = 20.0  # seconds `web on` gives the page to listen: a small computer loads Python slowly
+START_LOOK = 0.25  # seconds between two looks
 SESSION_COOKIE = "__Host-tvgw-session"
 FORM_COOKIE = "__Host-tvgw-form"
 FORM_MAX_AGE = 3600  # seconds the sign-in form's cookie lasts
@@ -1733,21 +1735,62 @@ def qr_lines(
     return done.stdout.splitlines()
 
 
-def _write_settings(conf: str, s: Settings, want: dict[str, str], out: Callable[[str], None]) -> bool | None:
-    """Write the keys of `want` that `s`, read from `conf`, does not hold already, the way `tvgw setup`
-    writes them. True when the file changed, False when it already said so, None when it was refused."""
-    changes = {key: value for key, value in want.items() if getattr(s, key.lower()) != value}
-    said = " and ".join(f"{key}={value}" for key, value in (changes or want).items())
-    if not changes:
-        out(f"{conf} already has {said}.")
-        return False
+def _write_settings(conf: str, want: dict[str, str], out: Callable[[str], None]) -> bool:
+    """Write the keys of `want` that `conf` does not hold already, the way `tvgw setup` writes them: whether
+    it now says so. A key set with `export` before it is written too, without the word: the installer reads
+    that line and tvgw does not."""
     try:
-        config.save_conf(conf, changes)
+        with open(conf, encoding="utf-8") as fh:
+            text = fh.read()
+        held, off = config.parse_conf(text), config.Settings()
+        exported = {key for line in text.splitlines() for key in config.exported(line)}
+        changes = {
+            key: value
+            for key, value in want.items()
+            if key in exported or (held.get(key) or getattr(off, key.lower())) != value
+        }
+        if changes:
+            config.save_conf(conf, changes, plain=True)
     except (OSError, ValueError) as e:
         out(f"{conf} was not written: {e}")
-        return None
-    out(f"Wrote {said} in {conf}.")
+        return False
+    said = " and ".join(f"{key}={value}" for key, value in (changes or want).items())
+    out(f"Wrote {said} in {conf}." if changes else f"{conf} already has {said}.")
     return True
+
+
+def _pair_loads(cert: str, key: str) -> bool:
+    """Whether the page can serve with this certificate and key: both there, and of one pair."""
+    try:
+        tls_context(cert, key)
+    except OSError:  # ssl.SSLError is one
+        return False
+    return True
+
+
+def _came_up(
+    s: Settings,
+    address: str | None,
+    query: Runner,
+    read: Callable[[str], str],
+    sleep: Callable[[float], None],
+) -> bool:
+    """Whether the page just started runs. systemd calls its unit active as soon as its process exists, before
+    it has read its key or its address, so active alone says nothing yet: it runs once it also listens on
+    `address`, and does not once systemd says anything but active."""
+    for _ in range(int(START_WAIT / START_LOOK)):
+        if query(["systemctl", "is-active", f"{UNIT}.service"]).strip() != "active":
+            return False
+        if address in tcp_listeners(read("/proc/net/tcp"), None, s.web_port):
+            return True
+        sleep(START_LOOK)
+    return False
+
+
+def _last_words(query: Runner) -> list[str]:
+    """The last line the page itself wrote to the journal in the last two minutes, none when there is none."""
+    by = f"_SYSTEMD_UNIT={UNIT}.service"  # its own lines, not what systemd says of it
+    return query(["journalctl", "-q", "-n", "1", "-o", "cat", "--no-pager", "--since=-2min", by]).splitlines()
 
 
 def _install_lock(out: Callable[[str], None]) -> contextlib.AbstractContextManager:
@@ -1774,12 +1817,15 @@ def switch_on(
     gid: Callable[[], int] = _group_id,
     lock: Callable = _install_lock,
     dropin_path: str = DROPIN,
+    loads: Callable[[str, str], bool] = _pair_loads,
+    read: Callable[[str], str] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
     now: float | None = None,
     out: Callable[[str], None] = print,
 ) -> int:
-    """`sudo tvgw web on`: a password and a certificate where there is none, the buttons as answered, the
-    settings, the units, and the page's address last. Each step keeps what is already there."""
-    from tvgw import setup
+    """`sudo tvgw web on`: a password and a certificate where there is no good one, the buttons as answered,
+    the settings, the units, and the page's address once it runs. Each step keeps what is already there."""
+    from tvgw import setup, verify
 
     if euid() != 0:
         out("tvgw web on: it changes the settings and starts the page; run it with sudo: sudo tvgw web on")
@@ -1802,10 +1848,12 @@ def switch_on(
     elif rc := set_password(s, euid=euid, ask=ask, tty=tty, gid=gid, restart=restart, out=out):
         return rc
 
-    ends = cert_end(s.web_cert, query)
-    if ends is not None and ends - now >= CERT_WARN_DAYS * 86400:
+    ends, pair = cert_end(s.web_cert, query), loads(s.web_cert, s.web_key)
+    if pair and ends is not None and ends - now >= CERT_WARN_DAYS * 86400:
         out(f"The certificate is valid until {datetime.fromtimestamp(ends):%Y-%m-%d}; it is kept.")
     else:
+        if not pair and (os.path.exists(s.web_cert) or os.path.exists(s.web_key)):
+            out("The page cannot use the certificate and key it has together, so both are made anew.")
         said: list[str] = []
         rc = make_cert(
             s, euid=euid, run=openssl, find=find, hostname=hostname, gid=gid, restart=restart, out=said.append
@@ -1837,18 +1885,11 @@ def switch_on(
 
     try:
         with lock(out):
-            changed = _write_settings(conf, s, {"WEB": "on", "WEB_ACTIONS": "on" if actions else "off"}, out)
-            if changed is None:
+            if not _write_settings(conf, {"WEB": "on", "WEB_ACTIONS": "on" if actions else "off"}, out):
                 return 1
             s = dataclasses.replace(s, web="on", web_actions="on" if actions else "off")
-            text = dropin(s).encode("utf-8")
-            try:
-                with open(dropin_path, "rb") as fh:
-                    changed |= fh.read() != text
-            except FileNotFoundError:
-                changed = True
             os.makedirs(os.path.dirname(dropin_path), mode=0o755, exist_ok=True)
-            _write_owned(dropin_path, text, 0o644, 0)
+            _write_owned(dropin_path, dropin(s).encode("utf-8"), 0o644, 0)
             systemctl(["daemon-reload"])
             units = [f"{UNIT}.service"]
             if actions:
@@ -1856,12 +1897,23 @@ def switch_on(
             else:
                 systemctl(["disable", "--now", ACT_SOCKET])
             for unit in units:
-                # a running unit reads new settings and a new filter only when restarted
-                if systemctl(["enable", "--now", unit]) or (changed and systemctl(["restart", unit])):
+                # restarted whatever changed: the page reads its settings only as it starts, and a run cut
+                # short after it wrote them left the old page up with what they said before
+                if systemctl(["enable", unit]) or systemctl(["restart", unit]):
                     out(f"tvgw web on: {unit} did not start; see: journalctl -u {unit}")
                     return 1
     except (OSError, setup.SetupError) as e:
         out(f"tvgw web on: {e}")
+        return 1
+
+    address = LOOPBACK if s.web_bind == "loopback" else find(s.wan_if)
+    if not _came_up(s, address, query, read or verify.read_file, sleep):
+        out("tvgw web on: the page is switched on, but it is not running.")
+        for line in _last_words(query):
+            out(f"  Its last line in the journal: {line}")
+        if address is None:
+            out(f"{s.wan_if} has no IPv4 address yet; the page tries again every 30 seconds.")
+        out(f"See: journalctl -u {UNIT}, and sudo tvgw web status once it is mended.")
         return 1
     out(f"Enabled and started: {', '.join(units)}.")
     if s.home_wall == "on" and s.web_bind == "uplink":
@@ -1870,20 +1922,15 @@ def switch_on(
             " the installer, then run sudo tvgw home try."
         )
 
-    address = LOOPBACK if s.web_bind == "loopback" else find(s.wan_if)
-    url = f"https://{address}:{s.web_port}/" if address else None
-    urls = [u for u in (url, _local_url(s, hostname())) if u]
+    url = f"https://{address}:{s.web_port}/"
     out("")
-    if urls:
-        out("Open the page at: " + " or ".join(urls))
-    if url is None:
-        out(f"{s.wan_if} has no IPv4 address yet; sudo tvgw web status gives the address once it has one.")
+    out("Open the page at: " + " or ".join(filter(None, (url, _local_url(s, hostname())))))
     out(f"The certificate's SHA-256 fingerprint: {_cert_fingerprint(s.web_cert)}")
     out("Your browser warns once: go on only when the fingerprint on its warning page is this one.")
     out('To open it like an app, use your phone browser\'s "Add to Home Screen".')
     if s.web_bind == "loopback":
         out("It listens on this computer alone (WEB_BIND=loopback), so a phone needs a tunnel to it.")
-    elif url:
+    else:
         for line in qr(url):
             out(line)
     return 0
@@ -1898,22 +1945,33 @@ def switch_off(
     lock: Callable = _install_lock,
     out: Callable[[str], None] = print,
 ) -> int:
-    """`sudo tvgw web off`: WEB=off and the units stopped and disabled. The password, the certificate and
-    WEB_ACTIONS stay, for the next `on`."""
+    """`sudo tvgw web off`: the units stopped and disabled, then WEB=off. The password, the certificate and
+    WEB_ACTIONS stay, for the next `on`. The units go first, so nothing that holds the installer's lock or
+    spoils the settings file keeps the page up."""
     from tvgw import setup
 
     if euid() != 0:
         out("tvgw web off: it changes the settings and stops the page; run it with sudo: sudo tvgw web off")
         return 1
+    stop = ["disable", "--now", f"{UNIT}.service", ACT_SOCKET]
+    systemctl(stop)
+    written = False
     try:
         with lock(out):
-            if os.path.isfile(conf) and _write_settings(conf, s, {"WEB": "off"}, out) is None:
-                return 1
-            if systemctl(["disable", "--now", f"{UNIT}.service", ACT_SOCKET]):
-                out(f"tvgw web off: the units did not stop; see: systemctl status {UNIT} {ACT_SOCKET}")
-                return 1
+            written = not os.path.isfile(conf) or _write_settings(conf, {"WEB": "off"}, out)
     except (OSError, setup.SetupError) as e:
         out(f"tvgw web off: {e}")
+    # again: an install that held the lock had read WEB=on, and may have started them since
+    stopped = systemctl(stop) == 0
+    if not stopped:
+        out(f"tvgw web off: the units did not stop; see: systemctl status {UNIT} {ACT_SOCKET}")
+    if not written:
+        out(
+            ("The page is off now, but " if stopped else "")
+            + f"{conf} {'still says' if s.web == 'on' else 'may still say'} WEB=on, so the next install would"
+            " start the page again: run sudo tvgw web off again."
+        )
+    if not (stopped and written):
         return 1
     out("The page is off, its units stopped and disabled. Its password and certificate are kept.")
     return 0

@@ -1193,6 +1193,21 @@ def test_tv_side_is_up_reads_the_interface_addresses():
     assert not setup.tv_side_is_up("eth0", "10.10.10.1", lambda cmd: "")
 
 
+@pytest.mark.parametrize("left", [None, 0o644])
+def test_the_install_lock_is_roots_alone_to_open(tmp_path, left):
+    """flock(2) asks no more than a read, so any program that could read the file could hold it, and with it
+    every install and `tvgw web off`. An older tvgw left it 0644."""
+    path = tmp_path / "install.lock"
+    if left:
+        path.touch(left)
+    before = os.umask(0)
+    try:
+        with setup.install_lock(str(path)):
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    finally:
+        os.umask(before)
+
+
 def test_install_lock_is_exclusive(tmp_path):
     path = str(tmp_path / "run" / "install.lock")
     with setup.install_lock(path) as fd:

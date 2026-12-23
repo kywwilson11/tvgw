@@ -10,6 +10,9 @@ set -euo pipefail
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 DEST=/opt/tvgw/src
 install -d -m 755 /run/tvgw
+# 600 from its first moment: whoever may read the file may flock it, and so hold every install off
+(umask 077 && : >>/run/tvgw/install.lock)
+chmod 600 /run/tvgw/install.lock
 exec 8>/run/tvgw/install.lock
 flock -w 600 8 || { echo "tvgw: another install is running" >&2; exit 1; }
 [ "$SRC" = "$DEST" ] || rsync -a --delete --exclude-from="$SRC/deploy/rsync.exclude" "$SRC/" "$DEST/"

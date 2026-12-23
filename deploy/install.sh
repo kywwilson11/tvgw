@@ -50,6 +50,9 @@ writable=$(find "$REPO" "$REPO/deploy" -maxdepth 0 \( ! -user root -o -perm -020
 # sync-install.sh, which takes the lock before it replaces the tree and hands it down open on
 # descriptor 8 (flock on the open file that holds the lock returns at once); run by hand, this opens it
 install -d -m 755 /run/tvgw
+# 600 from its first moment: whoever may read the file may flock it, and so hold every install off
+(umask 077 && : >>/run/tvgw/install.lock)
+chmod 600 /run/tvgw/install.lock
 [ -n "${TVGW_INSTALL_LOCKED:-}" ] || exec 8>/run/tvgw/install.lock
 flock -w 600 8 || die "another install is running"
 

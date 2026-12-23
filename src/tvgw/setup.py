@@ -429,10 +429,12 @@ def install_lock(
     done, so a `make deploy` can never read a settings file setup is halfway through. The
     descriptor is handed to install.sh as its fd 8 with TVGW_INSTALL_LOCKED=1, the way sync-install.sh
     hands it down; a second flock on a new descriptor would wait on itself. (updates) `wait=0` is the
-    form that never waits: a lock held now is InstallBusy at once."""
+    form that never waits: a lock held now is InstallBusy at once. Only root may open the file: flock(2)
+    needs no more than a read, so one that others could read let any of them hold every install off."""
     os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o644)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
     try:
+        os.fchmod(fd, 0o600)  # one an older tvgw made was 0644
         deadline = time.monotonic() + wait
         told = False
         while True:

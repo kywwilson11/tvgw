@@ -176,6 +176,27 @@ def test_an_unquoted_value_with_a_space_is_refused_as_the_shell_would(tmp_path):
     assert (s.analyst_weekly_schedule, s.analyst_schedule) == ("Mon 04:10", "*-*-* 06,18:00:00")
 
 
+# ---- (web) a line with `export` before it --------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("line", "plain"),
+    [
+        ("export WEB=on  # c", "WEB=on  # c"),
+        ("\texport   WEB='on'", "\tWEB='on'"),
+        ("export WEB_PORT=9000", "export WEB_PORT=9000"),  # not asked about
+        ("WEB=on", "WEB=on"),
+    ],
+)
+def test_unexport_makes_the_lines_of_the_keys_it_is_given_plain_and_no_other(line, plain):
+    assert config.unexport(f"# a\n{line}\nDB_DAYS=30", ["WEB"]) == f"# a\n{plain}\nDB_DAYS=30"
+
+
+@pytest.mark.parametrize("line", ["export WEB=on WEB_PORT=9000", "export FOO WEB=on", "export -x WEB=on"])
+def test_unexport_refuses_a_line_it_cannot_make_plain(line):
+    """Without the word, bash would run what is left as a command."""
+    with pytest.raises(ValueError, match="WEB: line 2 exports more than one setting; edit it by hand"):
+        config.unexport(f"# a\n{line}\n", ["WEB"])
+
+
 # ---- the keys a settings file may leave out ----------------------------------------------------------
 # (deploy window) the key the template shows commented out with a note after it, and the value a
 # settings file without it gets

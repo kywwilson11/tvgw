@@ -731,6 +731,16 @@ def retired_notes(conf_text: str) -> list[str]:
     return notes
 
 
+def export_notes(conf_text: str) -> list[str]:
+    """(web) One sentence for each key tvgw reads that the settings file sets with `export` before it."""
+    keys = {key for line in conf_text.splitlines() for key in config.exported(line)}
+    return [
+        f"{key} is set on a line that begins with export: the shell scripts read that line and tvgw does not,"
+        f" so the two can disagree about it. Write it as {key}=<value>, without export."
+        for key in sorted(keys & config.CONF_KEYS.keys())
+    ]
+
+
 def moved_path_note(key: str, value: str, what: str, default: str) -> str:
     """(paths) The sentence for a conf that sets one of FIXED_PATHS elsewhere; install.sh says the same."""
     return (
@@ -866,6 +876,7 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
         scrub=scrub.scrub_for(s),
         notes=lambda: [
             *retired_notes(verify.read_file(conf)),
+            *export_notes(verify.read_file(conf)),
             *web_notes(s),
             *apparmor_notes(s.pcap_dir),
             *kernel_notes(),

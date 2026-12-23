@@ -90,7 +90,7 @@ To have the address as a code for your phone's camera, install one small tool an
 sudo apt install qrencode
 ```
 
-Running it again keeps the password and the certificate. `sudo tvgw web status` shows the address later, and whether the page runs. The certificate lasts 397 days, and the gateway's checks warn you before it ends.
+Running it again keeps the password and a certificate that works, and starts the page anew. When the page does not run, the command says so and why. `sudo tvgw web status` shows the address later, and whether the page runs. The certificate lasts 397 days, and the gateway's checks warn you before it ends.
 
 The first page answers three questions, from the top:
 

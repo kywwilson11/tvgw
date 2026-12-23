@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import os
+import shutil
 import ssl
 import subprocess
 import time
@@ -14,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import ROOT
+from test_web import verify_tcp
 
 from tvgw import cli, config, setup, web, webauth
 
@@ -22,6 +25,10 @@ PEM = ssl.DER_cert_to_PEM_cert(b"2" * 64)
 NOW = 1_800_000_000.0
 UNIT, SOCKET = "tvgw-web.service", "tvgw-act.socket"
 ASKED = "May the page also"
+STOP = f"disable --now {UNIT} {SOCKET}"
+STARTED = ["daemon-reload", *(f"{verb} {unit}" for unit in (UNIT, SOCKET) for verb in ("enable", "restart"))]
+ANEW = "The page cannot use the certificate and key it has together, so both are made anew."
+NEW_KEY = ["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out"]
 
 
 class Gateway:
@@ -33,6 +40,9 @@ class Gateway:
         self.dropin = tmp / "tvgw-web.service.d" / "not-from-tv.conf"
         self.days_left: float | None = None  # of the certificate on disk; None: it cannot be read
         self.failing: str | None = None  # the systemctl call that fails, as "verb unit"
+        self.states = itertools.repeat("active")  # what systemd says of the page, one look after another
+        self.heard = [("192.0.2.5", 8443), ("127.0.0.1", 8443)]  # who listens
+        self.journal, self.slept = "", 0.0
         self.made, self.ran, self.said, self.questions = [], [], [], []
         self.tmp = tmp
 
@@ -52,6 +62,12 @@ class Gateway:
         return SimpleNamespace(returncode=0, stderr="")
 
     def query(self, cmd):
+        if cmd[0] == "systemctl":
+            assert cmd[1:] == ["is-active", UNIT]
+            return next(self.states) + "\n"
+        if cmd[0] == "journalctl":
+            assert f"_SYSTEMD_UNIT={UNIT}" in cmd
+            return self.journal
         if self.days_left is None:
             return ""
         end = time.gmtime(NOW + self.days_left * 86400)
@@ -84,10 +100,16 @@ class Gateway:
             "gid": lambda: 7,
             "lock": lambda out: contextlib.nullcontext(),
             "dropin_path": str(self.dropin),
+            "loads": lambda cert, key: os.path.exists(key),
+            "read": lambda path: verify_tcp(*self.heard),
+            "sleep": self.sleep,
             "now": NOW,
             "out": self.said.append,
         } | kw
         return web.switch_on(self.settings(), str(self.conf), **kw)
+
+    def sleep(self, seconds: float) -> None:
+        self.slept += seconds
 
     def off(self, **kw) -> int:
         self.said.clear()
@@ -171,7 +193,7 @@ def test_the_buttons_are_asked_for_at_a_terminal_only_and_default_to_what_is_set
     mark = "[Y/n] " if had else "[y/N] "
     assert [q.startswith(ASKED) and q.endswith(mark) for q in gw.questions] == [True] * asked
     assert gw.settings().web_actions == ("on" if buttons else "off")
-    assert (f"enable --now {SOCKET}" in gw.ran) is buttons
+    assert (f"enable {SOCKET}" in gw.ran) is buttons
     assert (f"disable --now {SOCKET}" in gw.ran) is not buttons
 
 
@@ -186,7 +208,7 @@ def test_on_makes_what_is_missing_starts_the_page_and_ends_with_its_address(gw):
         f"try-restart {UNIT}",  # the new certificate
         "daemon-reload",
         f"disable --now {SOCKET}",
-        f"enable --now {UNIT}",
+        f"enable {UNIT}",
         f"restart {UNIT}",
     ]
     assert "Made a new certificate for the page, valid until " in gw.text and "It names:" not in gw.text
@@ -202,27 +224,25 @@ def test_on_twice_changes_nothing_the_second_time_and_off_keeps_the_password_and
     s = gw.settings()
     kept = [Path(p).read_bytes() for p in (gw.conf, s.web_password, s.web_cert, s.web_key, gw.dropin)]
     assert gw.on(actions=True, tty=False) == 0
-    assert gw.ran == ["daemon-reload", f"enable --now {UNIT}", f"enable --now {SOCKET}"]
+    assert gw.ran == STARTED
     assert "A password is set; it is kept." in gw.said and "; it is kept." in gw.said[1]
     assert [Path(p).read_bytes() for p in (gw.conf, s.web_password, s.web_cert, s.web_key, gw.dropin)] == kept
     assert gw.off() == 0
-    assert gw.ran == [f"disable --now {UNIT} {SOCKET}"]
+    assert set(gw.ran) == {STOP}
     assert gw.settings().web == "off" and gw.settings().web_actions == "on"
     assert "password and certificate are kept" in gw.said[-1]
     assert gw.on(actions=True) == 0 and len(gw.made) == 1 and gw.settings().web == "on"
     assert [Path(p).read_bytes() for p in (s.web_password, s.web_cert, s.web_key)] == kept[1:4]
 
 
-def test_a_changed_filter_or_setting_restarts_the_units_that_are_up(gw):
+def test_the_units_are_restarted_though_nothing_is_left_to_write(gw):
+    """The page reads its settings only as it starts. A run cut short after it wrote them, or a hand edit,
+    left the old page up with its buttons, and the next run found nothing changed and restarted nothing."""
     assert gw.on(actions=True) == 0
-    gw.dropin.write_text("old", encoding="utf-8")
-    assert gw.on(actions=True) == 0
-    assert gw.ran[-4:] == [
-        f"enable --now {UNIT}",
-        f"restart {UNIT}",
-        f"enable --now {SOCKET}",
-        f"restart {SOCKET}",
-    ]
+    gw.conf.write_text("WEB=on\nWEB_ACTIONS=off\n", encoding="utf-8")
+    assert gw.on(actions=False) == 0
+    assert " already has " in gw.text
+    assert gw.ran == ["daemon-reload", f"disable --now {SOCKET}", f"enable {UNIT}", f"restart {UNIT}"]
 
 
 @pytest.mark.parametrize(
@@ -230,10 +250,44 @@ def test_a_changed_filter_or_setting_restarts_the_units_that_are_up(gw):
 )
 def test_a_certificate_is_made_only_when_none_is_good_for_thirty_days_more(gw, days, made):
     gw.days_left = days
+    Path(gw.settings().web_key).write_text("KEY", encoding="ascii")
     assert gw.on(actions=False) == 0
     assert len(gw.made) == made
     if made:
         assert gw.days_left == 397  # the life of a certificate made now
+
+
+@pytest.mark.parametrize(
+    ("spoil", "kept"),
+    [
+        (lambda s: None, True),
+        (lambda s: os.unlink(s.web_key), False),
+        (lambda s: Path(s.web_key).write_text("no key", encoding="ascii"), False),
+        (lambda s: subprocess.run([*NEW_KEY, s.web_key], check=True, capture_output=True), False),
+        (lambda s: os.unlink(s.web_cert), False),
+    ],
+    ids=["a pair", "no key", "not a key", "another certificate's key", "no certificate"],
+)
+@pytest.mark.skipif(shutil.which("openssl") is None, reason="needs openssl")
+def test_a_certificate_is_kept_only_with_the_key_it_was_made_with(gw, spoil, kept):
+    """The certificate's end was the only thing looked at: with a key that does not match, every run said
+    "it is kept" and the page did not start."""
+    s = gw.settings()
+
+    def openssl(cmd):
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+    assert openssl(web.openssl_command(s.web_key, s.web_cert, ["gw"], ["192.0.2.5"])).returncode == 0
+    spoil(s)
+    gw.days_left = 397
+    real = web._pair_loads
+    assert gw.on(actions=False, openssl=openssl, loads=real) == 0
+    assert real(s.web_cert, s.web_key)
+    assert ("; it is kept." in gw.said[1], ANEW in gw.said, "Made a new" in gw.text) == (
+        kept,
+        not kept,
+        not kept,
+    )
 
 
 @pytest.mark.parametrize(
@@ -263,7 +317,9 @@ def test_on_never_makes_a_settings_file_and_off_needs_none(gw):
     assert not gw.conf.exists()
 
 
-@pytest.mark.parametrize("failing", [f"enable --now {UNIT}", f"restart {UNIT}", f"enable --now {SOCKET}"])
+@pytest.mark.parametrize(
+    "failing", [f"{verb} {unit}" for unit in (UNIT, SOCKET) for verb in ("enable", "restart")]
+)
 def test_a_unit_that_does_not_start_is_named_and_no_address_is_offered(gw, failing):
     gw.failing = failing
     assert gw.on(actions=True) == 1
@@ -272,49 +328,164 @@ def test_a_unit_that_does_not_start_is_named_and_no_address_is_offered(gw, faili
     assert "Open the page" not in gw.text
 
 
+@pytest.mark.parametrize(
+    ("states", "heard_after", "runs"),
+    [
+        (["active"] * 4, 3, True),  # a slow computer: it listens at the fourth look
+        (["failed"], 0, False),
+        (["activating"], 0, False),  # it ended, and systemd starts it again in 30 seconds
+        (["active", "failed"], None, False),
+        (itertools.repeat("active"), None, False),  # it hangs before it listens
+    ],
+)
+def test_the_page_is_said_to_run_only_once_it_listens(gw, states, heard_after, runs):
+    """systemd calls the unit active before the page has read its key, so a page that then stopped was
+    "Enabled and started", with an address nothing answered, and an exit of 0."""
+    gw.states, gw.journal = iter(states), "tvgw web: the certificate could not be loaded\n"
+    looks = itertools.count()
+
+    def read(path):
+        ready = heard_after is not None and next(looks) >= heard_after
+        return verify_tcp(("192.0.2.5", 8443) if ready else ("0.0.0.0", 8443))  # another program's port
+
+    assert gw.on(actions=False, read=read) == int(not runs)
+    assert ("Enabled and started" in gw.text) is ("Open the page at" in gw.text) is runs
+    assert gw.slept <= 20
+    if not runs:
+        assert "tvgw web on: the page is switched on, but it is not running." in gw.said
+        assert "  Its last line in the journal: tvgw web: the certificate could not be loaded" in gw.said
+        assert f"journalctl -u {web.UNIT}" in gw.said[-1]
+
+
+def test_without_an_address_on_the_uplink_the_page_is_not_said_to_run(gw):
+    gw.states = iter(["active", "activating"])
+    assert gw.on(actions=False, find=lambda dev: None) == 1
+    assert (
+        f"{gw.settings().wan_if} has no IPv4 address yet; the page tries again every 30 seconds." in gw.said
+    )
+    assert "last line" not in gw.text and "Open the page" not in gw.text
+
+
 def refused(out):
     raise setup.InstallBusy("another install is running")
 
 
-@pytest.mark.parametrize("command", ["on", "off"])
-def test_nothing_is_written_while_another_install_holds_the_lock(gw, command):
+def test_nothing_is_switched_on_while_another_install_holds_the_lock(gw):
     before = gw.conf.read_bytes()
-    assert getattr(gw, command)(lock=refused) == 1
-    assert gw.said[-1] == f"tvgw web {command}: another install is running"
+    assert gw.on(lock=refused) == 1
+    assert gw.said[-1] == "tvgw web on: another install is running"
     assert gw.conf.read_bytes() == before
 
 
-@pytest.mark.parametrize("command", ["on", "off"])
-@pytest.mark.parametrize("fault", [ValueError("WEB: line 1 is not a plain line"), OSError("read-only")])
-def test_a_settings_file_that_cannot_be_written_stops_the_command(gw, monkeypatch, command, fault):
-    def save(path, changes):
+FAULTS = [ValueError("WEB: line 1 is not a plain line"), OSError("read-only")]
+
+
+def unwritable(fault):
+    def save(path, changes, **kw):
         raise fault
 
-    monkeypatch.setattr(config, "save_conf", save)
-    if command == "off":
-        gw.conf.write_text("WEB=on\n", encoding="utf-8")
-    assert getattr(gw, command)() == 1
+    return save
+
+
+@pytest.mark.parametrize("fault", FAULTS)
+def test_a_settings_file_that_cannot_be_written_switches_nothing_on(gw, monkeypatch, fault):
+    monkeypatch.setattr(config, "save_conf", unwritable(fault))
+    assert gw.on() == 1
     assert gw.said[-1] == f"{gw.conf} was not written: {fault}"
-    assert not any(c.startswith(("enable", "disable")) for c in gw.ran)
+    assert not any(c.startswith(("enable", "disable", "restart")) for c in gw.ran)
+
+
+@pytest.mark.parametrize("fault", [None, *FAULTS], ids=["the lock is held", "a line", "read-only"])
+@pytest.mark.parametrize("conf", ["WEB=on\n", "export WEB=on\n"])
+def test_off_stops_the_page_though_the_lock_or_the_settings_file_is_out_of_reach(
+    gw, monkeypatch, fault, conf
+):
+    """It took the installer's lock and wrote the settings before it stopped anything, so whoever held the
+    lock, the page's own process among them, kept the page up."""
+    gw.conf.write_text(conf, encoding="utf-8")
+    stopped_before = []
+
+    def lock(out):
+        stopped_before.append(list(gw.ran))
+        return refused(out) if fault is None else contextlib.nullcontext()
+
+    if fault is not None:
+        monkeypatch.setattr(config, "save_conf", unwritable(fault))
+    assert gw.off(lock=lock) == 1
+    assert stopped_before == [[STOP]] and set(gw.ran) == {STOP}
+    assert str(fault or "another install is running") in gw.said[0]
+    says = "may still say" if "export" in conf else "still says"
+    assert gw.said[-1] == (
+        f"The page is off now, but {gw.conf} {says} WEB=on, so the next install would start the page again: run"
+        " sudo tvgw web off again."
+    )
+    assert gw.conf.read_text(encoding="utf-8") == conf
+
+
+def test_off_stops_the_units_again_once_an_install_that_held_the_lock_is_done(gw):
+    """That install had read WEB=on, and may have started them after they were stopped."""
+    gw.conf.write_text("WEB=on\n", encoding="utf-8")
+
+    @contextlib.contextmanager
+    def lock(out):
+        gw.ran.append("the install starts them")
+        yield
+
+    assert gw.off(lock=lock) == 0
+    assert gw.ran == [STOP, "the install starts them", STOP] and gw.settings().web == "off"
 
 
 def test_off_needs_root_and_says_when_the_units_stay_up(gw):
     assert gw.off(euid=lambda: 1000) == 1 and "sudo tvgw web off" in gw.said[-1] and not gw.ran
-    gw.failing = f"disable --now {UNIT} {SOCKET}"
-    assert gw.off() == 1 and "did not stop" in gw.said[-1]
+    gw.conf.write_text("WEB=on\n", encoding="utf-8")
+    gw.failing = STOP
+    assert gw.off() == 1 and "did not stop" in gw.said[-1] and "is off" not in gw.text
+    assert gw.settings().web == "off"  # so the page serves nothing at its next start
 
 
 @pytest.mark.parametrize(
-    ("settings", "find", "open_at", "qr", "also"),
+    ("before", "command", "after"),
     [
-        ("WEB_BIND=loopback\n", "192.0.2.5", "https://127.0.0.1:8443/", False, "needs a tunnel"),
-        ("WEB_PORT=9000\n", None, "https://gw.local:9000/", False, "has no IPv4 address yet"),
-        ("HOME_WALL=on\n", "192.0.2.5", "https://192.0.2.5:8443/ or", True, "sudo tvgw home try"),
+        ("export WEB_ACTIONS=on\nWEB=off\n", {"actions": False}, "WEB_ACTIONS=off\nWEB=on\n"),
+        ("export WEB=off\nexport WEB_ACTIONS='off'\n", {"actions": True}, "WEB=on\nWEB_ACTIONS='on'\n"),
+        (
+            "WEB=on\nWEB_ACTIONS=on\nexport WEB_ACTIONS=on\n",
+            {"actions": True},
+            "WEB=on\n" + "WEB_ACTIONS=on\n" * 2,
+        ),
+        ("export WEB=on  # c\nexport DB_DAYS=30\n", None, "WEB=off # c\nexport DB_DAYS=30\n"),
     ],
 )
-def test_the_end_gives_only_an_address_a_browser_can_open(tmp_path, settings, find, open_at, qr, also):
+def test_a_line_with_export_is_made_plain_so_the_shell_and_tvgw_read_the_same(
+    tmp_path, before, command, after
+):
+    """The installer sources the file and reads such a line, which tvgw reads past: after "no buttons" it
+    would have opened the helper's socket, and after `web off` started the page."""
+    gw = Gateway(tmp_path, before)
+    assert (gw.off() if command is None else gw.on(**command)) == 0
+    assert gw.conf.read_text(encoding="utf-8") == after
+    s = gw.settings()
+    shell = subprocess.run(
+        ["bash", "-c", '. "$1"; echo "${WEB:-off} ${WEB_ACTIONS:-off}"', "-", str(gw.conf)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert shell.stdout.split() == [s.web, s.web_actions]
+
+
+@pytest.mark.parametrize(
+    ("settings", "open_at", "qr", "also"),
+    [
+        ("WEB_BIND=loopback\n", "https://127.0.0.1:8443/", False, "needs a tunnel"),
+        ("WEB_PORT=9000\n", "https://192.0.2.5:9000/ or https://gw.local:9000/", True, ""),
+        ("HOME_WALL=on\n", "https://192.0.2.5:8443/ or", True, "sudo tvgw home try"),
+    ],
+)
+def test_the_end_gives_only_an_address_a_browser_can_open(tmp_path, settings, open_at, qr, also):
     gw = Gateway(tmp_path, settings)
-    assert gw.on(actions=False, find=lambda dev: find) == 0
+    gw.heard.append(("192.0.2.5", 9000))
+    assert gw.on(actions=False) == 0
     assert f"Open the page at: {open_at}" in gw.text and also in gw.text
     assert ("QR(" in gw.text) is qr
 

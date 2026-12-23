@@ -10,7 +10,8 @@ import ipaddress
 import math
 import os
 import re
-from collections.abc import Callable
+import shlex
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -826,6 +827,31 @@ def _render(value: str, quote: str) -> str:
     return value
 
 
+def exported(line: str) -> list[str]:
+    """The keys a line sets with `export` before them. The shell scripts source the file and read such a
+    line; parse_conf reads past it, so the two can hold different values of one key."""
+    try:
+        words = shlex.split(line, comments=True)
+    except ValueError:  # an open quote: no line bash reads alone
+        return []
+    return [m.group(1) for w in words[1:] if (m := _KEY_AT.match(w))] if words[:1] == ["export"] else []
+
+
+def unexport(text: str, keys: Collection[str]) -> str:
+    """`text` with `export` taken off each line that sets one of `keys`, so both readers read it. A line that
+    holds more than the one assignment is refused: bash would run the rest of it as a command."""
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        found = [key for key in exported(line) if key in keys]
+        if not found:
+            continue
+        lines[i] = re.sub(r"^(\s*)export\s+", r"\1", line)
+        m = _LINE.match(lines[i].rstrip("\r\n"))
+        if m is None or any(ch.isspace() for ch in m.group(5) or ""):
+            raise ValueError(f"{found[0]}: line {i + 1} exports more than one setting; edit it by hand")
+    return "".join(lines)
+
+
 def update_conf(text: str, changes: dict[str, str]) -> str:
     """`text` with each key in `changes` set, everything else byte for byte as it was. A key already in
     the file keeps its line, its quoting and, where the new value fits, the column its comment started
@@ -915,20 +941,21 @@ def conf_diff(old: str, new: str, path: str = "tvgw.conf") -> list[str]:
 
 
 def save_conf(
-    path: str | Path, changes: dict[str, str], template: str = "", dry_run: bool = False
+    path: str | Path, changes: dict[str, str], template: str = "", dry_run: bool = False, plain: bool = False
 ) -> list[str]:
     """Set `changes` in the settings file at `path` and return the diff (empty: nothing to do, nothing
     written). A missing file starts from `template`, the shipped example, so its comments come along, and
     the diff is against the template.
     The write is atomic and keeps the file's mode and owner (discover.write_conf), and `dry_run`
-    computes the same diff without writing."""
+    computes the same diff without writing. With `plain`, the lines of `changes` lose an `export` before
+    them (`unexport`)."""
     p = Path(path)
     try:
         old = p.read_text(encoding="utf-8")
         exists = True
     except FileNotFoundError:
         old, exists = template, False
-    new = update_conf(old, changes)
+    new = update_conf(unexport(old, changes) if plain else old, changes)
     if exists and new == old:
         return []
     diff = conf_diff(old, new, str(p))

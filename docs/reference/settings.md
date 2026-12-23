@@ -15,7 +15,7 @@ Two kinds of reader see it, and they read it differently:
 
 Every key, in the order of `config.CONF_KEYS`, then the three keys only the shell side reads. The state directory, the store and the reports are not settings: tvgw keeps them in `/var/lib/tvgw`, `/var/lib/tvgw/tvgw.db` and `/var/lib/tvgw/reports`, where the units and scripts hold them, and `tvgw doctor` and `install.sh` say when a settings file still moves one.
 
-A key an older tvgw read and this one does not read is never an error: the file still loads, and `tvgw doctor` says in one sentence, for each such key that is set to anything but its old default, that it is no longer read and why (`doctor.RETIRED` in src/tvgw/doctor.py; a test keeps every key tvgw 0.8.0 read either read or named there).
+A key an older tvgw read and this one does not read is never an error: the file still loads, and `tvgw doctor` says in one sentence, for each such key that is set to anything but its old default, that it is no longer read and why (`doctor.RETIRED` in src/tvgw/doctor.py; a test keeps every key tvgw 0.8.0 read either read or named there). It also names each key set on a line that begins with `export`: the shell scripts source the file and read that line, and tvgw's own reader does not.
 
 | Key | Default | Read by | Meaning | After a change |
 |---|---|---|---|---|

@@ -261,6 +261,30 @@ def test_a_settings_file_that_still_asks_the_analyst_to_apply_loads_and_the_doct
     assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
 
 
+@pytest.mark.parametrize(
+    ("line", "keys"),
+    [
+        ("export WEB_ACTIONS=on\n", ["WEB_ACTIONS"]),
+        ("  export\tDB_DAYS='30' WEB=on # both\n", ["DB_DAYS", "WEB"]),
+        ("WEB=on\nexport EDITOR=vi\n", []),  # no key of tvgw's
+        ("# export WEB=on\nWEB=export\n", []),
+        ("export WEB\n", []),
+    ],
+)
+def test_the_doctor_names_a_key_set_with_export_which_the_scripts_read_and_tvgw_does_not(
+    tmp_path, lg, line, keys
+):
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text(line, encoding="utf-8")
+    said = [
+        f"{key} is set on a line that begins with export: the shell scripts read that line and tvgw does not, so"
+        f" the two can disagree about it. Write it as {key}=<value>, without export."
+        for key in keys
+    ]
+    assert doctor.export_notes(line) == said
+    assert set(said) <= set(doctor.live_env(S, lg, str(conf)).notes())
+
+
 # The settings the published 0.8.0 read: the names in its `config.CONF_KEYS` (git show v0.8.0:src/tvgw/config.py).
 # Nothing may be added to or taken from this list: it is what an owner's old settings file can hold.
 V080_CONF_KEYS = frozenset(

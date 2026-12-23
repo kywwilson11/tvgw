@@ -303,6 +303,7 @@ def test_the_tree_is_replaced_installed_and_tested_under_one_lock(tmp_path):
     suite = f'echo "suite $(pwd)" >>{log}'
     subprocess.run([bash, str(src / "deploy" / "sync-install.sh"), "sh", "-c", suite], env=env, check=True)
     assert log.read_text().splitlines() == [
+        f"chmod 600 {tmp_path / 'run' / 'install.lock'}",
         "flock -w 600 8",
         "rsync",
         f"chown -R root:root {dest}",  # (decision 129) before root runs anything in it
@@ -388,6 +389,24 @@ def test_install_takes_the_held_lock_through_the_descriptor_it_inherits(tmp_path
     )
     out = subprocess.run([bash, "-c", parent], capture_output=True, text=True, env=env, timeout=60)
     assert out.stdout.split() == ["inherited", "held"], out
+
+
+@pytest.mark.parametrize("script", ["install.sh", "sync-install.sh"])
+@pytest.mark.parametrize(
+    ("left", "chmod"), [(False, "command chmod"), (True, "command chmod"), (False, ":")],
+    ids=["none yet", "an older tvgw's", "none yet, before the chmod"],
+)  # fmt: skip
+def test_the_install_lock_is_roots_alone_to_read_from_its_first_moment(tmp_path, script, left, chmod):
+    """Whoever may read it may flock it: the page's process could hold off every install, and the command
+    that switches the page off. One opened in a moment of 0644 is held for as long as its holder likes."""
+    text = (ROOT / "deploy" / script).read_text(encoding="utf-8")
+    start = text.index("install -d -m 755 /run/tvgw\n")
+    block = text[start : text.index("\n", text.index("exec 8>", start))].replace("/run/tvgw", str(tmp_path))
+    lock = tmp_path / "install.lock"
+    if left:
+        lock.touch(0o644)
+    subprocess.run(["bash", "-c", f'set -eu; umask 022; chmod() {{ {chmod} "$@"; }}; {block}'], check=True)
+    assert stat.S_IMODE(lock.stat().st_mode) == 0o600
 
 
 def test_the_package_is_built_from_a_fresh_build_directory():
