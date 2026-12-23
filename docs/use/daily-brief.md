@@ -85,7 +85,7 @@ The first page answers three questions, from the top:
 - **What changed since you last looked?** Each phone or computer has a last look of its own. The first time, you see the last 24 hours.
 - **Does anything need you?** A pause still in force, an update that failed, a restart that is owed, or privacy switches you have not marked done. When nothing does, this part is not there.
 
-Yesterday's brief follows, with its Action line first. Below it are links to the earlier days, to [what the TV talked to](receipt.md) yesterday, and to the privacy switches of the TV's apps. Each day has its own page, with a table of the 14 days before it. A name in it opens what the gateway has seen of that name, with the command to run on the gateway to block it or let it through.
+Yesterday's brief follows, with its Action line first. Below it are links to the earlier days and to the privacy switches of the TV's apps. Each day has its own page, with a table of the 14 days before it. A name in it opens what the gateway has seen of that name, with the command to run on the gateway to block it or let it through.
 
 To open the page like an app, use your phone browser's "Add to Home Screen". It needs your home network each time: the page keeps no copy on the phone.
 

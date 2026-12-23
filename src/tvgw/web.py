@@ -113,7 +113,7 @@ HEADERS = (
 )
 LOOPBACK = "127.0.0.1"
 # with /day/<day>, /day/<day>/full and /name/<name>
-PAGES = frozenset({"/", "/rules", "/about", "/name", "/privacy", "/receipt"})
+PAGES = frozenset({"/", "/rules", "/about", "/name", "/privacy"})
 ACTIONS = frozenset({"/pause", "/allow"})  # there with WEB_ACTIONS=on alone
 # what a browser asks for without the session's cookie: nothing in them is from the record
 STATIC: dict[str, tuple[str | bytes, str]] = {
@@ -516,20 +516,6 @@ class Record:
             decided=decided_by(newest, self.groups()),
             days=days,
         )
-
-    def receipt(self, conn) -> list[str]:
-        """What `tvgw receipt` prints, for yesterday's viewing day, whatever the TV has shown since."""
-        from tvgw import appfront, receipt
-
-        now = self.clock()
-        a, b = receipt.evening_bounds(appfront.viewing_day(now) - 1)
-        if not self.build.acquire(timeout=BUILD_WAIT):
-            raise Busy()
-        try:
-            rec = receipt.gather(conn, self.prof, self.s.gw_ip, a, b, now=now)
-            return receipt.render_evening(rec, receipt.evening(rec), receipt.failed_starts(conn, rec))
-        finally:
-            self.build.release()
 
     def offered(self, conn) -> list[webpages.Offered]:
         """The names the helper offers to allow (`act.offers`), each with what the page may do about it, so
@@ -950,8 +936,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, webpages.rules(message, rows, csrf))
         if path == "/about":
             return self.respond(200, webpages.about(app.s.web_port, csrf, app.actions))
-        if path in ("/privacy", "/receipt"):
-            return self._printed(app, path, csrf)
+        if path == "/privacy":
+            return self._privacy(app, csrf)
         if path == "/name":
             q = urllib.parse.parse_qs(query, max_num_fields=4).get("q", [""])[0].strip().lower().rstrip(".")
             if webpages.NAME.fullmatch(q):
@@ -1147,20 +1133,16 @@ class Handler(BaseHTTPRequestHandler):
         # a HEAD shows nobody anything, so it is no look
         self.respond(200, page, [("Set-Cookie", mark)] if self.command == "GET" else None)
 
-    def _printed(self, app: App, path: str, csrf: str) -> None:
-        """What `tvgw privacy` or, for yesterday, `tvgw receipt` prints."""
+    def _privacy(self, app: App, csrf: str) -> None:
+        """What `tvgw privacy` prints."""
         from tvgw import privacy
 
         if not os.path.exists(app.s.db_path):
             return self.respond(404, webpages.error(404, "The gateway has no record yet.", csrf))
         with contextlib.closing(open_store(app.s.db_path)) as conn:
-            if path == "/receipt":
-                title, lines = "What the TV talked to yesterday", app.record.receipt(conn)
-            else:
-                done = privacy.read_done(privacy.done_path(app.s.state_dir))
-                title = "The privacy switches of the TV's apps"
-                lines = privacy.render(privacy.report(conn, done, app.wall()))
-        return self.respond(200, webpages.printed(title, lines, csrf))
+            done = privacy.read_done(privacy.done_path(app.s.state_dir))
+            lines = privacy.render(privacy.report(conn, done, app.wall()))
+        return self.respond(200, webpages.printed("The privacy switches of the TV's apps", lines, csrf))
 
     def _day(self, app: App, day_: str, engineering: bool, csrf: str) -> None:
         from tvgw import plain

@@ -436,7 +436,6 @@ def today(
     if pausing is not None:
         out.append(_pausing(pausing, csrf))
     links = [
-        ("/receipt", "What the TV talked to yesterday"),
         ("/privacy", "The privacy switches of the TV's apps"),
         ("/rules", "Your rules"),
         ("/about", "About this page"),
@@ -655,8 +654,8 @@ changed here. To change something,"""
 <p>The gateway's last check, what changed since this device last looked, and each day's short brief, as
 <code>tvgw status</code> and <code>tvgw brief</code> print them on the gateway. A table of 14 days. What the
 gateway has seen of one name, as <code>tvgw host</code> prints it. Your own allows and blocks. The privacy
-switches of the services the TV's apps belong to. What the TV talked to yesterday, app by app with the times
-each was in front, as <code>tvgw receipt</code> prints it: whoever has the password can read that.</p>
+switches of the services the TV's apps belong to. It shows what the daily reports show, and never which app
+was in front minute by minute.</p>
 <h2>Who can see it</h2>
 <p>Anyone on your home network who has its password. The TV cannot reach it: the gateway refuses the TV's
 connections to it. It answers only addresses inside your home network and this computer itself, and the

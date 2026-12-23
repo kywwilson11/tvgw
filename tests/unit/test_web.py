@@ -32,7 +32,7 @@ PASSWORD = "correct horse battery"
 DAY = "2026-10-26"  # every fixture row falls on it
 AFTER = NOW + 86400 + 60  # the next morning: the fixture day is yesterday, settled, and the store a day old
 EVERY_PAGE = (
-    "/", f"/day/{DAY}", f"/day/{DAY}/full", "/name/us.lgtvsdp.com", "/rules", "/about", "/privacy", "/receipt",
+    "/", f"/day/{DAY}", f"/day/{DAY}/full", "/name/us.lgtvsdp.com", "/rules", "/about", "/privacy",
 )  # fmt: skip
 CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'"
 

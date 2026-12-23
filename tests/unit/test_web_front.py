@@ -24,7 +24,7 @@ from conftest import NOW
 from test_act import looked_up, paused, scanned
 from test_web import AFTER, EVERY_PAGE, get, request, running, sign_in, site, store  # noqa: F401 (fixtures)
 
-from tvgw import act, db, listpause, privacy, receipt, since, status, updates, verify, web, webpages
+from tvgw import act, db, listpause, privacy, since, status, updates, verify, web, webpages
 
 LISTED = "player.example.org"  # a shared list refused it an hour ago
 OWNED = "img.cdn.example.com"  # the same, and the owner's allow of cdn.example.com covers it since
@@ -177,7 +177,9 @@ def test_what_is_not_a_name_never_reaches_the_helper_even_when_the_store_offers_
 
 
 @pytest.mark.parametrize(
-    "form", [{"name": "never.example.org"}, {"name": OWNED}, {"name": FORCE}, {"name": PLAIN}, {}], ids=lambda f: f.get("name")
+    "form",
+    [{"name": "never.example.org"}, {"name": OWNED}, {"name": FORCE}, {"name": PLAIN}, {}],
+    ids=lambda f: f.get("name"),
 )
 def test_a_name_not_offered_or_that_the_helper_would_refuse_is_not_asked_for(acting, lg, helper, form):
     with running(acting, lg, wall=NOW, helper=helper.path) as httpd:
@@ -474,7 +476,7 @@ def test_a_names_page_has_the_button_only_for_a_name_the_page_may_allow(acting, 
     assert body.count("sudo tvgw allow") <= 1
 
 
-# ---- the two pages that show what a command prints -----------------------------------------------------
+# ---- the page that shows what a command prints -----------------------------------------------------
 def watched(conn, app: str, until: float) -> None:
     """An hour of `app` in front, by two of the hourly readings."""
     for t in (until - HOUR, until):
@@ -494,29 +496,17 @@ def test_the_privacy_page_shows_what_the_command_prints(reading, lg):
     assert "sudo tvgw privacy --done SERVICE N" in body and "<form" not in body.split("</header>")[1]
 
 
-def test_the_receipt_page_shows_yesterdays_evening_whatever_the_tv_shows_today(reading, lg):
-    with db.connect(reading.db_path) as conn:
-        watched(conn, YOUTUBE, NOW + 10 * HOUR)
-        watched(conn, "netflix", AFTER - 60)
-    a, b = receipt.evening_bounds(datetime(2026, 10, 26).toordinal())
-    rec = receipt.gather(conn, lg, reading.gw_ip, a, b, now=AFTER)
-    want = receipt.render_evening(rec, receipt.evening(rec), receipt.failed_starts(conn, rec))
-    with running(reading, lg) as httpd:
-        body = signed_in(httpd).page("/receipt")
-    assert want[0].startswith("Last evening, Mon 26 Oct") and "\n".join(map(webpages.esc, want)) in body
-    assert "YouTube" in body and "etflix" not in body
-
-
-def test_a_receipt_waits_its_turn_as_a_brief_does(reading, lg, monkeypatch):
-    monkeypatch.setattr(web, "BUILD_WAIT", 0.05)
-    with running(reading, lg) as httpd:
+def test_no_page_leads_to_which_app_was_in_front_and_when(acting, lg):
+    """The page had a /receipt page, each app with its times, which ended design decision 76's promise."""
+    with running(acting, lg, wall=NOW) as httpd:
         me = signed_in(httpd)
-        with httpd.app.record.build:
-            assert me.get("/receipt")[0] == 503
-        assert me.get("/receipt")[0] == 200 and not httpd.app.record.build.locked()
+        pages = [me.get(path)[2] for path in (*EVERY_PAGE, f"/name/{LISTED}", "/pause")]
+        assert me.get("/receipt")[0] == 404
+    links = [link for body in pages for link in re.findall(r"<a .*?</a>", body, re.S)]
+    assert links and not any("receipt" in link.lower() for link in links)
 
 
-@pytest.mark.parametrize("path", ["/", "/privacy", "/receipt", "/pause"])
+@pytest.mark.parametrize("path", ["/", "/privacy", "/pause"])
 def test_before_there_is_a_record_a_page_says_so(acting, lg, tmp_path, path):
     s = dataclasses.replace(acting, db_path=str(tmp_path / "none.db"))
     with running(s, lg, wall=NOW) as httpd:
