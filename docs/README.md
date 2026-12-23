@@ -1,6 +1,8 @@
 # tvgw documentation
 
-These pages show how to install tvgw, use it day to day and set up your TV, then how it works inside. Pick the part that matches what you want to do: the first four need no networking knowledge, and the last three are there when you want them. On the documentation site, every command these pages show exists in the latest release; on GitHub, the same pages describe the newest code, which can be ahead of the release.
+These pages show how to install tvgw, use it day to day and set up your TV, then how it works inside. Pick the part that matches what you want to do: the first four need no networking knowledge, and the last three are there when you want them. To read them in order, take one of the [reading paths](#reading-paths).
+
+On the documentation site, every command these pages show exists in the latest release; on GitHub, the same pages describe the newest code, which can be ahead of the release.
 
 ## Start here
 
