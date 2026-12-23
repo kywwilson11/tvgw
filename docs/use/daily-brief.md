@@ -96,9 +96,9 @@ The first page answers three questions, from the top:
 
 - **Is it working?** The gateway's last check.
 - **What changed since you last looked?** Each phone or computer has a last look of its own. The first time, you see the last 24 hours.
-- **Does anything need you?** A pause still in force, an update that failed, a restart that is owed, or privacy switches you have not marked done. When nothing does, this part is not there.
+- **Does anything need you?** A pause still in force, an update that failed, a restart that is owed, or how many privacy switches you have not marked done. When nothing does, this part is not there.
 
-Yesterday's brief follows, with its Action line first. Below it are links to the earlier days and to the privacy switches of the TV's apps. Each day has its own page, with a table of the 14 days before it. A name in it opens what the gateway has seen of that name, with the command to run on the gateway to block it or let it through.
+Yesterday's brief follows, with its Action line first. Below it are links to the earlier days. The page never says which app was in front: for your apps' privacy switches, run `sudo tvgw privacy` on the gateway. Each day has its own page, with a table of the 14 days before it. A name in it opens what the gateway has seen of that name, with the command to run on the gateway to block it or let it through.
 
 To open the page like an app, use your phone browser's "Add to Home Screen". It needs your home network each time: the page keeps no copy on the phone.
 
@@ -129,7 +129,7 @@ Running `sudo tvgw web on` later asks about the buttons again, and Enter keeps w
 3. Open the page again. It names what the TV reached that the lists block, the likeliest cause first, three at most.
 4. Press "Allow" beside a name. The page asks once more, then lets that name through and writes it in your own rules.
 
-A name's own page has the same button when a shared list refused that name in the last 7 days. The page can do each of the two 3 times in 24 hours, and says so when one or none is left. It never allows a whole domain. To take an allow back, run `sudo tvgw unallow NAME` on the gateway.
+A name's own page has the same button when a shared list refused that name in the last 7 days. The page can do each of the two 3 times in 24 hours, and says so when one or none is left. It never allows a whole domain, or a name on the shared list of encrypted lookup services. To take an allow back, run `sudo tvgw unallow NAME` on the gateway.
 
 ## Once a week
 

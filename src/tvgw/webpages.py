@@ -74,7 +74,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .scroll{overflow-x:auto}
 pre{overflow-x:auto;white-space:pre;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
-pre.wrap{white-space:pre-wrap}
 code,.cmd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
 .cmd{display:block;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;
 margin:6px 0;user-select:all;-webkit-user-select:all;white-space:pre-wrap}
@@ -258,14 +257,6 @@ class NameView:
     under: list[tuple[str, str, bool | None]] = field(default_factory=list)  # a domain: (name, kind, blocked)
 
 
-@dataclass
-class Need:
-    """One thing that needs the owner: a sentence with the command to run, or a page it links to."""
-
-    text: str
-    href: str = ""
-
-
 OPEN, ALLOWED, COMMAND = "open", "allowed", "command"
 
 
@@ -416,7 +407,7 @@ def today(
     csrf: str,
     none_yet: str,
     changed: Sequence[str] = (),
-    needs: Sequence[Need] = (),
+    needs: Sequence[str] = (),
     pausing: Pausing | None = None,
 ) -> str:
     """Is it working (`tvgw status`'s three lines), what changed since the last look, does anything need the
@@ -427,16 +418,14 @@ def today(
     if changed:
         out.append(f'<div class="card changed">{_listed(changed)}</div>')
     if needs:
-        said = (f'<a href="{n.href}">{esc(n.text)}</a>' if n.href else esc(n.text) for n in needs)
         out.append(
             '<div class="card needs"><p><b>Needs you</b></p>'
-            + "".join(f"<p>{x}</p>" for x in said)
+            + "".join(f"<p>{esc(x)}</p>" for x in needs)
             + "</div>"
         )
     if pausing is not None:
         out.append(_pausing(pausing, csrf))
     links = [
-        ("/privacy", "The privacy switches of the TV's apps"),
         ("/rules", "Your rules"),
         ("/about", "About this page"),
     ]
@@ -502,12 +491,6 @@ def full(day_: str, text: str, csrf: str) -> str:
         f"<pre>{esc_block(text)}</pre>"
     )
     return page(f"Engineering report {day_}", body, csrf=csrf)
-
-
-def printed(title: str, lines: Iterable[str], csrf: str) -> str:
-    """What a command prints, as it prints it, its long lines folded to the screen."""
-    text = "\n".join(esc(line) for line in lines)
-    return page(title, f'<h1>{esc(title)}</h1><pre class="wrap">{text}</pre>', csrf=csrf)
 
 
 def esc_block(text: str) -> str:
@@ -653,9 +636,8 @@ changed here. To change something,"""
 <h2>What it shows</h2>
 <p>The gateway's last check, what changed since this device last looked, and each day's short brief, as
 <code>tvgw status</code> and <code>tvgw brief</code> print them on the gateway. A table of 14 days. What the
-gateway has seen of one name, as <code>tvgw host</code> prints it. Your own allows and blocks. The privacy
-switches of the services the TV's apps belong to. It shows what the daily reports show, and never which app
-was in front minute by minute.</p>
+gateway has seen of one name, as <code>tvgw host</code> prints it. Your own allows and blocks. It shows what
+the daily reports show, and never which app was in front.</p>
 <h2>Who can see it</h2>
 <p>Anyone on your home network who has its password. The TV cannot reach it: the gateway refuses the TV's
 connections to it. It answers only addresses inside your home network and this computer itself, and the

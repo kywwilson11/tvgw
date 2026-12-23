@@ -119,7 +119,7 @@ HEADERS = (
 )
 LOOPBACK = "127.0.0.1"
 # with /day/<day>, /day/<day>/full and /name/<name>
-PAGES = frozenset({"/", "/rules", "/about", "/name", "/privacy"})
+PAGES = frozenset({"/", "/rules", "/about", "/name"})
 ACTIONS = frozenset({"/pause", "/allow"})  # there with WEB_ACTIONS=on alone
 # what a browser asks for without the session's cookie: nothing in them is from the record
 STATIC: dict[str, tuple[str | bytes, str]] = {
@@ -636,20 +636,22 @@ def changed_since(looked: float | None, now: float) -> list[str]:
     return since.changed(events, now, looked, since.period("24h") if looked is None else None)
 
 
-def needs(status_path: str, paused: listpause.Outcome, switches: int, now: float) -> list[webpages.Need]:
+def needs(status_path: str, paused: listpause.Outcome, switches: int, now: float) -> list[str]:
     """What needs the owner, each only while it is true: a pause that is not over, what `tvgw status` says
-    of the updates, and the account privacy switches not marked done."""
+    of the updates, and how many account privacy switches are not marked done, with the command that lists
+    them: which apps they belong to is not the page's to say (decision 76)."""
     from tvgw import status, verify
 
     out = []
     if paused.pause is not None and paused.pause.ended is None:
-        out.append(webpages.Need(" ".join(paused.lines)))
+        out.append(" ".join(paused.lines))
     notes = status.read_notes(os.path.join(os.path.dirname(status_path), verify.NOTES), now)
-    out += [webpages.Need(line) for line in status.update_lines(notes)[0]]
+    out += status.update_lines(notes)[0]
     if switches:
         what = "1 account privacy switch" if switches == 1 else f"{switches} account privacy switches"
         verb = "is" if switches == 1 else "are"
-        out.append(webpages.Need(f"{what} for apps this TV uses {verb} not marked done.", "/privacy"))
+        lists = "lists it" if switches == 1 else "lists them"
+        out.append(f"{what} {verb} not marked done: on the gateway, sudo tvgw privacy {lists}.")
     return out
 
 
@@ -942,8 +944,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, webpages.rules(message, rows, csrf))
         if path == "/about":
             return self.respond(200, webpages.about(app.s.web_port, csrf, app.actions))
-        if path == "/privacy":
-            return self._privacy(app, csrf)
         if path == "/name":
             q = urllib.parse.parse_qs(query, max_num_fields=4).get("q", [""])[0].strip().lower().rstrip(".")
             if webpages.NAME.fullmatch(q):
@@ -1072,9 +1072,21 @@ class Handler(BaseHTTPRequestHandler):
         lines = why_not.lines if why_not else listpause.describe(app.prof, app.s, act.PAGE_MINUTES, now)
         return self.respond(200, webpages.pause(lines, why_not is None, left, csrf))
 
+    def _none_left(self, app: App, verb: str) -> act.Reply | None:
+        """The refusal the helper would give when the day's turns are used up, or None. Its socket starts it
+        12 times a minute at most and then stays shut, so a press that can do nothing must not cost one."""
+        if not os.path.exists(app.s.db_path):
+            return None
+        with contextlib.closing(open_store(app.s.db_path)) as conn:
+            why = act.none_left(conn, verb, app.wall())
+        return None if why is None else act.Reply(act.REFUSED, (why,))
+
     def _pause(self, app: App, csrf: str) -> None:
-        self._more_time()
-        self._answer(act.ask("pause", path=app.helper), csrf)
+        reply = self._none_left(app, act.PAUSE)
+        if reply is None:
+            self._more_time()
+            reply = act.ask("pause", path=app.helper)
+        self._answer(reply, csrf)
 
     def _allow(self, app: App, form: dict[str, str], csrf: str) -> None:
         """Ask again before a name is allowed, then ask the helper, which decides by itself whether it may
@@ -1083,6 +1095,9 @@ class Handler(BaseHTTPRequestHandler):
         offered = self._offered(app, name) if webpages.NAME.fullmatch(name) else None
         if offered is None or offered.state != webpages.OPEN:
             return self.respond(404, webpages.error(404, "That is not a name this page can allow.", csrf))
+        reply = self._none_left(app, act.ALLOW)
+        if reply is not None:
+            return self._answer(reply, csrf)
         if form.get("confirm") != "yes":
             return self.respond(200, webpages.allow(offered, csrf))
         self._more_time()
@@ -1139,17 +1154,6 @@ class Handler(BaseHTTPRequestHandler):
         )
         # a HEAD shows nobody anything, so it is no look
         self.respond(200, page, [("Set-Cookie", mark)] if self.command == "GET" else None)
-
-    def _privacy(self, app: App, csrf: str) -> None:
-        """What `tvgw privacy` prints."""
-        from tvgw import privacy
-
-        if not os.path.exists(app.s.db_path):
-            return self.respond(404, webpages.error(404, "The gateway has no record yet.", csrf))
-        with contextlib.closing(open_store(app.s.db_path)) as conn:
-            done = privacy.read_done(privacy.done_path(app.s.state_dir))
-            lines = privacy.render(privacy.report(conn, done, app.wall()))
-        return self.respond(200, webpages.printed("The privacy switches of the TV's apps", lines, csrf))
 
     def _day(self, app: App, day_: str, engineering: bool, csrf: str) -> None:
         from tvgw import plain

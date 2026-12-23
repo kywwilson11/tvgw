@@ -32,7 +32,7 @@ PASSWORD = "correct horse battery"
 DAY = "2026-10-26"  # every fixture row falls on it
 AFTER = NOW + 86400 + 60  # the next morning: the fixture day is yesterday, settled, and the store a day old
 EVERY_PAGE = (
-    "/", f"/day/{DAY}", f"/day/{DAY}/full", "/name/us.lgtvsdp.com", "/rules", "/about", "/privacy",
+    "/", f"/day/{DAY}", f"/day/{DAY}/full", "/name/us.lgtvsdp.com", "/rules", "/about",
 )  # fmt: skip
 CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'"
 
@@ -837,6 +837,29 @@ def test_make_cert_writes_the_key_for_the_page_alone_and_prints_the_fingerprint(
         == 1
     )
     assert out == ["tvgw web cert: openssl failed: reason"]
+
+
+def test_the_new_key_is_closed_to_others_from_the_start_whatever_openssl_does(tmp_path, monkeypatch):
+    """OpenSSL 3 makes a key's file 0600 by itself and LibreSSL leaves it to the mask, so the stand-in here
+    asks for no mode, as LibreSSL does."""
+    s = Settings(web_cert=str(tmp_path / "web-cert.pem"), web_key=str(tmp_path / "web-key.pem"))
+    modes = []
+
+    def openssl(cmd):
+        for flag in ("-keyout", "-out"):
+            Path(cmd[cmd.index(flag) + 1]).write_text("PEM", encoding="ascii")
+            modes.append(os.stat(cmd[cmd.index(flag) + 1]).st_mode & 0o777)
+        return Done()
+
+    monkeypatch.setattr(os, "chown", lambda p, u, g: None)
+    before = os.umask(0o022)
+    try:
+        kw = {"euid": lambda: 0, "gid": lambda: 7, "restart": lambda c: "", "out": lambda line: None}
+        assert web.make_cert(s, run=openssl, find=lambda d: None, **kw) == 0
+        assert modes == [0o600, 0o600]
+        assert os.umask(0o022) == 0o022  # and the caller's own mask is back
+    finally:
+        os.umask(before)
 
 
 def test_set_password_asks_twice_and_stores_only_a_hash(tmp_path, monkeypatch):

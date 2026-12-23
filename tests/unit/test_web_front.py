@@ -30,7 +30,7 @@ LISTED = "player.example.org"  # a shared list refused it an hour ago
 OWNED = "img.cdn.example.com"  # the same, and the owner's allow of cdn.example.com covers it since
 FORCE = "brightline.tv"  # a whole domain of tracking the profile does not block: `tvgw allow` needs --force
 PLAIN = "example.org"  # a whole domain nothing knows as tracking: `tvgw allow` takes it without --force
-YOUTUBE = "youtube.leanback.v4"
+AN_APP = "app.media.example"
 HOUR = 3600
 
 
@@ -160,6 +160,26 @@ def test_a_name_is_allowed_only_after_the_question(acting, lg, helper, confirm):
     assert code == 200 and "Done." in after and helper.got == [f"allow {LISTED}\n".encode()]
 
 
+@pytest.mark.parametrize("form", [{}, {"confirm": "yes"}], ids=["asked", "confirmed"])
+@pytest.mark.parametrize("verb", [act.PAUSE, act.ALLOW])
+def test_a_button_with_no_turn_left_is_answered_from_the_store_and_the_helper_is_not_asked(
+    acting, lg, helper, verb, form
+):
+    """Each press started the helper, and its socket shuts for good at the 13th in a minute: a signed-in
+    person could so take both buttons away."""
+    with db.connect(acting.db_path) as conn:
+        db.set_meta(conn, act.META_KEY, json.dumps([(NOW - 60, verb)] * act.LIMIT))
+        why = act.none_left(conn, verb, NOW)
+    with running(acting, lg, wall=NOW, helper=helper.path) as httpd:
+        me = signed_in(httpd)
+        code, _, body = me.post(f"/{verb}", {"name": LISTED, **form})
+        assert code == 200 and "<h1>Not done</h1>" in body and webpages.esc(why) in body
+        assert "at most 3 times in 24 hours" in why and helper.got == []
+        other = act.ALLOW if verb == act.PAUSE else act.PAUSE  # whose turns are its own
+        assert "Done." in me.post(f"/{other}", {"name": LISTED, "confirm": "yes"})[2]
+    assert len(helper.got) == 1
+
+
 NOT_NAMES = (
     "", " ", ".", "..", "../sock", f"{LISTED}\n", f"{LISTED}\npause", f"{LISTED}\r\npause", f"{LISTED} x", f" {LISTED}",
     f"{LISTED}\x00", f"{LISTED.upper()}", f"{LISTED}.", f"{LISTED}/", "a" * 300, "café.example.org", "<b>.example.org",
@@ -195,6 +215,7 @@ def test_a_name_not_offered_or_that_the_helper_would_refuse_is_not_asked_for(act
         ({"csrf": "B" * 43}, {}, 403),
         ({"csrf": "é" * 43}, {}, 403),
         ({}, {"Origin": "https://evil.example"}, 403),
+        ({}, {"Origin": "http://127.0.0.1"}, 403),  # the page's own address, and not over TLS
         ({}, {"Sec-Fetch-Site": "cross-site"}, 403),
         ({}, {"Content-Type": "application/json"}, 415),
         ({}, {"Cookie": ""}, 303),  # signed out
@@ -386,15 +407,15 @@ def test_what_status_says_of_the_updates_needs_the_owner(reading, lg, monkeypatc
     ("n", "said"),
     [
         (0, None),
-        (1, "1 account privacy switch for apps this TV uses is not marked done."),
-        (3, "3 account privacy switches for apps this TV uses are not marked done."),
+        (1, "1 account privacy switch is not marked done: on the gateway, sudo tvgw privacy lists it."),
+        (3, "3 account privacy switches are not marked done: on the gateway, sudo tvgw privacy lists them."),
     ],
 )
-def test_the_privacy_switches_not_marked_done_are_counted_and_linked(reading, lg, monkeypatch, n, said):
+def test_the_privacy_switches_not_marked_done_are_counted_with_the_command(reading, lg, monkeypatch, n, said):
     monkeypatch.setattr(privacy, "not_done", lambda conn, done, now: n)
     with running(reading, lg, wall=NOW) as httpd:
         body = signed_in(httpd).page("/")
-    assert (NEEDS in body) == bool(n) and (f'<a href="/privacy">{said}</a>' in body) == bool(n)
+    assert (NEEDS in body) == bool(n) and (f"<p>{said}</p>" in body) == bool(n)
 
 
 # ---- the pause's card ----------------------------------------------------------------------------------
@@ -477,37 +498,24 @@ def test_a_names_page_has_the_button_only_for_a_name_the_page_may_allow(acting, 
     assert body.count("sudo tvgw allow") <= 1
 
 
-# ---- the page that shows what a command prints -----------------------------------------------------
-def watched(conn, app: str, until: float) -> None:
-    """An hour of `app` in front, by two of the hourly readings."""
-    for t in (until - HOUR, until):
-        conn.execute("INSERT INTO tvstate(t, power, app) VALUES (?, 'Active', ?)", (t, app))
-
-
-def test_the_privacy_page_shows_what_the_command_prints(reading, lg):
-    service = next(x for x in privacy.services() if YOUTUBE in x.apps)
-    done = privacy.done_path(reading.state_dir)
-    Path(done).write_text(json.dumps({"done": {service.id: [1]}}), encoding="utf-8")
-    with db.connect(reading.db_path) as conn:
-        watched(conn, YOUTUBE, NOW)
-    want = privacy.render(privacy.report(conn, privacy.read_done(done), NOW))
-    with running(reading, lg, wall=NOW) as httpd:
-        body = signed_in(httpd).page("/privacy")
-    assert "1. [done]" in "".join(want) and "\n".join(map(webpages.esc, want)) in body
-    assert "sudo tvgw privacy --done SERVICE N" in body and "<form" not in body.split("</header>")[1]
-
-
-def test_no_page_leads_to_which_app_was_in_front_and_when(acting, lg):
-    """The page had a /receipt page, each app with its times, which ended design decision 76's promise."""
+# ---- what no page says -----------------------------------------------------------------------------------
+def test_no_page_says_which_app_was_in_front(acting, lg):
+    """Design decision 76's promise to the household. A /receipt page gave each app with its times, and a
+    /privacy page, open to everyone with the password, the apps of the last 30 days."""
+    with db.connect(acting.db_path) as conn:
+        for t in (NOW - 122 * HOUR, NOW - 121 * HOUR, NOW - 120 * HOUR):  # two hours, by hourly readings
+            conn.execute("INSERT INTO tvstate(t, power, app) VALUES (?, 'Active', ?)", (t, AN_APP))
+        assert AN_APP in "\n".join(privacy.render(privacy.report(conn, {}, NOW)))  # the command names it
     with running(acting, lg, wall=NOW) as httpd:
         me = signed_in(httpd)
         pages = [me.get(path)[2] for path in (*EVERY_PAGE, f"/name/{LISTED}", "/pause")]
-        assert me.get("/receipt")[0] == 404
+        assert [me.get(path)[0] for path in ("/receipt", "/privacy")] == [404, 404]
+    assert not any(AN_APP in body for body in pages)
     links = [link for body in pages for link in re.findall(r"<a .*?</a>", body, re.S)]
-    assert links and not any("receipt" in link.lower() for link in links)
+    assert links and not any(word in link.lower() for link in links for word in ("receipt", "privacy"))
 
 
-@pytest.mark.parametrize("path", ["/", "/privacy", "/pause"])
+@pytest.mark.parametrize("path", ["/", "/pause"])
 def test_before_there_is_a_record_a_page_says_so(acting, lg, tmp_path, path):
     s = dataclasses.replace(acting, db_path=str(tmp_path / "none.db"))
     with running(s, lg, wall=NOW) as httpd:
