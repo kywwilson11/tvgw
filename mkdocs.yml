@@ -9,21 +9,22 @@
 #
 # Only keys that Zensical 0.0.74 and Material for MkDocs 9.8.0 (on MkDocs 1.6.1) both read are used, so
 # `mkdocs build --strict` with Material is a fallback until Material's maintenance ends (2027-05-05).
-# No plugins beyond search, no hooks, no overrides directory, no custom CSS or JavaScript.
+# No plugins beyond search, no hooks and no JavaScript of our own. The look is docs/site/theme: one stylesheet
+# in the figures' colours, the mark, and one partial that keeps the site from asking GitHub for a star count.
 
 site_name: tvgw
 site_description: >-
   A small computer between your smart TV and the internet. It blocks the TV's tracking, keeps it away
   from your other devices, and tells you every day what the TV tried to do.
 site_url: https://kywwilson11.github.io/tvgw/
-# the header's repository link; its widget asks api.github.com for the star count, the one request the
-# site makes to another party, and GitHub hosts the site anyway
+# the header's repository link: a plain link, since docs/site/theme/partials/source.html takes the place of
+# the theme's widget, which asked api.github.com for a star count
 repo_url: https://github.com/kywwilson11/tvgw
 repo_name: kywwilson11/tvgw
 # the edit pencil opens the page's source on GitHub; index.md and map.md are copies of README.md and
 # docs/README.md, so theirs lead nowhere (docs/site/README.md#gotchas)
 edit_uri: edit/main/docs/
-copyright: tvgw is MIT licensed.
+copyright: tvgw is open source under the MIT license. This site loads nothing from any other site.
 
 docs_dir: build/site-docs # written by docs/site/prebuild.py; never edited by hand
 site_dir: build/site # Zensical refuses a site_dir outside the folder that holds mkdocs.yml
@@ -44,8 +45,14 @@ validation:
     absolute_links: info
     unrecognized_links: warn
 
+extra_css:
+  - assets/tvgw.css # in docs/site/theme, which the build copies into the site
+
 theme:
   name: material
+  custom_dir: docs/site/theme
+  logo: assets/mark.svg
+  favicon: assets/mark.svg
   language: en
   # no Google Fonts: by default both generators make every reader's browser fetch fonts from
   # fonts.googleapis.com and fonts.gstatic.com. A privacy project's site makes no third-party request
@@ -64,18 +71,13 @@ theme:
     - content.code.copy # a copy button on every command block, the typical reader's main need
     - content.action.edit
     - toc.follow
-  # Light and dark follow the reader's system setting, as GitHub shows the figures' <picture> elements.
-  # A manual toggle needs prebuild.py --picture-toggle, which rewrites each <picture> into the
-  # #only-light / #only-dark pair the theme switches; until that is tested on a deployed page, no toggle
+  # One scheme of our own, whose colours in assets/tvgw.css follow the reader's system setting on every load,
+  # as the figures' <picture> elements do. A palette as a list would put the theme's radio buttons in the
+  # header, and with them a choice kept from the first visit that the figures cannot follow
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
-      primary: indigo
-      accent: indigo
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
-      primary: indigo
-      accent: indigo
+    scheme: tvgw
+    primary: custom
+    accent: custom
   icon:
     repo: fontawesome/brands/github
 
@@ -96,6 +98,7 @@ markdown_extensions:
   - pymdownx.superfences
   - pymdownx.highlight:
       anchor_linenums: false
+      pygments_lang_class: true # the stylesheet tells a command to type (sh) from what it prints (text)
   - pymdownx.inlinehilite
   - attr_list
   - md_in_html

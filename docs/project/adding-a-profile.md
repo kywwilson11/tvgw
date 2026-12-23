@@ -46,46 +46,46 @@ Write a profile in two phases: capture with nothing blocked, then write the poli
 
 1. On your workstation, create `src/tvgw/profiles/acme-tv.toml`. Use your vendor's name in lower case in place of `acme-tv`; the file name is what selects the profile.
 
-   ```toml
-   [profile]
-   name = "acme-tv"
-   vendor = "Acme"
-   description = "Acme smart TVs (capture phase)"
-   expected_categories = ["Streaming", "Infra"]
-   clock_hosts = []
-   never_block_apex = []
+    ```toml
+    [profile]
+    name = "acme-tv"
+    vendor = "Acme"
+    description = "Acme smart TVs (capture phase)"
+    expected_categories = ["Streaming", "Infra"]
+    clock_hosts = []
+    never_block_apex = []
 
-   [categories]
-   strip_prefixes = []
-   Streaming = ["netflix.*", "googlevideo.com"]
-   Infra = ["ocsp.*", "digicert.com"]
+    [categories]
+    strip_prefixes = []
+    Streaming = ["example-video.*", "example-cdn.net"]
+    Infra = ["ocsp.*", "digicert.com"]
 
-   [must_allow]
+    [must_allow]
 
-   [adguard]
-   filters = []
-   ```
+    [adguard]
+    filters = []
+    ```
 
 2. Create an empty `src/tvgw/profiles/acme-tv.rules` beside it. The file must exist; an empty one is the capture-phase profile.
 3. Run the gate and deploy. The package on the gateway then carries the new profile, and the gateway still runs the old one.
 
-   On your workstation:
+    On your workstation:
 
-   ```sh
-   make gate
-   make deploy PI=<ssh-host>
-   ```
+    ```sh
+    make gate
+    make deploy PI=<ssh-host>
+    ```
 
 4. On the gateway, edit `/etc/tvgw/tvgw.conf` and set `PROFILE=acme-tv`. On a first install, `tvgw discover --write` leaves `PROFILE` as it was for a vendor that has no bundled profile, so set it here too.
 5. Apply the profile to AdGuard Home and check the gateway.
 
-   On the gateway:
+    On the gateway:
 
-   ```sh
-   sudo tvgw adguard apply
-   sudo tvgw adguard diff      # no drift
-   sudo tvgw verify            # every line OK
-   ```
+    ```sh
+    sudo tvgw adguard apply
+    sudo tvgw adguard diff      # no drift
+    sudo tvgw verify            # every line OK
+    ```
 
 6. Turn off, in AdGuard's web UI, every blocklist a previous profile or AdGuard's first-run wizard enabled. `tvgw adguard apply` replaces AdGuard's custom rules with the profile's, so no custom rule blocks anything now, but it never disables a list the profile does not name.
 
@@ -134,11 +134,11 @@ A TV without a battery clock takes its time from a vendor server; on webOS that 
 5. Choose few, curated blocklists for `[adguard] filters`. The capture is the evidence; a list is a starting point.
 6. Decide on `strip_qtypes`. First check whether the TV asks for those record types at all:
 
-   On the gateway:
+    On the gateway:
 
-   ```sh
-   tvgw sql "select qtype, count(*) from dns group by qtype"
-   ```
+    ```sh
+    tvgw sql "select qtype, count(*) from dns group by qtype"
+    ```
 
 7. Add a `[url_filter]` only if the vendor serves wanted and unwanted files over plain HTTP from the same host names ([design decision 8](../history/design-decisions-1-95.md#8-a-url-filter-for-lgs-file-service-instead-of-a-dns-block)).
 8. Write the blocks in the `.rules` file, each group under a dated reason ([the rules file](../reference/profile-format.md#the-rules-file)).

@@ -1,6 +1,8 @@
 # tvgw documentation
 
-These pages show how to install tvgw, use it day to day and set up your TV, then how it works inside. Pick the part that matches what you want to do: the first four need no networking knowledge, and the last three are there when you want them. On the documentation site, every command these pages show exists in the latest release; on GitHub, the same pages describe the newest code, which can be ahead of the release.
+These pages show how to install tvgw, use it day to day and set up your TV, then how it works inside. Pick the part that matches what you want to do: the first four need no networking knowledge, and the last three are there when you want them. To read them in order, take one of the [reading paths](#reading-paths).
+
+On the documentation site, every command these pages show exists in the latest release; on GitHub, the same pages describe the newest code, which can be ahead of the release.
 
 ## Start here
 
@@ -23,7 +25,7 @@ These pages show how to install tvgw, use it day to day and set up your TV, then
 | [Read your daily brief](use/daily-brief.md) | understand the one-screen summary and what to do when it says RED LINE, see what changed since you last looked, and look back over a month |
 | [Block or unblock something](use/blocking.md) | block a name the TV uses, or get an app working again |
 | [Fix a problem](use/troubleshooting.md) | go from a symptom, such as "the TV has no internet", to its fix |
-| [Turn on the analyst](use/analyst.md) | add the optional Claude analyst, and decide whether it may block on its own |
+| [Turn on the analyst](use/analyst.md) | add the optional Claude analyst, which proposes what to block and applies nothing |
 | [Your household's privacy](use/privacy.md) | keep less of the record, delete it, find the privacy switches in each service's own account, and tell your household what it holds |
 | [Casting from your phone](use/casting.md) | switch on AirPlay from a phone to the TV, and see what it costs |
 | [Close the gateway to your home network](use/home-side-wall.md) | let your home network reach only ssh and what you choose on the gateway, and get back in if something goes wrong |

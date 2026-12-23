@@ -8,9 +8,9 @@ site passes the strict build. This catches it, in every page the build wrote. It
 would make the reader's browser fetch something from another site: an image, a script or a frame with
 an absolute address, a <link> that loads a stylesheet, a font or an icon from one, and a stylesheet
 that imports or loads from one, Google Fonts among them. Attributes are read from the tags alone, so
-an example in a code block is text. Links to other sites are not requests and are not checked. The
-theme's repository widget asks api.github.com for the star count from its script; that one is known
-(docs/site/README.md#gotchas).
+an example in a code block is text. Links to other sites are not requests and are not checked. What a
+script asks for is not read: the theme's one such request, a star count from api.github.com, is gone
+because docs/site/theme/partials/source.html takes its widget's place (docs/site/README.md#gotchas).
 
     python3 docs/site/check_site.py build/site [--prefix /tvgw/]
 

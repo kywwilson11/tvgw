@@ -19,6 +19,8 @@ tvgw brief
 
 If it says permission denied, your account cannot read the gateway's record; run `sudo tvgw brief` instead.
 
+### What a brief looks like
+
 A brief looks like this one, from the project's tests:
 
 ```text
@@ -33,9 +35,13 @@ Engineering report: tvgw brief --full
 
 If the Protection line says part of the day's record is missing, part of the brief is unknown, not clean. [Fix a problem](troubleshooting.md#ingest-warnings) says why that happens. On the first day there is no brief yet: it says that your first brief is ready tomorrow morning.
 
+### What the TV line counts
+
 The TV line counts the times the TV asked for a known tracking service by name, and how many were refused. It also counts every other name a blocklist refused, such as a streaming app's own reports. An app that asks twice at the same moment counts once, and the line says how many different names the TV asked for.
 
 Some tracking never shows up there. Three kinds never cross the TV's cable as a name the gateway could refuse: ads the streaming service adds on its own servers, each app's own records, and matching by your home's internet address. So a day with no tracking lookups does not mean a day without tracking ([what it cannot stop](../what-it-stops.md#what-it-cannot-stop)).
+
+### Between briefs
 
 Between briefs, `tvgw status` says in three lines whether the last check held. The gateway checks itself every 10 minutes, and `tvgw status` needs no `sudo`.
 
@@ -43,11 +49,17 @@ Then it says what changed since you last looked. That is a check that failed and
 
 To see a set period instead, give its length: `tvgw status --since 3d` says what changed in the last three days, and does not count as a look.
 
+### What the New line names
+
 When the New line names a service, it also names the company behind it where the gateway knows it, as in `alphonso.tv (LG Group)`. The names come from a copy of AdGuard's companies database that ships with tvgw. Most names have no company in the copy, and are named alone. The gateway never guesses a company from a name, and never names a hosting company for a site it only hosts.
 
 The New line also says when someone paused the shared blocklists that day, for how long and at what time, as in "the shared blocklists were paused for 10 minutes at 20:14". The TV could reach the trackers only those lists block for those minutes ([pause the blocklists](troubleshooting.md#pause-the-blocklists-for-a-few-minutes)).
 
+### When an app stops working today
+
 The brief is about yesterday. If an app stops working now, run `sudo tvgw refused` on the gateway within a few minutes. It names what the filter refused the TV just now, the likely cause first, with the command that lets that one through ([fix a problem](troubleshooting.md#if-an-app-stopped-working)).
+
+### The full brief
 
 That is the whole daily check. `tvgw brief --full` prints the full brief: what the TV looked up, what was blocked, and which names are new. [The brief, section by section](../reference/brief-sections.md#sections) explains every line of it.
 
@@ -333,9 +345,9 @@ TV agreement Viewing Information (S_ADG) accepted (at <time>): an agreement was 
 machine rule <rule> has spent more than half of judge v2's 14-day ceiling with <N> of <K> clean TV hours
 ```
 
-**What it means.** This line appears only when the analyst may block on its own. A second, trial way of checking the gateway's own blocks has not yet seen enough ordinary TV hours to decide on one of them. That trial decides nothing.
+**What it means.** This line appears only where an older version added a block on its own and never finished checking it. That check counted the hours of ordinary TV use, and this brief holds too few of them. Nothing checks or changes the block now.
 
-**What to do.** Nothing. The line is information for the project's decision about the trial.
+**What to do.** Nothing. The block stays in force until you take it out ([taking a rule out](analyst.md#taking-a-rule-out)). The line can still appear after you do, because the record of the check stays.
 
 ### No lookups were recorded
 

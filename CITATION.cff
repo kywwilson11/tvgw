@@ -8,8 +8,8 @@ authors:
 repository-code: "https://github.com/kywwilson11/tvgw"
 url: "https://github.com/kywwilson11/tvgw"
 license: MIT
-version: "0.8.0"
-date-released: "2026-12-17"
+version: "0.9.0"
+date-released: "2026-12-23"
 keywords:
   - smart-tv
   - privacy

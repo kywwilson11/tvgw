@@ -41,7 +41,7 @@ This is a match in time. It does not show which software opened a connection, an
 
 A picture is what was seen under an app on earlier viewing days. It is learned from the TLS hellos of the last `PICTURE_DAYS = 28` days that fell in the app's sessions, platform and vendor names left out.
 
-- **The unit** is the registrable domain with its category, such as `nflxvideo.net` with `Streaming`.
+- **The unit** is the registrable domain with its category, such as `video.example` with `Streaming`.
 - **A viewing day** runs from 05:00 to 05:00 local time (`DAY_START_HOUR`), so an evening that runs past midnight is one day.
 - **In the picture**: seen under the app on at least `PICTURE_MIN_DAYS = 1` earlier viewing day. Every report gives the number of days; one day is thin, `PICTURE_FIRM_DAYS = 2` or more is firm.
 - **New**: no earlier day has the unit under this app. Nothing is called new until the app has `PICTURE_READY_DAYS = 3` earlier days.
@@ -49,7 +49,7 @@ A picture is what was seen under an app on earlier viewing days. It is learned f
 
 ## The TLS stack
 
-`appfront.Stacks` counts the JA4 of each hello by the app in front. A fingerprint with at least `STACK_PURE = 0.9` of at least `STACK_MIN = 100` hellos under one app names that app. One under `SYSTEM_APPS = 3` apps or more with none above `SYSTEM_PURITY = 0.5` is the system's. A stack is a statistic, not a fact: it suggests which software opened a connection, whichever app was in front, and says nothing about which app was in front. The receipt remarks on a new name whose stack is another app's ("opened like YouTube's software"); `tvgw receipt --evaluate` reports how often a stack learned on the other days names the app in front on a day left out, and how much of the traffic that started in a gap it would attribute.
+`appfront.Stacks` counts the JA4 of each hello by the app in front. A fingerprint with at least `STACK_PURE = 0.9` of at least `STACK_MIN = 100` hellos under one app names that app. One under `SYSTEM_APPS = 3` apps or more with none above `SYSTEM_PURITY = 0.5` is the system's. A stack is a statistic, not a fact: it suggests which software opened a connection, whichever app was in front, and says nothing about which app was in front. The receipt remarks on a new name whose stack is another app's ("opened like Example Video's software"); `tvgw receipt --evaluate` reports how often a stack learned on the other days names the app in front on a day left out, and how much of the traffic that started in a gap it would attribute.
 
 ## A gap labelled by its names
 

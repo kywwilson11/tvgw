@@ -42,13 +42,21 @@ Each request carries a summary of the day:
 - which TV settings changed, with the value only for the privacy switches, the software version, the model and the country;
 - the day's red lines and the firewall's counts.
 
-It never carries your home's addresses, any device's hardware address, the TV's or the gateway's names, the postal code the TV holds, or an hour-by-hour timeline of your day. A scrubber removes those before anything is written or sent.
+<div class="tv-never" markdown>
+
+> **What it never sends.** It never carries your home's addresses, any device's hardware address, the TV's or the gateway's names, the postal code the TV holds, or an hour-by-hour timeline of your day. A scrubber removes those before anything is written or sent.
+
+</div>
+
+### Names that carry an identifier
 
 Some internet names carry an identifier of a device or an account, as a long run of letters and digits. In what is sent, a run of 16 or more letters and digits is replaced by a placeholder like `<id32-1>`. The run must be all hexadecimal or hold three digits or more.
 
 A shorter run, a UUID written with hyphens and an identifier split over labels go as they are. The gateway puts the real name back in the answer, so the proposals you read name the real hosts.
 
-When the gateway may block on its own, a second model, also `claude-fable-5-1` by default, sees each proposed block with its name's traffic, never the first model's reasoning. [What leaves the gateway](../how-it-works/privacy-and-retention.md#the-analyst) has the whole list, and the known gaps.
+### Who else sees it, and for how long
+
+[What leaves the gateway](../how-it-works/privacy-and-retention.md#the-analyst) has the whole list, and the known gaps.
 
 At Anthropic, the standard API deletes the daily requests within 30 days. The weekly model, `claude-fable-5-1`, requires 30-day retention, and its requests are checked by Anthropic's automated safety systems ([at Anthropic](../how-it-works/privacy-and-retention.md#at-anthropic)).
 
@@ -75,7 +83,7 @@ sudo tvgw analyst --weekly               # the weekly pass, with its own model
 sudo tvgw analyst --show                 # print the newest proposals
 ```
 
-Use one of `--day`, `--since`, `--week` and `--weekly` at a time. `--since` takes up to `168h`. When the gateway may block on its own, a run by hand can add blocks too.
+Use one of `--day`, `--since`, `--week` and `--weekly` at a time. `--since` takes up to `168h`.
 
 ## Compare two models
 
@@ -128,6 +136,7 @@ The analyst records the cost of every request, at Anthropic's list prices of 202
 | `claude-sonnet-5-5` | $2.00 | $10.00 |
 | `claude-haiku-5-5` | $0.10 | $0.50 |
 | `claude-fable-5-1` | $10.00 | $50.00 |
+| `claude-fable-5-2` | $8.00 | $40.00 |
 | `claude-opus-5` | $5.00 | $25.00 |
 
 As of 2026-10, a day costs about $0.07 with the default daily model, `claude-opus-5-5`. A weekly pass with the default weekly model, `claude-fable-5-1`, costs about $0.40 to $0.60. A quiet day sends nothing and costs nothing.
@@ -135,7 +144,7 @@ As of 2026-10, a day costs about $0.07 with the default daily model, `claude-opu
 Each day's proposals end with the tokens used and the cost, to the cent. To see what the passes have cost so far, on the gateway:
 
 ```sh
-sudo jq '.usage, .verifier_usage' /var/lib/tvgw/reports/proposals/2026-1*.json
+sudo jq '.usage' /var/lib/tvgw/reports/proposals/2026-1*.json
 ```
 
 A model that is not in the table has no price on file, and its proposals say so.

@@ -146,46 +146,46 @@ The prototype becomes a candidate for the default only with these five numbers, 
 
 1. **Size per hour.** For each mode, the bytes per file, which `pcaps_done` names by prefix:
 
-   ```
-   ls -l /var/lib/tvgw/pcap/tv_*.pcap /var/lib/tvgw/pcap/tvhdr_*.pcap
-   ```
+    ```
+    ls -l /var/lib/tvgw/pcap/tv_*.pcap /var/lib/tvgw/pcap/tvhdr_*.pcap
+    ```
 
 2. **Hello recall.** Run a shadow full capture beside the headers mode for a day; an `eth0` capture does not need the firewall, so it can run while `tvgw-pcap-headers` reads NFLOG. It writes to a scratch directory the ingest never reads, and stops by itself after 24 hours:
 
-   ```
-   FILTER=$(/opt/tvgw-venv/bin/python -c 'import shlex; t = open("/etc/systemd/system/tvgw-pcap.service", encoding="utf-8").read().replace("\\\n", " "); (line,) = [x for x in t.splitlines() if x.startswith("ExecStart=")]; a = shlex.split(line[len("ExecStart="):]); print(a[a.index("-f") + 1])')
-   sudo install -d -o tvgw-pcap -g nogroup -m 750 /var/tmp/tvgw-shadow
-   sudo systemd-run --unit=tvgw-shadow -p User=tvgw-pcap -p Group=nogroup \
-     -p AmbientCapabilities="CAP_NET_RAW CAP_NET_ADMIN" -p UMask=0027 -p Environment=TZ=UTC \
-     /usr/bin/dumpcap -i eth0 -q -P -g -s 0 -a duration:86400 -b interval:3600 -b nametimenum:2 \
-     -w /var/tmp/tvgw-shadow/tv.pcap -f "$FILTER"
-   ```
+    ```
+    FILTER=$(/opt/tvgw-venv/bin/python -c 'import shlex; t = open("/etc/systemd/system/tvgw-pcap.service", encoding="utf-8").read().replace("\\\n", " "); (line,) = [x for x in t.splitlines() if x.startswith("ExecStart=")]; a = shlex.split(line[len("ExecStart="):]); print(a[a.index("-f") + 1])')
+    sudo install -d -o tvgw-pcap -g nogroup -m 750 /var/tmp/tvgw-shadow
+    sudo systemd-run --unit=tvgw-shadow -p User=tvgw-pcap -p Group=nogroup \
+      -p AmbientCapabilities="CAP_NET_RAW CAP_NET_ADMIN" -p UMask=0027 -p Environment=TZ=UTC \
+      /usr/bin/dumpcap -i eth0 -q -P -g -s 0 -a duration:86400 -b interval:3600 -b nametimenum:2 \
+      -w /var/tmp/tvgw-shadow/tv.pcap -f "$FILTER"
+    ```
 
-   Then compare the server names each capture saw over the same hours:
+    Then compare the server names each capture saw over the same hours:
 
-   ```
-   names() { for f in "$@"; do tshark -r "$f" -n -Y 'tls.handshake.type == 1' -T fields -e tls.handshake.extensions_server_name; done | sort -u; }
-   names /var/tmp/tvgw-shadow/tv_*.pcap >/tmp/full.txt
-   names /var/lib/tvgw/pcap/tvhdr_*.pcap >/tmp/headers.txt   # the same hours
-   comm -23 /tmp/full.txt /tmp/headers.txt   # names only the full capture saw: should be empty
-   comm -13 /tmp/full.txt /tmp/headers.txt   # names only the headers capture saw: the split hellos it recovered
-   ```
+    ```
+    names() { for f in "$@"; do tshark -r "$f" -n -Y 'tls.handshake.type == 1' -T fields -e tls.handshake.extensions_server_name; done | sort -u; }
+    names /var/tmp/tvgw-shadow/tv_*.pcap >/tmp/full.txt
+    names /var/lib/tvgw/pcap/tvhdr_*.pcap >/tmp/headers.txt   # the same hours
+    comm -23 /tmp/full.txt /tmp/headers.txt   # names only the full capture saw: should be empty
+    comm -13 /tmp/full.txt /tmp/headers.txt   # names only the headers capture saw: the split hellos it recovered
+    ```
 
-   The store's own measure, per file: hellos per connection attempt to port 443.
+    The store's own measure, per file: hellos per connection attempt to port 443.
 
-   ```
-   sqlite3 /var/lib/tvgw/tvgw.db "SELECT substr(name,1,instr(name,'_')-1) AS mode, COUNT(*), SUM(tls_rows), SUM(syn443_rows) FROM pcaps_done WHERE error IS NULL GROUP BY mode"
-   ```
+    ```
+    sqlite3 /var/lib/tvgw/tvgw.db "SELECT substr(name,1,instr(name,'_')-1) AS mode, COUNT(*), SUM(tls_rows), SUM(syn443_rows) FROM pcaps_done WHERE error IS NULL GROUP BY mode"
+    ```
 
 3. **Drops.** The rule's counter against the frames kept, for the same hours: `tvgw verify --record` stores the counter every 10 minutes as `capture: the first packets of each TV connection`, and `capinfos -c /var/lib/tvgw/pcap/tvhdr_*.pcap` counts the frames. `journalctl -u tvgw-pcap-headers` shows dumpcap's drop count each time it stops.
 4. **Offload.** Whether receive offload merges segments on this NIC, and whether 4096 bytes was ever too few: `ethtool -k eth0 | grep receive-offload`, and `tshark -r <file> -Y 'frame.cap_len < frame.len' | wc -l` for packets the snaplen cut.
 5. **Timestamps.** The rules send each packet to NFLOG at once (`queue-threshold 1`), so the time dumpcap writes should be the kernel's. Compare the two in one headers file; the difference should stay in the milliseconds, where the ingest's join to flows has `FLOW_SLACK` seconds to spare:
 
-   ```
-   tshark -r /var/lib/tvgw/pcap/tvhdr_<hour>_00001.pcap -n -T fields -e frame.time_epoch -e nflog.timestamp | awk 'NF == 2 { d = $1 - $2; if (d < 0) d = -d; if (d > m) m = d } END { print "largest difference:", m + 0, "s" }'
-   ```
+    ```
+    tshark -r /var/lib/tvgw/pcap/tvhdr_<hour>_00001.pcap -n -T fields -e frame.time_epoch -e nflog.timestamp | awk 'NF == 2 { d = $1 - $2; if (d < 0) d = -d; if (d > m) m = d } END { print "largest difference:", m + 0, "s" }'
+    ```
 
-   If `nflog.timestamp` is empty, the kernel sent none for those packets and the frame time is the reader's: then the difference cannot be measured this way, and a second's lateness is possible.
+    If `nflog.timestamp` is empty, the kernel sent none for those packets and the frame time is the reader's: then the difference cannot be measured this way, and a second's lateness is possible.
 
 The shadow capture stops after a day; `sudo systemctl stop tvgw-shadow && sudo rm -rf /var/tmp/tvgw-shadow` ends it early and removes its files.
 

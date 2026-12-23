@@ -8,29 +8,29 @@ The install guide runs setup from a checkout, and setup drives the installer. Th
 
 1. Do the install guide's steps up to and including [install from source](README.md#install-from-source).
 2. On the gateway, install the settings template, then set the uplink in it: the interface toward your router, and the router's address. On a gateway with no VPN client, also say so.
-   ```sh
-   sudo install -D -m 640 -g adm /opt/tvgw/src/deploy/tvgw.conf.example /etc/tvgw/tvgw.conf
-   sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW, and VPN_IF=none without a VPN client
-   ```
+    ```sh
+    sudo install -D -m 640 -g adm /opt/tvgw/src/deploy/tvgw.conf.example /etc/tvgw/tvgw.conf
+    sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW, and VPN_IF=none without a VPN client
+    ```
 3. Cable the TV to the gateway's TV port and make it forget its Wi-Fi networks, so it has no unfiltered way out ([connect the TV](README.md#connect-the-tv)).
 4. On the gateway, run the installer. It finds the TV, finishes the install and ends with `tvgw verify`:
-   ```sh
-   cd /opt/tvgw/src/deploy
-   sudo ./install.sh
-   ```
+    ```sh
+    cd /opt/tvgw/src/deploy
+    sudo ./install.sh
+    ```
 5. On the gateway, check it at any time. Every line must start with `OK`:
-   ```sh
-   sudo tvgw verify
-   ```
+    ```sh
+    sudo tvgw verify
+    ```
 6. On an LG TV, pair once and accept the TV's prompt with the remote. The key controls the TV, so it is created readable by the administrator only:
-   ```sh
-   sudo tvgw tv pair
-   ```
+    ```sh
+    sudo tvgw tv pair
+    ```
 7. Optionally, add the analyst's key, as [add the analyst](README.md#add-the-analyst-if-you-want-it) shows.
 8. The next day, on the gateway, read the brief for the day before:
-   ```sh
-   tvgw brief
-   ```
+    ```sh
+    tvgw brief
+    ```
 
 To change the code later, an engineer deploys from a checkout on a workstation. On your workstation:
 
@@ -48,23 +48,23 @@ The package needs the filter installed first, with its first-run page done, and 
 
 1. Do [prepare the gateway](README.md#prepare-the-gateway) of the install guide, including the filter's first-run page.
 2. Download the package for this computer's kind of processor and `SHA256SUMS` from the release, and check them. `dpkg --print-architecture` names the kind, `arm64` or `amd64`:
-   ```sh
-   sha256sum -c SHA256SUMS --ignore-missing
-   ```
+    ```sh
+    sha256sum -c SHA256SUMS --ignore-missing
+    ```
 3. Install it. The first line answers a packaging question in advance, so that tvgw's capture account can run the capture:
-   ```sh
-   echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
-   sudo apt install ./tvgw_<version>-1_<arch>.deb
-   ```
-   On a new gateway the install stops on purpose before it loads the firewall, because the TV is not known yet. It prints `installed but not finished`, and the package is installed.
+    ```sh
+    echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+    sudo apt install ./tvgw_<version>-1_<arch>.deb
+    ```
+    On a new gateway the install stops on purpose before it loads the firewall, because the TV is not known yet. It prints `installed but not finished`, and the package is installed.
 4. Set the uplink in the settings file the install created:
-   ```sh
-   sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW; TV_IF, TV_NET, GW_IP only if not eth0 and 10.10.10.0/24
-   ```
+    ```sh
+    sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW; TV_IF, TV_NET, GW_IP only if not eth0 and 10.10.10.0/24
+    ```
 5. Cable the TV, make it forget its Wi-Fi networks, switch it on, and run the package's installer. It finds the TV, finishes the install and ends with `tvgw verify`:
-   ```sh
-   sudo /usr/lib/tvgw/deploy/install.sh
-   ```
+    ```sh
+    sudo /usr/lib/tvgw/deploy/install.sh
+    ```
 6. Every line of `sudo tvgw verify` must start with `OK`. Pairing and the analyst's key are as in steps 6 and 7 of [install from a source checkout](#install-from-a-source-checkout).
 
 Instead of steps 4 to 6, you can run setup, as the install guide does. Since 0.3.2 setup finds the package's installer by itself. With 0.3.0 it stopped with `install.sh not found`; name the installer, on the gateway:

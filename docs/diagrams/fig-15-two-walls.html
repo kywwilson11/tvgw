@@ -46,7 +46,7 @@
   --border-strong: #cfd4dc;
   --ink: #101828;
   --ink-2: #4a5466;
-  --ink-3: #7b8494;
+  --ink-3: #667085;
 
   /* The one accent: cobalt. It marks the path a figure is about, nothing else. */
   --accent: #2e56d6;
@@ -115,7 +115,7 @@
     --border-strong: #3a4554;
     --ink: #e8ecf2;
     --ink-2: #a2adbd;
-    --ink-3: #727e8f;
+    --ink-3: #8b96a7;
     --accent: #7d9cff;
     --accent-ink: #a9bcff;
     --accent-wash: #18213a;
@@ -159,7 +159,7 @@
   --border-strong: #3a4554;
   --ink: #e8ecf2;
   --ink-2: #a2adbd;
-  --ink-3: #727e8f;
+  --ink-3: #8b96a7;
   --accent: #7d9cff;
   --accent-ink: #a9bcff;
   --accent-wash: #18213a;
@@ -505,6 +505,14 @@
 .term .ln b { font-weight: 500; color: var(--ink); }
 .term .ln.ask { color: var(--ink); }
 .term .ln.ok { color: var(--obs-ink); font-weight: 500; }
+/* .read: a terminal to be read, not typed from: 13 px on 22 px lines, with a gutter for .step markers that
+   a note beside the terminal repeats */
+.term.read .bar { height: 28px; padding: 0 14px; }
+.term.read .bar span { margin-left: 8px; font: 500 var(--fs-meta)/1 var(--font-mono); color: var(--ink-3); }
+.term.read .body { padding: 12px 0 14px; }
+.term.read .ln { position: relative; font-size: 13px; line-height: 22px; padding: 0 16px 0 44px; }
+.term.read .ln b { font-weight: 600; }
+.term.read .ln .step { position: absolute; left: 14px; top: 2px; width: 18px; height: 18px; margin: 0; font-size: 11px; }
 
 /* A round badge pinned to an object: a check for done (ok), a crossed radio for off. Its ring is the
    ground it sits on: the page, or a tile with .on-tile. */
@@ -909,18 +917,18 @@
       <div class="id" style="margin-top:8px">inet tvgw_guard</div>
       <div class="sub" style="margin-top:4px">loaded before the network, never unloaded, whatever inet tvgw holds</div>
     </div>
-    <div style="left:48px;top:296px;width:232px;z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">input</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">DHCP, DNS, nginx and pings to the gateway address; the rest of the gateway is dropped</div></div>
-    <div style="left:48px;top:496px;width:232px;z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">output</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">the TV's API from root only</div></div>
-    <div style="left:48px;top:600px;width:232px;z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">forward</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">nothing to the home LAN</div></div>
+    <div style="left:39px;top:276px;width:250px;padding-top:16px;border-top:1px solid var(--border);z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">input</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">DHCP, DNS, nginx and pings to the gateway address; the rest of the gateway is dropped</div></div>
+    <div style="left:39px;top:476px;width:250px;padding-top:16px;border-top:1px solid var(--border);z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">output</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">the TV's API from root only</div></div>
+    <div style="left:39px;top:576px;width:250px;padding-top:16px;border-top:1px solid var(--border);z-index:2"><div class="id" style="font:500 12px/16px var(--font-mono);color:var(--ink-3)">forward</div><div style="font:400 13px/18px var(--font-sans);color:var(--ink-2);margin-top:4px">nothing to the home LAN</div></div>
 
     <!-- The gateway -->
-    <div class="region" data-id="gw" style="left:376px;top:136px;width:560px;height:432px"></div>
-    <svg class="art" viewBox="0 0 200 112" style="left:392px;top:150px;width:56px;height:32px"><use href="#art-gateway"/></svg>
-    <div class="region-title" style="left:464px;top:158px">The gateway</div>
-    <div class="card plain" data-id="dhcp" style="left:432px;top:200px;width:232px;height:56px"><div class="body"><div class="title">dnsmasq</div><div class="id" style="margin-top:0">no CAP_NET_ADMIN, NET_RAW</div></div></div>
-    <div class="card plain" data-id="dns" style="left:432px;top:272px;width:232px;height:56px"><div class="body"><div class="title">AdGuard Home</div><div class="id" style="margin-top:0">the TV's resolver</div></div></div>
-    <div class="card plain" data-id="nginx" style="left:432px;top:344px;width:232px;height:56px"><div class="body"><div class="title">nginx</div><div class="id" style="margin-top:0">URL filter, sandboxed</div></div></div>
-    <div class="card" data-id="others" style="left:432px;top:424px;width:480px;height:80px;padding:0;gap:0;align-items:stretch">
+    <div class="region" data-id="gw" style="left:424px;top:136px;width:512px;height:432px"></div>
+    <svg class="art" viewBox="0 0 200 112" style="left:440px;top:148px;width:56px;height:32px"><use href="#art-gateway"/></svg>
+    <div class="region-title" style="left:512px;top:156px">The gateway</div>
+    <div class="card plain" data-id="dhcp" style="left:440px;top:192px;width:232px;height:64px"><div class="body"><div class="title">dnsmasq</div><div class="id" style="margin-top:0">no CAP_NET_ADMIN, NET_RAW</div></div></div>
+    <div class="card plain" data-id="dns" style="left:440px;top:264px;width:232px;height:64px"><div class="body"><div class="title">AdGuard Home</div><div class="id" style="margin-top:0">the TV's resolver</div></div></div>
+    <div class="card plain" data-id="nginx" style="left:440px;top:336px;width:232px;height:64px"><div class="body"><div class="title">nginx</div><div class="id" style="margin-top:0">URL filter, sandboxed</div></div></div>
+    <div class="card" data-id="others" style="left:440px;top:424px;width:480px;height:80px;padding:0;gap:0;align-items:stretch">
       <div data-id="wall2" style="position:relative;display:flex;gap:12px;align-items:center;padding:0 16px;width:232px;border-right:1px solid var(--border);background:color-mix(in srgb, var(--gate-wash) 70%, var(--surface));border-radius:var(--r-card) 0 0 var(--r-card)">
         <div class="glyph" style="background:var(--surface);color:var(--gate-ink)"><svg class="i"><use href="#i-shield-check"/></svg></div>
         <div class="body"><div class="title">Wall 2</div><div class="id" style="margin-top:0">IPAddressDeny=TV_NET</div></div>
@@ -928,15 +936,15 @@
       <div class="body" style="padding:12px 16px"><div class="title">Other services</div><div class="sub" style="margin-top:0">the co-tenants the settings name</div></div>
     </div>
 
-    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:432px;top:600px;width:88px;height:57px"><use href="#art-router"/></svg>
-    <div class="art-caption left" style="left:536px;top:608px;width:200px"><div class="title">Home router</div><div class="sub">and the home LAN</div></div>
+    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:440px;top:600px;width:88px;height:57px"><use href="#art-router"/></svg>
+    <div class="art-caption left" style="left:544px;top:608px;width:200px"><div class="title">Home router</div><div class="sub">and the home LAN</div></div>
 
     <div class="wire accent" data-from="tv@b" data-to="guard@t" data-align="from" data-label-at="right">everything it sends</div>
-    <div class="wire accent" data-from="guard@r:-168" data-to="dhcp@l" data-align="from" data-label-at="above">DHCP</div>
-    <div class="wire accent" data-from="guard@r:-96" data-to="dns@l" data-align="from" data-label-at="above">DNS</div>
-    <div class="wire accent" data-from="guard@r:-24" data-to="nginx@l" data-align="from" data-label-at="above">80, 443</div>
-    <div class="wire stop" data-from="guard@r:72" data-to="others@l" data-align="from" data-label-at="above">any other port<span class="sub">both walls drop it</span></div>
-    <div class="wire stop" data-from="others@b:120" data-to="guard@r:128" data-via="792,524" data-label-at="below" data-label-seg="1">the TV's API, not as root</div>
+    <div class="wire accent" data-from="guard@r:-172" data-to="dhcp@l" data-align="from" data-label-at="above" data-label-t="0.44">DHCP</div>
+    <div class="wire accent" data-from="guard@r:-100" data-to="dns@l" data-align="from" data-label-at="above" data-label-t="0.44">DNS</div>
+    <div class="wire accent" data-from="guard@r:-28" data-to="nginx@l" data-align="from" data-label-at="above" data-label-t="0.44">80, 443</div>
+    <div class="wire stop" data-from="guard@r:72" data-to="others@l" data-align="from" data-label-at="above" data-label-t="0.46">any other port<span class="sub">both walls drop it</span></div>
+    <div class="wire stop" data-from="others@b:120" data-to="guard@r:128" data-via="800,524" data-label-at="below" data-label-seg="1">the TV's API, not as root</div>
     <div class="wire stop" data-from="guard@r:232" data-to="router@l" data-align="from" data-label-at="above">the LAN</div>
   </div>
   <figcaption class="fig-caption"><b>The two walls.</b> The TV reaches the gateway's DHCP, DNS and URL filter and nothing else on the gateway, whatever the firewall holds: the guard drops the rest in nftables before any service sees it, and each other service refuses the TV subnet again in its own cgroup.</figcaption>

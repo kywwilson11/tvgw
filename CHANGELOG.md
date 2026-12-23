@@ -6,27 +6,6 @@
 
 ### Status
 
-### The hold of DNS answers is removed (2026-12-23)
-
-- **What went wrong.** With `DNSGATE_FILL=inpath` a program stood in the path of every DNS answer to the TV and held it until its addresses were noted, so that a second count of the addresses the TV never looked up had no false alarms. It was built to make a wall possible. No wall can be made from what it counted, so it was a program, a unit and a queue in the path of the TV's lookups that served one number.
-- **Now.** The program, its unit, its firewall rules, its check and its count in the brief are gone, and every answer goes to the TV without waiting. Nothing the firewall refuses changes. The brief still lists the connections to addresses the TV never looked up, and marks those that follow a lookup by moments. `CLOCK_PORT=resolved`, which needed the hold and was never allowed on a live gateway, is gone too. The install stops and removes the unit, the next apply takes its rules out, and the first start deletes its rows from the store, which cannot be brought back except from a backup made before it.
-- **What you must do.** Nothing. A settings file that still has `DNSGATE_FILL` or `CLOCK_PORT=resolved` loads. `CLOCK_PORT=resolved` is read as `profile`, and `tvgw doctor` names both lines.
-- For developers: `src/tvgw/inpath.py`, `deploy/nftables/apply/inpath.sh`, `quiet_queue` and `queries.gate_inpath` are removed; `read_dns`, `write_status` and `notify` are in `nametap.py`; `config.RETIRED_VALUES` holds a removed value of a key that stays; `db.SCHEMA_VERSION` is 20 and `packaging/upgrade_check.py` expects six dropped tables from a layout below 19; [design decision 148](docs/design-decisions.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief).
-
-### Nothing is counting toward a wall any more, and the test from the TV's place can fail (2026-12-23)
-
-- **What went wrong.** The gateway kept a list of what was counting toward two clean weeks, in `tvgw status`, in the brief and in a file of its own, though no count was left that would end that way. The test from the TV's place, with `TV_PROBE=on`, could only warn, so a gateway whose path for the TV had broken still passed its checks.
-- **Now.** The list is gone: `tvgw status` is its three lines, its notes and what changed since you last looked, and the brief has no `Counting` line or section. The name count and admission by name keep their numbers in the brief. `tv_probe` promoted: a failed test now fails the check. On the reference gateway it had run 4,445 times since 22 November, with 6 failures on one day and none in the 27 days after.
-- **What you must do.** Nothing.
-- For developers: `src/tvgw/counting.py` and its tests are removed, with `evidencekit.bound`, `poisson_upper`, `Bound`, `spread_ok` and `MIN_DAYS`; `verify.keep_counting` is gone; `db.RETIRED_META_KEYS` names the meta row a writer's open deletes; the report has no `counting` key; [design decision 146](docs/design-decisions.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes).
-
-### The store drops the tables of the removed features (2026-12-22)
-
-- **What went wrong.** The features this release removes left five tables in the store that nothing writes: names the TV looked up that a threat list covered, the record and queue of the gateway's own blocks, the second judge's verdicts and the attention count's samples.
-- **Now.** The first start of 0.9.0 deletes these tables and the attention count's counters. Their rows cannot be brought back except from a backup made before it; the copies `tvgw backup` made before the upgrade still hold them. The list of rules the gateway once added on its own (`auto_rules`) stays, because those rules are still applied and it says when and why each was added. The brief's "On trial" line no longer prints the second judge's verdict.
-- **What you must do.** Nothing.
-- For developers: `db.SCHEMA_VERSION` is 19 and `db.DROPPED_TABLES` names the five; `ledger._latest_shadow` is removed; `packaging/upgrade_check.py` expects exactly these drops from a layout below 19; [design decision 147](docs/design-decisions.md#147-the-store-drops-the-tables-of-the-removed-features).
-
 ### The page on your phone is switched on with one command (2026-12-22)
 
 - **What went wrong.** Switching the page on took four steps in a fixed order, one of them a line typed into the settings file, and then an address with a port had to be typed into a phone.
@@ -47,6 +26,63 @@
 - **Now.** The first page answers three questions without a tap: is it working, what changed since this phone last looked, and does anything need you (a pause still in force, an update that failed or a restart that is owed, privacy switches not marked done). With `WEB_ACTIONS=on` it also has one button for an app that stopped working: it pauses the shared lists for 15 minutes. When the pause is over, the page names what those lists would have stopped, the three likeliest first, each with an Allow button that asks once more before it does anything. A new page shows what `tvgw privacy` prints. You can put the page on your phone's home screen, where it opens like an app; it still shows nothing from a cache.
 - **What you must do.** Nothing. The buttons stay off until you set `WEB_ACTIONS=on` beside `WEB=on` and run the installer.
 - For developers: `web.py` (`/pause`, `/allow`, `/privacy`, `/manifest.webmanifest`, `/icon.png`, `LOOKED_COOKIE`, `ACTION_DEADLINE`, `FEATURES`, `Handler._signed_form`), `webpages.footer`, which the server adds to every page, and `webpages.icon`; `since.changed`, split from `since.status_lines`; `tests/unit/test_web_front.py`; [design decision 151](docs/design-decisions.md#151-the-page-answers-three-questions-at-a-glance-and-has-the-two-buttons).
+
+### The jobs that read what the TV sent hold only what their work needs (2026-12-22)
+
+- **What went wrong.** Six of the gateway's timed jobs run as root and read what the TV sent: the hourly job that reads the captures and the logs, the analyst's daily and weekly passes, the daily copy of the store, the hourly check for a pause that did not end, and the daily refresh of the DoH list. They already had some limits, but a fault in what reads the TV's data still had most of the computer in reach. And nothing noticed when a job's limits were loosened.
+- **Now.** Each of the six keeps only the powers its own work uses, and can write only the folders it writes. The copy of the store needs none of root's powers and no network, so it has neither. Each job was run with its limits and without, from the same state, and did the same work. Every job and service of the gateway now has a highest score for what it leaves in reach, and a change that raises one fails the project's tests.
+- **What you must do.** Nothing. Each job takes its limits at its next run.
+- For developers: `tests/container/test_container_unit_exposure.py` (`CEILINGS`), `tests/container/test_container_confined_jobs.py`, `ctr.unconfined` and `ctr.timeless`; `RECORD` in `tests/unit/test_deploy_lint.py`; [design decision 150](docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined).
+
+### On Ubuntu, AppArmor no longer keeps tvgw from reading its captures (2026-12-22)
+
+- **What went wrong.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the gateway keeps its captures. On a gateway whose system loads that profile, **no capture was read**: the record held no TLS name and no HTTP request, and the hourly job only warned that it could not read the files. Raspberry Pi OS and Debian load no such profile.
+- **Now.** The installer adds two read lines for the capture directory to `/etc/apparmor.d/local/tshark`, in a block of its own that leaves your lines alone, and loads the profile again. `tvgw doctor` warns when the profile is enforced and the lines are missing. Removing the package takes them out.
+- **What you must do.** On Ubuntu, nothing beyond updating. Captures already deleted by their retention are not read.
+- For developers: `deploy/apparmor/tshark.local`, `tshark_apparmor` in `install.sh`, `doctor.apparmor_notes`; the container workflow gives its runner the same block instead of unloading the profile; [design decision 152](docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
+
+## 0.9.0 (2026-12-23)
+
+### Highlights
+
+- Five features that refused nothing are removed: the threat lists, the gateway's own blocking of names, the upload budget, the attention count and the hold of DNS answers. The program is about 9,000 lines shorter.
+- The analyst only proposes. Nothing blocks or unblocks a name unless you run the command, and a block an older version added stays until you take it out.
+- New, and off until you switch it on: a firewall for the gateway's home side. You try it, then confirm it from a new connection; without the confirmation it takes itself out again.
+- Thirteen checks can now fail the 10-minute check instead of only warning, the test from the TV's place among them, and an update is put back only for a check it broke.
+- `tvgw status` is shorter: three lines, its notes and what changed since you last looked. No count runs toward a future wall any more: each became a line in the brief or was removed.
+- The pages have a new look, laid out for a phone, a tablet, a laptop and a wide screen, and an upgrade from 0.8.0 is tested on every change.
+
+### Status
+
+The home-side firewall is off until its owner switches it on, tries it and confirms it; it is tested in containers and on a kernel on every change, and has not yet been switched on on hardware. Every removal ran on the reference gateway as it landed, the last on the day of this release, and the 10-minute check passed after each. The first start of 0.9.0 deletes the tables of the removed features, so their rows stay only in a backup made before the upgrade. The page for a phone is off by default and as it was in 0.8.0. tvgw is in daily use on one LG CX behind one Raspberry Pi 5, and no other TV or computer is tested on hardware.
+
+### The pages have a new look, and are laid out for the screen they are on (2026-12-23)
+
+- **What went wrong.** The site was a stock theme around long pages: nothing on the front page showed what an owner sees, and on a desktop everything sat in one narrow column. Five places still named `tvgw undo`, which 0.9.0 removes; several pages said the gateway blocks names on its own; and some pages named streaming services, one of them beside traffic measured on one day.
+- **Now.** The front page says what tvgw is, shows the daily brief and `tvgw status` with invented numbers, and gives the four steps. The site has its own colours, the figures' own, in light and dark, and its own layout for a phone, a tablet, a laptop and a wide screen. Commands show a `$` that a copy leaves out, the limits are three tables by status, and the install guide's steps keep their numbers. The pages say what 0.9.0 does, and no page names a streaming service beside a measurement.
+- **What you must do.** Nothing.
+- For developers: the stylesheet, the mark and the header's partial are under `docs/site/theme/`, named in `mkdocs.yml`; `README.md` gains `<div>` wrappers that GitHub renders as plain blocks; three figures are new and five redrawn under `docs/diagrams/`; the theme's request to api.github.com for a star count is gone, so the site still loads nothing from another site.
+
+### The hold of DNS answers is removed (2026-12-23)
+
+- **What went wrong.** With `DNSGATE_FILL=inpath` a program stood in the path of every DNS answer to the TV and held it until its addresses were noted, so that a second count of the addresses the TV never looked up had no false alarms. It was built to make a wall possible. No wall can be made from what it counted, so it was a program, a unit and a queue in the path of the TV's lookups that served one number.
+- **Now.** The program, its unit, its firewall rules, its check and its count in the brief are gone, and every answer goes to the TV without waiting. Nothing the firewall refuses changes. The brief still lists the connections to addresses the TV never looked up, and marks those that follow a lookup by moments. `CLOCK_PORT=resolved`, which needed the hold and was never allowed on a live gateway, is gone too. The install stops and removes the unit, the next apply takes its rules out, and the first start deletes its rows from the store, which cannot be brought back except from a backup made before it.
+- **What you must do.** Nothing. A settings file that still has `DNSGATE_FILL` or `CLOCK_PORT=resolved` loads. `CLOCK_PORT=resolved` is read as `profile`, and `tvgw doctor` names both lines.
+- For developers: `src/tvgw/inpath.py`, `deploy/nftables/apply/inpath.sh`, `quiet_queue` and `queries.gate_inpath` are removed; `read_dns`, `write_status` and `notify` are in `nametap.py`; `config.RETIRED_VALUES` holds a removed value of a key that stays; `db.SCHEMA_VERSION` is 20 and `packaging/upgrade_check.py` expects six dropped tables from a layout below 19; [design decision 148](docs/design-decisions.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief).
+
+### Nothing is counting toward a wall any more, and the test from the TV's place can fail (2026-12-23)
+
+- **What went wrong.** The gateway kept a list of what was counting toward two clean weeks, in `tvgw status`, in the brief and in a file of its own, though no count was left that would end that way. The test from the TV's place, with `TV_PROBE=on`, could only warn, so a gateway whose path for the TV had broken still passed its checks.
+- **Now.** The list is gone: `tvgw status` is its three lines, its notes and what changed since you last looked, and the brief has no `Counting` line or section. The name count and admission by name keep their numbers in the brief. `tv_probe` promoted: a failed test now fails the check. On the reference gateway it had run 4,445 times since 22 November, with 6 failures on one day and none in the 27 days after.
+- **What you must do.** Nothing.
+- For developers: `src/tvgw/counting.py` and its tests are removed, with `evidencekit.bound`, `poisson_upper`, `Bound`, `spread_ok` and `MIN_DAYS`; `verify.keep_counting` is gone; `db.RETIRED_META_KEYS` names the meta row a writer's open deletes; the report has no `counting` key; [design decision 146](docs/design-decisions.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes).
+
+### The store drops the tables of the removed features (2026-12-22)
+
+- **What went wrong.** The features this release removes left five tables in the store that nothing writes: names the TV looked up that a threat list covered, the record and queue of the gateway's own blocks, the second judge's verdicts and the attention count's samples.
+- **Now.** The first start of 0.9.0 deletes these tables and the attention count's counters. Their rows cannot be brought back except from a backup made before it; the copies `tvgw backup` made before the upgrade still hold them. The list of rules the gateway once added on its own (`auto_rules`) stays, because those rules are still applied and it says when and why each was added. The brief's "On trial" line no longer prints the second judge's verdict.
+- **What you must do.** Nothing.
+- For developers: `db.SCHEMA_VERSION` is 19 and `db.DROPPED_TABLES` names the five; `ledger._latest_shadow` is removed; `packaging/upgrade_check.py` expects exactly these drops from a layout below 19; [design decision 147](docs/design-decisions.md#147-the-store-drops-the-tables-of-the-removed-features).
 
 ### The clock port counts the TV's NTP on its own rule, and the count of clock servers is removed (2026-12-21)
 
@@ -147,20 +183,6 @@
 - **Now.** `tvgw doctor` names those five keys as no longer read when a settings file sets them to anything but the value 0.8.0 had, as it does for the others; a file that only repeats the old value is not told, for these five and for the five of decision 145. A new check upgrades the published 0.8.0 to each built package in a clean Debian 13 container, over a store and a settings file 0.8.0 made, and fails unless every row of every table the new layout keeps survives, the layout is intact and the old settings file loads. It runs on every pull request that changes the package, and before a release is published.
 - **What you must do.** Nothing.
 - For developers: `packaging/upgrade-check.sh`, `packaging/upgrade_check.py` and `packaging/upgrade-fixture/`; `install-check.sh` and the new check share `packaging/adguard-home-step.sh`; a test holds the 0.8.0 key list and fails when a key is neither read nor in `doctor.RETIRED`; the table `FROM` in the script gains a row at each release ([the upgrade check](docs/project/packaging.md#the-upgrade-check)).
-
-### The jobs that read what the TV sent hold only what their work needs (2026-12-22)
-
-- **What went wrong.** Six of the gateway's timed jobs run as root and read what the TV sent: the hourly job that reads the captures and the logs, the analyst's daily and weekly passes, the daily copy of the store, the hourly check for a pause that did not end, and the daily refresh of the DoH list. They already had some limits, but a fault in what reads the TV's data still had most of the computer in reach. And nothing noticed when a job's limits were loosened.
-- **Now.** Each of the six keeps only the powers its own work uses, and can write only the folders it writes. The copy of the store needs none of root's powers and no network, so it has neither. Each job was run with its limits and without, from the same state, and did the same work. Every job and service of the gateway now has a highest score for what it leaves in reach, and a change that raises one fails the project's tests.
-- **What you must do.** Nothing. Each job takes its limits at its next run.
-- For developers: `tests/container/test_container_unit_exposure.py` (`CEILINGS`), `tests/container/test_container_confined_jobs.py`, `ctr.unconfined` and `ctr.timeless`; `RECORD` in `tests/unit/test_deploy_lint.py`; [design decision 150](docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined).
-
-### On Ubuntu, AppArmor no longer keeps tvgw from reading its captures (2026-12-22)
-
-- **What went wrong.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the gateway keeps its captures. On a gateway whose system loads that profile, **no capture was read**: the record held no TLS name and no HTTP request, and the hourly job only warned that it could not read the files. Raspberry Pi OS and Debian load no such profile.
-- **Now.** The installer adds two read lines for the capture directory to `/etc/apparmor.d/local/tshark`, in a block of its own that leaves your lines alone, and loads the profile again. `tvgw doctor` warns when the profile is enforced and the lines are missing. Removing the package takes them out.
-- **What you must do.** On Ubuntu, nothing beyond updating. Captures already deleted by their retention are not read.
-- For developers: `deploy/apparmor/tshark.local`, `tshark_apparmor` in `install.sh`, `doctor.apparmor_notes`; the container workflow gives its runner the same block instead of unloading the profile; [design decision 152](docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
 
 ## 0.8.0 (2026-12-17)
 

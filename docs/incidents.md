@@ -20,7 +20,7 @@ Template: date and title; impact; detection; root cause; fix; lesson.
 
 **Impact.** For about twelve hours no TLS names or plain-HTTP requests reached the store. Twelve hourly pcaps were marked done with zero rows, and every streaming flow from that evening showed as Unresolved in the brief. DNS, flows and the firewall were unaffected; the TV kept working.
 
-**Detection.** Every Peacock flow from 21:00 on showed as Unresolved. No check caught it: a pcap with zero rows looked like a quiet hour.
+**Detection.** Every flow of one streaming service from that evening on showed as Unresolved. No check caught it: a pcap with zero rows looked like a quiet hour.
 
 **Root cause.** The previous day's permission tightening made `/var/lib/tvgw` `2750 root:adm`. tshark runs as `nobody` (`tshark.py`, through `setpriv`) and could no longer reach the pcaps. tshark exits 2 when it cannot open a file, and it also exits 2 when a file is cut short mid-packet, which is normal for a capture. `tshark.extract` treated every exit 2 as "cut short", so the failure became an empty result and the pcap was recorded in `pcaps_done`.
 

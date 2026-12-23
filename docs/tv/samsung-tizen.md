@@ -117,7 +117,7 @@ These names are never blocked, whatever a blocklist says. None has been checked 
 
 | Name | Why it stays reachable |
 |---|---|
-| `time.samsungcloudsolution.com` | The TV's clock; reported blocked, Plex, YouTube and Prime Video stop working on some sets |
+| `time.samsungcloudsolution.com` | The TV's clock; reported blocked, three video apps stop working on some sets |
 | `www.samsungotn.net` | The software update check |
 | `otn2.samsungcloudcdn.com` | Software downloads |
 | `otnprd8.samsungcloudsolution.net` | Software updates |
@@ -126,14 +126,14 @@ These names are never blocked, whatever a blocklist says. None has been checked 
 | `otnprd11.samsungcloudsolution.net` | Software updates |
 | `cdn.samsungcloudsolution.com` | The system update check |
 | `lcprd1.samsungcloudsolution.net` | The connectivity check |
-| `gpm.samsungqbe.com` | Apps and HbbTV; reported blocked, the YouTube and Prime Video apps failed |
+| `gpm.samsungqbe.com` | Apps and HbbTV; reported blocked, two video apps failed |
 | `auth.samsungosp.com` | Samsung account login, which the app store needs |
 | `osb.samsungqbe.com` | Samsung account login and the Smart Hub service on 2016 to 2020 sets |
 | `osb-apps-v2.samsungqbe.com` | The app store, app installs and app updates; reported blocked, the store said it was down for maintenance |
 | `osb-v2.samsungqbe.com` | The Smart Hub service on newer sets; reported blocked, the first setup may fail |
 | `img-resize-cdn-prod.samsungnyc.com` | The home screen's previews of shows, films and channels |
 | `unified-ad-segment-cdn-ak-us-east-1.akamaized.net` | Samsung TV Plus playback; reported blocked, TV Plus froze |
-| `vortex.hulu.com` | The Hulu app; reported blocked, it loads no shows and no pictures |
+| `vortex.hulu.com` | One streaming app; reported blocked, it loads no shows and no pictures |
 
 These names are for US sets. Another region may use other names, and something may stop working until an engineer adds them ([block or unblock something](../use/blocking.md)).
 
@@ -144,7 +144,7 @@ Nothing has been measured on a Samsung yet, so this is what to expect rather tha
 - **Casting does not work.** Casting from a phone, AirPlay, phone remote apps and, on 2024 and newer sets, Google Cast do not work. Nothing on your home network can reach the TV. AirPlay [from your phone](../use/casting.md) is untested on a Samsung TV: it was measured on an LG TV only.
 - **The brief shows when the TV was on.** The hourly reading records on and asleep. A TV that is off does not answer, and the brief counts it as off.
 - **Typing 8.8.8.8 into the TV changes nothing.** When an app fails, Samsung's support sometimes suggests setting the TV's DNS to 8.8.8.8. The gateway answers those lookups all the same, so the filter still applies.
-- **YouTube's fault after the Tizen 9 update does not happen here.** That update broke YouTube on some home networks that use IPv6. The gateway gives the TV no IPv6, so a Samsung behind it is not affected.
+- **A video app's fault after the Tizen 9 update does not happen here.** That update broke the app on some home networks that use IPv6. The gateway gives the TV no IPv6, so a Samsung behind it is not affected.
 - **An app may stop working** if a shared blocklist blocks something it needs. See [fix a problem](../use/troubleshooting.md).
 
 ## What was measured

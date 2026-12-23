@@ -54,7 +54,7 @@ A neighbour's base rate is the share of the TV's other lookups that have one of 
 
 ```text
 1. example-cdn.net: 5 episodes on 5 days; a refused or tracking lookup with a lift of 2 or more next to it in 5, a refused one after it in 5
-     youtube.com: content (Streaming); 5 episodes on 5 days, 5 before and 0 after, lift 7.2
+     video.example: content (Streaming); 5 episodes on 5 days, 5 before and 0 after, lift 7.2
      doubleclick.net: refused (3rd-party ads); 5 episodes on 5 days, 0 before and 5 after, lift 2.6
 ```
 
