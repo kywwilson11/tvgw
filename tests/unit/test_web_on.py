@@ -141,22 +141,35 @@ def test_on_writes_only_the_keys_that_differ_and_keeps_the_rest_of_the_file(tmp_
 
 
 @pytest.mark.parametrize(
-    ("kw", "asked", "buttons"),
+    ("had", "kw", "asked", "buttons"),
     [
-        ({"reply": "y"}, True, True),
-        ({"reply": " YES "}, True, True),
-        ({"reply": ""}, True, False),
-        ({"reply": "n"}, True, False),
-        ({"reply": EOFError()}, True, False),
-        ({"tty": False}, False, False),
-        ({"tty": False, "actions": True}, False, True),
-        ({"actions": False, "reply": "y"}, False, False),
+        (False, {"reply": "y"}, True, True),
+        (False, {"reply": " YES "}, True, True),
+        (False, {"reply": ""}, True, False),
+        (False, {"reply": "n"}, True, False),
+        (False, {"reply": "maybe"}, True, False),
+        (False, {"reply": EOFError()}, True, False),
+        (False, {"tty": False}, False, False),
+        (False, {"tty": False, "actions": True}, False, True),
+        (False, {"actions": False, "reply": "y"}, False, False),
+        # buttons that are on stay on unless the owner says no: a second `web on` takes nothing away
+        (True, {"reply": ""}, True, True),
+        (True, {"reply": "maybe"}, True, True),
+        (True, {"reply": EOFError()}, True, True),
+        (True, {"reply": " No "}, True, False),
+        (True, {"tty": False}, False, True),
+        (True, {"tty": False, "actions": False}, False, False),
     ],
 )
-def test_the_buttons_are_asked_for_at_a_terminal_only_and_default_to_none(gw, kw, asked, buttons):
+def test_the_buttons_are_asked_for_at_a_terminal_only_and_default_to_what_is_set(gw, had, kw, asked, buttons):
+    """Before, the question's default was always no, so running `web on` a second time and pressing Enter,
+    or running it with no terminal, switched off buttons the owner had switched on."""
     Path(gw.settings().web_password).write_text(webauth.hash_password(PASSWORD), encoding="utf-8")
+    if had:
+        gw.conf.write_text(gw.conf.read_text(encoding="utf-8") + "WEB_ACTIONS=on\n", encoding="utf-8")
     assert gw.on(**kw) == 0
-    assert [q.startswith(ASKED) and q.endswith("[y/N] ") for q in gw.questions] == [True] * asked
+    mark = "[Y/n] " if had else "[y/N] "
+    assert [q.startswith(ASKED) and q.endswith(mark) for q in gw.questions] == [True] * asked
     assert gw.settings().web_actions == ("on" if buttons else "off")
     assert (f"enable --now {SOCKET}" in gw.ran) is buttons
     assert (f"disable --now {SOCKET}" in gw.ran) is not buttons

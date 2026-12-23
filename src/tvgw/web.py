@@ -1811,16 +1811,19 @@ def switch_on(
         if rc:
             return rc
 
-    if actions is None and tty():
-        try:
-            answer = reply(
-                "May the page also pause the shared lists for 15 minutes and allow a name they refused?"
-                " [y/N] "
-            )
-        except EOFError:
-            answer = ""
-        actions = answer.strip().lower() in ("y", "yes")
-    actions = bool(actions)
+    if actions is None:
+        # what is set stays unless the owner says otherwise: a second `web on` must not take the buttons away
+        actions = s.web_actions == "on"
+        if tty():
+            try:
+                answer = reply(
+                    "May the page also pause the shared lists for 15 minutes and allow a name they refused?"
+                    f" {'[Y/n]' if actions else '[y/N]'} "
+                )
+            except EOFError:
+                answer = ""
+            word = answer.strip().lower()
+            actions = True if word in ("y", "yes") else False if word in ("n", "no") else actions
     out(
         "The page gets two buttons: pause the shared lists, and allow a name they refused."
         if actions

@@ -68,7 +68,7 @@ sudo tvgw web on
 ```
 
 1. It asks for the page's password, at least 12 characters. The gateway keeps only a scrambled form of it.
-2. It asks whether the page may also have [two buttons](#when-an-app-stops-working). Press Enter for no.
+2. It asks whether the page may also have [two buttons](#when-an-app-stops-working). Press Enter for no the first time.
 3. It ends with the page's address and its fingerprint. Open the address on your phone, on your home Wi-Fi.
 4. Your browser warns once that it cannot check the certificate. Compare the fingerprint on the warning page with the one the command showed, never with one a page shows. When they are the same, go on and sign in.
 
@@ -110,7 +110,7 @@ The page can have two buttons for the evening an app stops working. They are off
 sudo tvgw web on --actions
 ```
 
-Running `sudo tvgw web on` later asks about the buttons again, and Enter means no. From then on:
+Running `sudo tvgw web on` later asks about the buttons again, and Enter keeps what you chose. From then on:
 
 1. Press "Pause the shared lists for 15 minutes". The page first says what a pause lifts and what it keeps. Press the button there, and try the app.
 2. If the app works, wait until the pause is over. The lists come back on their own.

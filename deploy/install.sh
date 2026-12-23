@@ -1013,7 +1013,7 @@ if [ "${WEB:-off}" = on ] && [ -s /etc/tvgw/web-password ] && [ -s /etc/tvgw/web
 		echo "tvgw: WARNING: tvgw-web did not start (journalctl -u tvgw-web); the page is off" >&2
 	fi
 else
-	[ "${WEB:-off}" != on ] || echo "tvgw: WEB=on, but the page has no password or certificate yet: run sudo tvgw web password and sudo tvgw web cert, then the installer again" >&2
+	[ "${WEB:-off}" != on ] || echo "tvgw: WEB=on, but the page has no password or certificate yet: run sudo tvgw web on" >&2
 	systemctl disable --now tvgw-web.service >/dev/null 2>&1 || true
 fi
 # The page's two actions (design decision 149): the root helper's socket is there only with WEB=on and
