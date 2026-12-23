@@ -9,12 +9,12 @@ A small computer between your smart TV and the internet. It blocks the TV's trac
 - [**Install tvgw**](docs/install/README.md)
 - [**See what it stops**](docs/what-it-stops.md)
 
-</div>
-
 <!-- badges:start -->
 [![latest release](https://img.shields.io/github/v/release/kywwilson11/tvgw?label=release)](https://github.com/kywwilson11/tvgw/releases/latest)
 [![MIT license](https://img.shields.io/github/license/kywwilson11/tvgw)](LICENSE)
 <!-- badges:end -->
+
+<div class="tv-figure" markdown>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fig-1-gateway.dark.png">
@@ -22,6 +22,10 @@ A small computer between your smart TV and the internet. It blocks the TV's trac
 </picture>
 
 *The TV's only way out is the gateway, which stops what it should, keeps the TV away from your other devices, and writes a brief every day.*
+
+</div>
+
+</div>
 
 <div class="tv-three" markdown>
 
@@ -33,9 +37,13 @@ A small computer between your smart TV and the internet. It blocks the TV's trac
 
 **Where it stands:** tvgw is in daily use on one LG CX (webOS 5) behind a Raspberry Pi 5. Other TVs and other computers use the same design but are not yet tested on hardware: see [what works with what](#works-with).
 
+<div class="tv-beside" markdown>
+
 ## What you see
 
 Every day the gateway writes a short brief: whether the protection held, what the TV tried to reach, what was refused, and anything you should do. You read it in a terminal on the gateway with `tvgw brief`. Between briefs, `tvgw status` says in three lines whether the protection holds now.
+
+<div class="tv-figure" markdown>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fig-21-what-you-see.dark.png">
@@ -44,13 +52,21 @@ Every day the gateway writes a short brief: whether the protection held, what th
 
 *The daily brief and the status, in the words the two commands print; the day and its numbers are invented.*
 
+</div>
+
 In one measured day on the LG CX the project was built on, the TV asked for known advertising, tracking and fingerprinting services 3,983 times. Every one was refused, and none led to a connection.
 
 What went through was the streaming itself (59 GB), LG's own services, and 28 names the profile does not classify, which carried 2.7 GB ([the measurements](docs/tv/lg-cx-measured.md)).
 
+</div>
+
+<div class="tv-beside" markdown>
+
 ## Get started
 
 You need no networking knowledge. You copy each command as it is written, and setup finds the TV, asks a few questions and checks its own work.
+
+<div class="tv-figure" markdown>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fig-22-four-steps.dark.png">
@@ -59,10 +75,21 @@ You need no networking knowledge. You copy each command as it is written, and se
 
 *Four steps take you from a small computer to the first brief, which comes the next morning.*
 
+</div>
+
+</div>
+
+<div class="tv-steps" markdown>
+
 1. **[Prepare the gateway](docs/install/README.md#prepare-the-gateway).** Put the system on the computer, and the programs tvgw needs.
 2. **[Connect the TV](docs/install/README.md#connect-the-tv).** Run one cable from the TV to the gateway, and turn the TV's Wi-Fi off.
 3. **[Run setup](docs/install/README.md#run-setup).** It finds the TV, asks a few questions, and says whether the gateway holds.
 4. **[Read the brief](docs/use/daily-brief.md).** The first one is ready the next morning.
+
+</div>
+
+<div class="tv-pair" markdown>
+<div markdown>
 
 You need:
 
@@ -71,11 +98,19 @@ You need:
 - a TV with its own network port, since the cable becomes its only way out;
 - your own computer, to type the gateway's commands from.
 
+</div>
+<div markdown>
+
 The gateway stays on, like your router. When it is off, the TV has no internet, never an unfiltered one.
 
 tvgw is installed today from its source code, on a Raspberry Pi 5 with Raspberry Pi OS (64-bit). The [install guide](docs/install/README.md) walks through it, including how to open a terminal on the gateway from your own computer.
 
+</div>
+</div>
+
 ## What it stops, and what it cannot
+
+<div class="tv-stops" markdown>
 
 <div class="tv-must" markdown>
 
@@ -96,6 +131,8 @@ tvgw is installed today from its source code, on a Raspberry Pi 5 with Raspberry
 The record of what the TV did stays on the gateway. Only the optional analyst sends anything from it, a scrubbed daily summary, and only when you add its key. tvgw is open source under the MIT license, so anyone can read its code ([your household's privacy](docs/use/privacy.md)).
 
 It works today on the project's LG CX, measured for a week. Because it works at the network and not on the TV, the same approach should apply to newer sets and other brands, but how much it stops depends on the TV. [What it stops, and what it cannot](docs/what-it-stops.md) says what is known for each.
+
+</div>
 
 ## Works with
 
@@ -126,6 +163,8 @@ If you have another TV, a report of what it does behind a gateway is the most us
 
 ## Learn more
 
+<div class="tv-links" markdown>
+
 - [Install guide](docs/install/README.md)
 - [Read your daily brief](docs/use/daily-brief.md)
 - [Your TV: what to switch off, brand by brand](docs/tv/README.md)
@@ -135,3 +174,5 @@ If you have another TV, a report of what it does behind a gateway is the most us
 - [Report a security problem privately](SECURITY.md)
 - MIT [license](LICENSE)
 - The company names it shows, and the advertising firms its ad-break report reads, come from AdGuard's companies database, shipped as two separate files under CC BY-SA 4.0 ([notice](NOTICE))
+
+</div>
