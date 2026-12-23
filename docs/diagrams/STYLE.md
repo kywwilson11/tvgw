@@ -42,7 +42,7 @@ asks no font service for anything. Open a figure with `#dark` or `#light` in the
 | Home | `.region.home` with a `.region-title` | The household's side of the gateway, with the internet outside it |
 | Tile | `.tile` behind its art, and a `.tile-text` with a `.head` (a `.step` for a journey), a `.sub` and an optional `.tag` | One of a row of alternatives, or one step of a numbered journey |
 | Cable | a `path.cable` (`accent`, `ghost`) and a `rect.plug` in an `<svg class="art">` the size of the stage | A physical cable between objects: curved, plugged in, never labelled |
-| Terminal | `.term` with a `.bar` of three `i`, a `.body` of `.ln` lines (`.p` prompt, `b` typed, `.ask`, `.ok`); `data-source="FILE"` | What the reader types and what tvgw prints; with `data-source`, its `.ask` lines must appear in that file |
+| Terminal | `.term` with a `.bar` of three `i`, a `.body` of `.ln` lines (`.p` prompt, `b` typed, `.ask`, `.ok`); `data-source="FILE"` | What the reader types and what tvgw prints; with `data-source`, its `.ask` lines must appear in that file. `.term.read` is larger, for output that is read line by line: a `span` in its `.bar` says when it is run, and a `.step` in a line repeats beside the terminal, with what the line answers |
 | Badge | `.badge.ok` (`i-circle-check`) or `.badge.off` (`i-wifi-off`), `.on-tile` on a tile | A state pinned to an object: done, or a radio off |
 | Bar of counts | `.hbar` with a `.refused` and a `.through` span, widths from the numbers | Counts on a linear scale from 0, the refused part in brick |
 | Clock marks | `.tl-dot` (`muted`), `.tl-mark`, `.tl-comb` (`--every`), `.tl-span`, `.tl-line`, `.tl-time` on a `.tl-axis` | Jobs at their clock times: once, every hour, every few minutes, at a random time in a window, all the time |
@@ -69,6 +69,9 @@ asks no font service for anything. Open a figure with `#dark` or `#light` in the
 | `fig-18-tv-day` | What the LG CX tried in one measured day, by category, and what got through | user | `docs/tv/lg-cx-measured.md` |
 | `fig-19-lookup` | What a lookup goes through: a real address, `0.0.0.0`, or the URL filter | engineer | `docs/how-it-works/adguard.md` |
 | `fig-20-day` | A day in the gateway's life, its lanes generated from the timers | user | `docs/how-it-works/architecture.md` |
+| `fig-21-what-you-see` | The daily brief and the status, line by line, for an invented day | user | `README.md` |
+| `fig-22-four-steps` | The four steps from a small computer to the first brief | user | `README.md` |
+| `fig-23-way-back` | Where the TV's cable goes every day, and where to move it when the TV has no internet | user | `docs/use/troubleshooting.md` |
 
 A new figure takes the next number. Copy the wrapper of an existing `fig-*.html`, keep the
 `<!-- figure -->` markers, set the stage's `data-size` and the `<figure>`'s `data-audience` (`user` for a
@@ -117,6 +120,8 @@ documentation index, and the pages on installing, everyday use and TVs. It follo
 - **At most ten elements.** A user figure is read at a glance, often on a phone at 40% of its size.
 - **Every number is measured or generated.** A measured number names its set and date in the figure or
   the caption, and the page links the measurement; a generated number comes from a `data:` block.
+  Command output is the one exception: its numbers may be invented, when its lines are what the command
+  prints for them and the caption says so.
 - **Status words only from the code.** Tested, Reported and Not yet tested for TVs; In daily use,
   Checked automatically, Not yet tested and Not supported for gateways. A figure writes Tested only inside a block a
   generator builds from what the code records.
