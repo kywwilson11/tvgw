@@ -1,0 +1,308 @@
+/* The look of the documentation site, laid over the theme (mkdocs.yml: theme.custom_dir and extra_css).
+   The colours are the figures' own (docs/diagrams/diagram.css), so a page and the figure on it read as one
+   thing: cool neutrals, one loud cobalt for what the reader follows, brick only for what is refused.
+   Fonts are the system's and nothing is fetched (docs/site/check_site.py). 1rem is 20 px here.
+
+   Contents: tokens, page, header and tabs, sidebars, type, links, code, tables, lists, callouts, figures,
+   the front page, footer. */
+
+/* ---------- Tokens ---------- */
+
+/* One scheme that follows the reader's system, as the figures' <picture> elements do. */
+[data-md-color-scheme="tvgw"] {
+  color-scheme: light;
+  --tv-bg: #ffffff;
+  --tv-surface: #ffffff;
+  --tv-surface-2: #f6f7f9;
+  --tv-surface-3: #eef0f3;
+  --tv-border: #e3e6eb;
+  --tv-border-strong: #cfd4dc;
+  --tv-ink: #101828;
+  --tv-ink-2: #3f4a5c;
+  --tv-ink-3: #667085;
+  --tv-accent: #2e56d6;
+  --tv-accent-ink: #2346b5;
+  --tv-accent-wash: #eef2fd;
+  --tv-accent-edge: #c9d5f7;
+  --tv-on-accent: #ffffff;
+  --tv-ok: #3b6a51;
+  --tv-ok-wash: #edf4f0;
+  --tv-ok-edge: #cfe0d6;
+  --tv-stop: #b2463a;
+  --tv-amber: #835f17;
+  --tv-shadow: 0 1px 1px rgba(16, 24, 40, 0.04), 0 2px 6px rgba(16, 24, 40, 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  [data-md-color-scheme="tvgw"] {
+    color-scheme: dark;
+    --tv-bg: #0d1117;
+    --tv-surface: #151b24;
+    --tv-surface-2: #151b24;
+    --tv-surface-3: #212935;
+    --tv-border: #2a3340;
+    --tv-border-strong: #3a4554;
+    --tv-ink: #e8ecf2;
+    --tv-ink-2: #bcc5d2;
+    --tv-ink-3: #8b96a7;
+    --tv-accent: #7d9cff;
+    --tv-accent-ink: #a9bcff;
+    --tv-accent-wash: #18213a;
+    --tv-accent-edge: #2f3f6e;
+    --tv-on-accent: #0d1117;
+    --tv-ok: #97c7ab;
+    --tv-ok-wash: #15231c;
+    --tv-ok-edge: #284535;
+    --tv-stop: #ec8577;
+    --tv-amber: #e0bf78;
+    --tv-shadow: none;
+  }
+}
+
+/* The theme's variables, from the tokens */
+[data-md-color-scheme="tvgw"] {
+  --md-default-fg-color: var(--tv-ink);
+  --md-default-fg-color--light: var(--tv-ink-3);
+  --md-default-fg-color--lighter: var(--tv-border-strong);
+  --md-default-fg-color--lightest: var(--tv-surface-3);
+  --md-default-bg-color: var(--tv-bg);
+  --md-default-bg-color--light: color-mix(in srgb, var(--tv-bg) 86%, transparent);
+  --md-default-bg-color--lighter: color-mix(in srgb, var(--tv-bg) 40%, transparent);
+  --md-default-bg-color--lightest: color-mix(in srgb, var(--tv-bg) 15%, transparent);
+  --md-primary-fg-color: var(--tv-accent);
+  --md-primary-fg-color--light: var(--tv-accent);
+  --md-primary-fg-color--dark: var(--tv-accent-ink);
+  --md-primary-bg-color: var(--tv-on-accent);
+  --md-accent-fg-color: var(--tv-accent);
+  --md-accent-fg-color--transparent: var(--tv-accent-wash);
+  --md-accent-bg-color: var(--tv-on-accent);
+  --md-typeset-color: var(--tv-ink-2);
+  --md-typeset-a-color: var(--tv-accent-ink);
+  --md-typeset-table-color: var(--tv-border);
+  --md-typeset-table-color--light: transparent;
+  --md-typeset-mark-color: color-mix(in srgb, var(--tv-accent) 28%, transparent);
+  --md-code-fg-color: var(--tv-ink);
+  --md-code-bg-color: var(--tv-surface-2);
+  --md-code-bg-color--light: var(--tv-surface-2);
+  --md-code-bg-color--lighter: transparent;
+  /* Commands are read, not admired: one ink, with strings, options and comments set apart quietly. */
+  --md-code-hl-color: var(--tv-accent);
+  --md-code-hl-color--light: var(--tv-accent-wash);
+  --md-code-hl-keyword-color: var(--tv-accent-ink);
+  --md-code-hl-constant-color: var(--tv-ink);
+  --md-code-hl-function-color: var(--tv-ink);
+  --md-code-hl-name-color: var(--tv-ink);
+  --md-code-hl-number-color: var(--tv-ink);
+  --md-code-hl-special-color: var(--tv-amber);
+  --md-code-hl-string-color: var(--tv-ok);
+  --md-code-hl-variable-color: var(--tv-ink);
+  --md-code-hl-operator-color: var(--tv-ink-3);
+  --md-code-hl-punctuation-color: var(--tv-ink-3);
+  --md-code-hl-comment-color: var(--tv-ink-3);
+  --md-code-hl-generic-color: var(--tv-ink-2);
+}
+body {
+  --md-text-font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --md-code-font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* ---------- Header and tabs ---------- */
+
+.md-header { background-color: var(--md-default-bg-color--light); -webkit-backdrop-filter: blur(0.6rem) saturate(1.4); backdrop-filter: blur(0.6rem) saturate(1.4); }
+.md-header--shadow { box-shadow: 0 1px 0 var(--tv-border); }
+.md-header__button.md-logo { margin-right: 0; padding-right: 0.1rem; }
+.md-header__button.md-logo img { height: 1.3rem; }
+/* The wordmark: the project's name set beside its mark; the page's title takes its place on scroll. */
+.md-header__title { font-size: 0.8rem; }
+.md-header__topic:first-child { font-size: 0.95rem; font-weight: 700; letter-spacing: -0.035em; color: var(--tv-ink); }
+.md-tabs__item { padding: 0 0.55rem; }
+.md-tabs__link { font-size: 0.68rem; font-weight: 500; color: var(--tv-ink-2); opacity: 1; }
+.md-tabs__link:hover, .md-tabs__link:focus { color: var(--tv-ink); }
+.md-tabs__item--active { border-bottom: 0.1rem solid var(--tv-accent); }
+.md-tabs__item--active .md-tabs__link { color: var(--tv-ink); }
+.md-header__source { width: auto; max-width: none; }
+.tv-source { display: flex; gap: 0.35rem; align-items: center; padding: 0.3rem 0.5rem; margin-right: 0.4rem; font-size: 0.65rem; font-weight: 500; color: var(--tv-ink-2); border: 1px solid var(--tv-border); border-radius: 0.4rem; }
+.tv-source:hover { color: var(--tv-ink); border-color: var(--tv-border-strong); }
+.tv-source svg { width: 0.8rem; height: 0.8rem; fill: currentcolor; }
+.md-nav__source { padding: 0.6rem 0.8rem; background: none; }
+.md-nav__source .tv-source { display: inline-flex; }
+
+/* ---------- Sidebars ---------- */
+
+.md-nav { font-size: 0.66rem; line-height: 1.45; }
+.md-nav__link { color: var(--tv-ink-2); border-radius: 0.3rem; }
+.md-nav--primary .md-nav__item .md-nav__link--active { font-weight: 600; color: var(--tv-accent-ink); }
+.md-nav--secondary .md-nav__title { font-size: 0.6rem; font-weight: 600; letter-spacing: 0.04em; color: var(--tv-ink-3); }
+.md-nav--secondary .md-nav__link { font-size: 0.62rem; }
+
+/* ---------- Type ---------- */
+
+.md-typeset { font-size: 0.78rem; line-height: 1.7; letter-spacing: 0; }
+.md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset strong { color: var(--tv-ink); }
+.md-typeset h1 { margin-bottom: 0.6em; font-size: 1.7rem; font-weight: 700; line-height: 1.18; letter-spacing: -0.028em; text-wrap: balance; }
+/* the paragraph under the title says what the page is for: the page's lede */
+.md-typeset h1 + p { margin-bottom: 1.8em; font-size: 0.9rem; line-height: 1.6; color: var(--tv-ink-3); }
+.md-typeset h2 { padding-top: 1.1em; margin: 2em 0 0.6em; font-size: 1.12rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.018em; border-top: 1px solid var(--tv-border); }
+.md-typeset h3 { margin: 1.8em 0 0.5em; font-size: 0.88rem; font-weight: 650; line-height: 1.4; letter-spacing: -0.008em; }
+.md-typeset h2 + h3 { margin-top: 1em; }
+.md-typeset strong { font-weight: 650; }
+.md-typeset a { text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+.md-typeset a:hover { text-decoration-color: currentcolor; }
+.md-typeset .headerlink { text-decoration: none; }
+
+/* ---------- Code: something to type, and what comes back ---------- */
+
+.md-typeset code { font-size: 0.86em; border-radius: 0.22rem; }
+/* An inline command moves to the next line whole; it wraps inside only when it is longer than a line. */
+.md-typeset :not(pre) > code { display: inline-block; max-width: 100%; line-height: 1.45; overflow-wrap: anywhere; word-break: normal; white-space: normal; padding: 0.12em 0.36em; color: var(--tv-ink); box-shadow: inset 0 0 0 1px var(--tv-border); }
+.md-typeset a > code { color: inherit; }
+.md-typeset pre { line-height: 1.65; }
+.md-typeset pre > code { padding: 0.75rem 1rem; font-size: 0.66rem; border-radius: 0.5rem; box-shadow: inset 0 0 0 1px var(--tv-border); }
+@media screen and (max-width: 44.984375em) {
+  [dir] .md-content__inner > .highlight { margin: 1em 0; }
+  [dir] .md-content__inner > .highlight > .highlighttable, [dir] .md-content__inner > .highlight code { border-radius: 0.5rem; }
+}
+/* A command block wears a prompt in a gutter of its own. It is drawn, so a copy never carries it. */
+.md-typeset .language-sh pre > code { padding-left: 2.6rem; background-color: var(--tv-surface); box-shadow: inset 0 0 0 1px var(--tv-border-strong), var(--tv-shadow); }
+.md-typeset .language-sh pre::before { position: absolute; top: 1px; bottom: 1px; left: 1px; z-index: 1; width: 1.8rem; padding-top: 0.75rem; font: 600 0.66rem/1.65 var(--md-code-font-family); color: var(--tv-accent-ink); text-align: center; content: "$"; background: var(--tv-accent-wash); border-radius: 0.45rem 0 0 0.45rem; }
+
+/* ---------- Tables ---------- */
+
+.md-typeset table:not([class]) { display: table; font-size: 0.68rem; line-height: 1.55; border: 1px solid var(--tv-border); border-radius: 0.5rem; }
+.md-typeset table:not([class]) th { min-width: 0; padding: 0.55rem 0.7rem; font-size: 0.62rem; font-weight: 600; color: var(--tv-ink-3); vertical-align: bottom; background: var(--tv-surface-2); }
+.md-typeset table:not([class]) td { padding: 0.55rem 0.7rem; vertical-align: top; border-top: 1px solid var(--tv-border); }
+.md-typeset table:not([class]) td:first-child { color: var(--tv-ink); }
+/* a key or a command in a cell breaks at a space, never inside the word */
+.md-typeset table:not([class]) code { overflow-wrap: break-word; word-break: normal; }
+.md-typeset table:not([class]):not(:has(th:nth-child(3))) th:first-child { width: 36%; }
+.md-typeset table:not([class]) tbody tr:hover { background: none; }
+.md-typeset__scrollwrap { margin: 1.2em 0; }
+.md-typeset__table { display: block; padding: 0; margin: 0; }
+/* A table of five columns takes the width of the page's contents list; one wider still scrolls inside its own
+   frame, and the page never does. */
+.md-typeset table:not([class]):has(th:nth-child(5)) td:nth-child(n + 2) { min-width: 6.5rem; }
+.md-typeset table:not([class]):has(th:nth-child(5)) td:nth-child(n + 2) code { display: inline; overflow-wrap: anywhere; }
+@media screen and (min-width: 76.25em) {
+  .md-main__inner:has(.md-typeset table:not([class]) th:nth-child(5)) .md-sidebar--secondary { display: none; }
+  .md-content__inner:has(table:not([class]) th:nth-child(5)) > :is(p, ul, ol) { max-width: 36rem; }
+}
+@media screen and (max-width: 44.984375em) {
+  .md-typeset table:where(:not([class]):has(th:nth-child(3))) { width: max-content; max-width: none; }
+  .md-typeset table:where(:not([class]):has(th:nth-child(3))) :is(th, td) { max-width: 13rem; }
+  .md-typeset table:not([class]):has(th:nth-child(5)) :is(td:nth-child(3), td:nth-child(4)) { min-width: 15rem; max-width: 18rem; }
+  .md-typeset table:where(:not([class]):has(th:nth-child(3))) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; max-width: 7.5rem; background: var(--tv-surface-2); box-shadow: 1px 0 0 var(--tv-border); }
+}
+
+/* ---------- Lists: a numbered list is a procedure ---------- */
+
+.md-typeset ul { list-style-type: disc; }
+.md-typeset ul > li::marker { color: var(--tv-ink-3); }
+[dir] .md-content__inner > ol { padding: 0; margin-left: 0; list-style: none; }
+[dir] .md-content__inner > ol > li { position: relative; padding-left: 1.9rem; margin: 0 0 0.75em; }
+.md-content__inner > ol > li::before { position: absolute; top: 0.1rem; left: 0; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; font-size: 0.62rem; font-weight: 650; line-height: 1; color: var(--tv-accent-ink); content: counter(list-item); background: var(--tv-accent-wash); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--tv-accent-edge); }
+
+/* ---------- Callouts: a quotation in Markdown, so GitHub shows it as one ---------- */
+
+[dir] .md-typeset blockquote { padding: 0.75rem 1rem; margin: 1.4em 0; color: var(--tv-ink-2); background: var(--tv-surface-2); border: 1px solid var(--tv-border); border-radius: 0.5rem; }
+.md-typeset blockquote > :first-child { margin-top: 0; }
+.md-typeset blockquote > :last-child { margin-bottom: 0; }
+[dir] .md-typeset :is(.tv-must, .tv-never) blockquote { position: relative; padding-left: 2.9rem; }
+.md-typeset :is(.tv-must, .tv-never) blockquote strong:first-child { display: block; }
+.md-typeset :is(.tv-must, .tv-never) blockquote::before { position: absolute; top: 0.8rem; left: 1rem; width: 1.15rem; height: 1.15rem; content: ""; background: currentcolor; -webkit-mask: var(--tv-icon) center / contain no-repeat; mask: var(--tv-icon) center / contain no-repeat; }
+[dir] .md-typeset .tv-must blockquote { background: var(--tv-accent-wash); border-color: var(--tv-accent-edge); }
+.md-typeset .tv-must blockquote::before { --tv-icon: var(--tv-icon-cable); color: var(--tv-accent-ink); }
+[dir] .md-typeset .tv-never blockquote { background: var(--tv-ok-wash); border-color: var(--tv-ok-edge); }
+.md-typeset .tv-never blockquote::before { --tv-icon: var(--tv-icon-shield); color: var(--tv-ok); }
+/* Lucide's circle-alert and shield-check (ISC licence, docs/diagrams/icons.svg) */
+:root {
+  --tv-icon-cable: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4M12 16h.01'/%3E%3C/svg%3E");
+  --tv-icon-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13c0 5-3.500 7.500-7.660 8.950a1 1 0 0 1-.670-.010C7.500 20.500 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.500-1.200 6.240-2.720a1.170 1.170 0 0 1 1.520 0C14.510 3.810 17 5 19 5a1 1 0 0 1 1 1z'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E");
+}
+
+/* ---------- Figures: the picture's ground is the page's, its caption the line under it ---------- */
+
+.md-typeset picture img { display: block; width: 100%; height: auto; }
+.md-typeset p:has(> picture) { margin: 1.6em 0 0.4em; }
+/* On a phone a figure keeps a width its labels can be read at, and scrolls in its place; the pictures that
+   say it without their labels fit the screen. */
+@media screen and (max-width: 44.984375em) {
+  .md-typeset p:has(> picture) { overflow-x: auto; }
+  .md-typeset picture img:not([src*="fig-1-"], [src*="fig-22-"], [src*="fig-23-"]) { width: 34rem; max-width: none; }
+}
+.md-typeset p:has(> picture) + p > em:only-child { display: block; font-size: 0.68rem; font-style: normal; line-height: 1.5; color: var(--tv-ink-3); }
+
+/* ---------- The front page ---------- */
+
+/* It is a page to land on, not one to look things up in: no sidebars, and one wider column. */
+@media screen and (min-width: 76.25em) {
+  .md-main__inner:has(.tv-hero) .md-sidebar { display: none; }
+  .md-main__inner:has(.tv-hero) .md-content { max-width: 46rem; margin: 0 auto; }
+}
+.md-content__inner:has(.tv-hero) .md-content__button, .md-main__inner:has(.tv-hero) .md-sidebar-button__wrapper { display: none; }
+.md-typeset .tv-hero { padding: 1.2rem 0 0.4rem; text-align: center; }
+.md-typeset .tv-hero h1 { margin: 0 0 0.5rem; font: 600 0.72rem/1 var(--md-code-font-family); letter-spacing: 0; color: var(--tv-accent-ink); }
+.md-typeset .tv-hero h1 + p { margin: 0; font-size: 2.3rem; line-height: 1.1; letter-spacing: -0.035em; text-wrap: balance; }
+.md-typeset .tv-hero h1 + p strong { font-weight: 700; color: var(--tv-ink); }
+.md-typeset .tv-hero h1 + p + p { max-width: 32rem; margin: 1rem auto 0; font-size: 0.95rem; line-height: 1.6; color: var(--tv-ink-2); text-wrap: pretty; }
+.md-typeset .tv-hero ul { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; padding: 0; margin: 1.5rem 0 0; list-style: none; }
+.md-typeset .tv-hero li { margin: 0; }
+.md-typeset .tv-hero li a { display: block; padding: 0.5rem 1.1rem; font-size: 0.75rem; text-decoration: none; border: 1px solid var(--tv-border-strong); border-radius: 0.45rem; }
+.md-typeset .tv-hero li a strong { font-weight: 600; color: inherit; }
+.md-typeset .tv-hero li:first-child a { color: var(--tv-on-accent); background: var(--tv-accent); border-color: var(--tv-accent); }
+.md-typeset .tv-hero li:first-child a:hover { background: var(--tv-accent-ink); }
+.md-typeset .tv-hero li:last-child a { color: var(--tv-ink); }
+.md-typeset .tv-hero li:last-child a:hover { background: var(--tv-surface-2); }
+/* the release line under the hero */
+.md-typeset .tv-hero + p { margin: 1rem 0 0; font-size: 0.65rem; color: var(--tv-ink-3); text-align: center; }
+.md-typeset .tv-hero + p strong { font-weight: 500; color: inherit; }
+.md-content__inner:has(.tv-hero) > p:has(> picture) + p > em:only-child { text-align: center; }
+
+/* What it does, in three cards: a table of three columns on GitHub */
+.md-typeset .tv-three { margin: 2.4rem 0 2rem; }
+.md-typeset .tv-three table:not([class]) { display: grid; font-size: 0.72rem; border: 0; border-radius: 0; }
+.md-typeset .tv-three :is(thead, tbody) { display: contents; }
+.md-typeset .tv-three table:not([class]) tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 2rem; }
+.md-typeset .tv-three table:not([class]) th { padding: 0.8rem 0 0.2rem; font-size: 0.82rem; font-weight: 650; color: var(--tv-ink); background: none; border-top: 2px solid var(--tv-accent); }
+.md-typeset .tv-three table:not([class]) td { padding: 0; color: var(--tv-ink-2); border: 0; }
+
+/* The support table and the limits: rows become cards on a phone, each fact with its column's question */
+.md-typeset .tv-support td:nth-child(2) { min-width: 8rem; }
+@media screen and (min-width: 45em) {
+  .md-typeset .tv-limits td:first-child { width: 30%; }
+  .md-typeset .tv-limits td:last-child { width: 24%; }
+}
+@media screen and (max-width: 44.984375em) {
+  .md-main__inner { margin-top: 0; }
+  .md-typeset .tv-hero { padding-top: 1.6rem; }
+  .md-typeset .tv-hero h1 + p { font-size: 1.65rem; }
+  .md-typeset .tv-hero h1 + p + p { font-size: 0.82rem; }
+  .md-typeset h1 { font-size: 1.4rem; }
+  .md-typeset .tv-three :is(thead, tbody, tr) { display: contents !important; }
+  .md-typeset .tv-three table:not([class]) { display: grid; grid-template-columns: 1fr; width: 100%; }
+  .md-typeset .tv-three table:not([class]) :is(th, td) { position: static; max-width: none; background: none; box-shadow: none; }
+  .md-typeset .tv-three :is(th, td):nth-child(1) { order: 1; }
+  .md-typeset .tv-three :is(th, td):nth-child(2) { order: 2; }
+  .md-typeset .tv-three :is(th, td):nth-child(3) { order: 3; }
+  .md-typeset .tv-three table:not([class]) td { padding-bottom: 1.4rem; }
+  .md-typeset :is(.tv-support, .tv-limits) table:not([class]) { display: block; width: 100%; border: 0; }
+  .md-typeset :is(.tv-support, .tv-limits) thead { display: none; }
+  .md-typeset :is(.tv-support, .tv-limits) :is(tbody, tr) { display: block; }
+  .md-typeset :is(.tv-support, .tv-limits) tr { padding: 0.8rem 1rem; margin-bottom: 0.6rem; border: 1px solid var(--tv-border); border-radius: 0.5rem; }
+  .md-typeset :is(.tv-support, .tv-limits) table:not([class]) td { position: static; display: block; max-width: none; padding: 0; margin: 0 0 0.5rem; background: none; border: 0; box-shadow: none; }
+  .md-typeset :is(.tv-support, .tv-limits) td:last-child { margin: 0 !important; }
+  .md-typeset :is(.tv-support, .tv-limits) td:first-child { margin-bottom: 0.15rem !important; font-size: 0.78rem; font-weight: 650; }
+  .md-typeset .tv-support td:nth-child(n + 3)::before { display: block; font-size: 0.6rem; font-weight: 600; color: var(--tv-ink-3); }
+  .md-typeset .tv-support td:nth-child(3)::before { content: "What tvgw does"; }
+  .md-typeset .tv-support td:nth-child(4)::before { content: "What you check on the TV"; }
+  .md-typeset .tv-limits td:nth-child(n + 2)::before { display: block; font-size: 0.6rem; font-weight: 600; color: var(--tv-ink-3); }
+  .md-typeset .tv-limits td:nth-child(2)::before { content: "What is known"; }
+  .md-typeset .tv-limits td:nth-child(3)::before { content: "What you can do"; }
+}
+
+/* ---------- Footer ---------- */
+
+.md-footer { margin-top: 2rem; border-top: 1px solid var(--tv-border); }
+.md-footer__title { font-size: 0.75rem; font-weight: 600; }
+.md-footer__direction { font-weight: 400; color: var(--tv-ink-3); opacity: 1; }
+.md-footer-meta { background: var(--tv-surface-2); }
+.md-copyright { font-size: 0.62rem; color: var(--tv-ink-3); }
+.md-copyright__highlight { color: inherit; }
