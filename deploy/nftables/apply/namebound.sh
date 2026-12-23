@@ -22,8 +22,8 @@ NAMES_GROUP=8 # the NFLOG group tvgw-names binds; nametap.GROUP in src/tvgw/name
 # policy accept and no verdict, like the capture's, so it can never drop, accept or redirect a packet
 # for the filter, and a failure to load it (nfnetlink_log missing, say) leaves the TV online and only
 # warns. The chain `answers` hooks output, where the resolver's answers to the TV pass with the
-# gateway's own address on them, one priority after the in-path filler's queue: every UDP datagram from
-# port 53, and the TCP segments from it that neither open nor reset a connection. The chain `hellos`
+# gateway's own address on them: every UDP datagram from port 53, and the TCP segments from it that
+# neither open nor reset a connection. The chain `hellos`
 # hooks forward after every chain that can refuse (inet tvgw at filter - 10, the guard at filter + 10,
 # the NTP count at filter + 20), so it sees only connections the filter let through: the first
 # NAMES_PACKETS packets the TV sends on each TCP connection to port 443 that neither open nor reset it,
@@ -31,8 +31,7 @@ NAMES_GROUP=8 # the NFLOG group tvgw-names binds; nametap.GROUP in src/tvgw/name
 # before any hello that follows it. SNAPLEN covers a hello the NIC's receive offload merged from two or
 # three segments, and an answer up to the 4,096 bytes the reader reads; queue-threshold 1 sends each
 # copy at once. A table made anew at every apply: its rules' counters count copies since the last
-# apply, which the store reads as a reload. It is loaded before the in-path block, the last load: its
-# `delete table` removes hooks, which may only happen before the filler switches its queue on again.
+# apply, which the store reads as a reload.
 NAMES_PACKETS=8
 NAMES_SNAPLEN=4096
 if [ "$NAME_BINDING" = count ]; then

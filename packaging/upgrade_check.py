@@ -9,20 +9,22 @@ the tvgw of whichever virtualenv runs the step:
                          DIR/chosen.json, the keys an owner chose (not at the old default, or a removed
                          feature's switch)
   store DIR FIXTURE      (old tvgw) /var/lib/tvgw/tvgw.db made by the old ingest from FIXTURE's two logs, then
-                         one placeholder row in each table still empty; prints each table and its rows
+                         one placeholder row in each table still empty, and a row of fw_counters
+                         for each removed count; prints each table and its rows
   dump  DB OUT           (no tvgw) every table of DB, in order, into OUT
   check DIR              (new tvgw) the new tvgw against what DIR holds: DIR/tvgw.conf, DIR/chosen.json and
                          DIR/before.json (dump of the old store); prints what it found, and `kept dropped`
                          in DIR/counts
 
 Only the standard library is imported at the top: `dump` runs where no tvgw is installed, and the store's
-tables are learned from the store itself, never from a list here, so a later layout that drops a table
-passes unchanged.
+tables are learned from the store itself. The one list here is what a layout drops (DROPPED): a table gone
+that it does not name fails the check, and so does one it names that is still there, or that held no row.
 """
 
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import sqlite3
 import sys
@@ -39,9 +41,17 @@ ON_VALUES = {
     "TRIAL": "record",
     "UPLOAD_CEILING": "4M",
     "ATTENTION_WALL": "count",
+    "DNSGATE_FILL": "inpath",
+    "CLOCK_PORT": "resolved",  # a value removed from a key that is still read
 }
 # the table whose one row the upgrade itself rewrites: the layout's version (checked on its own)
 VERSION_ROW = ("meta", "schema")
+# what layouts 19 and 20 drop (design decisions 147 and 148): these tables, and the rows of the kept
+# fw_counters whose rule begins with one of ROWS. Named here apart from db.DROPPED_TABLES, so that a table
+# added there by mistake fails. No release had layout 19, and one of layout 20 or later has nothing to lose
+DROP_LAYOUT = 20
+DROPPED = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention", "gate_inpath")
+ROWS = ("attention:", "in-path:")
 PLACEHOLDERS = {"INT": 1, "REAL": 1.5, "FLOA": 1.5, "DOUB": 1.5, "NUME": 1.5, "BLOB": b"x"}
 
 
@@ -79,17 +89,13 @@ def make_store(out: Path, fixture: Path) -> None:
         db_days=36500,
     )
     quiet = lambda since: []  # noqa: E731 - the journal is not there to read in a container
-    ingest.run(
-        s,
-        cli._load_profile(s.profile, s),
-        flowlog_lines=quiet,
-        oddport_lines=quiet,
-        gate_lines=quiet,
-        adport_lines=quiet,
-        inpath_lines=quiet,
-    )
+    # every journal this release reads: each reader is a parameter of ingest.run named for its journal
+    journals = [name for name in inspect.signature(ingest.run).parameters if name.endswith("_lines")]
+    ingest.run(s, cli._load_profile(s.profile, s), **dict.fromkeys(journals, quiet))
     conn = db.connect(s.db_path)
     fill_empty_tables(conn)
+    for rows in ROWS:
+        conn.execute("INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (1.5, ?, 1, 1)", (f"{rows} x",))
     conn.commit()
     for table, n in row_counts(conn).items():
         print(f"upgrade-check: old store: {table} {n}")
@@ -169,14 +175,37 @@ def without_version(table: str, dumped: dict) -> dict:
     return {"columns": dumped["columns"], "rows": rows}
 
 
+def without_removed_rows(dumped: dict, found: list[str]) -> dict:
+    """fw_counters as the upgrade should leave it: without the rows whose rule begins with one of ROWS. The
+    old store must hold one of each, or nothing shows they were deleted."""
+    column = dumped["columns"].index("rule")
+    rows = [r for r in dumped["rows"] if not r[column].startswith(ROWS)]
+    for prefix in ROWS:
+        gone = sum(r[column].startswith(prefix) for r in dumped["rows"])
+        if not gone:
+            found.append(f"fw_counters held no {prefix} row before the upgrade")
+        print(f"upgrade-check: fw_counters: {gone} {prefix} rows to be deleted")
+    return {"columns": dumped["columns"], "rows": rows}
+
+
 def compare(before: dict, after: dict, found: list[str]) -> tuple[int, int]:
-    """Say what the upgrade did to each table of `before`; returns (kept, dropped)."""
+    """Say what the upgrade did to each table of `before`; returns (kept, dropped). From a layout below
+    DROP_LAYOUT exactly the tables of DROPPED may go, each with rows, and fw_counters loses its ROWS."""
     kept = dropped = 0
+    layout = int(dict(before["meta"]["rows"])["schema"])
+    due = DROPPED if layout < DROP_LAYOUT else ()
+    for table in due:
+        if table in after or not before.get(table, {}).get("rows"):
+            found.append(f"{table} was to be dropped with its rows by the upgrade from layout {layout}")
     for table, old in before.items():
         if table not in after:
             dropped += 1
             print(f"upgrade-check: dropped: {table} ({len(old['rows'])} rows)")
+            if table not in due:
+                found.append(f"{table} was dropped, and no layout step says so")
             continue
+        if table == "fw_counters" and due:
+            old = without_removed_rows(old, found)
         old, new = without_version(table, old), without_version(table, after[table])
         both = [c for c in old["columns"] if c in new["columns"]]
         for c in old["columns"]:

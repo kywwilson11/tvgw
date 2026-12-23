@@ -140,6 +140,46 @@ chmod 640 /var/lib/tvgw/changes.spool /var/lib/tvgw/changes.spool.1 2>/dev/null 
 install -d -m 2770 -g adm /var/lib/tvgw/looked
 install -d -m 2750 -o tvgw-pcap -g nogroup /var/lib/tvgw/pcap
 for f in /var/lib/tvgw/pcap/*.pcap; do [ -f "$f" ] && chown tvgw-pcap:nogroup "$f" && chmod 640 "$f"; done
+# ---- tvgw-apparmor: where the system's AppArmor confines tshark (Ubuntu), the profile refuses it the
+# captures, so tvgw's two read lines go into the profile's own place for a site's additions (design
+# decision 152). The file may hold the owner's lines: only tvgw's marked block is written, and postrm takes
+# it out again. tests/unit/test_apparmor.py runs this block's function on fixtures. ----
+AA_DIR=/etc/apparmor.d
+AA_ENABLED=/sys/module/apparmor/parameters/enabled
+tshark_apparmor() { # $1 the capture directory
+	local profile=$AA_DIR/tshark file=$AA_DIR/local/tshark made="# tvgw made this file." block
+	[ -f "$profile" ] || return 0
+	block=$(<apparmor/tshark.local)
+	block=${block//@PCAP_DIR@/"$1"}
+	# postrm deletes a file it empties only when this line says tvgw made it
+	if [ ! -f "$file" ] || grep -qxF "$made" "$file"; then block=${block/$'\n'/$'\n'"$made"$'\n'}; fi
+	install -d -m 755 "$AA_DIR/local"
+	[ -f "$file" ] || install -m 644 /dev/null "$file"
+	# the block takes the old one's place; a begin with no end is a line of the owner's, and is kept
+	block=$block awk '
+		$0 == "# tvgw begin" { printf "%s", held; held = $0 "\n"; next }
+		held != "" {
+			held = held $0 "\n"
+			if ($0 == "# tvgw end") { if (!done++) print ENVIRON["block"]; held = "" }
+			next
+		}
+		{ print }
+		END { printf "%s", held; if (!done) print ENVIRON["block"] }' "$file" >"$file.tvgw-new"
+	if cmp -s "$file.tvgw-new" "$file"; then
+		rm -f "$file.tvgw-new"
+		return 0
+	fi
+	cat "$file.tvgw-new" >"$file" # the file keeps its owner and mode
+	rm -f "$file.tvgw-new"
+	# loading a profile the owner disabled would put it back in force
+	[ ! -e "$AA_DIR/disable/tshark" ] || return 0
+	aa-enabled -q 2>/dev/null || grep -qx Y "$AA_ENABLED" 2>/dev/null || return 0
+	command -v apparmor_parser >/dev/null || return 0
+	apparmor_parser -r "$profile" ||
+		echo "tvgw: WARNING: AppArmor did not load tshark's profile again, so tshark may still be refused the captures; run: sudo apparmor_parser -r $profile" >&2
+}
+# ---- end tvgw-apparmor ----
+tshark_apparmor /var/lib/tvgw/pcap
 [ ! -f /var/lib/tvgw/tvgw.db ] || { chgrp adm /var/lib/tvgw/tvgw.db; chmod 640 /var/lib/tvgw/tvgw.db; }
 [ ! -f /var/lib/tvgw/lgtv-keys.sqlite ] || chmod 600 /var/lib/tvgw/lgtv-keys.sqlite
 for f in /var/lib/tvgw/tvcheck.txt /var/lib/tvgw/tvcheck-history.log /var/lib/tvgw/doh4.txt /var/lib/tvgw/reports/*.txt /var/lib/tvgw/reports/*.json; do
@@ -681,6 +721,13 @@ install -m 644 systemd/*.service systemd/*.timer systemd/*.socket /etc/systemd/s
 systemctl disable --now tvgw-attention.service >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/tvgw-attention.service /var/lib/tvgw/.unit-stamps/tvgw-attention
 rm -rf /run/tvgw-attention /run/tvgw-tvlive
+# (decision 148) retired: the process that held the TV's DNS answers, tvgw-dnsgate-inpath, is gone. A
+# gateway whose settings ran it stops it here, before the firewall below is applied again: its stop empties
+# its queue, and without it the kernel passes every answer itself. It loses its unit file, its restart stamp
+# and its runtime directory. These lines may go a release after 0.9.0.
+systemctl disable --now tvgw-dnsgate-inpath.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/tvgw-dnsgate-inpath.service /var/lib/tvgw/.unit-stamps/tvgw-dnsgate-inpath
+rm -rf /run/tvgw-dnsgate-inpath
 # (threats) the threat lists are removed (design decision 141): a gateway that ran their timer stops it
 # and loses its units and the copies it downloaded; the next daemon-reload forgets the units
 systemctl disable --now tvgw-threat-update.timer >/dev/null 2>&1 || true
@@ -934,9 +981,8 @@ started_with() {
 			grep -E '^[[:space:]]*CAPTURE_MODE=' /etc/tvgw/tvgw.conf || true
 			;;
 		tvgw-flowlog) echo "TV_IP=$TV_IP" ;;
-		# (inpath) the in-path filler reads the same two things; (app in front) the live reading reads
-		# LIVE_READING, TV_IP and TV_IF at start
-		tvgw-dnsgate | tvgw-dnsgate-inpath | tvgw-tvlive | tvgw-names | tvgw-web)
+		# (app in front) the live reading reads LIVE_READING, TV_IP and TV_IF at start
+		tvgw-dnsgate | tvgw-tvlive | tvgw-names | tvgw-web)
 			cat /etc/tvgw/tvgw.conf
 			# the package it runs: the checkout's sources, or the wheel the .deb carries (packaging)
 			if [ "$MODE" = package ]; then
@@ -957,20 +1003,6 @@ restart_changed() {
 	done
 }
 restart_changed tvgw-pcap tvgw-flowlog tvgw-dnsgate tvgw-tvlive
-# (inpath) The DNS gate's in-path filler runs only with DNSGATE=count and DNSGATE_FILL=inpath (design
-# decision 64): enabled here and nowhere else, and disabled again when the settings say passive, so a
-# gateway that never asked for it has no such unit running. It never fails the install: without it the
-# kernel passes the TV's DNS answers itself and the passive gate counts as before.
-if [ "${DNSGATE:-count}" = count ] && [ "${DNSGATE_FILL:-passive}" = inpath ]; then
-	if systemctl enable --now tvgw-dnsgate-inpath.service; then
-		restart_changed tvgw-dnsgate-inpath ||
-			echo "tvgw: WARNING: tvgw-dnsgate-inpath did not restart (journalctl -u tvgw-dnsgate-inpath); the TV's DNS answers pass unheld" >&2
-	else
-		echo "tvgw: WARNING: tvgw-dnsgate-inpath did not start (journalctl -u tvgw-dnsgate-inpath); the TV's DNS answers pass unheld" >&2
-	fi
-else
-	systemctl disable --now tvgw-dnsgate-inpath.service >/dev/null 2>&1 || true
-fi
 # (reliability) With VPN_DNS_SEAL=on, tvgw-vpnseal holds this computer's own plain lookups off the uplink
 # when the VPN client stops (design decision 73); with it off, its start and its stop remove that table.
 # Restarted on every install, so a changed setting takes effect now; it never stops the install

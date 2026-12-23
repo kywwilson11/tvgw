@@ -13,7 +13,7 @@ V8_TABLES = (
     "flows", "dns", "tls", "tls_noname", "http", "lanprobe", "tvstate", "tvsettings", "oddport", "gate",
     "hosts", "rules", "auto_rules", "judgments", "verify", "fw_counters", "pcaps_done", "ingest_runs",
 )  # fmt: skip
-NEW_TABLES = {"adport", "decisions", "auto_queue", "changes", "gw_samples", "judge_shadow"}
+NEW_TABLES = {"adport", "changes", "gw_samples"}
 
 
 def old_store(path: str) -> dict[str, int]:
@@ -72,14 +72,6 @@ def test_a_populated_schema_8_store_migrates_to_9_once(tmp_path):
     fresh = db.connect(str(tmp_path / "new.db"))
     migrated = db.connect(old)
     assert shape(migrated) == shape(fresh)
-    # decisions stays append-only after the migration
-    migrated.execute("INSERT INTO decisions(t, stage, outcome) VALUES (0, 'gate', 'ok')")
-    try:
-        migrated.execute("UPDATE decisions SET outcome = 'x'")
-        raise AssertionError("an UPDATE of decisions went through")
-    except sqlite3.DatabaseError as e:
-        assert "append-only" in str(e)
-    migrated.rollback()
     before = shape(migrated)
     migrated.close()
     again = db.connect(old)  # a second open changes nothing

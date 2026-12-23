@@ -336,7 +336,7 @@ def test_the_flow_log_records_a_tv_connection_that_ends_under_its_sandbox(gw, ou
 
 def test_verify_checks_and_records_under_its_sandbox_and_no_unit_gained_a_device_list(gw):
     """tvgw-verify's run under its unit passes and is stored. ProtectClock= brings a device list only to a
-    unit that has one already: the four that hold it without PrivateDevices= keep every device, among them
+    unit that has one already: the three that hold it without PrivateDevices= keep every device, among them
     the firmware's, which the health sample's vcgencmd opens on a Raspberry Pi."""
     count = (
         "import os, sqlite3, sys; p = sys.argv[1]; print(sqlite3.connect(f'file:{p}?mode=ro', uri=True)"
@@ -346,7 +346,7 @@ def test_verify_checks_and_records_under_its_sandbox_and_no_unit_gained_a_device
     rc, said = start(gw, "tvgw-verify.service", timeout=360)
     assert rc == 0, said
     assert int(gw.py(count, DB).stdout) > before
-    for unit in ("tvgw-guard", "tvgw", "tvgw-verify", "tvgw-doh-update"):
+    for unit in ("tvgw-guard", "tvgw", "tvgw-verify"):
         devices = show(gw, unit, "DevicePolicy", "DeviceAllow")  # an empty list may not be shown at all
         assert devices.get("DevicePolicy") == "auto" and not devices.get("DeviceAllow"), (unit, devices)
 

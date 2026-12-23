@@ -413,25 +413,6 @@ def test_the_cli_lists_forget():
     )
 
 
-def test_the_forget_and_the_late_sweep_leave_no_row_of_decisions(tree):
-    """(decision 142) Nothing pushes a revert owed to AdGuard any more, so the forget keeps no row of
-    `decisions` under no name, a deferred one included, and the late rows' sweep adds none back."""
-    insert = "INSERT INTO decisions(t, stage, outcome, rule, name) VALUES (?, ?, ?, ?, ?)"
-    conn = db.connect(tree.db_path)
-    conn.execute(insert, (NOW - 600, "apply", "deferred: upstream down", f"||{CANARY}^", CANARY))
-    conn.commit()
-    conn.close()
-    forget.run(tree, live=live(tree), lock=False)
-    conn = db.connect(tree.db_path)
-    assert conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 0
-    conn.execute(insert, (NOW - 60, "judge", "reverted", f"||{CANARY}^", CANARY))  # a late row
-    assert forget.drop_late(conn, now=NOW + 600) == 1
-    conn.commit()
-    assert conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 0
-    conn.close()
-    assert [str(p) for p in every_file(*roots(tree)) if contains_canary(p)] == []
-
-
 # ---- 4. what forget must not keep (design decision 90) ---------------------------------------------------
 # On 0.4.0 the firewall's counters, the time servers' rows, two kinds of cursor and the open capture file
 # each still said when the TV was used. The first tests below are the ones that showed it.
@@ -539,7 +520,7 @@ def test_no_cursor_keeps_bytes_of_a_file_forget_deleted(gateway, lg):
     assert b"dispatcher" not in bytes(heads.get("changes") or b"")  # 0.4.0: b'1793023800\tdispatcher\t...'
 
 
-@pytest.mark.parametrize("source", ["oddport", "gate", "adport", "gate_inpath", "flowlog"])
+@pytest.mark.parametrize("source", ["oddport", "gate", "adport", "flowlog"])
 @pytest.mark.parametrize(
     ("before", "after"),
     [(NOW - 2799.876544, NOW), (NOW + 5.0, NOW + 5.0), (None, NOW)],

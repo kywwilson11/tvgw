@@ -1,7 +1,7 @@
 """(ports) `tvgw ports`: is each port wall ready to refuse? (design decision 71)
 
 Two walls are built and switched off: STRICT_PORTS=yes, which refuses every port but the web, the clock
-and DNS (design decision 17), and the clock port's narrowing, CLOCK_PORT=none or resolved. Each may refuse
+and DNS (design decision 17), and the clock port closed, CLOCK_PORT=none. Each may refuse
 only after two clean weeks of its own count (decision 17's condition, and the two-week rule since), and
 the owner decides when. This is the reading that decision needs, from what the gateway already keeps, and
 it changes nothing:
@@ -62,7 +62,7 @@ class Readiness:
     wall: str  # strict | clock
     state: str  # READY, WAITING, BLOCKED, ON or NOT_COUNTED
     line: str
-    in_force: str  # what the gateway builds now: no or yes; any, none or resolved
+    in_force: str  # what the gateway builds now: no or yes; any or none
     counting_since: float | None = None
     due: float | None = None  # when READY_DAYS clean days end, if nothing comes before
     online_days: int = 0
@@ -243,7 +243,7 @@ def strict_readiness(conn: sqlite3.Connection, now: float, in_force: str) -> Rea
 def clock_readiness(
     conn: sqlite3.Connection, now: float, profile: Profile | None, in_force: str
 ) -> Readiness:
-    """The clock port: ready to close on probation, or what blocks it; once narrowed, its probation report."""
+    """The clock port: ready to close on probation, or what blocks it; once closed, its probation report."""
     start = now - READY_DAYS * 86400
     since = _first(conn, f"SELECT MIN(t) FROM fw_counters WHERE {NTP_ROWS}", queries.NTP_LET_THROUGH)
     counted = queries.clock_let_through(conn, start, now)
@@ -253,11 +253,10 @@ def clock_readiness(
         "To undo it: set CLOCK_PORT=any in /etc/tvgw/tvgw.conf (or profile, the default), then run sudo"
         " tvgw-apply."
     )
-    if in_force in ("none", "resolved"):
+    if in_force == "none":
         r.state, r.refused = ON, _activity(conn, start, now, CLOCK_SERIES)
-        what = "closed" if in_force == "none" else "open only to servers one of the TV's lookups returned"
         r.line = (
-            f"The clock port is {what}, on probation: it refused {_times(r.refused, 'NTP request')} in the"
+            f"The clock port is closed, on probation: it refused {_times(r.refused, 'NTP request')} in the"
             f" last {READY_DAYS} days."
         )
         r.how = [
@@ -336,7 +335,6 @@ def report(
 CLOCK_WORDS = {
     "any": "NTP open to any server",
     "none": "closed",
-    "resolved": "open only to servers a lookup named",
 }
 
 

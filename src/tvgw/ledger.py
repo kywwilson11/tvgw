@@ -1372,7 +1372,6 @@ def section(
             " AND (verdict IS NULL OR decided_t >= ?) ORDER BY added_t",
             (b, a),
         ).fetchall()
-        shadow = _latest_shadow(conn)
     except sqlite3.OperationalError:  # a read-only reader of a store no writer has migrated yet
         return None
     if not rows and not n_samples and not trials:
@@ -1411,17 +1410,10 @@ def section(
     ).fetchone()[0]
     on_trial = []
     for rule, added, verdict in trials:
-        v2 = shadow.get((rule, added))
-        clean = (
-            v2[2]
-            if v2 and v2[2] is not None
-            else sum(1 for x in hour_rows if x["h"] >= added and x["class"] == "clean")
-        )
-        need = v2[3] if v2 and v2[3] else k
+        clean = sum(1 for x in hour_rows if x["h"] >= added and x["class"] == "clean")
         on_trial.append({
-            "rule": rule, "added_t": added, "clean_hours": clean, "k": need,
-            "v1": verdict or "watching", "v2": v2[0] if v2 else None, "v2_reason": v2[1] if v2 else None,
-            "stalled": verdict in (None, "passed") and clean < need and now - added > CEILING / 2,
+            "rule": rule, "added_t": added, "clean_hours": clean, "k": k, "v1": verdict or "watching",
+            "stalled": verdict in (None, "passed") and clean < k and now - added > CEILING / 2,
         })  # fmt: skip
     return {
         "window": [a, b],
@@ -1454,17 +1446,6 @@ def section(
 
 
 CEILING = 14 * 86400  # judge v2's ceiling, which a stalled trial is measured against
-
-
-def _latest_shadow(
-    conn: sqlite3.Connection,
-) -> dict[tuple[str, float], tuple[str, str, int | None, int | None]]:
-    """(rule, added_t) -> judge v2's latest (verdict, reason, clean hours, K) in shadow."""
-    rows = conn.execute(
-        "SELECT rule, added_t, v2, v2_reason, clean_hours, k FROM judge_shadow s WHERE hour = (SELECT"
-        " MAX(hour) FROM judge_shadow x WHERE x.rule = s.rule AND x.added_t = s.added_t)"
-    ).fetchall()
-    return {(r, a): (v, why or "", n, k) for r, a, v, why, n, k in rows}
 
 
 def _event_text(e: dict, long: bool) -> str:
@@ -1504,10 +1485,9 @@ def render(sec: dict) -> list[str]:
     long = b - a > 90000
     out = [f"Changes in effect ({_hm(a, True)} .. {_hm(b, True)}; ~ marks a time known to 10 minutes):"]
     for x in sec["on_trial"]:
-        v2 = f"; judge v2 (shadow): {x['v2']}" if x["v2"] else ""
         out.append(
             f"  On trial   {x['rule']}   added {_hm(x['added_t'], True)}; clean TV hours"
-            f" {x['clean_hours']} of {x['k']} needed; judge: {x['v1']}{v2}"
+            f" {x['clean_hours']} of {x['k']} needed; judge: {x['v1']}"
         )
     for group in ("Gateway", "Uplink", "TV path"):
         g = sec["groups"].get(group, {"events": [], "counts": []})

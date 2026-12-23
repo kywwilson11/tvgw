@@ -132,7 +132,7 @@ What it cannot reach, which it says every time it runs:
 - the logs of the project's automated tests on GitHub, if a failing test there quoted a value from your gateway;
 - the blocks of the memory card that once held the deleted files.
 
-After a delete, the brief and the analyst start again from nothing. So do the two-week counts: the count-only checks and the ready or not ready answers of `tvgw ports` begin their two weeks again.
+After a delete, the brief and the analyst start again from nothing. So do the ready or not ready answers of `tvgw ports`: their two weeks begin again.
 
 ## A notice for your household
 

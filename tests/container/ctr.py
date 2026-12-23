@@ -184,6 +184,40 @@ def parse_lease(text: str) -> dict[str, str]:
     return out
 
 
+# the lines of a unit file that confine what it runs; what it runs, when, and at what priority are the rest
+CONFINES = re.compile(
+    r"^(AmbientCapabilities|CapabilityBoundingSet|InaccessiblePaths|IPAddress\w+|LockPersonality|"
+    r"MemoryDenyWriteExecute|NoNewPrivileges|Private\w+|Protect\w+|Read\w+Paths|Restrict(?!art)\w+|"
+    r"SystemCall\w+|UMask)=.*\n",
+    re.MULTILINE,
+)
+
+
+def unconfined(unit_text: str) -> str:
+    """The unit less every line that confines it: root with the whole system in reach, the run its sandbox is
+    held against."""
+    return CONFINES.sub("", unit_text)
+
+
+# what two runs of one job say differently whatever they did: when, for how long, and how many bytes the disk
+# took. Every other number is the job's own word on its work, and is kept
+TIMES = (
+    (re.compile(r"\d{4}-?\d\d-?\d\d"), "DATE"),
+    (re.compile(r"DATET?\d{4,6}Z?"), "DATE"),
+    (re.compile(r"\b\d\d:\d\d(:\d\d)?\b"), "TIME"),
+    (re.compile(r"\b\d+(\.\d+)?( ?m?s| seconds)\b"), "SECONDS"),
+    (re.compile(r"this run wrote \d+ bytes"), "this run wrote BYTES"),
+)
+
+
+def timeless(text: str) -> list[str]:
+    """The lines of a job's journal, or of a listing of its files, less their times and systemd's own count
+    of the processor and memory the run took."""
+    for pattern, word in TIMES:
+        text = pattern.sub(word, text)
+    return [line for line in text.splitlines() if ": Consumed " not in line]
+
+
 @dataclass(frozen=True)
 class Listener:
     proto: str  # tcp or udp

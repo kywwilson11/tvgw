@@ -559,22 +559,17 @@ def test_a_trial_short_of_clean_hours_past_half_its_ceiling_is_a_red_line(synth,
     build_day(synth)
     added = H0 - 8 * 86400
     synth.conn.execute("INSERT INTO auto_rules(rule, name, added_t, trial_until) VALUES ('||t.example^', 't.example', ?, ?)", (added, added + 86400))  # fmt: skip
-    synth.conn.execute(
-        "INSERT INTO judge_shadow(t, rule, added_t, hour, v2, v2_reason, clean_hours, k, final) VALUES (?, '||t.example^', ?, ?, 'nodata', 'extend', 2, 6, 0)",
-        (H0, added, H0 - 3600),
-    )
     synth.conn.commit()
     o = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400)
-    assert o["changes_in_effect"]["on_trial"][0]["v2"] == "nodata"
     assert any(
-        "has spent more than half of judge v2's 14-day ceiling with 2 of 6 clean TV hours" in r
+        "has spent more than half of judge v2's 14-day ceiling with 3 of 6 clean TV hours" in r
         for r in o["red_lines"]
     )
     buf = io.StringIO()
     cli.render_brief(o, buf)
     text = buf.getvalue()
     assert (
-        "  On trial   ||t.example^   added 10-18 00:00; clean TV hours 2 of 6 needed; judge: watching; judge v2 (shadow): nodata"
+        "  On trial   ||t.example^   added 10-18 00:00; clean TV hours 3 of 6 needed; judge: watching\n"
         in text
     )
     # after the red lines and the summary lines, before the tables and the machine rules

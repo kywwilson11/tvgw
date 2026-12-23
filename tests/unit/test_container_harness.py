@@ -501,6 +501,51 @@ def test_the_dhcp_hook_writes_the_lease_it_was_given(tmp_path, event):
     assert out.returncode == 0 and not lease.exists()
 
 
+# ---- a unit without its sandbox, and a journal without its times --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path", sorted((ROOT / "deploy" / "systemd").glob("*.service")), ids=lambda p: p.stem
+)
+def test_a_unit_without_its_sandbox_runs_the_same_commands_the_same_way(path):
+    """Every directive the lint knows as a sandbox's is gone, and what is left is what the unit runs, when it
+    is restarted and at what priority: a line this dropped by mistake would make the two runs differ in more
+    than the sandbox."""
+    bare = ctr.unconfined(path.read_text(encoding="utf-8"))
+    keys = {line.partition("=")[0] for line in bare.splitlines() if re.match(r"[A-Z]\w+=", line)}
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if re.match(r"[A-Z]\w+=", line)]
+    confining = {line.partition("=")[0] for line in lines} - keys
+    assert not [
+        key for key in keys if re.match(r"(Private|Protect|Restrict[^a]|Capability|SystemCall|UMask)", key)
+    ]
+    assert not confining & {
+        "Restart",
+        "RestartSec",
+        "ExecStart",
+        "ExecStop",
+        "Type",
+        "Environment",
+        "User",
+        "Nice",
+    }
+
+
+@pytest.mark.parametrize(
+    ("line", "want"),
+    [
+        ("tvgw backup: /x/tvgw-20261222T034000Z.db (0.3 MB); 1 kept", ["tvgw backup: /x/tvgw-DATE.db (0.3 MB); 1 kept"]),
+        ("640 root:adm /x/2026-12-22T0350-24h.md", ["640 root:adm /x/DATE-24h.md"]),
+        ("the 24 h to 2026-12-22 03:50: nothing new", ["the 24 h to DATE TIME: nothing new"]),
+        ("tvgw ingest: +5 flows, +3 dns, 1.2s; db 0.3 MB", ["tvgw ingest: +5 flows, +3 dns, SECONDS; db 0.3 MB"]),
+        ("tvgw: this run wrote 28672 bytes to disk", ["tvgw: this run wrote BYTES to disk"]),
+        ("tvgw-backup.service: Consumed 1.712s CPU time, 48.2M memory peak.", []),
+    ],
+)  # fmt: skip
+def test_a_journal_keeps_every_number_but_its_times(line, want):
+    """Two runs are held equal by these lines, so a count that changed (rows read, copies kept) must show."""
+    assert ctr.timeless(line) == want
+
+
 # ---- the workflow --------------------------------------------------------------------------------------
 
 
@@ -537,6 +582,24 @@ def test_the_workflow_runs_the_tier_on_a_hosted_runner_and_cannot_skip_it():
     assert cleanup["if"] == "always()" and f"label={ctr.LABEL}" in cleanup["run"]
     upload = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["if"] == "always()"
+
+
+def test_the_workflow_gives_the_runners_tshark_profile_the_installers_lines_before_the_tier_runs():
+    """The runner's AppArmor profile for /usr/bin/tshark holds the Debian gateway's tshark too, and the hourly
+    run read no capture in CI while it read them on a computer without AppArmor. The profile stays, gets the
+    lines the installer writes (design decision 152), and is shown still enforced."""
+    (job,) = load_workflow()["jobs"].values()
+    runs = [step.get("run", "") for step in job["steps"]]
+    (give,) = (i for i, r in enumerate(runs) if "apparmor" in r)
+    assert give < next(i for i, r in enumerate(runs) if "-m container tests/container" in r)
+    loaded, rules, folder, render, reload, held = runs[give].splitlines()
+    profiles = "/sys/kernel/security/apparmor/profiles"
+    assert loaded.startswith(f"sudo grep '^tshark ' {profiles} || {{ echo ") and loaded.endswith("exit 0; }")
+    assert "'^profile tshark ' /etc/apparmor.d" in rules and rules.endswith("sudo cat")
+    assert folder == "sudo install -d /etc/apparmor.d/local"
+    assert render.endswith("| sudo tee -a /etc/apparmor.d/local/tshark")
+    assert reload == "sudo apparmor_parser -r /etc/apparmor.d/tshark"
+    assert held == f"sudo grep '^tshark (enforce)' {profiles}"
 
 
 def test_every_action_of_the_workflow_is_pinned_by_commit_with_its_version_named():

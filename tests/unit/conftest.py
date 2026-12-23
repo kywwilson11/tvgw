@@ -137,16 +137,6 @@ def quiet_adport(monkeypatch):
     monkeypatch.setattr(ingest, "journal_adport_lines", lambda since: [])
 
 
-JOURNAL_INPATH_LINES = ingest.journal_inpath_lines  # (inpath) the real reader, for the test of its argv
-
-
-@pytest.fixture(autouse=True)
-def quiet_inpath(monkeypatch):
-    """(inpath) ingest reads the in-path gate count's samples from the kernel journal; the test box has
-    none. A test that wants samples passes `inpath_lines=`."""
-    monkeypatch.setattr(ingest, "journal_inpath_lines", lambda since: [])
-
-
 CAP_MEMORY = lgwebos.cap_memory  # the real cap, for its own tests
 
 
@@ -180,7 +170,6 @@ def status_file(monkeypatch, status_dir):
     removed before each test. A test that reads the file asks for this fixture by name."""
     path = status_dir / "status.txt"
     path.unlink(missing_ok=True)
-    (status_dir / "counting.txt").unlink(missing_ok=True)  # (counting) verify --record writes it beside
     for name in (verify.NOTES, verify.ROUTER_SILENT, verify.REJOIN_LAST):  # (decision 114) and these
         (status_dir / name).unlink(missing_ok=True)
     monkeypatch.setattr(verify, "STATUS", str(path))

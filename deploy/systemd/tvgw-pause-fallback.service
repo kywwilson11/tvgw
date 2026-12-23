@@ -13,14 +13,30 @@ TimeoutStartSec=25min
 ExecStart=/usr/local/bin/tvgw pause --fallback
 UMask=0027
 Nice=10
-# reads the store and, for a pause past its end, writes it and AdGuard's config (restarting it); not
-# inside tvgw-analyze, whose read-only system would make the apply fail
+# (sandbox) It reads the store and, for a pause past its end, writes it and AdGuard's config and has systemd
+# restart AdGuard Home (design decision 150); not inside tvgw-analyze, whose read-only system would make the
+# apply fail. CAP_DAC_OVERRIDE, and no other capability: an AdGuard Home set up by hand can leave its
+# directory to the account its archive named. No SystemCallArchitectures=: the apply has AdGuard Home's own
+# binary check the config, whatever architecture it was installed for. No IPAddressDeny=: before a restart
+# during an outage it asks the upstreams themselves
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/tvgw /opt/AdGuardHome
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

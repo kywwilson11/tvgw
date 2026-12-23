@@ -68,14 +68,14 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 | 60 | [The documentation is organized by what the reader wants to do; user pages are written for a non-engineer; the site is a view of docs/ built by a pinned generator, never showing a command the latest release lacks, and GitHub stays complete](history/design-decisions-1-95.md#60-the-documentation-is-organized-by-what-the-reader-wants-to-do-user-pages-are-written-for-a-non-engineer-the-site-is-a-view-of-docs-built-by-a-pinned-generator-never-showing-a-command-the-latest-release-lacks-and-github-stays-complete) | in force |
 | 62 | [A TV gets a vendor profile only on evidence or its owner's answer; otherwise the general profile, which isolates, records, briefs and blocks only shared lists](history/design-decisions-1-95.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists) | in force |
 | 63 | [Behavior-changing deploys to the reference wait for a quiet window decided on the gateway; nothing the gateway prints where others can read it carries a home identifier; acceptance that needs systemd runs in a container tier](history/design-decisions-1-95.md#63-behavior-changing-deploys-to-the-reference-wait-for-a-quiet-window-decided-on-the-gateway-nothing-the-gateway-prints-where-others-can-read-it-carries-a-home-identifier-acceptance-that-needs-systemd-runs-in-a-container-tier) | changed by 83, 127 |
-| 64 | [The gate's second set is filled in the path of the answer, beside the passive feeder, and still only counts](history/design-decisions-1-95.md#64-the-gates-second-set-is-filled-in-the-path-of-the-answer-beside-the-passive-feeder-and-still-only-counts) | changed by 110 |
+| 64 | [The gate's second set is filled in the path of the answer, beside the passive feeder, and still only counts](history/design-decisions-1-95.md#64-the-gates-second-set-is-filled-in-the-path-of-the-answer-beside-the-passive-feeder-and-still-only-counts) | removed by 148 |
 | 65 | [A test client stands where the TV stands; an apply is probed before and after, and only reports what it would undo](history/design-decisions-1-95.md#65-a-test-client-stands-where-the-tv-stands-an-apply-is-probed-before-and-after-and-only-reports-what-it-would-undo) | changed by 105, 111 |
 | 66 | [An upload budget with a ceiling set once, count-only, and the names of a TV that goes online while off](history/design-decisions-1-95.md#66-an-upload-budget-with-a-ceiling-set-once-count-only-and-the-names-of-a-tv-that-goes-online-while-off) | in force |
 | 67 | [The TV's own account of itself is the ground: sessions, a receipt and a replay keyed to the app in front; a live reading that never knocks blind; no rule yet](history/design-decisions-1-95.md#67-the-tvs-own-account-of-itself-is-the-ground-sessions-a-receipt-and-a-replay-keyed-to-the-app-in-front-a-live-reading-that-never-knocks-blind-no-rule-yet) | in force |
 | 68 | [A list's plain exception no longer lifts the profile's red-line blocks; the lists are scanned for lines that act on the TV's rules, each update is previewed against the TV's lookups, and a DoH list refresh that drops more than a set share is held back](history/design-decisions-1-95.md#68-a-lists-plain-exception-no-longer-lifts-the-profiles-red-line-blocks-the-lists-are-scanned-for-lines-that-act-on-the-tvs-rules-each-update-is-previewed-against-the-tvs-lookups-and-a-doh-list-refresh-that-drops-more-than-a-set-share-is-held-back) | in force |
 | 69 | [The TV's own state, held by entries that expire, and a count of what a wall keyed to it would refuse](history/design-decisions-1-95.md#69-the-tvs-own-state-held-by-entries-that-expire-and-a-count-of-what-a-wall-keyed-to-it-would-refuse) | in force |
 | 70 | [Each TLS connection is checked against the names the filter answered with its address: a report from the store, a live count from copies, and nothing refused](history/design-decisions-1-95.md#70-each-tls-connection-is-checked-against-the-names-the-filter-answered-with-its-address-a-report-from-the-store-a-live-count-from-copies-and-nothing-refused) | changed by 116 |
-| 71 | [The port walls are ready to switch, the probe checks them, and tvgw refused reads the firewall](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall) | changed by 105 |
+| 71 | [The port walls are ready to switch, the probe checks them, and tvgw refused reads the firewall](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall) | changed by 105, 148 |
 | 72 | [Did it work: a failed app start is read from the TV's own account and joined with what was refused in its minutes; a wall on probation asks one question; what is counting, since when, and when its two weeks end](history/design-decisions-1-95.md#72-did-it-work-a-failed-app-start-is-read-from-the-tvs-own-account-and-joined-with-what-was-refused-in-its-minutes-a-wall-on-probation-asks-one-question-what-is-counting-since-when-and-when-its-two-weeks-end) | changed by 97, 112 |
 | 73 | [The store refuses a newer version and commits durably; the gateway samples its own health; the QUIC refusal is watched; an encrypted copy leaves the box](history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box) | in force |
 | 75 | [The inventions not built are measured first: five report-only experiments, an evidence file chained by hash and kept local, request drafts tvgw never sends, and fail-closed drills in CI](history/design-decisions-1-95.md#75-the-inventions-not-built-are-measured-first-five-report-only-experiments-an-evidence-file-chained-by-hash-and-kept-local-request-drafts-tvgw-never-sends-and-fail-closed-drills-in-ci) | removed by 123 |
@@ -373,11 +373,11 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
   | Trial record | Removed | Decision 143 |
   | Connections by what is on screen (the attention count) | Removed | Decision 144 |
   | Clock servers | Folded into the clock wall | This decision |
-  | Server names against lookups (the name count) | A line in the brief | Decided 2026-12-21; the change follows |
-  | The test from the TV's place | Kept, and no longer a count: it confirms an apply and is a check | Decided 2026-12-21; the change follows |
-  | The reading of which app is in front | Kept; it never refused or proposed anything, and is not a count | Decided 2026-12-21; the change follows |
-  | Addresses the TV never looked up (the address check, and admission by name) | To decide on or after 26 December 2026 | It must first see a live event with many viewers |
-  | The hold of DNS answers that serves it (the in-path filler) | To decide with it | The same |
+  | Server names against lookups (the name count) | A line in the brief | Built 2026-12-23 |
+  | The test from the TV's place | Kept, and no longer a count: it confirms an apply and is a check | Built 2026-12-23 |
+  | The reading of which app is in front | Kept; it never refused or proposed anything, and is not a count | Built 2026-12-23 |
+  | Addresses the TV never looked up (the address check, and admission by name) | To decide on or after 26 December 2026 | Decided 2026-12-23, [decision 148](#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief) |
+  | The hold of DNS answers that serves it (the in-path filler) | To decide with it | Decided 2026-12-23, [decision 148](#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief) |
 
 - **The clock port counts on its own rule.** With `CLOCK_PORT=any`, and when `profile` resolves to `any`, a rule in `tv_out` counts the TV's UDP 123 under the comment `NTP from the TV, let through`, as the rule that refuses it with `none` does, and gives no verdict: every packet goes on down the chain as it did before, and the probe's twin, which copies no rule that only counts, has no copy of it. `tvgw verify --record` stores it with the other counters. What it counts is let through: the walls stand above it, and nothing below it refuses UDP 123. With `resolved` the rules stay in the gate's table as they were: one line there cannot count what is let through, since an address in either of the two sets of time servers' addresses is let through.
 - **The count's table goes.** `inet tvgw_ntp`, its set of servers and its script go, with its place in the restore and in the record's list of tables. The next apply quiets the in-path queue and deletes the table where an older version loaded it; that line may go a release after 0.9.0. `counting.MECHANISMS` loses the count, and `tvgw brief --full` no longer lists the clock servers by address.
@@ -388,6 +388,42 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - An owner sees how many times the clock port let the TV's NTP through, and no longer which servers it asked. `tvgw ports` says the same sentences from the new counter.
 - No key is added or retired, and `CLOCK_PORT` keeps its four values.
 - Not built: a count on the `resolved` rules, a list of servers by address in the record, and a check that enforces the 30 days.
+
+*Note of 2026-12-23.* The framework that tracked a count's two weeks is removed (`counting.py`): no mechanism counts toward a wall that it judges, so there is no run left to keep. An owner no longer sees `tvgw status`'s list of counts or the brief's `Counting` lines and section. The name count and admission by name keep their numbers in the brief as readings, and the reading of the app in front stays. A writer's open deletes the store's `counting` row, and the next recorded check removes `counting.txt`. `tv_probe` is promoted (`verify.PROMOTED`). On the reference gateway it had run 4,445 times since 22 November 2026. 6 runs failed, all on 25 November, two hours apart, each 6 to 10 seconds after the uplink renewed its lease and the firewall was applied again, so the apply's own test and the timed one ran back to back. The test has kept a spacing between runs since ([decision 111](history/design-decisions-96-125.md#111-a-renewal-that-moved-nothing-runs-no-apply-probe-runs-keep-seven-seconds-apart-and-a-recorded-failure-is-looked-at-once-more)), and no run failed in the 27 days after. The 11 runs that could not judge were 9 in the outage of 6 December and 2 single ones. A failed test now fails the recorded 10-minute run, which `tvgw status` names, where it was a warning held back. The update guard reads the checks without `--record`, which sends no test, so this check puts no package back and holds no restart ([decision 137](#137-an-update-answers-only-for-a-check-it-broke-and-thirteen-checks-are-promoted)). `APPLY_CONFIRM` and what it does are unchanged.
+
+## 147. The store drops the tables of the removed features
+
+*2026-12-22. Package ST9. It ends the rule that decisions [141](#141-the-threat-lists-are-removed) to [144](#144-the-attention-count-is-removed) followed: a removal leaves its tables in the store, so that one change of layout drops them all.*
+
+**Context.** The releases' 0.9.0 removals left five tables that nothing writes: `threat_hits`, `auto_queue`, `decisions`, `judge_shadow` and `attention`. They held names the TV looked up and times it was idle, and the retention code and `tvgw forget` still had to treat them. The change ledger still read `judge_shadow`.
+
+**Decision.** Schema 19 drops the five tables, with their indexes and the trigger, and deletes the attention count's `attention:` rows of `fw_counters`. The "On trial" line of the brief counts its clean hours itself and prints no second judge's verdict. The upgrade check expects exactly these drops from a release before schema 19.
+
+**Consequences.** The first start of 0.9.0 deletes the rows of the removed features, and they cannot be brought back except from a backup made before it; the copies `tvgw backup` made before the upgrade still hold them. `auto_rules` stays: the machine's rules file is still applied, and this table says when and why each rule was added, which is policy. `judgments`, which the analyst writes, stays, as do `gate` and `gate_inpath`, whose verdict is not yet in. The retired clock count's rows stay for decision 146's 14 days. No `VACUUM` runs at the step.
+
+## 148. The hold of DNS answers is removed, and the addresses the TV never looked up stay a line in the brief
+
+*2026-12-23. Package CV3. It gives the last two counts of [decision 146](#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes) their verdicts, and ends [decision 64](history/design-decisions-1-95.md#64-the-gates-second-set-is-filled-in-the-path-of-the-answer-beside-the-passive-feeder-and-still-only-counts) and the `resolved` value of [decision 71](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall).*
+
+**Context.** All numbers are counts measured on the reference gateway.
+
+- Decision 146 left two counts to decide on or after 26 December 2026, after a live event with many viewers: the addresses the TV never looked up (the address check, and admission by name), and the hold of DNS answers that serves it (the in-path filler, decision 64).
+- On 23 December 2026 the owner said that nobody will watch that event on this TV. A wall may be made only from a count that has seen each kind of use (decision 146, rule 1). So no wall can be made from these two, and the verdicts left are a line in the brief or removal. Waiting decides nothing more.
+- The record holds 30 days to 21 December. Admission by name, in the two weeks that ended on 20 December, saw 16 connections to addresses the TV never looked up. All 16 had a server name whose lookup gives that address, and a wall admitting by name would refuse none. The filler received 212,713 packets, held 21,092 answers, released 5 late, and counted 135 connections to addresses it never added, on 6 days. The passive count beside it counted 1,252 packets and was above zero on 30 of 30 days. Nearly all of them are the race the filler was built to remove (decision 64).
+- The filler is 1,007 lines, a unit, a queue in the path of every DNS answer to the TV, a second set and a second count. It existed to make a wall possible. With no wall, it serves a number.
+
+**Decision.**
+
+1. **Addresses the TV never looked up are a line in the brief, with no wall.** The reading that stays is the one the record already gives without the hold. The name count (`NAME_BINDING=count`, [decision 70](history/design-decisions-1-95.md#70-each-tls-connection-is-checked-against-the-names-the-filter-answered-with-its-address-a-report-from-the-store-a-live-count-from-copies-and-nothing-refused)) counts connections to an address no answer gave, and says whether the hello's name gives that address (admission by name, [decision 116](history/design-decisions-96-125.md#116-a-connection-to-an-address-the-tv-never-looked-up-is-held-to-the-name-its-hello-asked-for-counted-and-never-refused)). The passive address check (`DNSGATE=count`) stays as it was before decision 64, with its samples marked where they follow an answer by moments. No decision is pending on either. Their wording in the brief loses only the comparison with the hold's count.
+2. **The hold of DNS answers is removed whole.** `DNSGATE_FILL` is retired. The queue rules, the sets `resolved4_inpath`, `seen4_inpath` and `inpath_live`, the second count and its log samples, the unit `tvgw-dnsgate-inpath.service`, the command `tvgw dnsgate-inpath`, the check `dnsgate_inpath`, `src/tvgw/inpath.py` and the store's table `gate_inpath` go. Schema 20 drops the table and deletes the hold's `in-path:` rows of `fw_counters`. `install.sh` stops and removes the unit, and the next apply takes the hold's chains and sets out of the gate's table, which stays as it is with its addresses.
+3. **`CLOCK_PORT=resolved` goes with it.** It needed the hold and was held back on every live gateway, so it has never refused anything. A settings file that still says `resolved` is read as `profile`, the default. It never stops an apply, and `tvgw doctor` names it. `config.RETIRED_VALUES` holds the removed value, and `tvgw-apply` reads it the same way. A profile that still says `resolved` is read as `any`. No protection changes.
+4. Decision 146's table says that both rows are decided here. Nothing else in it changes.
+
+**Consequences.**
+
+- An owner loses the comparison of the two counts, and `CLOCK_PORT=resolved`. The first start of this version deletes the hold's rows, which only a backup made before it still holds.
+- The passive address check, the name count, admission by name and every wall stay as they were. Every DNS answer to the TV leaves without waiting for a program of tvgw's.
+- Not built: a wall of any kind from these counts, and folding the passive check and the name count into one reading from the store. The second is a candidate for a later pass, with its own evidence.
 
 ## 149. The page on the home network may ask for two things, and a root helper behind a socket decides
 
@@ -424,6 +460,50 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - The profile's own blocks, the owner's rules, every firewall wall and the TV's isolation are out of its reach.
 - Not built: an early end of a pause from the page, a forced allow, and any third action.
 
+## 150. Every unit's exposure is held, and the six root jobs that read what the TV sent are confined
+
+*2026-12-22. Package UC1. It replaces what [decision 122](history/design-decisions-96-125.md#122-the-units-that-ran-as-root-with-no-sandbox-hold-every-line-their-work-is-shown-to-allow-and-the-rest-is-left-out-and-named) left out of `tvgw-doh-update`.*
+
+**Context.**
+
+- The timed jobs run as root and read what the TV sent: its packets through tshark, its DNS names, AdGuard Home's log, its answers on the LAN API. A fault in a parser there is a fault as root.
+- `systemd-analyze security --offline=yes` gives each unit file one number for what its sandbox leaves in reach, from 0.0 (nothing) to 10.0. On 22 December 2026, with systemd 257:
+
+  | Class | Units, and the exposure of each |
+  |---|---|
+  | Confined already | `tvgw-cast` 1.7, `tvgw-flowlog` 1.8, `tvgw-guard` 3.1, `tvgw-home` 3.5, `tvgw-prune` 2.2, `tvgw-tvlive` 4.8, `tvgw-web` 1.3 |
+  | Root jobs over the record | `tvgw-analyze` 7.9, `tvgw-analyst` 7.5, `tvgw-analyst-weekly` 7.5, `tvgw-backup` 8.0, `tvgw-doh-update` 7.8, `tvgw-pause-fallback` 7.5 |
+  | Root daemons on the packet path | `tvgw-dnsgate` 5.5, `tvgw-dnsgate-inpath` 5.0, `tvgw-names` 5.1, `tvgw-pcap` 5.2, `tvgw-pcap-headers` 5.2, `tvgw-vpnseal` 5.7 |
+  | The firewall's apply and the check | `tvgw` 8.2, `tvgw-verify` 8.4 |
+  | The updater | `tvgw-update` 9.4, `tvgw-update-boot` 9.4 |
+
+- The record's readers come first: they take the most from the TV, they had the most left in reach after the apply, the check and the updater, and none of them carries a packet, so a mistake in one costs a report and not the TV's internet.
+- A job that breaks under a sandbox breaks silently, when its timer next fires. Nothing held the number either: a line lost from a unit showed nowhere.
+
+**Decision.**
+
+- **The number is held.** `tests/container/test_container_unit_exposure.py` gives every unit its class and a ceiling, and fails when a unit's exposure is above it, when a unit has no row, or when a row has no unit. It is in the container tier because that tier has systemd and fails in CI, rather than skipping, when Docker is missing. A ceiling is the number the unit has now.
+- **The six hold every line their own code path permits,** and each unit says in a comment why a line is absent. [The table of what each may write, hold and open](../deploy/systemd/README.md#hardening) is in the units' page.
+
+  | Unit | Before | Now | Left out, and why |
+  |---|---|---|---|
+  | `tvgw-analyze` | 7.9 | 2.8 | `RestrictSUIDSGID=`: the script makes the reports' directories with the setgid bit, and the filter would end the run there |
+  | `tvgw-analyst`, `tvgw-analyst-weekly` | 7.5 | 2.2 | nothing |
+  | `tvgw-backup` | 8.0 | 1.3 | nothing; it has no capability and no network |
+  | `tvgw-doh-update` | 7.8 | 4.2 | `ProtectKernelTunables=`: the apply sets switches under `/proc/sys`. `ProtectKernelModules=`: it hides the modules, and the apply ends at `modprobe`. `UMask=`: the apply's records under `/run/tvgw` would lose their readers |
+  | `tvgw-pause-fallback` | 7.5 | 2.4 | `SystemCallArchitectures=`: AdGuard Home's own binary checks the config, whatever architecture it was installed for |
+
+- **Three capabilities stand for faults that would be silent.** Without `CAP_FSETID` the kernel clears the setgid bit and says nothing, and new reports lose the group `adm`. Without `CAP_SYS_PTRACE` the ingest takes the capture still being written for a finished one, marks it read, and loses what comes after. Without `CAP_DAC_READ_SEARCH` the analyst counts an owner's rules file it cannot read as no rules.
+- **Each job is run both ways.** `tests/container/test_container_confined_jobs.py` installs a gateway, gives each job real work, and runs it without its sandbox and then under it from the same state. The result, the exit status, the journal less its times, the files with their modes and owners, the rows in the store and the firewall must be equal, and the confined run may name no refusal. The DoH refresh runs with the probe on, over a whole firewall and with none, which is the run decision 122 said no tier made.
+
+**Consequences.**
+
+- A new unit needs a row and a ceiling, and a change that loosens one fails the container tier. The numbers are systemd 257's; another version may add up differently, and the test reads only the image's.
+- A job that comes to need another path, socket or capability fails the comparison, and gains the line in its unit in the same change.
+- The container has no TV that answers the LAN API, no route to Anthropic's API (a stand-in on loopback answers), and no VPN. What the jobs do there was checked by reading the code.
+- `ProtectProc=`, `MemoryMax=` and `RestrictFileSystems=` are not among the lines: the last two do nothing on the reference gateway's kernel.
+- Not built: tighter sandboxes for the root daemons on the packet path, for the apply and for the check; AdGuard Home without root. The updater stays open by design: apt runs other packages' scripts as root, and a sandbox there breaks updates.
+
 ## 151. The page answers three questions at a glance, and has the two buttons
 
 *2026-12-22.*
@@ -446,6 +526,24 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - Opening the front page twice moves the time of the last look twice: what the first look showed is in `tvgw status --since`.
 - Not built: the receipt on the page. The page's password is the household's, and which app was on screen when is not shown to it; the page keeps the promise of [decision 76](history/design-decisions-1-95.md#76-the-brief-on-your-phone-a-read-only-page-of-its-own-on-the-home-network-behind-https-and-a-password-closed-to-the-tv-and-off-by-default), and `tvgw receipt` is as before.
 - Not built: marking a privacy switch done, ending a pause early, any setting changed from the page, a native app, and notifications.
+
+## 152. Where AppArmor confines tshark, the installer adds the two lines that let it read the captures
+
+**Context.** Ubuntu ships an AppArmor profile for `/usr/bin/tshark` and enforces it. It lets tshark read `/usr/share/wireshark`, the journal and temporary files, and nothing under `/var/lib`. The hourly job runs tshark on each finished capture in `/var/lib/tvgw/pcap`, and the kernel refuses the open. CI's Ubuntu runner showed it on 2026-12-22, its container sharing the runner's kernel: `apparmor="DENIED" operation="open" profile="tshark" name="/var/lib/tvgw/pcap/tv_....pcap"`. On a gateway whose system loads that profile, no capture is read. The profile ends with `include if exists <local/tshark>`, the system's place for a site's additions.
+
+**Decision.**
+
+- **The installer adds two rules there,** read on the capture directory and on the files in it, only where `/etc/apparmor.d/tshark` exists. Their text is [`deploy/apparmor/tshark.local`](../deploy/apparmor/tshark.local).
+- **It owns one marked block,** `# tvgw begin` to `# tvgw end`, in a file that may hold the owner's lines. Every install replaces the block alone and leaves the other lines and the file's mode. Removing the package takes the block out, and the file too when tvgw made it and nothing else is in it.
+- **The profile is loaded again only after a change,** where AppArmor is on and the profile is not in `/etc/apparmor.d/disable/`, since loading it would undo the owner's disabling. A load that fails is a warning with the command, and stops nothing.
+- **`tvgw doctor` warns** where `tshark (enforce)` is loaded and the file has no block for the capture directory.
+
+**Consequences.**
+
+- An Ubuntu owner on an earlier tvgw had no TLS names and no HTTP requests in the record, and one warning an hour. Installing this version reads the captures that are still there.
+- Debian and Raspberry Pi OS load no such profile today, so nothing is written there.
+- The container workflow gives its runner the same block, so the tier's hourly run reads its capture under the runner's profile. Where a runner loads none, and on a computer without AppArmor, that run shows nothing about the rules.
+- Not built: a profile of tvgw's own for tshark, and a `tvgw verify` check. The doctor does not ask the kernel which rules it holds, so a load that failed shows only in the installer's warning and in the hourly job's.
 
 ## 153. The page is switched on in one step, and its address is shown as a QR code
 

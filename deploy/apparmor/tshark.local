@@ -1,0 +1,6 @@
+# tvgw begin
+# tvgw's, written by its installer and replaced on every install; removing the tvgw package takes it out.
+# AppArmor's profile for tshark reads nothing under /var/lib, where the gateway's captures are.
+  "@PCAP_DIR@/" r,
+  "@PCAP_DIR@/*" r,
+# tvgw end

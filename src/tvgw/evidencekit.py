@@ -1,11 +1,8 @@
-"""(evidencekit) The arithmetic every judgement needs: how much a count rules out (design decision 97).
+"""(evidencekit) The arithmetic a judgement needs: how far a share can be trusted (design decision 97).
 
-A count of nothing says something only beside how much there was to count. Two weeks with no request to a
-time server are no evidence for closing the clock port if the TV started four times in them, and a false
-revert rate read from placebo trials that share 23 of their 24 hours is one number from about one trial a
-day. So each judgement states its events, its exposure in a named unit, the days that exposure fell on,
-and the rate the evidence rules out (`Bound`); a share states its Wilson interval (`wilson`); and a rate
-read from trials that overlap in time states an interval that resamples whole days (`day_block_bootstrap`).
+A share read from a few readings says little on its own, so it is stated with its Wilson interval
+(`wilson`), and a rate read from trials that overlap in time with an interval that resamples whole days
+(`day_block_bootstrap`).
 
 Pure functions, the standard library only, and no import from tvgw, so any module may use them.
 """
@@ -15,11 +12,9 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from statistics import NormalDist
 
 CONF = 0.95  # the confidence every bound and interval is stated at
-MIN_DAYS = 7  # local days the exposure must fall on before "nothing happened" may be called clean (Q7)
 
 
 def wilson(k: int, n: int, conf: float = CONF) -> tuple[float, float]:
@@ -34,65 +29,6 @@ def wilson(k: int, n: int, conf: float = CONF) -> tuple[float, float]:
     h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
     # min and max with p: rounding at a share of 0 or 1 must not leave the share outside its interval
     return max(0.0, min(p, (c - h) / d)), min(1.0, max(p, (c + h) / d))
-
-
-def _poisson_cdf(k: int, mean: float) -> float:
-    """P(X <= k) for X ~ Poisson(mean), summed in logs so that a large mean does not underflow."""
-    logs = [-mean + i * math.log(mean) - math.lgamma(i + 1) for i in range(k + 1)]
-    top = max(logs)
-    return min(1.0, math.exp(top) * sum(math.exp(x - top) for x in logs))
-
-
-def poisson_upper(k: int, exposure: float, conf: float = CONF) -> float:
-    """The exact one-sided upper limit, at `conf`, of a rate per unit of exposure that gave `k` events:
-    the mean at which `k` or fewer would happen only 1 - conf of the time, over the exposure. For k = 0
-    it is -ln(1 - conf) / exposure, about 3 / exposure. No exposure bounds nothing: infinity."""
-    if exposure <= 0:
-        return math.inf
-    if k <= 0:
-        return -math.log(1 - conf) / exposure
-    lo, hi = float(k), 2.0 * k + 10.0
-    while _poisson_cdf(k, hi) > 1 - conf:
-        lo, hi = hi, 2 * hi
-    for _ in range(60):  # bisection: the CDF falls as the mean rises
-        mid = (lo + hi) / 2
-        if _poisson_cdf(k, mid) > 1 - conf:
-            lo = mid
-        else:
-            hi = mid
-    return hi / exposure
-
-
-@dataclass(frozen=True)
-class Bound:
-    """What a count rules out: `events` in `exposure` units of `unit` (singular, "start"), and `upper`,
-    the most events per unit the count leaves possible at CONF (infinity with no exposure)."""
-
-    events: int
-    exposure: float
-    unit: str
-    upper: float
-
-    def one_in(self) -> int:
-        """The rate ruled out as 1 in N units, N rounded down so that it never claims more than the
-        count shows; 0 when there is no bound."""
-        return 0 if not math.isfinite(self.upper) else math.floor(1 / self.upper)
-
-    def words(self) -> str:
-        """`fewer than 1 start in 10`, or `no bound` when the exposure rules out nothing smaller than
-        every other unit."""
-        n = self.one_in()
-        return f"fewer than 1 {self.unit} in {n}" if n >= 2 else "no bound"
-
-
-def bound(events: int, exposure: float, unit: str, conf: float = CONF) -> Bound:
-    """`events` in `exposure` units of `unit`, with the exact upper limit of their rate."""
-    return Bound(events, exposure, unit, poisson_upper(events, exposure, conf))
-
-
-def spread_ok(days_with_exposure: int, min_days: int = MIN_DAYS) -> bool:
-    """Whether the exposure fell on enough local days: fourteen hours of one evening are one evening."""
-    return days_with_exposure >= min_days
 
 
 def day_block_bootstrap(

@@ -118,7 +118,6 @@ def build(path: str, reports: str) -> None:
             (at(D2, "12:00:00"), 7, 0),
             (at(D3, "12:00:00"), 9, 0),
         ],
-        "in-path: mint: shadowed": [(at(D1) - 600, 0, 0), (at(D1, "12:00:00"), 1, 0)],
         "guard: spoofed source": [(at(D1) - 600, 0, 0), (at(D3, "12:00:00"), 4, 240)],
         "LG adtech port": [(at(D1) - 600, 0, 0), (at(D3, "12:00:00"), 0, 0)],
     }
@@ -129,10 +128,6 @@ def build(path: str, reports: str) -> None:
     x(
         "INSERT INTO gate(t, proto, dst, dport, raw) VALUES (?, 'tcp', '203.0.113.7', 443, '')",
         [(at(D1, "09:00:00"),), (at(D1, "09:01:00"),)],
-    )
-    x(
-        "INSERT INTO gate_inpath(t, proto, dst, dport, raw) VALUES (?, 'tcp', '203.0.113.7', 443, '')",
-        [(at(D2, "09:00:00"),)],
     )
     conn.execute(
         "INSERT INTO tls(t, dst, dport, sport, sni) VALUES (?, '203.0.113.7', 443, 4000, 'hello.example')",
@@ -287,13 +282,10 @@ EXPECTED = {
         ("names: TLS connections name-bound", "counting", 9, 0, 2),
         ("QUIC: force TCP+TLS so SNI is visible", "refusing", 8, 800, 2),
         ("guard: spoofed source", "refusing", 4, 240, 1),
-        ("in-path: mint: shadowed", "counting", 1, 0, 1),
     ],
     "counts": [
         (D1, "address gate", "gate", 2),
-        (D1, "mint shadow", "shadowed", 1),
         (D1, "name binding", "TLS connections name-bound", 7),
-        (D2, "address gate", "in-path", 1),
         (D3, "name binding", "TLS connections name-bound", 2),
     ],
     "lookups": [(D1, 310, 306), (D2, 306, 303), (D3, 2, 2)],
@@ -332,9 +324,8 @@ def test_the_notes_say_what_the_tables_cannot(conn, store, lg):
         "Must-allow names refused: 1 (2 lookups).",
     ]  # edge.example, refused 300 times, is not over 300
     assert notes["counts"] == [
-        f"address gate: above zero on 2 of 3 days; in the record since {D1}.",
+        f"address gate: above zero on 1 of 3 days; in the record since {D1}.",
         # a firewall counter is in the record from its first snapshot, which came before the period
-        "mint shadow: above zero on 1 of 3 days; in the record since 2026-11-09.",
         "name binding: above zero on 2 of 3 days; in the record since 2026-11-09.",
     ]
     assert notes["said"] == [f"Days an action line was raised: 1 of 2: {D1}."]

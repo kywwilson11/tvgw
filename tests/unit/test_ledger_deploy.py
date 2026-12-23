@@ -165,9 +165,9 @@ def test_a_schema_8_store_gains_the_ledger_tables(tmp_path):
     old.close()
     conn = db.connect(str(path))
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert {"changes", "gw_samples", "judge_shadow"} <= tables
+    assert {"changes", "gw_samples"} <= tables
     indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert {"changes_t", "changes_event", "judge_shadow_t"} <= indexes
+    assert {"changes_t", "changes_event"} <= indexes
     assert db.get_meta(conn, "schema") == str(db.SCHEMA_VERSION) and db.SCHEMA_VERSION >= 9
     assert conn.execute("SELECT * FROM tvstate").fetchall() == [(1.0, "Active", "netflix")]
     conn.close()
