@@ -501,6 +501,51 @@ def test_the_dhcp_hook_writes_the_lease_it_was_given(tmp_path, event):
     assert out.returncode == 0 and not lease.exists()
 
 
+# ---- a unit without its sandbox, and a journal without its times --------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path", sorted((ROOT / "deploy" / "systemd").glob("*.service")), ids=lambda p: p.stem
+)
+def test_a_unit_without_its_sandbox_runs_the_same_commands_the_same_way(path):
+    """Every directive the lint knows as a sandbox's is gone, and what is left is what the unit runs, when it
+    is restarted and at what priority: a line this dropped by mistake would make the two runs differ in more
+    than the sandbox."""
+    bare = ctr.unconfined(path.read_text(encoding="utf-8"))
+    keys = {line.partition("=")[0] for line in bare.splitlines() if re.match(r"[A-Z]\w+=", line)}
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if re.match(r"[A-Z]\w+=", line)]
+    confining = {line.partition("=")[0] for line in lines} - keys
+    assert not [
+        key for key in keys if re.match(r"(Private|Protect|Restrict[^a]|Capability|SystemCall|UMask)", key)
+    ]
+    assert not confining & {
+        "Restart",
+        "RestartSec",
+        "ExecStart",
+        "ExecStop",
+        "Type",
+        "Environment",
+        "User",
+        "Nice",
+    }
+
+
+@pytest.mark.parametrize(
+    ("line", "want"),
+    [
+        ("tvgw backup: /x/tvgw-20261222T034000Z.db (0.3 MB); 1 kept", ["tvgw backup: /x/tvgw-DATE.db (0.3 MB); 1 kept"]),
+        ("640 root:adm /x/2026-12-22T0350-24h.md", ["640 root:adm /x/DATE-24h.md"]),
+        ("the 24 h to 2026-12-22 03:50: nothing new", ["the 24 h to DATE TIME: nothing new"]),
+        ("tvgw ingest: +5 flows, +3 dns, 1.2s; db 0.3 MB", ["tvgw ingest: +5 flows, +3 dns, SECONDS; db 0.3 MB"]),
+        ("tvgw: this run wrote 28672 bytes to disk", ["tvgw: this run wrote BYTES to disk"]),
+        ("tvgw-backup.service: Consumed 1.712s CPU time, 48.2M memory peak.", []),
+    ],
+)  # fmt: skip
+def test_a_journal_keeps_every_number_but_its_times(line, want):
+    """Two runs are held equal by these lines, so a count that changed (rows read, copies kept) must show."""
+    assert ctr.timeless(line) == want
+
+
 # ---- the workflow --------------------------------------------------------------------------------------
 
 

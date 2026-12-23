@@ -181,6 +181,17 @@ MODEL = {
     "MemoryMax": "128M",
     "UMask": "0027",
 }
+STATE = config.Settings().state_dir
+# the sandbox the six jobs over the record start from (design decision 150): MODEL's, which writes the state
+# directory and may map no memory both writable and executable. No ProtectProc= and no MemoryMax=
+RECORD = {
+    **{key: value for key, value in MODEL.items() if key not in ("ProtectProc", "MemoryMax")},
+    "ReadWritePaths": STATE,
+    "MemoryDenyWriteExecute": "yes",
+}
+ANALYST: dict[str, tuple[str | None, str]] = {
+    "CapabilityBoundingSet": ("CAP_DAC_READ_SEARCH", "the owner's rules file may be another account's"),
+}
 # the lines that restrict nothing the firewall apply, its probe or the 10-minute check does
 BOUNDED = {
     "NoNewPrivileges": "yes",
@@ -268,13 +279,62 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
             )
         },
     ),
-    "tvgw-doh-update.service": (
-        BOUNDED,
+    # (sandbox) the six jobs that read what the TV sent (design decision 150)
+    "tvgw-analyze.service": (
+        RECORD,
         {
+            "CapabilityBoundingSet": (
+                "CAP_DAC_READ_SEARCH CAP_SYS_PTRACE CAP_CHOWN CAP_FSETID",
+                "lists tvgw-pcap's directory and its /proc/<pid>/fd, reads where each descriptor points, and"
+                " sets the group and the setgid bit of the reports' directories",
+            ),
+            "ReadWritePaths": (f"{STATE} /run/lock", "the store, the reports and the script's lock"),
+            "RestrictSUIDSGID": (None, "`install -d -m 2750` sets the bit, and would end the run"),
+        },
+    ),
+    "tvgw-analyst.service": (RECORD, ANALYST),
+    "tvgw-analyst-weekly.service": (RECORD, ANALYST),
+    "tvgw-backup.service": (
+        RECORD,
+        {
+            "RestrictAddressFamilies": ("none", "it opens no socket"),
+            "PrivateNetwork": ("yes", "it opens no socket"),
+        },
+    ),
+    "tvgw-pause-fallback.service": (
+        RECORD,
+        {
+            "CapabilityBoundingSet": (
+                "CAP_DAC_OVERRIDE",
+                "AdGuard Home's directory may be another account's",
+            ),
+            "ReadWritePaths": (
+                f"{STATE} {Path(config.Settings().adguard_yaml).parent}",
+                "the store, and AdGuard Home's config",
+            ),
+            "SystemCallArchitectures": (
+                None,
+                "AdGuard Home's binary checks the config, whatever it was built for",
+            ),
+        },
+    ),
+    "tvgw-doh-update.service": (
+        RECORD,
+        {
+            "CapabilityBoundingSet": (
+                "CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_PTRACE CAP_CHOWN CAP_DAC_OVERRIDE",
+                "the apply's nft, ip, sysctl and modprobe, its probe's ping and namespace, and the list's group",
+            ),
+            "ReadWritePaths": (f"{STATE} /run", "the apply's records and lock, and /run/netns"),
             "RestrictAddressFamilies": (
                 "AF_UNIX AF_INET AF_INET6 AF_NETLINK",
                 "the download, and the apply's nft, ip, probe and systemd-run",
-            )
+            ),
+            "RestrictNamespaces": ("net mnt", "`ip netns` makes the probe's namespace"),
+            "SystemCallFilter": ("@system-service @mount @module", "`ip netns` mounts, and modprobe loads"),
+            "ProtectKernelTunables": (None, "the apply sets the TV port's switches under /proc/sys"),
+            "ProtectKernelModules": (None, "it hides the modules from modprobe, which ends the apply"),
+            "UMask": (None, "the apply's records under /run/tvgw keep the mode every apply gives them"),
         },
     ),
     "tvgw-update.service": ({}, {}),

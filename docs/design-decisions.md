@@ -389,6 +389,50 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - No key is added or retired, and `CLOCK_PORT` keeps its four values.
 - Not built: a count on the `resolved` rules, a list of servers by address in the record, and a check that enforces the 30 days.
 
+## 150. Every unit's exposure is held, and the six root jobs that read what the TV sent are confined
+
+*2026-12-22. Package UC1. It replaces what [decision 122](history/design-decisions-96-125.md#122-the-units-that-ran-as-root-with-no-sandbox-hold-every-line-their-work-is-shown-to-allow-and-the-rest-is-left-out-and-named) left out of `tvgw-doh-update`.*
+
+**Context.**
+
+- The timed jobs run as root and read what the TV sent: its packets through tshark, its DNS names, AdGuard Home's log, its answers on the LAN API. A fault in a parser there is a fault as root.
+- `systemd-analyze security --offline=yes` gives each unit file one number for what its sandbox leaves in reach, from 0.0 (nothing) to 10.0. On 22 December 2026, with systemd 257:
+
+  | Class | Units, and the exposure of each |
+  |---|---|
+  | Confined already | `tvgw-cast` 1.7, `tvgw-flowlog` 1.8, `tvgw-guard` 3.1, `tvgw-home` 3.5, `tvgw-prune` 2.2, `tvgw-tvlive` 4.8, `tvgw-web` 1.3 |
+  | Root jobs over the record | `tvgw-analyze` 7.9, `tvgw-analyst` 7.5, `tvgw-analyst-weekly` 7.5, `tvgw-backup` 8.0, `tvgw-doh-update` 7.8, `tvgw-pause-fallback` 7.5 |
+  | Root daemons on the packet path | `tvgw-dnsgate` 5.5, `tvgw-dnsgate-inpath` 5.0, `tvgw-names` 5.1, `tvgw-pcap` 5.2, `tvgw-pcap-headers` 5.2, `tvgw-vpnseal` 5.7 |
+  | The firewall's apply and the check | `tvgw` 8.2, `tvgw-verify` 8.4 |
+  | The updater | `tvgw-update` 9.4, `tvgw-update-boot` 9.4 |
+
+- The record's readers come first: they take the most from the TV, they had the most left in reach after the apply, the check and the updater, and none of them carries a packet, so a mistake in one costs a report and not the TV's internet.
+- A job that breaks under a sandbox breaks silently, when its timer next fires. Nothing held the number either: a line lost from a unit showed nowhere.
+
+**Decision.**
+
+- **The number is held.** `tests/container/test_container_unit_exposure.py` gives every unit its class and a ceiling, and fails when a unit's exposure is above it, when a unit has no row, or when a row has no unit. It is in the container tier because that tier has systemd and fails in CI, rather than skipping, when Docker is missing. A ceiling is the number the unit has now.
+- **The six hold every line their own code path permits,** and each unit says in a comment why a line is absent. [The table of what each may write, hold and open](../deploy/systemd/README.md#hardening) is in the units' page.
+
+  | Unit | Before | Now | Left out, and why |
+  |---|---|---|---|
+  | `tvgw-analyze` | 7.9 | 2.8 | `RestrictSUIDSGID=`: the script makes the reports' directories with the setgid bit, and the filter would end the run there |
+  | `tvgw-analyst`, `tvgw-analyst-weekly` | 7.5 | 2.2 | nothing |
+  | `tvgw-backup` | 8.0 | 1.3 | nothing; it has no capability and no network |
+  | `tvgw-doh-update` | 7.8 | 4.2 | `ProtectKernelTunables=`: the apply sets switches under `/proc/sys`. `ProtectKernelModules=`: it hides the modules, and the apply ends at `modprobe`. `UMask=`: the apply's records under `/run/tvgw` would lose their readers |
+  | `tvgw-pause-fallback` | 7.5 | 2.4 | `SystemCallArchitectures=`: AdGuard Home's own binary checks the config, whatever architecture it was installed for |
+
+- **Three capabilities stand for faults that would be silent.** Without `CAP_FSETID` the kernel clears the setgid bit and says nothing, and new reports lose the group `adm`. Without `CAP_SYS_PTRACE` the ingest takes the capture still being written for a finished one, marks it read, and loses what comes after. Without `CAP_DAC_READ_SEARCH` the analyst counts an owner's rules file it cannot read as no rules.
+- **Each job is run both ways.** `tests/container/test_container_confined_jobs.py` installs a gateway, gives each job real work, and runs it without its sandbox and then under it from the same state. The result, the exit status, the journal less its times, the files with their modes and owners, the rows in the store and the firewall must be equal, and the confined run may name no refusal. The DoH refresh runs with the probe on, over a whole firewall and with none, which is the run decision 122 said no tier made.
+
+**Consequences.**
+
+- A new unit needs a row and a ceiling, and a change that loosens one fails the container tier. The numbers are systemd 257's; another version may add up differently, and the test reads only the image's.
+- A job that comes to need another path, socket or capability fails the comparison, and gains the line in its unit in the same change.
+- The container has no TV that answers the LAN API, no route to Anthropic's API (a stand-in on loopback answers), and no VPN. What the jobs do there was checked by reading the code.
+- `ProtectProc=`, `MemoryMax=` and `RestrictFileSystems=` are not among the lines: the last two do nothing on the reference gateway's kernel.
+- Not built: tighter sandboxes for the root daemons on the packet path, for the apply and for the check; AdGuard Home without root. The updater stays open by design: apt runs other packages' scripts as root, and a sandbox there breaks updates.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

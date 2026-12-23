@@ -14,9 +14,12 @@ This folder holds a whole gateway in one privileged Docker container: Debian 13 
 | `conftest.py` | The `container` marker, the skip or failure without Docker, the image, one booted gateway per test module, and the skip of a module's later stages after a failure. | pytest |
 | `ctr.py` | The harness: the `docker run` line, the settings file, the TV and its port, the listener sampler, the installer, a reboot, verify's settle loop and the captures for CI's artifact. | the tests, and `tests/unit/test_container_harness.py` for its pure parts |
 | `guest/tv-dhcp.sh` | The TV's DHCP hook: busybox `udhcpc` runs it with the lease, and it sets the TV's address and default route and writes the lease to `/run/tvgw-container/tv-lease`. | `udhcpc`, in the TV's namespace |
+| `guest/api.py` | A stand-in for the analyst's API on loopback, which answers every request with one proposal that asks for nothing. | a transient unit in the container |
 | `guest/listeners.py` | Reads `/proc/net` every 0.1 s and keeps every listening socket it has seen in `/run/tvgw-container/listeners`. | a transient unit in the container |
 | `test_container_first_run.py` | A first install on a new computer, stage by stage. | pytest, `-m container` |
 | `test_container_no_pass.py` | A first install with no setup pass, as the package's postinst and `sudo ./install.sh` run it, on a container of its own. | pytest, `-m container` |
+| `test_container_confined_jobs.py` | The six root jobs over the record, each run without its sandbox and under it, on a container of its own. | pytest, `-m container` |
+| `test_container_unit_exposure.py` | Every unit's exposure against its ceiling, in a container with no gateway in it. | pytest, `-m container` |
 
 ## The gateway and the TV
 
@@ -49,7 +52,7 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | After the boot | The TV holds 10.10.10.17 again, and `tvgw verify` exits 0 within 600 s (10 min), with nothing done by hand. |
 | (sandbox) The guard | `tvgw-guard` is active after the boot, which ran it under its sandbox before `local-fs.target`, and its listing in `/run/tvgw/guard.applied` equals the live table; a reload under the same sandbox writes it again. systemd-analyze's exposure of each unit [design decision 122](../../docs/history/design-decisions-96-125.md#122-the-units-that-ran-as-root-with-no-sandbox-hold-every-line-their-work-is-shown-to-allow-and-the-rest-is-left-out-and-named) sandboxed, and of `tvgw-update`, goes to the artifacts. |
 | The flow log | A TCP connection of the TV's, removed from the kernel's table with `conntrack -D`, is a line in `flows.log` within 15 s. |
-| Verify under its unit | `systemctl start tvgw-verify.service` exits 0 and stores a passing run; `tvgw-guard`, `tvgw`, `tvgw-verify` and `tvgw-doh-update`, which hold `ProtectClock=yes` without `PrivateDevices=`, have `DevicePolicy=auto` and no `DeviceAllow`. |
+| Verify under its unit | `systemctl start tvgw-verify.service` exits 0 and stores a passing run; `tvgw-guard`, `tvgw` and `tvgw-verify`, which hold `ProtectClock=yes` without `PrivateDevices=`, have `DevicePolicy=auto` and no `DeviceAllow`. |
 | Prune under its unit | Beside the capture, which runs as `tvgw-pcap`, a finished capture the store has read and older than `PCAP_DAYS` is deleted, the files the capture holds open stay, and the run says `deleted 1, kept`, which it says only once it read the capture's descriptors. |
 | The DoH refresh under its unit | `systemctl start tvgw-doh-update.service` exits 0, says `N DoH IPs loaded` and `tvgw: applied`, rewrites `doh4.txt`, and leaves the same tables loaded and the TV port forwarding. |
 | The firewall under its unit | `systemctl restart tvgw.service` loads the same tables and forwards the TV, which reaches the outside; `systemctl stop` turns forwarding off and removes `inet tvgw`, and the TV reaches nothing; `systemctl start` puts both back. |
@@ -62,6 +65,18 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | No pass, no TV named | The installer exits 75 with `TV not identified and no terminal to ask on`; `tv-lan` is active; the TV holds a pool address in `TV_NET` with 10.10.10.1 as router and DNS server; no dispatcher, no firewall, `ip_forward` and the TV port's forwarding 0, and the TV's connection to the outside does not open. |
 | Discovery | `tvgw discover --write --yes --no-ssdp` exits 0 and writes the TV's MAC and the address it holds. |
 | No pass, the TV named | The installer prints `tvgw: installed (tvgw ` and ends in `exec tvgw verify` (0, or 1 while the lists load); the dispatcher is installed and the firewall loaded; `tvgw verify` settles to 0 within 900 s (15 min); the TV keeps its address and opens a connection to the outside. |
+
+`test_container_confined_jobs.py` holds that the sandboxes of [design decision 150](../../docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined) change nothing the six jobs do. It installs the gateway as above, with `TV_PROBE=on` and `APPLY_CONFIRM=report`, stops every timer, and plants what the jobs read: the TV's lookups, connections, a request to the URL filter and a finished capture, a store with an old lookup, a pairing key and an API key. Then it runs each job twice from the same state, first under its unit less every line that confines it (`ctr.unconfined`), then under the unit as it ships. The result, the exit status, the journal's lines less their times (`ctr.timeless`), every file's mode and owner, the rows in the store and the firewall must be equal, and no line of the confined run may name a refusal.
+
+| Job | What must be in both journals |
+|---|---|
+| `tvgw-analyze` | Flows, lookups, a capture with a TLS hello and a request, and URL-filter lines ingested, and the reports of the days since the old lookup written. |
+| `tvgw-analyst`, `tvgw-analyst-weekly` | One proposal vetted, from the stand-in's answer. |
+| `tvgw-backup` | A copy that passed its check. |
+| `tvgw-pause-fallback` | A pause past its end, ended: AdGuard Home's config checked by its own binary, written and AdGuard Home restarted. |
+| `tvgw-doh-update` | The list loaded and the apply confirmed by the probe before and after; and, on a second run, the TV's table, route and switches made again after they were taken away. |
+
+`test_container_unit_exposure.py` needs no gateway: it runs `systemd-analyze security --offline=yes` in the image over every unit file, and fails when a unit's exposure is above the ceiling `CEILINGS` gives it, when a unit has no row, or when a row has no unit.
 
 The tier does not run `tvgw setup`, `tvgw doctor`, a gateway with another profile, a TV that answers a LAN API, or a status page.
 

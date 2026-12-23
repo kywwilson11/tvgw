@@ -16,14 +16,36 @@ Nice=10
 OOMScoreAdjust=500
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
-# the job parses packets from the TV and the internet (tshark, dropped to nobody) and reads logs:
-# it needs the state and log directories, the lock directory, and nothing else writable
+# (sandbox) The job reads what the TV sent: its captures, through tshark in a unit of its own as nobody
+# (src/tvgw/tshark.py, asked of systemd over its socket), its DNS names, its answers on the LAN API and the
+# logs about it. It writes the store and the reports under the state directory and its lock, and nothing else
+# (design decision 150). Root's file access is not enough for four things it does, one capability each:
+# CAP_DAC_READ_SEARCH lists the capture's directory (2750 tvgw-pcap:nogroup) and its /proc/<pid>/fd and reads
+# a log its writer owns; CAP_SYS_PTRACE reads where each of those descriptors points, which is how a finished
+# capture is told from the live one; CAP_CHOWN gives the reports' directories to the group adm where they have
+# another; CAP_FSETID keeps the setgid bit when the script sets them to 2750 for a group root is not in,
+# without which a new report would lose the group.
+# No RestrictSUIDSGID=: that same line of the script sets the bit, and the filter would refuse it and end the
+# run. No IPAddressDeny=: the TV's address, which the hourly reading asks, is the site's
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_SYS_PTRACE CAP_CHOWN CAP_FSETID
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/tvgw /var/log/tvgw /run/lock
+ReadWritePaths=/var/lib/tvgw /run/lock
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
 RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027

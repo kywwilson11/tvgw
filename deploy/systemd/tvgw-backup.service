@@ -13,12 +13,30 @@ ExecStart=/usr/local/bin/tvgw backup
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
-# reads the settings and the store, writes only under the state directory
+# (sandbox) It reads the settings and the store and writes the copy and its outcome under the state directory,
+# all of them root's own files, so it needs no capability; it opens no socket, so it has no network and may
+# open none (design decision 150)
+CapabilityBoundingSet=
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/tvgw
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=none
+PrivateNetwork=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027

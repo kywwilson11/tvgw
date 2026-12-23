@@ -11,19 +11,37 @@ ExecStart=/usr/local/sbin/tvgw-doh-update
 # (revert) 3 is the apply it ends in, undone by the gateway with APPLY_CONFIRM=revert: the list was taken,
 # the rules from before hold, and tvgw verify's apply_held says so; the unit has done its part
 SuccessExitStatus=3
-# (sandbox) The script downloads the list and then runs tvgw-apply, which runs the probe: the unit holds
-# tvgw.service's lines, which restrict nothing an apply does, and the socket families the two use
-# (design decision 122): inet and inet6 for the download and the probe's client, netlink for nft, ip and
-# conntrack and for the lookup's view of the addresses this computer holds, and unix for systemctl,
-# systemd-run and the name service. No ProtectSystem=: the apply's probe mounts its network namespace
-# under /run/netns and arms its timer through systemd, and no tier runs an apply with the probe from this
-# unit, so a read-only system cannot be shown to load every table as before
+# (sandbox) The script downloads the list and then runs tvgw-apply, which loads the firewall and may run the
+# probe: each line here is one that neither is stopped by (design decision 150). The socket families are
+# inet and inet6 for the download and the probe's client, netlink for nft, ip and conntrack and for the
+# lookup's view of the addresses this computer holds, and unix for systemctl, systemd-run and the name
+# service. The state directory and /run are writable: the apply keeps its records and its lock there, and
+# `ip netns` makes /run/netns, which is not there until the first probe after a boot
 NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tvgw /run
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-SystemCallArchitectures=native
-ProtectHome=yes
+MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+# nft, ip, conntrack and sysctl need CAP_NET_ADMIN, the probe's ping CAP_NET_RAW, `ip netns` CAP_SYS_ADMIN,
+# modprobe CAP_SYS_MODULE, the list's group CAP_CHOWN; CAP_SYS_PTRACE finds the processes a killed probe of
+# another unit left in its namespace, and CAP_DAC_OVERRIDE reads the owner's own lists in /etc/tvgw,
+# whoever owns them
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_PTRACE CAP_CHOWN CAP_DAC_OVERRIDE
+# the two kinds of namespace `ip netns` makes, and the calls it mounts them with and modprobe loads with
+RestrictNamespaces=net mnt
+SystemCallFilter=@system-service @mount @module
+SystemCallErrorNumber=EPERM
+# No ProtectKernelTunables=: the apply sets the TV port's switches under /proc/sys. No ProtectKernelModules=:
+# it hides the modules from the apply's modprobe, which ends the apply. No UMask=: the apply's records under
+# /run/tvgw keep the mode every other apply gives them

@@ -14,13 +14,29 @@ ExecStart=/usr/local/bin/tvgw analyst
 # proposals are root:adm 640 under the reports directory (setgid adm)
 UMask=0027
 Nice=10
-# reads the store and the key (root-only), writes under the state directory; talks to the API
+# (sandbox) It reads the store, the key (root-only) and the rules in force, writes the proposals and its
+# verdicts under the state directory, and talks to the API (design decision 150). CAP_DAC_READ_SEARCH, and no
+# other capability: the owner's own rules file (LOCAL_RULES) may belong to another account, and one the
+# analyst cannot read counts as none, unsaid. No IPAddressDeny=: the API's addresses change
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/tvgw
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

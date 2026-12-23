@@ -106,6 +106,13 @@
 - **What you must do.** Nothing.
 - For developers: `packaging/upgrade-check.sh`, `packaging/upgrade_check.py` and `packaging/upgrade-fixture/`; `install-check.sh` and the new check share `packaging/adguard-home-step.sh`; a test holds the 0.8.0 key list and fails when a key is neither read nor in `doctor.RETIRED`; the table `FROM` in the script gains a row at each release ([the upgrade check](docs/project/packaging.md#the-upgrade-check)).
 
+### The jobs that read what the TV sent hold only what their work needs (2026-12-22)
+
+- **What went wrong.** Six of the gateway's timed jobs run as root and read what the TV sent: the hourly job that reads the captures and the logs, the analyst's daily and weekly passes, the daily copy of the store, the hourly check for a pause that did not end, and the daily refresh of the DoH list. They already had some limits, but a fault in what reads the TV's data still had most of the computer in reach. And nothing noticed when a job's limits were loosened.
+- **Now.** Each of the six keeps only the powers its own work uses, and can write only the folders it writes. The copy of the store needs none of root's powers and no network, so it has neither. Each job was run with its limits and without, from the same state, and did the same work. Every job and service of the gateway now has a highest score for what it leaves in reach, and a change that raises one fails the project's tests.
+- **What you must do.** Nothing. Each job takes its limits at its next run.
+- For developers: `tests/container/test_container_unit_exposure.py` (`CEILINGS`), `tests/container/test_container_confined_jobs.py`, `ctr.unconfined` and `ctr.timeless`; `RECORD` in `tests/unit/test_deploy_lint.py`; [design decision 150](docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined).
+
 ## 0.8.0 (2026-12-17)
 
 ### Highlights
