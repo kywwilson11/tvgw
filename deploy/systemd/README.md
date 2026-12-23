@@ -62,7 +62,7 @@ Each unit has a class, and a ceiling on its exposure: the number `systemd-analyz
 |---|---|
 | Confined: it holds only what its work needs | `tvgw-cast` 1.7, `tvgw-flowlog` 1.8, `tvgw-guard` 3.1, `tvgw-home` 3.5, `tvgw-prune` 2.2, `tvgw-tvlive` 4.8, `tvgw-web` 1.3 |
 | Root jobs over the record: they read what the TV sent | `tvgw-analyze` 2.8, `tvgw-analyst` 2.2, `tvgw-analyst-weekly` 2.2, `tvgw-backup` 1.3, `tvgw-doh-update` 4.2, `tvgw-pause-fallback` 2.4 |
-| Root daemons on the packet path | `tvgw-dnsgate` 5.5, `tvgw-dnsgate-inpath` 5.0, `tvgw-names` 5.1, `tvgw-pcap` 5.2, `tvgw-pcap-headers` 5.2, `tvgw-vpnseal` 5.7 |
+| Root daemons on the packet path | `tvgw-dnsgate` 5.5, `tvgw-names` 5.1, `tvgw-pcap` 5.2, `tvgw-pcap-headers` 5.2, `tvgw-vpnseal` 5.7 |
 | The firewall's apply and the check: they load rules and use network namespaces | `tvgw` 8.2, `tvgw-verify` 8.4 |
 | The updater, open by design: apt runs other packages' scripts as root | `tvgw-update` 9.4, `tvgw-update-boot` 9.4 |
 
