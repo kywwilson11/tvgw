@@ -6,6 +6,27 @@
 
 ### Status
 
+### The hold of DNS answers is removed (2026-12-23)
+
+- **What went wrong.** With `DNSGATE_FILL=inpath` a program stood in the path of every DNS answer to the TV and held it until its addresses were noted, so that a second count of the addresses the TV never looked up had no false alarms. It was built to make a wall possible. No wall can be made from what it counted, so it was a program, a unit and a queue in the path of the TV's lookups that served one number.
+- **Now.** The program, its unit, its firewall rules, its check and its count in the brief are gone, and every answer goes to the TV without waiting. Nothing the firewall refuses changes. The brief still lists the connections to addresses the TV never looked up, and marks those that follow a lookup by moments. `CLOCK_PORT=resolved`, which needed the hold and was never allowed on a live gateway, is gone too. The install stops and removes the unit, the next apply takes its rules out, and the first start deletes its rows from the store, which cannot be brought back except from a backup made before it.
+- **What you must do.** Nothing. A settings file that still has `DNSGATE_FILL` or `CLOCK_PORT=resolved` loads. `CLOCK_PORT=resolved` is read as `profile`, and `tvgw doctor` names both lines.
+- For developers: `src/tvgw/inpath.py`, `deploy/nftables/apply/inpath.sh`, `quiet_queue` and `queries.gate_inpath` are removed; `read_dns`, `write_status` and `notify` are in `nametap.py`; `config.RETIRED_VALUES` holds a removed value of a key that stays; `db.SCHEMA_VERSION` is 20 and `packaging/upgrade_check.py` expects six dropped tables from a layout below 19; [design decision 148](docs/design-decisions.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief).
+
+### Nothing is counting toward a wall any more, and the test from the TV's place can fail (2026-12-23)
+
+- **What went wrong.** The gateway kept a list of what was counting toward two clean weeks, in `tvgw status`, in the brief and in a file of its own, though no count was left that would end that way. The test from the TV's place, with `TV_PROBE=on`, could only warn, so a gateway whose path for the TV had broken still passed its checks.
+- **Now.** The list is gone: `tvgw status` is its three lines, its notes and what changed since you last looked, and the brief has no `Counting` line or section. The name count and admission by name keep their numbers in the brief. `tv_probe` promoted: a failed test now fails the check. On the reference gateway it had run 4,445 times since 22 November, with 6 failures on one day and none in the 27 days after.
+- **What you must do.** Nothing.
+- For developers: `src/tvgw/counting.py` and its tests are removed, with `evidencekit.bound`, `poisson_upper`, `Bound`, `spread_ok` and `MIN_DAYS`; `verify.keep_counting` is gone; `db.RETIRED_META_KEYS` names the meta row a writer's open deletes; the report has no `counting` key; [design decision 146](docs/design-decisions.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes).
+
+### The store drops the tables of the removed features (2026-12-22)
+
+- **What went wrong.** The features this release removes left five tables in the store that nothing writes: names the TV looked up that a threat list covered, the record and queue of the gateway's own blocks, the second judge's verdicts and the attention count's samples.
+- **Now.** The first start of 0.9.0 deletes these tables and the attention count's counters. Their rows cannot be brought back except from a backup made before it; the copies `tvgw backup` made before the upgrade still hold them. The list of rules the gateway once added on its own (`auto_rules`) stays, because those rules are still applied and it says when and why each was added. The brief's "On trial" line no longer prints the second judge's verdict.
+- **What you must do.** Nothing.
+- For developers: `db.SCHEMA_VERSION` is 19 and `db.DROPPED_TABLES` names the five; `ledger._latest_shadow` is removed; `packaging/upgrade_check.py` expects exactly these drops from a layout below 19; [design decision 147](docs/design-decisions.md#147-the-store-drops-the-tables-of-the-removed-features).
+
 ### The clock port counts the TV's NTP on its own rule, and the count of clock servers is removed (2026-12-21)
 
 - **What went wrong.** The TV's requests for the time were counted by server, in a firewall table of its own whose shape every apply had to check, and the count never ended: it was still listed as counting weeks after it had answered its question. On the reference gateway it saw no request in 44 days. What an owner needs before closing the clock port is only whether the TV used it.

@@ -26,7 +26,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `config.py` | Gateway settings: `/etc/tvgw/tvgw.conf` (KEY=VALUE, shell-style) plus the paths everything uses. | every command, through `cli.main()`; `setup` writes through it |
 | `connpoll.py` | The one-second poll: what the TV sent, second by second and destination by destination, read from the connection table. | `cli` |
 | `conntrack.py` | Parses `conntrack -E -e DESTROY -o timestamp,extended` lines into `Flow`; `directions()` and `counter()` read the two directions of any line conntrack prints. | `ingest`, `connpoll` |
-| `counting.py` | What is counting: every mechanism that counts and refuses nothing, what it counts, since when, and the earliest day its two weeks end. | `verify` (`keep_counting`), `queries` (the brief's `counting`), `cli` (the Counting section), `plain` (the Counting line), `status` |
 | `coverage.py` | When was a source of the record not looking? | `queries`, `receipt`, `drafts`, `plain`, `cli` |
 | `db.py` | The store: one SQLite file, rollback journal (readers need no extra files), versioned schema. | `ingest`, `verify`, `cli` |
 | `didit.py` | Failed app starts, read from the TV's own account of itself and joined with what the gateway refused in the same minutes. | `receipt` (`failed_starts`), `queries` (the brief's `failed_starts`), `cli`, `plain` |
@@ -35,7 +34,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `dnsgate.py` | DNS-gated egress, the count-only phase: feed `inet tvgw_gate resolved4` with every IPv4 address the resolver hands the TV. | `cli` |
 | `privacy.py` | `tvgw privacy`: the privacy switches in each service's own account, for the apps the TV used, and which the owner marked done. | `cli` |
 | `drafts.py` | `tvgw requests`: the companies the TV reached, against the ones it only tried to reach. | `cli` |
-| `evidencekit.py` | The arithmetic every judgement needs: how much a count rules out. | `counting`, `activity` |
+| `evidencekit.py` | The arithmetic a judgement needs: how far a share can be trusted. | `activity` |
 | `experiments.py` | `tvgw experiment`: the cheapest experiment of five of research pass 4's inventions and one of pass 6's, each a report over the store that changes nothing. | `cli` |
 | `flowlog.py` | The flow logger's event socket, found and read through /proc: how many events the kernel could not queue to it. | `verify`, `ingest`, `queries` |
 | `dnsmsg.py` | Decode the answer section of a raw DNS message (RFC 1035), as AdGuard stores it base64-encoded. | `adguard`, `adguardcfg`, `dnsgate`, `dnsq` |
@@ -49,7 +48,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `ingest.py` | Incremental ingest of every source into the store. | `cli` |
 | `homewall.py` | The home-side wall, `inet tvgw_home`: tried with its way back armed first and the programs it would refuse named, confirmed only from a new ssh connection, loaded at boot only as confirmed, and taken down. | `cli` (`tvgw home`), which `tvgw-home.service` and the try's timer run; `verify` (`home_wall`) |
 | `health.py` | The gateway's own health, sampled every 10 minutes beside the change ledger's counters, and the findings that need the owner. | `verify`, `queries` |
-| `inpath.py` | DNS-gated egress, the in-path filler: hold each DNS answer the Pi sends the TV until its addresses are in `inet tvgw_gate resolved4_inpath`, then let it go. | `tvgw dnsgate-inpath` |
 | `later.py` | A module named at the head of another and read at its first use: `later.module("tvgw.queries")` stands in for the module until an attribute of it is asked for. | `cli` (the seven modules its commands share), `lgwebos` (`asyncio`, `ssl`) |
 | `ledger.py` | The change ledger and the hour classifier. | `ingest`, `verify`, `queries`, `cli`, `policy` |
 | `localrules.py` | Site rules: the owner's own allow and block rules for AdGuard Home. | `cli`, `adguardcfg`, `analyst`, `namecheck`, `rulestats`, `listpause` and `resolver` (the rules lock) |
@@ -65,7 +63,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `namebound.py` | Name-bound egress, stage 1: which names the filter answered with which address, and whether each TLS connection the TV made named one of them. | `ingest`, `queries`, `plain`, `cli` |
 | `nametap.py` | Name-bound egress, stage 2: the live count, read beside the packet path. | `tvgw names-tap`, `verify`, `queries` |
 | `names.py` | Which names are public internet names, which addresses are the home LAN (`LAN_NETS`, the firewall's `lan4` set), registrable domains, and Shannon entropy for random-looking labels. | `ingest`, `queries` |
-| `nfnl.py` | nfnetlink, the few messages the in-path gate filler speaks. | `inpath.py`, `nametap.py` |
+| `nfnl.py` | nfnetlink, the few messages the live name count speaks. | `nametap.py` |
 | `onscreen.py` | On-screen confirmations: the owner's dated word on a TV setting the TV does not report. | none yet |
 | `ownwrote.py` | The sentence every tvgw job says as it ends, how many bytes its process wrote, with the standard library only so that saying it loads nothing else; `writes` imports it. | `cli`, `writes` |
 | `pcaps.py` | The pcap directory as a store: which files the capture has finished with, and which may go. | `ingest`, `cli` |
@@ -114,12 +112,12 @@ The figure groups the modules by layer, and each arrow points from a layer to th
 - **AdGuard and the resolver.** `adguardcfg` builds AdGuard Home's configuration from the profile and the machine's rules file, which it reads through `localrules`, and waits for the resolver with `dnsq`. `verify` asks the resolver through `dnsq` as well. (adguard) `namecheck` asks AdGuard's API about one name through `aghinstall` and names the source of the rule from `adguardcfg`'s plan. (refused) `refused` reads the query log through `adguard` and `aghinstall`, and names each refused name's source and fix through `namecheck`; `companies` gives `namecheck`, `refused` and `plain` the company behind a name. `dnsq` and `dnsgate` decode answers with `dnsmsg`.
 - **The standalone modules.** `dnsgate`, `discover`, `lgwebos`, (samsung) `tizen` and `backup` are called from `cli`, and `discover` asks `tizen` whether a device another signal names Samsung is a Samsung TV. `setup` strings `discover`, `lgwebos`, `config`'s writer, the installer and `verify` together for `tvgw setup`. `lgwebos` also gives `queries` the Live Plus key (`ACR_KEY`).
 
-Data comes back in one place. `analyst` writes the `judgments` rows and reads them back for its next pass; `auto_rules`, `decisions` and `auto_queue` keep what an older version's own blocks wrote, and only `trials` still writes `decisions` (design decision 142).
+Data comes back in one place. `analyst` writes the `judgments` rows and reads them back for its next pass; `auto_rules` keeps what an older version's own blocks wrote (design decision 142).
 
 ## Rules of the code
 
 - **Parsers are pure.** A parser takes a line or bytes and returns a dataclass, a list or `None`, and reads no file and no clock: `conntrack.parse_flow()`, `adguard.parse_querylog_line()`, `gfts.parse_line()`, `tshark.parse_row()`, `clienthello.parse_record()`, `dnsmsg.decode_answers()`, `dnsgate.addresses()`, `discover.parse_leases()`. The tests feed them lines captured on the gateway.
-- **`ingest.py` is the only writer of the base tables.** The tables loaded from the gateway's logs and captures, and the ingest bookkeeping, are written by `ingest` alone. Other writers own their own rows: `verify.record()` writes `verify`, `fw_counters` and the `*_version` keys of `meta`; `analyst` writes `judgments` and `trials` writes `decisions`; `db.connect()` writes the schema version; (ledger) `verify` stores `gw_samples` through `ledger.record_sample()`, and `ingest` writes `changes` through `ledger.ingest()`. Each ingest source is one transaction (`step()` in `ingest.run()`), so a failing source becomes a warning and never rolls back the others. (bounds) Each step also runs on a clock, `STEP_LIMIT`, past which it is stopped and rolled back as a failing one is ([design decision 107](../../docs/history/design-decisions-96-125.md#107-the-records-inputs-are-bounded-where-they-enter-every-ingest-step-runs-on-a-clock-and-lookups-from-another-address-on-the-tvs-side-are-counted)). The columns are in [the tables](../../docs/reference/data-model.md#tables).
+- **`ingest.py` is the only writer of the base tables.** The tables loaded from the gateway's logs and captures, and the ingest bookkeeping, are written by `ingest` alone. Other writers own their own rows: `verify.record()` writes `verify`, `fw_counters` and the `*_version` keys of `meta`; `analyst` writes `judgments`; `db.connect()` writes the schema version; (ledger) `verify` stores `gw_samples` through `ledger.record_sample()`, and `ingest` writes `changes` through `ledger.ingest()`. Each ingest source is one transaction (`step()` in `ingest.run()`), so a failing source becomes a warning and never rolls back the others. (bounds) Each step also runs on a clock, `STEP_LIMIT`, past which it is stopped and rolled back as a failing one is ([design decision 107](../../docs/history/design-decisions-96-125.md#107-the-records-inputs-are-bounded-where-they-enter-every-ingest-step-runs-on-a-clock-and-lookups-from-another-address-on-the-tvs-side-are-counted)). The columns are in [the tables](../../docs/reference/data-model.md#tables).
 - **Queries return plain data, and `cli` renders it.** A function in `queries.py` takes a connection and a window and returns tuples or dicts. `cli.py` prints them with `table()`, which passes every cell through `clean()`, and `--json` prints the same dicts. Text from the TV or from the servers it talks to reaches the terminal only through `clean()`, or `lgwebos.clean()` for the TV's own setting values.
 - **Everything that touches the gateway is a parameter.** tshark is the `extract` argument of `ingest.run()`, `/proc` is `live`, the kernel log is `oddport_lines` and `gate_lines`, and `tvgw-flowlog`'s journal is `flowlog_lines`. `verify.check()` takes `run`, `read`, `mtime` and `resolve`; `adguardcfg.apply()` takes `control`, `ready` and `check`; `analyst.run()` takes `make_client` and `hooks`; `discover.discover()` takes the lease, neighbour and journal text and its probes; `setup.Setup` takes an `Env` of callables; `dnsgate.feed()` takes `read` and `nft`. The default is the live system, and the unit tests pass fakes: [how the code is tested without a gateway](../../tests/README.md#how-the-code-is-tested-without-a-gateway).
 - **Settings are fields.** Every path and switch is a field of `config.Settings`, so a test points the tools at a temporary tree. Only the keys in `CONF_KEYS` come from the settings file, and `config.load()` refuses a near miss such as `BLOCK_QUIC=Yes` instead of falling back. The keys and their defaults are in [the settings file](../../docs/reference/settings.md).
@@ -179,7 +177,7 @@ Data comes back in one place. `analyst` writes the `judgments` rows and reads th
 2. Write `ingest_x(conn, s, warn)` with an `insert(lines)` closure that turns a batch of lines into rows, and feed it with `_tail(conn, "x", path, insert, warn)`. `_tail` reads `BATCH = 10_000` lines at a time (src/tvgw/ingest.py), commits each batch together with its cursor, and raises `SourceMissing` when the input does not exist. A kernel-log source uses `_ingest_kernel_log()` with an injected `lines_since`.
 3. Add `step("x", ...)` in `run()`, before the pcaps step, which runs within `PCAP_BUDGET`.
 4. Add the name to `SOURCES`, so the run records when it read the source, and a row count to the `rows` map in `queries.coverage()`, so Coverage can call the source `NOT ASSESSED`.
-5. Add the table to `db.SCHEMA`, to `db.TABLES` for `tvgw size`, and to the list in `ingest.prune()` when its rows should age out with `DB_DAYS`. A table of decisions rather than facts is never pruned, like `auto_rules` and `decisions`.
+5. Add the table to `db.SCHEMA`, to `db.TABLES` for `tvgw size`, and to the list in `ingest.prune()` when its rows should age out with `DB_DAYS`. A table of decisions rather than facts is never pruned, like `auto_rules`.
 6. Document the table in [the tables](../../docs/reference/data-model.md#tables).
 
 ### Add a schema column
@@ -190,7 +188,7 @@ Data comes back in one place. `analyst` writes the `judgments` rows and reads th
 4. Test the migration on an old store, as `test_pcaps_done_gains_its_newer_columns_on_an_old_store` in tests/unit/test_ingest.py does.
 5. Document the column in [the tables](../../docs/reference/data-model.md#tables).
 
-A superseded index goes in `db.DROPPED_INDEXES`. A change to a column's type or meaning has no migration path; the schema only ever adds.
+A superseded index goes in `db.DROPPED_INDEXES`, and a table of a removed feature in `db.DROPPED_TABLES`. A change to a column's type or meaning has no migration path.
 
 ## Gotchas
 

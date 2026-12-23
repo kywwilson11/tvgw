@@ -145,7 +145,6 @@ ingest.run(
 | `test_conntrack.py` | conntrack `DESTROY` lines from `flows.log`, including the ones no store can hold. |
 | `test_container_harness.py` | The container tier's own parts that need no Docker. |
 | `test_corpora.py` | The extractor against its golden corpus (tests/corpora): every reader of a hello must reach the same hellos, names and JA4 strings the corpus expects. |
-| `test_counting.py` | What is counting: each count-only mechanism's run, kept by `tvgw verify --record` and backfilled from its own record; the judging of two weeks. |
 | `test_deploy_files.py` | The shell jobs as text: what tvgw-analyze promises, checked before it runs anywhere (shell syntax and the contracts between deploy files are in test_deploy_lint.py). |
 | `test_deploy_lint.py` | The deploy tree as a system: contracts between files that only the live gateway used to check. |
 | `test_deploy_units.py` | The units as text: UTC pcap names and why, the analyze unit's OOM score, no stray `%` or `$` in an `Exec` line. |
@@ -163,7 +162,7 @@ ingest.run(
 | `test_durable.py` | durable.replace(): the order a power cut cannot tear (bytes, fsync, mode, rename, the directory's fsync), the failure paths that leave the old file, and the writers that go through it. |
 | `test_encoding.py` | Every text file the package reads or writes names UTF-8, and the CLI's streams are UTF-8, run in a child interpreter pinned to an ASCII locale with UTF-8 mode off. |
 | `test_events_apply.py` | What the events workstream changed in the deploy tree, run for real against stubs. |
-| `test_evidencekit.py` | The arithmetic every judgement needs: the Wilson interval, the exact Poisson bound and its words, the spread of the exposure over days, the day-block bootstrap, and the binomial tail. |
+| `test_evidencekit.py` | The arithmetic every judgement needs: the Wilson interval and the day-block bootstrap. |
 | `test_experiments.py` | `tvgw experiment`, design decision 75: its five report-only experiments over a synthetic store (the sixth, design decision 89's ad breaks, is in test_adbreaks.py; the command's test here runs all six). |
 | `test_extractor_store.py` | Schema 8: the migration of a schema 7 store, named and nameless hellos into `tls` and `tls_noname`, pruning, `queries.tls_noname`, flow names unchanged, the ECH canary's public names. |
 | `test_figures.py` | The documentation figures stay consistent with their shared files, the code and their embeds. |
@@ -184,8 +183,6 @@ ingest.run(
 | `test_imports.py` | Every module of the package imports first, in an interpreter that has read nothing of tvgw: a cycle between modules shows only for the module read first. |
 | `test_ingest.py` | End-to-end ingest on the fake gateway: counts, idempotency, rotation, hosts, rules, pruning, broken sources. |
 | `test_ingest_gaps.py` | Ingest behaviours the first suite never pinned: persisted keys, cursors, limits, boundaries, locking. |
-| `test_inpath.py` | The DNS gate's in-path filler without a kernel. |
-| `test_inpath_record.py` | What the gateway records of the DNS gate's in-path filler and what it ships to run it. |
 | `test_install_passes.py` | install.sh's two setup passes, run whole against stub commands with every path it touches moved under tmp_path (the stub pattern of test_packaging.py). |
 | `test_killed_writers.py` | Writers killed at a random instant. |
 | `test_list_changes.py` | "List changes": the names a blocklist's own update began or stopped blocking that the TV had been using, from the dns table alone, on hand-seeded stores. |
@@ -204,7 +201,7 @@ ingest.run(
 | `test_namecheck.py` | `tvgw check NAME`: AdGuard Home's own check_host answer, asked with tvgw's credentials, said in plain words with where the rule comes from and the fix. |
 | `test_names.py` | Public names, LAN and public addresses as the firewall's `lan4` set sees them, reverse names, registrable domains, entropy. |
 | `test_nametap.py` | The live name count, stage 2 of design decision 70, without a kernel. |
-| `test_nfnl.py` | tvgw.nfnl against fixed bytes: every message the in-path filler sends, written out here by hand from the kernel's headers (Linux 6.18: netlink.h, nfnetlink.h, nfnetlink_queue.h, nf_tables.h), and every message it reads. |
+| `test_nfnl.py` | tvgw.nfnl against fixed bytes, written out here by hand from the kernel's headers (Linux 6.18: netlink.h, nfnetlink.h, nfnetlink_log.h): what the live name count reads. |
 | `test_novelty.py` | The analyst's novelty without the rotating video nodes: a first-seen name under a known registrable domain, in an expected category, allowed and carrying content, buys no daily request. |
 | `test_off_tripwire.py` | The notice for a TV that speaks while off. |
 | `test_ntp_count.py` | The count of the TV's NTP the clock port let through or refused, in the brief. |
@@ -246,7 +243,7 @@ ingest.run(
 | `test_setup.py` | `tvgw setup` and the settings-file writer behind it. |
 | `test_site_prebuild.py` | The documentation site's build (docs/site/README.md): docs/site/prebuild.py on throwaway trees, the built-HTML check docs/site/check_site.py on throwaway sites, and mkdocs.yml against the landing page. |
 | `test_status.py` | `tvgw status`: three lines about now from /run/tvgw/status.txt alone, and its exit tiers; (decision 130) what changed since the account last looked, from the 10-minute check's log: the newest 12 lines, the TV's lines by whole days, a look marked only on a terminal, `--since`, and a log that cannot be read. |
-| `test_store_version.py` | The store's version is never lowered: a writer refuses a store a newer tvgw wrote, having written nothing to it, and says so in one line. |
+| `test_store_version.py` | The store's version is never lowered: a writer refuses a store a newer tvgw wrote, having written nothing to it, and says so in one line. Layout 19 drops the removed features' tables and the attention count's counters, and nothing else (decision 147). |
 | `test_supply_chain.py` | The repository's automation as a system: what no job can be trusted to check about itself. |
 | `test_sync_bench.py` | tools/sync_bench.py, the measure behind the store's synchronous=EXTRA. |
 | `test_tizen.py` | The Samsung reader (src/tvgw/tizen.py): one GET to a fake TV on 127.0.0.1, never anything else; what a reading keeps and what it never keeps; the replies it refuses. |

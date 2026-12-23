@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import pytest
 import test_apply
 from test_apply import PROC, run_apply
-from test_clock_port import supported, tvgw_says
+from test_clock_port import tvgw_says
 from test_fwcheck import COUNTING, SETTINGS, WALLS, vnet
 
 # nft with a memory. A text names its tables in its `table` lines and its commands; it replaces a table's
@@ -64,6 +64,10 @@ case "$*" in
 		END { exit !on }' "$STUB_DIR/table.$3.$4" ;;
 "delete table "*) rm "$STUB_DIR/table.$3.$4" 2>/dev/null ;;
 "-t list set "*) cat "$STUB_DIR/set.$5.$6" 2>/dev/null || true ;;
+"-t list table "*) # as nft lists it, as far as the script reads it: each chain and set that stands
+	awk '$1 == "add" && ($2 == "chain" || $2 == "set") { on[$2 " " $5] = 1 }
+		$1 == "delete" && ($2 == "chain" || $2 == "set") { delete on[$2 " " $5] }
+		END { for (one in on) print "\t" one " {" }' "$STUB_DIR/table.$4.$5" 2>/dev/null | sort ;;
 "-j -t list table "*) echo '{"nftables": []}' ;;
 *) printf '%s\n' "$*" | tr ';' '\n' | sed 's/^ *//' | remember ;;
 esac
@@ -75,7 +79,6 @@ LOADED = (
     ("inet", "tvgw_capture"),
     ("inet", "tvgw_names"),
 )
-DRAIN = "flush chain inet tvgw_gate answers; delete set inet tvgw_gate inpath_live"
 ALL_ON = {**WALLS, **COUNTING}  # every table there is: the probe's chains, every counting switch's table
 
 
@@ -309,10 +312,9 @@ def gateway(tmp_path):
 
 
 def apply(tmp_path, settings: dict, script: str | None = None):
-    """One apply of `settings` as the gateway runs it, /run/tvgw and the tables kept from the last one: the
-    copy of the script in which ntp=resolved is built (its variants are among test_fwcheck's), with a tvgw
-    that names no clock rule, as test_fwcheck renders them. `script` is another version of the script."""
-    script = supported(script or test_apply.APPLY).replace("/usr/local/bin/tvgw", f"{tmp_path}/bin/tvgw")
+    """One apply of `settings` as the gateway runs it, /run/tvgw and the tables kept from the last one,
+    with a tvgw that names no clock rule, as test_fwcheck renders them. `script` is another version of the script."""
+    script = (script or test_apply.APPLY).replace("/usr/local/bin/tvgw", f"{tmp_path}/bin/tvgw")
     proc = (*PROC, f"net/ipv4/conf/{vnet.VPN_IF}/forwarding")
     stubs = {"nft": REMEMBERING_NFT, "tvgw": tvgw_says("")}
     original, test_apply.APPLY = test_apply.APPLY, script
@@ -336,9 +338,6 @@ class Step:
         """How the apply says its tables went in: `in place`, or `remade: ` and each table and why."""
         (line,) = [ln for ln in self.out.stdout.splitlines() if ln.startswith("tvgw: load: ")]
         return line.removeprefix("tvgw: load: ")
-
-    def at(self, call: str) -> int:
-        return self.first + self.calls.index(call)
 
 
 class Gateway:
@@ -398,37 +397,24 @@ def changes(fresh, was: dict | None, now: dict) -> set[tuple[str, str]]:
 
 def check(fresh, gw: Gateway, was: dict | None, now: dict) -> Step:
     """One apply of `now` after one of `was` (None: on a gateway that held nothing): it ends as a fresh load
-    ends, object for object; it removes a hook only of a table whose objects it changes, after it has
-    quieted the in-path queue; and it remakes, and says it remakes, exactly the tables that stand and
+    ends, object for object; it removes a hook only of a table whose objects it changes; and it remakes, and says it remakes, exactly the tables that stand and
     change. Every other table is changed in place."""
-    answers = (
-        was is not None
-        and "answers" in fresh(*sorted(was.items())).tables.get(("inet", "tvgw_gate"), Table()).chains
-    )
     step = gw.apply(now)
     assert gw.kernel.tables == fresh(*sorted(now.items())).tables
     changed = changes(fresh, was, now)
-    drained = DRAIN in step.calls
-    assert step.calls.count(DRAIN) <= 1  # once an apply at most
-    others = [g for g in step.gone if not (drained and g[:3] == ("inet", "tvgw_gate", "answers"))]
-    assert {g[:2] for g in others} <= changed
-    assert drained == (bool(others) and answers)
-    if drained:
-        assert step.at(DRAIN) < min(g[3] for g in others)
+    assert {g[:2] for g in step.gone} <= changed
     stood = {t for t in changed if was is not None and t in fresh(*sorted(was.items())).tables}
     assert remade(step.word) == {t for t in LOADED if t in stood and t in fresh(*sorted(now.items())).tables}
     return step
 
 
 # ---- the fault, and the change in place --------------------------------------------------------------------
-def test_a_second_apply_removes_no_hook_and_keeps_the_queue_live(tmp_path, fresh):
+def test_a_second_apply_removes_no_hook(tmp_path, fresh):
     """Pass 6, L4-14: every apply deleted and made again each of its tables, eight base chains in inet tvgw
-    alone, and the kernel drops whatever waits in a netfilter queue when a hook goes. So the apply took the
-    in-path filler's switch away first, held no answer while it ran, and lost one held by a filler that
-    stalled past its wait."""
+    alone, and the kernel drops whatever waits in a netfilter queue, any program's, when a hook goes."""
     gw = Gateway(tmp_path)
     first, again = gw.apply(ALL_ON), gw.apply(ALL_ON)
-    assert again.gone == [] and DRAIN not in again.calls
+    assert again.gone == []
     assert not [c for c in again.calls if c.startswith(("delete table", "delete chain"))]
     assert gw.kernel.tables == fresh(*sorted(ALL_ON.items())).tables
     # nothing stood at first: the tables were made, and nothing was removed; then nothing changed (decision 136)
@@ -444,7 +430,7 @@ def test_a_second_apply_removes_no_hook_and_keeps_the_queue_live(tmp_path, fresh
     assert [line.split("\t")[4] for line in spool] == ["load: in place", "load: unchanged"]
 
 
-def test_the_first_apply_after_an_install_remakes_its_tables_once_and_quiets_the_queue_first(tmp_path, fresh):
+def test_the_first_apply_after_an_install_remakes_its_tables_once(tmp_path, fresh):
     """The deploy: the tables stand, made by an older version that left no record of them."""
     gw = Gateway(tmp_path)
     gw.apply(ALL_ON)
@@ -454,7 +440,6 @@ def test_the_first_apply_after_an_install_remakes_its_tables_once_and_quiets_the
     assert gw.kernel.tables == fresh(*sorted(ALL_ON.items())).tables
     why = "no record of its last load"
     assert step.word == "remade: " + "; ".join(f"{f} {t} ({why})" for f, t in LOADED)
-    assert step.at(DRAIN) < min(g[3] for g in step.gone if g[1] != "tvgw_gate")
     assert (
         (tmp_path / "state" / "changes.spool").read_text(encoding="utf-8").endswith(f"\tload: {step.word}\n")
     )
@@ -481,7 +466,7 @@ def test_a_table_changed_after_its_load_is_remade_and_what_was_added_to_it_is_go
     ids=["refused", "no list of the tables", "no listing of the table"],
 )
 def test_a_doubt_remakes_the_table_as_before(tmp_path, fresh, knob, content, why, tables):
-    """What nft refuses or cannot say is no table this can vouch for: it is remade, the queue quieted first."""
+    """What nft refuses or cannot say is no table this can vouch for: it is remade."""
     direct = SETTINGS["the matrix's direct"]
     gw = Gateway(tmp_path)
     gw.apply(direct)
@@ -500,7 +485,7 @@ def test_an_address_list_that_changed_remakes_its_table_alone(tmp_path):
     (tmp_path / "state" / "doh4.txt").write_text(vnet.DOH4 + "192.0.2.53\n", encoding="utf-8")
     step = gw.apply(direct)
     assert step.word == "remade: inet tvgw (this load defines other chains, sets or addresses)"
-    assert {g[:2] for g in step.gone} == {("inet", "tvgw")}  # the in-path half is off here: nothing to quiet
+    assert {g[:2] for g in step.gone} == {("inet", "tvgw")}
     assert "192.0.2.53" in gw.kernel.tables["inet", "tvgw"].sets["doh4"][1]
 
 
@@ -545,12 +530,9 @@ def test_the_probe_switched_off_takes_its_chains_and_its_rules_with_it(tmp_path,
     [("MINT=shadow", True), ("MINT=shadow", False), ("MINT=off", True), ("", True)],
     ids=["shadow, the table there", "shadow, the table gone", "off", "no line"],
 )
-def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_quieted(
-    tmp_path, line, stands
-):
+def test_the_mint_table_an_older_apply_loaded_goes_once(tmp_path, line, stands):
     """(decision 123) The made-up-address shadow is gone. A gateway whose last apply, of an older version,
-    was asked for it loses its table at the next apply, the in-path queue quieted first, as every table
-    an apply takes away; any other gateway's apply runs exactly the commands it ran before."""
+    was asked for it loses its table at the next apply; any other gateway's apply runs exactly the commands it ran before."""
     gw = Gateway(tmp_path)
     gw.apply(COUNTING)
     unchanged = gw.apply(COUNTING).calls
@@ -563,8 +545,6 @@ def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_q
     asked, goes = line == "MINT=shadow", line == "MINT=shadow" and stands
     assert (calls == unchanged) is not asked  # asked: it looks for the table first
     assert [c for c in calls if "tvgw_mint" in c] == ["delete table inet tvgw_mint"] * goes
-    if goes:
-        assert step.at(DRAIN) < step.at("delete table inet tvgw_mint")
     assert (("inet", "tvgw_mint") in gw.kernel.tables) is (stands and not goes)
     # (ledger) a table taken away is a change, and so is a settings.applied other than this apply writes
     assert step.word == ("unchanged" if line == "" else "in place")
@@ -572,12 +552,9 @@ def test_the_mint_table_an_older_apply_loaded_goes_once_and_after_the_queue_is_q
 
 @pytest.mark.parametrize("stands", [True, False], ids=["the table there", "no table"])
 @pytest.mark.parametrize("table", ["tvgw_attn", "tvgw_ntp"], ids=["the attention count", "the NTP count"])
-def test_a_retired_counts_table_an_older_version_loaded_goes_once_and_after_the_queue_is_quieted(
-    tmp_path, table, stands
-):
+def test_a_retired_counts_table_an_older_version_loaded_goes_once(tmp_path, table, stands):
     """(decisions 144 and 146) The attention count and the clock servers' count are gone. A gateway where
-    0.8.0 or an older version loaded the table loses it at the next apply, the in-path queue quieted
-    first, as every table an apply takes away; on any other the apply deletes nothing and runs exactly the
+    0.8.0 or an older version loaded the table loses it at the next apply; on any other the apply deletes nothing and runs exactly the
     commands it ran before."""
     gw = Gateway(tmp_path)
     gw.apply(COUNTING)
@@ -587,11 +564,53 @@ def test_a_retired_counts_table_an_older_version_loaded_goes_once_and_after_the_
     step = gw.apply(COUNTING)
     calls = step.calls[1 if stands else 0 :]  # the apply's own, after the one typed by hand
     assert [c for c in calls if table in c] == [f"delete table inet {table}"] * stands
-    if stands:
-        assert step.at(DRAIN) < step.at(f"delete table inet {table}")
-    else:
+    if not stands:
         assert calls == unchanged
     assert ("inet", table) not in gw.kernel.tables
+
+
+# what 0.8.0's apply left in the gate's table with DNSGATE_FILL=inpath, one statement a line
+HOLD = """\
+add set inet tvgw_gate resolved4_inpath { type ipv4_addr; flags timeout; size 65536; }
+add set inet tvgw_gate seen4_inpath { type ipv4_addr; flags dynamic, timeout; timeout 2m; size 65536; }
+add set inet tvgw_gate inpath_live { type inet_service; }
+add chain inet tvgw_gate answers { type filter hook output priority filter + 5; policy accept; }
+add chain inet tvgw_gate forward_inpath { type filter hook forward priority filter - 4; policy accept; }
+add rule inet tvgw_gate answers oifname "eth0" udp sport @inpath_live counter queue flags bypass to 53053
+add rule inet tvgw_gate forward_inpath iifname "eth0" ip daddr != @resolved4_inpath counter
+"""
+
+
+@pytest.mark.parametrize(
+    "left", [HOLD, HOLD[: HOLD.index("add chain")], ""], ids=["whole", "its sets", "none"]
+)
+def test_the_retired_hold_of_dns_answers_leaves_the_gates_table_once_and_the_gate_stays(
+    tmp_path, fresh, left
+):
+    """(decision 148) The hold's chains and sets stood in the gate's own table, which an apply adds to and never
+    remakes: without this they would have stayed until the gateway's next boot, the queue rule with them. The
+    next apply takes away whichever stand, in one transaction, and names nothing of the gate's own; the apply
+    after it, and any apply on a gateway that never had them, deletes nothing."""
+    gw = Gateway(tmp_path)
+    gw.apply(COUNTING)
+    if left:
+        gw.nft(*["add", "element", "inet", "tvgw_gate", "resolved4", "{ 203.0.113.9 }"])
+        for line in left.splitlines():
+            gw.nft(*line.split(" ", 5))
+    step = gw.apply(COUNTING)
+    assert step.word == ("in place" if left else "unchanged")
+    gate = gw.kernel.tables["inet", "tvgw_gate"]
+    if left:
+        assert "203.0.113.9" in gate.sets["resolved4"][1]  # what the feeder put in the gate's own set stays
+        gate.sets["resolved4"][1].clear()
+    assert gw.kernel.tables == fresh(*sorted(COUNTING.items())).tables
+    assert gw.apply(COUNTING).word == "unchanged"
+    texts = [p.read_text(encoding="utf-8") for p in (tmp_path / "stub").glob("nft-script.*")]
+    deleted = [
+        s[3] for t in texts for s in statements(t) if s[0].startswith("delete ") and s[2] == "tvgw_gate"
+    ]
+    names = ("answers", "forward_inpath", "inpath_live", "resolved4_inpath", "seen4_inpath")
+    assert sorted(deleted) == [n for n in names if n in left]  # each once, in three applies
 
 
 # ---- (ledger) an apply says when it changed nothing (design decision 136) -------------------------------
@@ -685,7 +704,7 @@ RECORDED = [
     (ALL_ON, "NAME_BINDING", "off"),
     (ALL_ON, "CLOCK_PORT", "any"),
     (ALL_ON, "LIVE_READING", "on"),
-    (ALL_ON, "DNSGATE_FILL", "passive"),
+    (ALL_ON, "DNSGATE", "off"),
     (DIRECT, "CAST", "airplay"),
 ]
 

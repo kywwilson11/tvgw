@@ -300,12 +300,7 @@ def _strict(site: Site) -> Sequence[Mapping[str, FieldTest]]:
 
 def _open_connections(site: Site) -> Sequence[Mapping[str, FieldTest]]:
     flowing = {"ct": is_("established", "related"), "oif": is_(site.uplink_if), "daddr": site.internet}
-    if not site.on("CLOCK_PORT_USED", "resolved"):
-        return (site.from_tv(**flowing),)
-    return (
-        site.from_tv(**flowing, proto=not_("udp")),
-        site.from_tv(**flowing, proto=is_("udp"), dport=not_(123)),
-    )
+    return (site.from_tv(**flowing),)
 
 
 def _when(condition: Callable[[Site], bool], of: Callable[[Site], Mapping[str, FieldTest]]):
@@ -776,15 +771,6 @@ RELATIONS: tuple[Relation, ...] = (
         "DNSGATE",
         "off",
         "count",
-        same_end,
-    ),
-    Relation(
-        "the in-path fill only counts",
-        64,
-        "DNSGATE_FILL=inpath changes no packet's end on the TV's port.",
-        "DNSGATE_FILL",
-        "passive",
-        "inpath",
         same_end,
     ),
     Relation(

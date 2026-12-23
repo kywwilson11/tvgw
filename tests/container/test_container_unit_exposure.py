@@ -34,7 +34,6 @@ CEILINGS: dict[str, tuple[str, float]] = {
     "tvgw-doh-update.service": (RECORD, 4.2),
     "tvgw-pause-fallback.service": (RECORD, 2.4),
     "tvgw-dnsgate.service": (PACKET_PATH, 5.5),
-    "tvgw-dnsgate-inpath.service": (PACKET_PATH, 5.0),
     "tvgw-names.service": (PACKET_PATH, 5.1),
     "tvgw-pcap.service": (PACKET_PATH, 5.2),
     "tvgw-pcap-headers.service": (PACKET_PATH, 5.2),

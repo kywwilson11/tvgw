@@ -209,8 +209,7 @@ class Plan:
     targets: tuple[str, ...] = ()
     wall: str = WALL_ADDR  # where DNS over TLS, QUIC and the redirected lookup are aimed
     # (ports) STRICT_PORTS=yes as applied: the unusual port must be refused; and the clock port as the last
-    # apply built it (any, none or resolved; resolved lives in the gate's table, which the probe's port
-    # does not cross, so the probe can only see that the port is not refused)
+    # apply built it (any or none)
     strict: bool = False
     clock: str = "any"
     ports: tuple[tuple[str, int], ...] = PORTS
@@ -333,7 +332,7 @@ def plan(s: Settings, profile: Profile, clock: str = "any") -> Plan:
         s.block_quic == "yes",
         targets,
         strict=s.strict_ports == "yes",
-        clock=clock if clock in ("any", "resolved", "none") else "any",
+        clock=clock if clock in ("any", "none") else "any",
         adtech=adtech,
     )
 
@@ -1122,14 +1121,14 @@ def live(s: Settings, env: Env) -> Settings:
 
 
 def applied_clock(env: Env) -> str:
-    """(ports) The clock port as the last apply built it (CLOCK_USED_KEY in settings.applied): any, none or
-    resolved; any without the record, as an apply from before the key had it."""
+    """(ports) The clock port as the last apply built it (CLOCK_USED_KEY in settings.applied): any or none;
+    any without the record, as an apply from before the key had it."""
     try:
         used = config.parse_conf(env.read(env.applied))
     except ValueError:
         return "any"
     value = used.get(CLOCK_USED_KEY, "any")
-    return value if value in ("any", "resolved", "none") else "any"
+    return value if value in ("any", "none") else "any"
 
 
 def read_uplink(s: Settings, env: Env) -> Uplink:

@@ -58,8 +58,6 @@ def test_what_must_be_refused_follows_strict_ports_and_the_clock_port():
         (STRICT, {("udp", probe.ODD_PORT)}),
         (CLOSED, {("udp", 123)}),
         (dataclasses.replace(STRICT, clock="none"), {("udp", 123), ("udp", probe.ODD_PORT)}),
-        # resolved lives in the gate's table, which the probe's port does not cross: it cannot be seen
-        (dataclasses.replace(P, clock="resolved"), set()),
     ):
         assert {x for x in p.ports if p.expect_refused(*x)} == refused, p
     assert not STRICT.expect_refused("tcp", 80) and not STRICT.expect_refused("tcp", 443)
@@ -109,7 +107,6 @@ ROWS = [
     (STRICT, ports(), DOWN, UNKNOWN, "the uplink is down"),
     (CLOSED, ports(udp_123="refused"), UP, PASS, ""),
     (CLOSED, ports(), UP, FAIL, "UDP 123, the clock port, was not refused, and the last apply closed it"),
-    (dataclasses.replace(P, clock="resolved"), ports(), UP, PASS, ""),
     # the gateway's own error that refuses nothing: no route out (net unreachable, as when the Wi-Fi or
     # the WAN is gone and the default routes with it). Never a fail, and never a pass
     (P, ports(udp_123="unroutable"), DOWN, UNKNOWN, "the uplink is down"),

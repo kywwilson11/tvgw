@@ -86,7 +86,7 @@ META_KEYS = (FROM_KEY, DONE_KEY, SINCE_KEY)  # forget removes them with the rows
 def addresses(answers: str | None) -> list[str]:
     """The public A addresses of a stored answer (`A:1.2.3.4,CNAME:x`), in order, each once. The blocked
     answer (0.0.0.0), a rewrite to the gateway and every other address the TV cannot reach through the
-    gateway are left out, as the in-path gate leaves them out of its set."""
+    gateway are left out."""
     out: list[str] = []
     for rec in (answers or "").split(","):
         kind, _, value = rec.partition(":")

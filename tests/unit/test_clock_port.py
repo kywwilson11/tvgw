@@ -1,11 +1,10 @@
 """(ports) The clock port in tvgw-apply (design decision 71), against the stub commands of test_apply.py.
 
 CLOCK_PORT=profile (the default) builds what the profile's [firewall] ntp says, read through `tvgw profile
---firewall`; any, resolved and none say it outright. any lets UDP 123 through in tv_out, ahead of the
-odd-port rules, with a counter (design decision 146); none closes it there, unless that counter, the
-retired count's set or the record says the TV sent NTP (within the last 14 days); resolved is held back
-on a live gateway (CLOCK_RESOLVED_SUPPORTED=no), and a copy with the line set to yes builds it in the gate's
-table beside the in-path filler's set. What the kernel makes of the rules is the namespace tier's
+--firewall`; any and none say it outright. any lets UDP 123 through in tv_out, ahead of the odd-port rules,
+with a counter (design decision 146); none closes it there, unless that counter, the retired count's set or
+the record says the TV sent NTP (within the last 14 days). `resolved`, which was held back on every live
+gateway, is retired and read as profile (design decision 148). What the kernel makes of the rules is the namespace tier's
 (tests/virtual/test_virtual_clock.py); what the script asks of nft, and what it records, is checked here."""
 
 from __future__ import annotations
@@ -25,7 +24,6 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="tvgw-apply
 APPLY = test_apply.APPLY
 CLOSE_LOG = 'udp dport 123 limit rate 6/minute log prefix "tvgw-ntp: "'
 CLOSE = 'udp dport 123 counter reject comment "clock port: closed, NTP to no server"'
-RESOLVED = "clock port: only to an address a lookup returned"
 ODD_LOG = 'tcp dport != { 80, 443 } limit rate 6/minute log prefix "tvgw-oddport: "'
 OPEN = 'udp dport 123 counter comment "NTP from the TV, let through"'
 # nft as test_apply's stub, on a kernel where an older version loaded the retired NTP count (decision 146),
@@ -81,11 +79,6 @@ def apply_with(tmp_path, monkeypatch, conf: str, tvgw: str | None = None, nft: s
     monkeypatch.setattr(test_apply, "APPLY", script)
     stubs = {**({"tvgw": tvgw} if tvgw else {}), **({"nft": nft} if nft else {})}
     return run_apply(tmp_path, conf=conf, stubs=stubs)
-
-
-def supported(text: str = APPLY) -> str:
-    assert text.count("\nCLOCK_RESOLVED_SUPPORTED=no\n") == 1
-    return text.replace("\nCLOCK_RESOLVED_SUPPORTED=no\n", "\nCLOCK_RESOLVED_SUPPORTED=yes\n")
 
 
 # ---- the defaults change nothing -------------------------------------------------------------------------
@@ -220,7 +213,6 @@ def test_the_check_renders_none_without_asking_the_live_count(tmp_path):
     [
         ("ntp=none\n", 0, "none", "none"),
         ("ntp=any\n", 0, "any", "any"),
-        ("ntp=resolved\n", 0, "resolved", "any"),  # held back on a live gateway
         ("ntp=sideways\n", 0, "unread", "any"),
         ("", 0, "unread", "any"),
         ("ntp=none\n", 1, "unread", "any"),  # a tvgw that fails is no answer, whatever it printed
@@ -246,90 +238,27 @@ def test_a_key_that_says_otherwise_never_asks_the_profile(tmp_path, monkeypatch)
     assert "clock port" not in ruleset(tmp_path)
 
 
-# ---- resolved --------------------------------------------------------------------------------------------
+# ---- the retired value -----------------------------------------------------------------------------------
 
 
-def test_resolved_is_held_back_on_a_live_gateway(tmp_path):
-    out = run_apply(tmp_path, conf=CONF + "CLOCK_PORT=resolved\nDNSGATE_FILL=inpath\n")
-    assert out.returncode == 0, out.stderr
-    assert "not supported on a live gateway yet" in out.stderr
-    assert (
-        RESOLVED not in "".join(test_apply.scripts(tmp_path))
-        and applied(tmp_path)["CLOCK_PORT_USED"] == "any"
+@pytest.mark.parametrize("said", ["any", "none"])
+def test_resolved_is_read_as_profile_and_never_stops_the_apply(tmp_path, monkeypatch, said):
+    """(decision 148) `resolved` needed the hold of DNS answers and never refused anything on a live gateway.
+    A settings file that still says it, beside the hold's own key, gets the rulesets, the commands and the
+    record the default gets; the apply says why, once."""
+    stub = tvgw_says(f"ntp={said}\n")
+    default = apply_with(tmp_path / "default", monkeypatch, CONF, tvgw=stub)
+    old = apply_with(
+        tmp_path / "old", monkeypatch, CONF + "CLOCK_PORT=resolved\nDNSGATE_FILL=inpath\n", tvgw=stub
     )
-
-
-def test_where_resolved_is_supported_it_reads_both_sets_and_keeps_a_server_while_it_is_asked(
-    tmp_path, monkeypatch
-):
-    out = apply_with(
-        tmp_path, monkeypatch, CONF + "CLOCK_PORT=resolved\nDNSGATE_FILL=inpath\n", text=supported()
-    )
-    assert out.returncode == 0, out.stderr
-    last = test_apply.scripts(tmp_path)[-1]  # the last load: after the in-path block that makes its set
-    # it stands on its own, as --check hands it to nft -c alone: the table and both sets named again,
-    # exactly as the gate's load and the in-path load write them, so the add changes nothing that is there
-    gate_set = "add set inet tvgw_gate resolved4 { type ipv4_addr; flags timeout; size 65536; }"
-    inpath_set = "add set inet tvgw_gate resolved4_inpath { type ipv4_addr; flags timeout; size 65536; }"
-    assert last.startswith(f"add table inet tvgw_gate\n{gate_set}\n{inpath_set}\n")
-    assert APPLY.count(gate_set) == APPLY.count(inpath_set) == 2  # the load that makes each, and this one
-    assert "add set inet tvgw_gate ntp_ok4 { type ipv4_addr; flags dynamic, timeout; timeout 10d;" in last
-    assert (
-        "add chain inet tvgw_gate clock { type filter hook forward priority filter - 3; policy accept; }"
-        in last
-    )
-    rules = [ln for ln in last.splitlines() if ln.startswith("add rule inet tvgw_gate clock ")]
-    assert len(rules) == 5 and all('iifname "eth0" ip saddr 10.10.10.0/24 udp dport 123 ' in r for r in rules)
-    assert rules[-1].endswith(
-        f'ip daddr != @ntp_ok4 ip daddr != @resolved4 ip daddr != @resolved4_inpath counter reject comment "{RESOLVED}"'
-    )
-    assert "update @ntp_ok4 { ip daddr }" in rules[2] and "@ntp_ok4" in rules[2].split("update")[0]
-    assert "clock port" not in ruleset(tmp_path)  # nothing in tv_out: the probe's port does not see it
-    assert applied(tmp_path)["CLOCK_PORT_USED"] == "resolved"
-
-
-@pytest.mark.parametrize("conf", ["DNSGATE_FILL=passive\n", "DNSGATE=off\nDNSGATE_FILL=inpath\n"])
-def test_resolved_without_the_in_path_set_falls_back_to_any(tmp_path, monkeypatch, conf):
-    out = apply_with(tmp_path, monkeypatch, CONF + "CLOCK_PORT=resolved\n" + conf, text=supported())
-    assert out.returncode == 0, out.stderr
-    assert "needs DNSGATE=count and DNSGATE_FILL=inpath" in out.stderr
-    assert (
-        RESOLVED not in "".join(test_apply.scripts(tmp_path))
-        and applied(tmp_path)["CLOCK_PORT_USED"] == "any"
-    )
-
-
-def test_leaving_resolved_takes_its_chain_and_its_set_while_the_queue_is_quiet(tmp_path, monkeypatch):
-    """The stub says an earlier apply left the in-path half and the clock chain: an apply that no longer
-    builds resolved takes the chain (a hook) once the queue is quiet, flushed and deleted in one
-    transaction, and its set. (inplace) One that builds resolved again keeps both, its servers admitted,
-    and the clock load replaces the chain's rules in place, so the queue stays live (decision 110)."""
-    run_apply(tmp_path / "any", conf=CONF + "DNSGATE_FILL=inpath\n")
-    calls = nft_calls(tmp_path / "any")
-    gone = calls.index("flush chain inet tvgw_gate clock; delete chain inet tvgw_gate clock")
-    # the set is listed, and deleted where it stands, as the stub says it does
-    assert calls[gone + 1 : gone + 3] == [
-        "-t list set inet tvgw_gate ntp_ok4",
-        "delete set inet tvgw_gate ntp_ok4",
-    ] and gone > calls.index("delete chain inet tvgw_gate answers")
-    assert gone < calls.index("-f -")
-    apply_with(
-        tmp_path / "again", monkeypatch, CONF + "CLOCK_PORT=resolved\nDNSGATE_FILL=inpath\n", text=supported()
-    )
-    again = nft_calls(tmp_path / "again")
-    assert not [c for c in again if c.startswith("flush chain inet tvgw_gate") or c.startswith("delete ")]
-
-
-def test_a_set_that_is_not_there_is_not_asked_to_go(tmp_path):
-    """Only a narrowed clock port makes ntp_ok4, so where the in-path half stands every apply asked the kernel
-    to delete a set it did not hold, and a delete the kernel refuses holds nf_tables' lock while it is undone,
-    the in-path filler's additions waiting. The set is listed first, and nothing is asked where it is not."""
-    absent = STUBS["nft"].replace(
-        'case "$*" in\n', 'case "$*" in\n"-t list set inet tvgw_gate ntp_ok4") exit 1 ;;\n', 1
-    )
-    assert run_apply(tmp_path, conf=CONF + "DNSGATE_FILL=inpath\n", stubs={"nft": absent}).returncode == 0
-    calls = nft_calls(tmp_path)
-    assert "-t list set inet tvgw_gate ntp_ok4" in calls and "delete set inet tvgw_gate ntp_ok4" not in calls
+    assert (default.returncode, old.returncode) == (0, 0), old.stderr
+    assert test_apply.scripts(tmp_path / "old") == test_apply.scripts(tmp_path / "default")
+    assert nft_calls(tmp_path / "old") == nft_calls(tmp_path / "default")
+    assert applied(tmp_path / "old") == applied(tmp_path / "default")
+    assert applied(tmp_path / "old")["CLOCK_PORT"] == "profile"
+    note = "tvgw: CLOCK_PORT=resolved was removed (design decision 148); it is read as profile, the default\n"
+    said_now = old.stderr.replace(str(tmp_path / "old"), str(tmp_path / "default"))
+    assert said_now.replace(note, "", 1) == default.stderr and note not in default.stderr
 
 
 # ---- the switch itself -----------------------------------------------------------------------------------
@@ -338,7 +267,7 @@ def test_a_set_that_is_not_there_is_not_asked_to_go(tmp_path):
 @pytest.mark.parametrize("value", ["None", "closed", "yes", "PROFILE"])
 def test_a_near_miss_stops_the_apply_before_anything_is_loaded(tmp_path, value):
     out = run_apply(tmp_path, conf=CONF + f"CLOCK_PORT={value}\n")
-    assert out.returncode == 1 and "CLOCK_PORT must be profile, any, resolved or none" in out.stderr
+    assert out.returncode == 1 and "CLOCK_PORT must be profile, any or none" in out.stderr
     assert test_apply.scripts(tmp_path) == []
     with pytest.raises(ValueError, match="CLOCK_PORT"):
         config.check_conf(CONF + f"CLOCK_PORT={value}\n")

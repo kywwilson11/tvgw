@@ -35,9 +35,6 @@ class Settings:
     block_quic: str = "yes"
     strict_ports: str = "no"
     dnsgate: str = "count"  # off | count: addresses the TV connects to that no lookup returned
-    # (inpath) how the gate's set is filled: passive (tvgw-dnsgate alone, from a capture) | inpath (also
-    # tvgw-dnsgate-inpath, which holds each answer until its addresses are in a second set; decision 64)
-    dnsgate_fill: str = "passive"
     # (namebound) off | count: tvgw-apply copies the TV's DNS answers and the first packets of its TLS
     # connections to tvgw-names, which counts each connection's name against the answers (decision 70)
     name_binding: str = "off"
@@ -60,9 +57,8 @@ class Settings:
     # odd-port rules like any other port
     adtech_port_wall: str = "yes"
     # (ports) which clock servers the TV may send NTP (UDP port 123) to: profile, what the profile's
-    # [firewall] ntp says (any for every bundled profile today); any; resolved, only an address one of its
-    # own lookups returned; none (design decision 71). tvgw-apply holds a narrowing back on a live gateway
-    # while the evidence says it would cut the TV's clock off
+    # [firewall] ntp says (any for every bundled profile today); any; none (design decision 71). tvgw-apply
+    # holds none back on a live gateway while the evidence says it would cut the TV's clock off
     clock_port: str = "profile"
     analyst_model: str = "claude-opus-5-5"  # the model `tvgw analyst` asks
     analyst_effort: str = "high"  # low | medium | high | xhigh | max: its reasoning depth
@@ -207,7 +203,6 @@ CONF_KEYS = {
     "BLOCK_QUIC": "block_quic",
     "STRICT_PORTS": "strict_ports",
     "DNSGATE": "dnsgate",
-    "DNSGATE_FILL": "dnsgate_fill",  # (inpath)
     "NAME_BINDING": "name_binding",  # (namebound)
     "CAST": "cast",  # (cast)
     "HOME_WALL": "home_wall",  # (home) read by install.sh and tvgw home
@@ -284,18 +279,22 @@ CHOICES = {
     "BLOCK_QUIC": ("yes", "no"),
     "STRICT_PORTS": ("yes", "no"),
     "DNSGATE": ("off", "count"),
-    "DNSGATE_FILL": ("passive", "inpath"),  # (inpath) the default first; read with DNSGATE=count only
     "NAME_BINDING": ("off", "count"),  # (namebound) the default first; tvgw-apply and tvgw-names read it
     "CAST": ("off", "airplay"),  # (cast) the default first; tvgw-apply, install.sh and tvgw cast read it
     "CAPTURE_MODE": ("full", "headers"),  # (capture) tvgw-apply and both capture units read it
     "ADTECH_PORT_WALL": ("yes", "no"),  # (acr)
-    "CLOCK_PORT": ("profile", "any", "resolved", "none"),  # (ports) the default first
+    "CLOCK_PORT": ("profile", "any", "none"),  # (ports) the default first
     "WAN_GW_MODE": ("literal", "auto"),  # (uplink) the default first: what a file without the key means
     "TV_PROBE": ("off", "on"),  # (probe) the default first, as for every switch tvgw-apply reads
     "APPLY_CONFIRM": ("off", "report", "revert"),  # (probe)
     "REVERT_SUPPORTED": ("no", "yes"),  # (revert) the default first
     "LIVE_READING": ("off", "on"),  # (app in front) read by tvgw-apply, which records it as the conf says it
 }
+# (retired) a value a key above no longer takes, with the one read in its place, here and in tvgw-apply: a
+# settings file that still holds it loads, and `tvgw doctor` names it. resolved let the TV's NTP go only to
+# an address one of its lookups returned; it needed the hold of DNS answers, and no live gateway ever built
+# it, so reading it as the default refuses nothing less than before (design decision 148)
+RETIRED_VALUES = {"CLOCK_PORT": {"resolved": "profile"}}
 # switches only load() checks, the default first: no script has a `case` for them, so they
 # stay out of CHOICES, which the deploy lint holds to tvgw-apply's case arms
 MODES = {
@@ -353,6 +352,7 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
     changes: dict[str, object] = {}
     for key, name in CONF_KEYS.items():
         value = conf.get(key, "")
+        value = RETIRED_VALUES.get(key, {}).get(value, value)
         if value != "":  # an empty value keeps the default
             # the annotations are strings under `from __future__ import annotations`; the default's
             # type is the fact

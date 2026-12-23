@@ -367,7 +367,6 @@ def full_brief():
                     "clean_hours": 2,
                     "k": 6,
                     "v1": "watching",
-                    "v2": "nodata",
                 }
             ],
             "groups": {
@@ -496,7 +495,7 @@ While off/asleep (2 h): 3 lookups, 1 connections, up 2.0K
 Private reverse lookups (LAN inventory): 6 for 5 names
 
 Changes in effect (10-26 00:00 .. 10-27 00:00; ~ marks a time known to 10 minutes):
-  On trial   ||beat.example^   added 10-25 03:50; clean TV hours 2 of 6 needed; judge: watching; judge v2 (shadow): nodata
+  On trial   ||beat.example^   added 10-25 03:50; clean TV hours 2 of 6 needed; judge: watching
   Gateway    ~09:30 AdGuard restart   apply (nm-dispatcher) x3
   Uplink     ~09:30-10:00 PIA not connected
   TV path    TV link flaps: 0   conntrack: max 262144, peak 1% full

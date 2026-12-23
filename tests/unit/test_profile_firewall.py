@@ -1,6 +1,6 @@
 """(ports) A profile's [firewall] table: the clock port its TV gets (design decision 71).
 
-`ntp` is one of any, resolved and none, and any when the table or the key is absent, as every bundled
+`ntp` is any or none, and any when the table or the key is absent, as every bundled
 profile has it today; the LG profile says so outright, where the decision will be taken. tvgw-apply reads
 it through `tvgw profile --firewall`, which prints the keys and nothing else."""
 
@@ -18,6 +18,13 @@ def test_the_clock_port_is_any_unless_the_profile_says_otherwise():
     assert profile.NTP_POLICIES[0] == "any"
     for value in profile.NTP_POLICIES:
         assert profile.from_dict({"firewall": {"ntp": value}}).ntp == value
+
+
+def test_a_profile_that_still_says_resolved_loads_and_keeps_the_port_open():
+    """(decision 148) The value went with the hold of DNS answers, which it needed; an owner's own profile that
+    says it gets what a live gateway always built for it, and the gateway does not stop."""
+    assert "resolved" not in profile.NTP_POLICIES
+    assert profile.from_dict({"firewall": {"ntp": "resolved"}}).ntp == "any"
 
 
 @pytest.mark.parametrize(

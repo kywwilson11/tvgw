@@ -228,45 +228,6 @@ def _with(parser, name, fn):
     return parser
 
 
-def test_what_is_counting_follows_the_three_lines_and_changes_no_exit_tier(status_file):
-    """(counting) The file `tvgw verify --record` leaves beside the status: one plain line for each count
-    that runs, under its group's heading, after the three; keys, states, dates and counts only, so nothing
-    in it can name the household or say when the TV was watched. A file the record stopped writing says so
-    instead."""
-    import os
-
-    from tvgw import counting
-
-    status_file.write_text(f"fail {T} services\n", encoding="utf-8")
-    counting_file = status_file.parent / counting.FILE
-    counting_file.write_text(
-        "probe counting 2026-10-23 2026-11-06\nlive stopped 2026-10-20 -\n", encoding="utf-8"
-    )
-    os.utime(counting_file, (NOW - 300, NOW - 300))
-    out = []
-    assert status.main(str(status_file), now=NOW, out=out.append) == 1
-    assert out[3:] == [
-        "Counting, and refusing nothing until you decide:",
-        "  a test from the TV's place every 10 minutes: since 23 October; its two weeks end on 6 November. To let"
-        " the gateway undo a change that fails it: APPLY_CONFIRM=revert",
-    ]
-    os.utime(counting_file, (NOW - 7200, NOW - 7200))
-    out = []
-    assert status.main(str(status_file), now=NOW, out=out.append) == 1
-    assert out[3:] == ["What is counting is not known: it was last recorded 2 hours ago."]
-    counting_file.write_text("garbage\n", encoding="utf-8")
-    os.utime(counting_file, (NOW - 300, NOW - 300))
-    out = []
-    status.main(str(status_file), now=NOW, out=out.append)
-    assert len(out) == 3
-
-
-# ---- (decision 130) what changed since you last looked -------------------------------------------------------
-
-FRI = NOW + 4 * 86400  # Friday 30 October 2026, 10:00: four days after Monday's look at NOW
-TUE, WED, THU = NOW + 86400 - 10 * 3600, NOW + 2 * 86400 - 10 * 3600, NOW + 3 * 86400 - 10 * 3600  # midnights
-
-
 def log_text(*events) -> str:
     """The log's lines for (time, kind, subject, words) tuples."""
     return "".join(f"{int(t)}\t{kind}\t{subject}\t{words}\n" for t, kind, subject, words in events)
@@ -287,6 +248,12 @@ def blocklists(t, n=1):  # since.ledger_words' words, written out: nothing of th
         "list_refresh",
         "1 change to the blocklists" if n == 1 else f"{n} changes to the blocklists",
     )
+
+
+# ---- (decision 130) what changed since you last looked -------------------------------------------------------
+
+FRI = NOW + 4 * 86400  # Friday 30 October 2026, 10:00: four days after Monday's look at NOW
+TUE, WED, THU = NOW + 86400 - 10 * 3600, NOW + 2 * 86400 - 10 * 3600, NOW + 3 * 86400 - 10 * 3600  # midnights
 
 
 WEEK_OF = (  # the brief's own example, Tuesday to Thursday
@@ -340,15 +307,6 @@ def test_what_changed_since_the_last_look_comes_in_plain_words_after_the_three_l
         "  Wednesday 04:35: 12 system updates were installed",
         "  Thursday: 3 changes to the blocklists",
     ]
-
-
-def test_the_words_come_before_what_is_counting(monkeypatch, status_file, since_log):
-    counting_file = status_file.parent / "counting.txt"
-    counting_file.write_text("probe counting 2026-10-23 2026-11-06\n", encoding="utf-8")
-    os.utime(counting_file, (FRI - 300, FRI - 300))
-    said, _ = look(monkeypatch, status_file, since_log, WEEK_OF[2:3])
-    assert said[:2] == ["Since you last looked, 4 days ago:", "  Wednesday 04:31: the gateway restarted"]
-    assert said[2] == "Counting, and refusing nothing until you decide:"
 
 
 def test_a_check_that_failed_more_than_twice_is_one_line_with_the_count_and_the_first_and_last_time(
@@ -412,18 +370,15 @@ def test_a_line_whose_time_is_no_date_is_left_out_and_the_rest_are_said(monkeypa
 def test_a_section_that_fails_leaves_the_output_and_the_exit_status_as_they_were(
     monkeypatch, status_file, since_log
 ):
-    """`tvgw status` must never fail for what changed: the three lines, the notes, what is counting and the
-    exit status stay as they are without the log."""
+    """`tvgw status` must never fail for what changed: the three lines, the notes and the exit status
+    stay as they are without the log."""
     from tvgw import since, updates
 
     status_file.write_text(f"fail {T} services\n", encoding="utf-8")
     (status_file.parent / verify.NOTES).write_text(f"{updates.NOTE_WAITING} {int(NOW - 20 * 86400)}\n")
-    counting_file = status_file.parent / "counting.txt"
-    counting_file.write_text("probe counting 2026-10-23 2026-11-06\n", encoding="utf-8")
-    os.utime(counting_file, (NOW - 300, NOW - 300))
     today = []
     code = status.main(str(status_file), now=NOW, out=today.append)  # no log
-    assert len(today) == 6 and "Security updates have waited" in today[3]
+    assert len(today) == 4 and "Security updates have waited" in today[3]
     since_log.write_text(log_text(*WEEK_OF), encoding="utf-8")
 
     def broken(*a, **k):

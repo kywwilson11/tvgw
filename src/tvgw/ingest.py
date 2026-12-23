@@ -48,8 +48,8 @@ from tvgw.logtail import TailState, read_new_lines, renamed_away
 from tvgw.names import is_local_address, is_public_name, normalize
 from tvgw.profile import Profile
 
-# (acr) adport; (inpath) gate_inpath, read every hour and empty unless DNSGATE_FILL=inpath
-SOURCES = ("flows", "dns", "pcaps", "gfts", "tvstate", "oddport", "gate", "adport", "gate_inpath", "rules")
+# (acr) adport
+SOURCES = ("flows", "dns", "pcaps", "gfts", "tvstate", "oddport", "gate", "adport", "rules")
 BATCH = 10_000  # lines per transaction: bounds memory and the write lock however long the backlog
 OPTIONAL_SOURCES = (
     "tvstate",
@@ -149,7 +149,6 @@ class Stats:
     oddport: int = 0
     gate: int = 0
     adport: int = 0  # (acr)
-    gate_inpath: int = 0  # (inpath)
     answer_ip: int = 0  # (namebound) stored lookups the backfill read this run
     rules_added: int = 0
     rules_removed: int = 0
@@ -952,23 +951,6 @@ def ingest_adport(conn: sqlite3.Connection, lines_since: Callable[[str], Iterabl
     return _ingest_kernel_log(conn, lines_since or journal_adport_lines, "adport")
 
 
-def journal_inpath_lines(
-    since: str, run: Callable[..., subprocess.CompletedProcess] = subprocess.run
-) -> list[str]:
-    # (inpath) the prefix shares no word with tvgw-gate, whose reader must not take these lines for its own
-    return journal_kernel_lines(since, "tvgw-inpath", run)
-
-
-def ingest_gate_inpath(
-    conn: sqlite3.Connection, lines_since: Callable[[str], Iterable[str]] | None = None
-) -> int:
-    """(inpath) Kernel log lines from the DNS gate's second count (design decision 64): the sampled new
-    connections to addresses the in-path filler's set did not hold, at most six a minute, into
-    `gate_inpath`. Nothing logs them unless DNSGATE_FILL=inpath, so on any other gateway this reads an
-    empty answer. The reader is looked up at call time, as the adtech wall's is."""
-    return _ingest_kernel_log(conn, lines_since or journal_inpath_lines, "gate_inpath")
-
-
 def ingest_oddport(
     conn: sqlite3.Connection, lines_since: Callable[[str], Iterable[str]] = journal_oddport_lines
 ) -> int:
@@ -1182,14 +1164,6 @@ def prune(
     if tv_events_days is not None:  # (app in front) the finer record of the app in front, its own span
         with contextlib.suppress(sqlite3.OperationalError):  # a store from before schema 12
             n += conn.execute("DELETE FROM tv_events WHERE t < ?", (now - tv_events_days * 86400,)).rowcount
-        # (attention) the samples and counters an older version's attention count stored (design decision
-        # 144 removed it) say when the TV was idle or on an input: kept as long as the live record they came
-        # from, never past it (design decision 69)
-        with contextlib.suppress(sqlite3.OperationalError):  # a store from before schema 14
-            n += conn.execute("DELETE FROM attention WHERE t < ?", (now - tv_events_days * 86400,)).rowcount
-        n += conn.execute(
-            "DELETE FROM fw_counters WHERE rule LIKE 'attention:%' AND t < ?", (now - tv_events_days * 86400,)
-        ).rowcount
     n += namebound.prune(conn, now, days)  # (namebound) its own span, ANSWER_IP_DAYS at most
     for table, col in (
         ("flows", "t_end"),
@@ -1202,14 +1176,11 @@ def prune(
         ("oddport", "t"),
         ("gate", "t"),
         ("adport", "t"),  # (acr) schema 9
-        ("gate_inpath", "t"),  # (inpath) schema 11
         ("verify", "t"),
         ("fw_counters", "t"),
         ("ingest_runs", "t"),
         ("changes", "t"),  # (ledger) schema 9: the store's retention, like every evidence table
         ("gw_samples", "t"),
-        ("judge_shadow", "t"),
-        ("threat_hits", "last"),  # (threats) schema 16: the day's names on a list, by their last lookup
     ):
         n += conn.execute(f"DELETE FROM {table} WHERE {col} < ?", (cutoff,)).rowcount
     # a pcap's done-mark may only go once the file itself is gone, or it would be ingested twice; a
@@ -1245,7 +1216,6 @@ def run(
     live: Callable[[str], set[str] | None] | None = None,
     flowlog_lines: Callable[[str], Iterable[str]] | None = None,
     adport_lines: Callable[[str], Iterable[str]] | None = None,  # (acr) None: the journal
-    inpath_lines: Callable[[str], Iterable[str]] | None = None,  # (inpath) None: the journal
 ) -> Stats:
     os.makedirs(s.state_dir, exist_ok=True)
     lock_fh = None
@@ -1333,8 +1303,6 @@ def run(
         step("oddport", lambda: setattr(stats, "oddport", ingest_oddport(conn, oddport_lines)))
         step("gate", lambda: setattr(stats, "gate", ingest_gate(conn, gate_lines)))
         step("adport", lambda: setattr(stats, "adport", ingest_adport(conn, adport_lines)))  # (acr)
-        # (inpath) the second gate count's samples, beside the gate's own
-        step("gate_inpath", lambda: setattr(stats, "gate_inpath", ingest_gate_inpath(conn, inpath_lines)))
         # (namebound) the answers stored before answer_ip existed, a slice an hour (design decision 70)
         step("answer_ip", lambda: setattr(stats, "answer_ip", namebound.backfill(conn, t0)))
         step("rules", rules)

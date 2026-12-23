@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from tvgw import queries
 from tvgw.profile import Profile
 
 DAY = 86400
@@ -48,7 +49,7 @@ TV_PORT = "tv_"
 VPN_DOWN = ("vpn_down", "vpn_gone", "pia_down")
 VPN_UP = ("vpn_up", "vpn_back")
 # a counter of the firewall that only counts, not a refusing rule, begins with one of these
-COUNTING_SERIES = ("names: ", "in-path: ")
+COUNTING_SERIES = ("names: ", *queries.RETIRED_COUNTS)
 # a refusing rule's comment begins with one of walls.KINDS' comments or one of these
 EXTRA_REFUSING = ("guard:", "TV DNS aimed elsewhere")
 NOTHING = "nothing recorded"
@@ -388,9 +389,7 @@ def counts(conn: sqlite3.Connection, p: Period) -> Section:
         since[label] = conn.execute("SELECT MIN(t) FROM fw_counters WHERE rule LIKE ?", (like,)).fetchone()[0]
 
     series_from_table("address gate", "gate", "'gate'")
-    series_from_table("address gate", "gate_inpath", "'in-path'")
     series_from_counters("name binding", "names: %", "names: ")
-    series_from_counters("mint shadow", "in-path: mint: %", "in-path: mint: ")
     rows = sorted((day, label, name, n) for label, by in found.items() for (day, name), n in by.items())
     notes = [
         f"{label}: above zero on {len({d for d, _ in by})} of {len(p.days)} days; in the record since"

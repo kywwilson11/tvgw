@@ -41,7 +41,6 @@ applied_settings() { # settings.applied's lines: the settings this apply uses, a
 digest() { sha256sum | cut -d ' ' -f 1; }
 INPUTS=$(
 	applied_settings | grep -v '^WAN_GW_USED='
-	[ -z "${FILL_INPUT:-}" ] || printf '%s\n' "$FILL_INPUT"
 	[ -z "${CAST_INPUT:-}" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open
 	printf '%s=%s\n' OUT_IF "$OUT_IF" TV_PIN "$TV_PIN" doh4 "$(digest <<<"$DOH4")" block4 "$(digest <<<"$BLOCK4")" \
 		script "$(digest <"$0")"
@@ -159,12 +158,8 @@ held_table100() { # last-good's table 100, with its default route moved to the r
 		cat "$LAST_GOOD/table100"
 	fi
 }
-held_restore() { # last-good again, for a held apply or one that found an apply that did not finish: the
-	# in-path queue quieted first (the restore deletes tables, which drops what waits in it), and table 100
-	# as held_table100 says
-	# ---- (inpath) begin: (revert) the filler's queue, quieted before the restore deletes a table ----
-	inpath_drain || true
-	# ---- (inpath) end ----
+held_restore() { # last-good again, for a held apply or one that found an apply that did not finish, with
+	# table 100 as held_table100 says
 	held_table100 >"$LAST_GOOD/table100.now" 2>/dev/null || return 1
 	restore_state "$LAST_GOOD" "$LAST_GOOD/table100.now" || return 1
 }
