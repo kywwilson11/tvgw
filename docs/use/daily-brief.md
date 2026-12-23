@@ -59,9 +59,7 @@ echo 'BRIEF_STYLE=plain' | sudo tee -a /etc/tvgw/tvgw.conf
 
 ## Read it on your phone
 
-You can read the brief in your phone's browser, at home, without a terminal. The gateway serves it as a page behind a password, and the TV cannot reach it. The page only shows: nothing on it changes the gateway. It is off until you turn it on.
-
-A second setting, also off, lets the page ask for two things: a 15-minute pause of the shared tracker lists, and one name allowed that those lists refused ([the settings](../reference/settings.md)). The buttons for them come in the same release.
+You can read the brief in your phone's browser, at home, without a terminal. The gateway serves it as a page behind a password, and the TV cannot reach it. It is off until you turn it on. Once on, it only shows: nothing on it changes the gateway unless you also turn on [the page's actions](#when-an-app-stops-working).
 
 To turn it on, on the gateway:
 
@@ -81,7 +79,15 @@ sudo systemctl enable --now tvgw-web
 sudo tvgw web status                                 # the page's address, and whether it runs
 ```
 
-The first page shows the gateway's last check and yesterday's brief, with its Action line first. Each day has its own page, with a table of the 14 days before it. A name in it opens what the gateway has seen of that name, with the command to run on the gateway to block it or let it through.
+The first page answers three questions, from the top:
+
+- **Is it working?** The gateway's last check.
+- **What changed since you last looked?** Each phone or computer has a last look of its own. The first time, you see the last 24 hours.
+- **Does anything need you?** A pause still in force, an update that failed, a restart that is owed, or privacy switches you have not marked done. When nothing does, this part is not there.
+
+Yesterday's brief follows, with its Action line first. Below it are links to the earlier days, to [what the TV talked to](receipt.md) yesterday, and to the privacy switches of the TV's apps. Each day has its own page, with a table of the 14 days before it. A name in it opens what the gateway has seen of that name, with the command to run on the gateway to block it or let it through.
+
+To open the page like an app, use your phone browser's "Add to Home Screen". It needs your home network each time: the page keeps no copy on the phone.
 
 Anyone on your home network who knows the password can read the page, so choose one your household does not guess. After five wrong passwords the page makes that device wait, longer each time. A phone that has signed in once is never kept out by someone else's guesses.
 
@@ -95,6 +101,23 @@ To change the password, run `sudo tvgw web password` again: everyone signed in i
 echo 'WEB=off' | sudo tee -a /etc/tvgw/tvgw.conf
 sudo systemctl disable --now tvgw-web tvgw-act.socket   # the page, and the helper behind its two actions
 ```
+
+### When an app stops working
+
+The page can have two buttons for the evening an app stops working. They are off until you turn on the page's actions, on the gateway:
+
+```sh
+echo 'WEB_ACTIONS=on' | sudo tee -a /etc/tvgw/tvgw.conf
+```
+
+Then run the installer again. From then on:
+
+1. Press "Pause the shared lists for 15 minutes". The page first says what a pause lifts and what it keeps. Press the button there, and try the app.
+2. If the app works, wait until the pause is over. The lists come back on their own.
+3. Open the page again. It names what the TV reached that the lists block, the likeliest cause first, three at most.
+4. Press "Allow" beside a name. The page asks once more, then lets that name through and writes it in your own rules.
+
+A name's own page has the same button when a shared list refused that name in the last 7 days. The page can do each of the two 3 times in 24 hours, and says so when one or none is left. It never allows a whole domain of known tracking. To take an allow back, run `sudo tvgw unallow NAME` on the gateway.
 
 ## Once a week
 

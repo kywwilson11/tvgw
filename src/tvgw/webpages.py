@@ -6,17 +6,21 @@ its own device name and firmware, so any of it is attacker-controlled. `esc` fir
 that could steer a reader visible (`cli.clean`: controls, bidi overrides, zero-width marks), then escapes
 HTML, quotes included. A name becomes a link only when it is a plain host name (`NAME`), so nothing else
 ever reaches a URL. No page reflects the request's own path or query. The functions take plain data and
-return a whole document; the server adds the headers.
+return a document but for its footer, which the server adds with the headers: it says what the page can do
+to the gateway, which the settings decide and every page must say alike (`footer`).
 """
 
 from __future__ import annotations
 
 import html
+import json
 import re
+import struct
+import zlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from tvgw import __version__
+from tvgw import __version__, act
 from tvgw.cli import clean
 
 # a host name as a link may carry it: lower case, labels of letters, digits, `-` and `_` (DNS-SD and
@@ -36,7 +40,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",
 Roboto,"Helvetica Neue",sans-serif;overflow-wrap:anywhere}
 header{border-bottom:1px solid var(--line);background:var(--card)}
-.bar{max-width:46rem;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 16px;
+.bar{max-width:46rem;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;
 align-items:center}
 .brand{font-weight:700;margin-right:auto}
 nav a,.bar button{color:var(--accent);text-decoration:none;font:inherit;background:none;border:0;
@@ -54,9 +58,15 @@ a{color:var(--accent)}
 .action.calm{border-left-color:var(--ok);font-weight:500}
 .status p{margin:2px 0}
 .status.fine{border-left:5px solid var(--ok)}
-.status.doctor,.status.act{border-left:5px solid var(--act)}
+.status.doctor,.status.act,.needs{border-left:5px solid var(--act)}
+.card ul{margin:4px 0;padding-left:1.2rem}
+.card li{margin:8px 0}
+.card form{margin:0}
 .line b{font-weight:600}
 .pager{display:flex;justify-content:space-between;gap:12px;margin:16px 0}
+.links{list-style:none;margin:16px 0;padding:0}
+.links li{margin:8px 0}
+.links a,.pager a,.needs a,.card li a,td a{display:inline-block;min-width:24px;min-height:24px}
 table{border-collapse:collapse;width:100%;font-size:.95rem}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{font-weight:600;color:var(--muted)}
@@ -64,20 +74,61 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .scroll{overflow-x:auto}
 pre{overflow-x:auto;white-space:pre;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
+pre.wrap{white-space:pre-wrap}
 code,.cmd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
 .cmd{display:block;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;
 margin:6px 0;user-select:all;-webkit-user-select:all;white-space:pre-wrap}
 label{display:block;margin:12px 0 4px;font-weight:600}
 input[type=password],input[type=text]{width:100%;max-width:24rem;font:inherit;padding:10px 12px;
 border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
-button.go{font:inherit;margin-top:12px;padding:10px 18px;border:0;border-radius:6px;background:var(--accent);
-color:var(--bg);font-weight:600;cursor:pointer}
+a.go,button.go{display:inline-block;font:inherit;margin-top:12px;padding:10px 18px;border:0;
+border-radius:6px;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none;cursor:pointer}
 form.find{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 form.find input{flex:1 1 12rem}
 form.find button{margin-top:0}
 .error{color:var(--act);font-weight:600}
 footer{max-width:46rem;margin:24px auto;padding:0 16px 24px;color:var(--muted);font-size:.85rem}
 """
+
+# ---- on a phone's home screen --------------------------------------------------------------------------
+DARK, MARK = "#111214", "#93b4ff"  # STYLE's dark background and accent
+ICON_SIZE = 180  # pixels a side: what an iPhone asks of an apple-touch-icon
+
+
+def icon(size: int = ICON_SIZE) -> bytes:
+    """The home screen's icon as a PNG: a gate, two posts under a beam, in MARK on DARK. Drawn here, so the
+    repository holds no binary file for it. Two colors, one byte a pixel, each row led by its filter (0)."""
+    unit = size // 12
+    beam = bytes(3 * unit) + b"\x01" * (size - 6 * unit) + bytes(3 * unit)
+    posts = bytes(3 * unit) + b"\x01" * unit + bytes(size - 8 * unit) + b"\x01" * unit + bytes(3 * unit)
+    rows = [
+        beam if 3 * unit <= y < 4 * unit else posts if 4 * unit <= y < 9 * unit else bytes(size)
+        for y in range(size)
+    ]
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 3, 0, 0, 0))  # 8 bits, a palette
+        + chunk(b"PLTE", bytes.fromhex(DARK[1:] + MARK[1:]))
+        + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + row for row in rows), 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+ICON = icon()
+MANIFEST = json.dumps(
+    {
+        "name": "tvgw",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": DARK,
+        "theme_color": DARK,
+        "icons": [{"src": "/icon.png", "sizes": f"{ICON_SIZE}x{ICON_SIZE}", "type": "image/png"}],
+    }
+)
 
 
 def esc(value) -> str:
@@ -93,15 +144,14 @@ def name_link(name: str) -> str:
 
 
 def page(title: str, body: str, *, csrf: str | None = None) -> str:
-    """A whole document. `csrf`, the session's token, adds the menu and the sign-out form; without it (the
-    sign-in page, an error before sign-in) the header holds the name alone."""
+    """A document but for its footer. `csrf`, the session's token, adds the menu and the sign-out form;
+    without it (the sign-in page, an error before sign-in) the header holds the name alone."""
     if csrf is None:
         menu = ""
     else:
         menu = (
             '<nav><a href="/">Today</a><a href="/rules">Your rules</a><a href="/about">About</a></nav>'
-            '<form class="out" method="post" action="/logout">'
-            f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
+            f'<form class="out" method="post" action="/logout">{_hidden("csrf", csrf)}'
             '<button type="submit">Sign out</button></form>'
         )
     return (
@@ -111,12 +161,39 @@ def page(title: str, body: str, *, csrf: str | None = None) -> str:
         '<meta name="referrer" content="no-referrer">'
         '<meta name="robots" content="noindex, nofollow">'
         f"<title>{esc(title)} - tvgw</title>"
-        '<link rel="stylesheet" href="/style.css"></head><body>'
+        '<link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">'
+        '<link rel="apple-touch-icon" href="/icon.png"></head><body>'
         f'<header><div class="bar"><span class="brand">tvgw</span>{menu}</div></header>'
         f"<main>{body}</main>"
-        f"<footer>tvgw {esc(__version__)}. This page only shows; nothing on it changes the gateway.</footer>"
-        "</body></html>\n"
     )
+
+
+def footer(actions: bool) -> str:
+    """Every page's end: the version, and what the page can do to the gateway."""
+    can = (
+        f"This page can pause the shared lists for {act.PAGE_MINUTES} minutes and allow a name they refused,"
+        f" each at most {act.LIMIT} times a day; nothing else on it changes the gateway."
+        if actions
+        else "This page only shows; nothing on it changes the gateway."
+    )
+    return f"<footer>tvgw {esc(__version__)}. {can}</footer></body></html>\n"
+
+
+def _hidden(name: str, value: str) -> str:
+    return f'<input type="hidden" name="{name}" value="{esc(value)}">'
+
+
+def _listed(lines: Iterable[str]) -> str:
+    """Lines as a command prints them: a paragraph each, and the indented ones a list."""
+    out: list[str] = []
+    for line in lines:
+        if not line.startswith("  "):
+            out.append(f"<p>{esc(line)}</p>")
+        elif out and out[-1].endswith("</ul>"):
+            out[-1] = f"{out[-1].removesuffix('</ul>')}<li>{esc(line.strip())}</li></ul>"
+        else:
+            out.append(f"<ul><li>{esc(line.strip())}</li></ul>")
+    return "".join(out)
 
 
 def _table(headers: Sequence[str], rows: Iterable[Sequence[str]], numeric: Sequence[int] = ()) -> str:
@@ -181,6 +258,38 @@ class NameView:
     under: list[tuple[str, str, bool | None]] = field(default_factory=list)  # a domain: (name, kind, blocked)
 
 
+@dataclass
+class Need:
+    """One thing that needs the owner: a sentence with the command to run, or a page it links to."""
+
+    text: str
+    href: str = ""
+
+
+OPEN, ALLOWED, COMMAND = "open", "allowed", "command"
+
+
+@dataclass
+class Offered:
+    """A name the helper offers to allow, why, and what the page may do: ask for it (OPEN), say that the
+    owner's own rules allow it already (ALLOWED), or leave it to the command line (COMMAND)."""
+
+    name: str
+    why: str
+    state: str
+
+
+@dataclass
+class Pausing:
+    """The front page's card of the pause: whether one can be asked for now, how many pauses and allows are
+    left, and what the report of the last one found, while that is news."""
+
+    ready: bool
+    left: dict[str, int]
+    ended: str = ""  # when the last pause ended; "" once its report is no longer shown
+    found: list[Offered] = field(default_factory=list)
+
+
 def brief_parts(day: str, lines: list[str], nothing: str, footer: str) -> Brief:
     """`plain.plain_brief`'s lines as the pages show them. `nothing` is the Action's words for a day with
     nothing to do and `footer` the line that names the engineering report, which a link replaces."""
@@ -237,15 +346,106 @@ def login(token: str, message: str = "") -> str:
     return page("Sign in", body)
 
 
-def today(status: list[str], tier: str, brief: Brief | None, csrf: str, none_yet: str) -> str:
-    """`tvgw status`'s three lines, then yesterday's plain brief with its Action first."""
+def _left(verb: str, n: int) -> str:
+    """How many of an action are left, said only once it is one or none."""
+    noun = {act.PAUSE: "pause", act.ALLOW: "allow"}[verb]
+    if n > 1:
+        return ""
+    if n == 1:
+        return f'<p class="muted">The page has one {noun} left in these 24 hours.</p>'
+    return (
+        f'<p class="muted">The page has no {noun} left in these 24 hours. On the gateway,'
+        f" <code>sudo tvgw {verb}</code> has no such limit.</p>"
+    )
+
+
+def _allow_form(name: str, csrf: str) -> str:
+    """The button that asks to allow `name`; the page it opens asks again before anything is done."""
+    return (
+        f'<form method="post" action="/allow">{_hidden("csrf", csrf)}{_hidden("name", name)}'
+        '<button class="go" type="submit">Allow</button></form>'
+    )
+
+
+def _offered(o: Offered, left: int, csrf: str) -> str:
+    """What the page does with one offered name: the button, or why there is none."""
+    if o.state == ALLOWED:
+        return "<p>Allowed: your own rules let it through.</p>"
+    if o.state == COMMAND:
+        return (
+            "<p>It is a whole domain of known tracking, which the page never allows. On the gateway:"
+            f" <code>sudo tvgw allow {esc(o.name)} --force</code></p>"
+        )
+    return _allow_form(o.name, csrf) if left else ""
+
+
+def _pausing(p: Pausing, csrf: str) -> str:
+    out = []
+    if p.ready:
+        out.append(
+            '<p><a class="go" href="/pause">An app stopped working? Pause the shared lists for'
+            f" {act.PAGE_MINUTES} minutes</a></p>"
+        )
+    out.append(_left(act.PAUSE, p.left[act.PAUSE]))
+    if p.ended:
+        if p.found:
+            out.append(
+                f"<p>The pause that ended at {esc(p.ended)} found what the TV reached and a shared list"
+                " blocks again, the likeliest cause first:</p><ul>"
+            )
+            out.extend(
+                f"<li>{name_link(o.name)}<br>{esc(o.why)}{_offered(o, p.left[act.ALLOW], csrf)}</li>"
+                for o in p.found
+            )
+            out.append("</ul>")
+            out.append(_left(act.ALLOW, p.left[act.ALLOW]))
+        else:
+            out.append(f"<p>The pause that ended at {esc(p.ended)} has named nothing to allow.</p>")
+        out.append("<p>The whole report, on the gateway: <code>sudo tvgw pause --report</code></p>")
+    body = "".join(out)
+    return f'<div class="card">{body}</div>' if body else ""
+
+
+def today(
+    status: list[str],
+    tier: str,
+    brief: Brief | None,
+    csrf: str,
+    none_yet: str,
+    changed: Sequence[str] = (),
+    needs: Sequence[Need] = (),
+    pausing: Pausing | None = None,
+) -> str:
+    """Is it working (`tvgw status`'s three lines), what changed since the last look, does anything need the
+    owner, the pause where the page may ask for one, then yesterday's plain brief with its Action first, and
+    the other pages. A card with nothing to say is not there."""
     cls = {"0": "fine", "1": "doctor", "2": "act"}.get(tier, "doctor")
     out = [f'<div class="card status {cls}">' + "".join(f"<p>{esc(x)}</p>" for x in status) + "</div>"]
+    if changed:
+        out.append(f'<div class="card changed">{_listed(changed)}</div>')
+    if needs:
+        said = (f'<a href="{n.href}">{esc(n.text)}</a>' if n.href else esc(n.text) for n in needs)
+        out.append(
+            '<div class="card needs"><p><b>Needs you</b></p>'
+            + "".join(f"<p>{x}</p>" for x in said)
+            + "</div>"
+        )
+    if pausing is not None:
+        out.append(_pausing(pausing, csrf))
+    links = [
+        ("/receipt", "What the TV talked to yesterday"),
+        ("/privacy", "The privacy switches of the TV's apps"),
+        ("/rules", "Your rules"),
+        ("/about", "About this page"),
+    ]
     if brief is None:
         out.append(f"<p>{esc(none_yet)}</p>")
     else:
         out.append(_brief_body(brief))
-        out.append(f'<p><a href="/day/{brief.day}">This day, and the 14 before it</a></p>')
+        links.insert(0, (f"/day/{brief.day}", "This day, and the 14 before it"))
+    out.append(
+        '<ul class="links">' + "".join(f'<li><a href="{at}">{esc(x)}</a></li>' for at, x in links) + "</ul>"
+    )
     out.append(_find_form())
     return page("Today", "\n".join(out), csrf=csrf)
 
@@ -302,6 +502,12 @@ def full(day_: str, text: str, csrf: str) -> str:
     return page(f"Engineering report {day_}", body, csrf=csrf)
 
 
+def printed(title: str, lines: Iterable[str], csrf: str) -> str:
+    """What a command prints, as it prints it, its long lines folded to the screen."""
+    text = "\n".join(esc(line) for line in lines)
+    return page(title, f'<h1>{esc(title)}</h1><pre class="wrap">{text}</pre>', csrf=csrf)
+
+
 def esc_block(text: str) -> str:
     """A block of preformatted text: each line made visible and escaped, the line breaks kept."""
     return "\n".join(esc(line) for line in text.splitlines())
@@ -311,8 +517,9 @@ def _state(blocked: bool | None) -> str:
     return "blocked" if blocked else "allowed" if blocked is not None else "not known"
 
 
-def name(v: NameView, csrf: str) -> str:
-    """What the gateway has seen of one name, and the commands to run on the gateway to change it."""
+def name(v: NameView, csrf: str, actions: bool = False, offered: Offered | None = None, left: int = 0) -> str:
+    """What the gateway has seen of one name, and the commands to run on the gateway to change it; with the
+    page's `actions` on and the name `offered`, the button that allows it."""
     out = [f"<h1>{esc(v.name)}</h1>"]
     if not v.seen and not v.under:
         out.append("<p>The gateway has no record of this name.</p>")
@@ -348,11 +555,25 @@ def name(v: NameView, csrf: str) -> str:
         )
     else:
         out.append("<p>None in the last 14 days.</p>")
-    out.append("<h2>To change it</h2><p>Nothing on this page changes anything. On the gateway, run:</p>")
+    out.append("<h2>To change it</h2>")
+    if offered is not None:
+        out.append(f"<p>{esc(offered.why)}</p>{_offered(offered, left, csrf)}")
+        if offered.state == OPEN:
+            out.append(_left(act.ALLOW, left))
+        out.append("<p>On the gateway, you can run:</p>")
+    elif actions:
+        out.append("<p>This page cannot change this name. On the gateway, run:</p>")
+    else:
+        out.append("<p>Nothing on this page changes anything. On the gateway, run:</p>")
+    state = offered.state if offered is not None else OPEN
     if NAME.fullmatch(v.name):
-        if v.blocked:
+        if v.blocked and state == ALLOWED:
+            out.append(
+                f"<p>To take your allow back:</p><code class=cmd>sudo tvgw unallow {esc(v.name)}</code>"
+            )
+        elif v.blocked and state == OPEN:
             out.append(f"<p>To let it through:</p><code class=cmd>sudo tvgw allow {esc(v.name)}</code>")
-        else:
+        elif not v.blocked:
             out.append(f"<p>To block it:</p><code class=cmd>sudo tvgw block {esc(v.name)}</code>")
         out.append(
             "<p>To see first what the filter does with it, and why:</p>"
@@ -377,14 +598,62 @@ def rules(message: str | None, rows: list[tuple[str, str, str, str]], csrf: str)
     return page("Your rules", "\n".join(out), csrf=csrf)
 
 
-def about(port: int, csrf: str) -> str:
+def pause(lines: Sequence[str], ready: bool, left: int, csrf: str) -> str:
+    """What a pause does and does not lift, with its one button; or, when none can start now, why."""
+    form = (
+        f'<form method="post" action="/pause">{_hidden("csrf", csrf)}<button class="go" type="submit">Pause'
+        f" the shared lists for {act.PAGE_MINUTES} minutes</button></form>"
+    )
+    body = (
+        "<h1>Pause the shared lists</h1>"
+        f'<div class="card">{_listed(lines)}</div>{form if ready and left else ""}'
+        f"{_left(act.PAUSE, left)}{_HOME}"
+    )
+    return page("Pause", body, csrf=csrf)
+
+
+def allow(o: Offered, csrf: str) -> str:
+    """The question before a name is allowed: its button alone carries `confirm`."""
+    body = (
+        f"<h1>Allow {esc(o.name)}?</h1><p>{esc(o.why)}</p>"
+        "<p>The TV will reach it, and the names under it, from now on, and your own rules will say so."
+        f" To take it back, on the gateway: <code>sudo tvgw unallow {esc(o.name)}</code></p>"
+        f'<form method="post" action="/allow">{_hidden("csrf", csrf)}{_hidden("name", o.name)}'
+        f'{_hidden("confirm", "yes")}<button class="go" type="submit">Yes, allow it</button></form>{_HOME}'
+    )
+    return page("Allow a name", body, csrf=csrf)
+
+
+ANSWERS = {act.OK: "Done", act.REFUSED: "Not done", act.FAILED: "It did not work", act.DEFERRED: "Not yet"}
+
+
+def result(word: str, lines: Sequence[str], csrf: str) -> str:
+    """What the helper answered, in its own lines."""
+    cls = "fine" if word == act.OK else "doctor"
+    title = ANSWERS[word]
+    return page(
+        title, f'<h1>{title}</h1><div class="card status {cls}">{_listed(lines)}</div>{_HOME}', csrf=csrf
+    )
+
+
+def about(port: int, csrf: str, actions: bool = False) -> str:
+    does = (
+        f"""It does two things and no third: it pauses the shared lists for {act.PAGE_MINUTES} minutes, and it
+allows a name those lists refused the TV, each at most {act.LIMIT} times in 24 hours. The page itself has no
+right to do either: a separate helper on the gateway decides, and does it. No setting can be changed here.
+To change anything else,"""
+        if actions
+        else """It changes nothing: no button allows, blocks, pauses or undoes anything, and no setting can be
+changed here. To change something,"""
+    )
     body = f"""<h1>About this page</h1>
 <p>tvgw {esc(__version__)}.</p>
 <h2>What it shows</h2>
-<p>The gateway's last check, and each day's short brief, as <code>tvgw status</code> and
-<code>tvgw brief</code> print them on the gateway. A table of 14 days. What the gateway has seen of one name,
-as <code>tvgw host</code> prints it. Your own allows and blocks. It shows what the daily reports show, and
-never which app was in front minute by minute.</p>
+<p>The gateway's last check, what changed since this device last looked, and each day's short brief, as
+<code>tvgw status</code> and <code>tvgw brief</code> print them on the gateway. A table of 14 days. What the
+gateway has seen of one name, as <code>tvgw host</code> prints it. Your own allows and blocks. The privacy
+switches of the services the TV's apps belong to. What the TV talked to yesterday, app by app with the times
+each was in front, as <code>tvgw receipt</code> prints it: whoever has the password can read that.</p>
 <h2>Who can see it</h2>
 <p>Anyone on your home network who has its password. The TV cannot reach it: the gateway refuses the TV's
 connections to it. It answers only addresses inside your home network and this computer itself, and the
@@ -396,10 +665,9 @@ browser shows for this connection with the one <code>sudo tvgw web cert</code> p
 that <code>sudo tvgw web status</code> prints there. Open the page by the gateway's <code>.local</code>
 name: it keeps working, without a new warning, when the router gives the gateway a new address.</p>
 <h2>What it never does</h2>
-<p>It changes nothing: no button allows, blocks, pauses or undoes anything, and no setting can be changed
-here. To change something, run the command a page names on the gateway. It sends no alert or message of
-any kind. It has no live view, no search of the whole history and no charts. It has one password and no
-second step at sign-in. It is not for the TV's own browser.</p>
+<p>{does} run the command a page names on the gateway. It sends no alert or message of any kind. It has no
+live view, no search of the whole history and no charts. It has one password and no second step at sign-in. It
+is not for the TV's own browser.</p>
 <h2>How to turn it off</h2>
 <p>On the gateway, set <code>WEB=off</code> in the settings file and run the installer again, or run
 <code>sudo systemctl disable --now tvgw-web</code>. Nothing then listens on port {port}.</p>
@@ -407,6 +675,7 @@ second step at sign-in. It is not for the TV's own browser.</p>
     return page("About", body, csrf=csrf)
 
 
+_HOME = '<p><a href="/">Back to today</a></p>'
 ERRORS = {
     400: ("Bad request", "The gateway could not read that request."),
     403: ("Not allowed", "The gateway refused that request."),
@@ -434,5 +703,5 @@ def error(code: int, message: str = "", signed_in_csrf: str | None = None) -> st
     title, default = ERRORS.get(code, ("Error", "Something went wrong."))
     body = f"<h1>{esc(title)}</h1><p>{esc(message or default)}</p>"
     if signed_in_csrf is not None:
-        body += '<p><a href="/">Back to today</a></p>'
+        body += _HOME
     return page(title, body, csrf=signed_in_csrf)

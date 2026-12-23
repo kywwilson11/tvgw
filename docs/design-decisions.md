@@ -412,6 +412,29 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - The profile's own blocks, the owner's rules, every firewall wall and the TV's isolation are out of its reach.
 - Not built: an early end of a pause from the page, a forced allow, and any third action.
 
+## 151. The page answers three questions at a glance, and has the two buttons
+
+*2026-12-22.*
+
+**Context.** The owner's words for the page: "Something to monitor or just check. The app should be useful, not overly verbose with features no one wants." The page of [decision 76](history/design-decisions-1-95.md#76-the-brief-on-your-phone-a-read-only-page-of-its-own-on-the-home-network-behind-https-and-a-password-closed-to-the-tv-and-off-by-default) opened on the last check and yesterday's brief. A person opens it on a phone to learn one of three things: is it working, what happened since I last looked, and does anything need me. The second and the third were in no page. And for the moment a filter annoys a household, an app that stopped working, [decision 149](#149-the-page-on-the-home-network-may-ask-for-two-things-and-a-root-helper-behind-a-socket-decides) built the helper and no button.
+
+**Decision.**
+
+1. **The front page answers the three without a tap.** First the status card, as before. Then what changed since this device last looked, by `since.changed`, in `tvgw status`'s words ([decision 130](history/design-decisions-126-136.md#130-tvgw-status-says-what-changed-since-you-last-looked-from-a-log-the-10-minute-check-keeps)). Then "Needs you", with a line only for what is true: a pause that is not over, what `tvgw status` says of the updates (`status.update_lines`), and the count of account privacy switches not marked done. Then the pause, yesterday's brief and the links. A card with nothing to say is not there.
+2. **The last look is a cookie, not a file.** `__Host-tvgw-looked` holds the time, set at each signed-in GET of the front page, for 400 days. The web process still writes no file, and each device has a last look of its own. A cookie that is missing, malformed or ahead of the clock is a first look, which shows the last 24 hours.
+3. **Two buttons, with `WEB_ACTIONS=on` alone.** `/pause` says what a pause lifts and keeps, in the words `tvgw pause` prints before its question (`listpause.describe`), above its one button. `/allow` takes a name, asks once more, and then asks the helper. Both take a POST from the page's own origin, by someone signed in, with the session's own token: the one check the sign-out already had. The page sends `pause` or `allow <name>` and nothing else, and a test reads the module for a third call. The name must be a host name and one the store offers (`act.offers`); the helper decides again by itself. A name the owner's rules already allow says so and has no button, and a name that needs `--force` names the command. With the setting off there is no button, and both paths are 404. What the helper answers is shown in its own lines, a refusal or a failure included.
+4. **After a pause, what it found.** Until the end of the next day the front page shows the three likeliest names of the pause's report, each with its button, and names `tvgw pause --report` for the rest. How many pauses or allows are left is said only at one or none.
+5. **Two more pages that only show.** `/privacy` is what `tvgw privacy` prints, and `/receipt` is what `tvgw receipt` prints, for yesterday.
+6. **On the home screen, never from a cache.** A manifest and one icon, drawn at import with `zlib` and `struct`, let a phone keep the page as an app. There is no service worker, so a page that is shown came from the gateway now.
+7. **Four more headers**, from OWASP's list as read in November 2026: `Permissions-Policy` with every feature off, `Cross-Origin-Embedder-Policy: require-corp`, `X-DNS-Prefetch-Control: off` and `X-Permitted-Cross-Domain-Policies: none`. No HSTS, since the question of the certificate is open. The content policy gains `manifest-src 'self'`.
+
+**Consequences.**
+
+- `/receipt` says which app was in front and from when to when, for one evening. Until now the page never did (decision 76), so whoever has its password can read more than before, with `WEB_ACTIONS` off too. The About page, the household's notice and the privacy page say so. It is computed when it is opened, and kept nowhere.
+- A page that asks the helper may take 180 seconds (`ACTION_DEADLINE`), since the helper restarts the resolver and tests it; any other page keeps its 90.
+- Opening the front page twice moves the time of the last look twice: what the first look showed is in `tvgw status --since`.
+- Not built: marking a privacy switch done, ending a pause early, any setting changed from the page, a native app, and notifications.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

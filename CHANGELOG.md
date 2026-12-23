@@ -6,6 +6,13 @@
 
 ### Status
 
+### The page on your phone says what changed and what needs you, and has its two buttons (2026-12-22)
+
+- **What went wrong.** The page opened on the last check and yesterday's brief. It did not say what had happened since you last looked, or whether anything waited for you, and when an app stopped working it had nothing to press.
+- **Now.** The first page answers three questions without a tap: is it working, what changed since this phone last looked, and does anything need you (a pause still in force, an update that failed or a restart that is owed, privacy switches not marked done). With `WEB_ACTIONS=on` it also has one button for an app that stopped working: it pauses the shared lists for 15 minutes. When the pause is over, the page names what those lists would have stopped, the three likeliest first, each with an Allow button that asks once more before it does anything. Two new pages show what `tvgw privacy` prints and what `tvgw receipt` prints for yesterday. You can put the page on your phone's home screen, where it opens like an app; it still shows nothing from a cache.
+- **What you must do.** Nothing. If you use the page, know that whoever has its password can now read which app was in front yesterday, and from when to when: until now the page never showed that. If you gave your household the notice from [the privacy page](docs/use/privacy.md), copy its new sentence. The buttons stay off until you set `WEB_ACTIONS=on` beside `WEB=on` and run the installer.
+- For developers: `web.py` (`/pause`, `/allow`, `/privacy`, `/receipt`, `/manifest.webmanifest`, `/icon.png`, `LOOKED_COOKIE`, `ACTION_DEADLINE`, `FEATURES`, `Handler._signed_form`), `webpages.footer`, which the server adds to every page, and `webpages.icon`; `since.changed`, split from `since.status_lines`; `tests/unit/test_web_front.py`; [design decision 151](docs/design-decisions.md#151-the-page-answers-three-questions-at-a-glance-and-has-the-two-buttons).
+
 ### The page on your phone may be given two actions, which a separate helper decides and does (2026-12-22)
 
 - **What went wrong.** When an app stops working you have your phone in your hand, and the two commands that help, `tvgw pause` and `tvgw allow`, need a terminal on the gateway. The page could only show what was refused.

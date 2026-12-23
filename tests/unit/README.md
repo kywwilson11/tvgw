@@ -279,6 +279,7 @@ ingest.run(
 | `test_virtual_harness.py` | The virtual gateway's own parts that need no root: the matrix file, the conf, the variants, the counter parser, and the probes and services of tests/virtual/agent.py over loopback. |
 | `test_walls.py` | What the firewall refused, in `tvgw refused`. |
 | `test_web.py` | The page on the home network: its server, its pages against a store built from the fake gateway, its headers, its limits, and its refusals. |
+| `test_web_front.py` | (web) The front page's cards, each there only while it is true; the page's two actions: who may ask, for which names, and the two lines the page can send the helper; the privacy and receipt pages; the manifest and the icon. |
 | `test_webauth.py` | The page's sign-in, without a server: the password's hash, the sessions in memory, the limit on failed sign-ins and the sign-in form's token. |
 | `test_web_verify.py` | `tvgw verify`'s `web` check at each finding and level, the parser of `/proc/net/tcp` and `tcp6`, `cotenants_denied` reading `tvgw-web`'s filter and `IPAddressAllow`, and the doctor's notes. |
 | `test_writes.py` | `tvgw writes`: the `io.stat`, block-stat and journal parsers, the report on a made-up /sys tree, and the line every tvgw service carries, said only by a service's own process. |

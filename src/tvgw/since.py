@@ -558,19 +558,13 @@ def on_terminal() -> bool:
     return sys.stdout.isatty()
 
 
-def status_lines(now: float, since: Period | None = None, mark: bool | None = None) -> list[str]:
-    """`tvgw status`'s lines of what changed: since this account last looked, the last 7 days when it never
-    did, or `since`; past SHOWN, the newest SHOWN after a count of the earlier ones. None at all when the log
-    cannot be read. The look is marked (`mark`; None: when
-    standard output is a terminal) after it is read, never with `since`."""
+def changed(
+    events: list[Event], now: float, stamp: float | None = None, since: Period | None = None
+) -> list[str]:
+    """What changed since the look at `stamp`, in the last 7 days without one, or in `since`: a heading and
+    a line each, indented; past SHOWN, the newest SHOWN after a count of the earlier ones."""
     from tvgw import status
 
-    events = read()
-    if events is None:
-        return []
-    who = login() if since is None else None
-    path = os.path.join(LOOKED, who) if who else None
-    stamp = _looked_at(path) if path else None
     if since is not None:
         start, head, none = now - since.seconds, f"In the last {since.words}:", f"in the last {since.words}"
     elif stamp is not None:
@@ -579,9 +573,22 @@ def status_lines(now: float, since: Period | None = None, mark: bool | None = No
     else:
         start, head, none = now - WEEK, "In the last 7 days:", "in the last 7 days"
     said = items(events, start, now)
-    if path and (on_terminal() if mark is None else mark):
-        _touch(path)
     if not said:
         return [f"Nothing has changed {none}."]
     earlier = [f"  and {len(said) - SHOWN} earlier ones, not shown"] if len(said) > SHOWN else []
     return [head, *earlier, *(f"  {x}" for x in said[-SHOWN:])]
+
+
+def status_lines(now: float, since: Period | None = None, mark: bool | None = None) -> list[str]:
+    """`tvgw status`'s lines of what changed: since this account last looked, the last 7 days when it never
+    did, or `since`. None at all when the log cannot be read. The look is marked (`mark`; None: when
+    standard output is a terminal) after it is read, never with `since`."""
+    events = read()
+    if events is None:
+        return []
+    who = login() if since is None else None
+    path = os.path.join(LOOKED, who) if who else None
+    said = changed(events, now, _looked_at(path) if path else None, since)
+    if path and (on_terminal() if mark is None else mark):
+        _touch(path)
+    return said

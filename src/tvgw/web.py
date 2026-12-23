@@ -1,5 +1,5 @@
-"""`tvgw web`: the brief on your phone, a read-only page on the home network behind a password (design
-decision 76).
+"""`tvgw web`: the brief on your phone, a page on the home network behind a password (design decisions 76
+and 151).
 
 `tvgw web serve` is `tvgw-web.service`'s process, run as the system user `tvgw-web` (in `adm`, so it reads
 the settings and the store as `tvgw brief` does). It serves HTTPS with the owner's own certificate on the
@@ -9,9 +9,11 @@ ranges. Its unit adds a cgroup filter that admits only those ranges and loopback
 drops anything from the TV to any address of the gateway but `GW_IP`'s DHCP, DNS, 80 and 443.
 
 Read-only by construction: the store is opened `mode=ro` with `query_only`; no page writes a file, runs a
-command or takes SQL; every value from the record is escaped (`webpages.esc`). Nothing from the record
-reaches the journal: the server logs its start, its stop and each sign-in's outcome, with the time journald
-gives the line and nothing else.
+command or takes SQL; every value from the record is escaped (`webpages.esc`). With `WEB_ACTIONS=on` two
+forms, `/pause` and `/allow`, each send one line to the root helper (`act.ask`), which decides by itself;
+nothing else here reaches it. When a device last looked is a cookie of its own, not a file. Nothing from the
+record reaches the journal: the server logs its start, its stop and each sign-in's outcome, with the time
+journald gives the line and nothing else.
 
 `sudo tvgw web cert` makes the certificate (`openssl`, P-256, about two years), `sudo tvgw web password`
 stores the password's scrypt hash, `sudo tvgw web status` says how the page stands, and `tvgw web dropin`
@@ -44,10 +46,14 @@ from collections import OrderedDict
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import TYPE_CHECKING
 
-from tvgw import config, db, webauth, webpages
+from tvgw import act, config, db, webauth, webpages
 from tvgw.config import Settings
 from tvgw.profile import Profile
+
+if TYPE_CHECKING:
+    from tvgw import listpause
 
 UNIT = "tvgw-web"
 USER = GROUP = "tvgw-web"
@@ -60,6 +66,7 @@ MAX_HEAD = 16 * 1024  # bytes of a request's line and headers together: 431 beyo
 MAX_PER_ADDRESS = 4  # connections at once from one address; one more is closed unread
 REQUEST_DEADLINE = 15  # seconds from accept to a whole request (TLS handshake, line, headers, body)
 RESPONSE_DEADLINE = 90  # seconds from then to make and send the page (a brief may wait BUILD_WAIT to build)
+ACTION_DEADLINE = 180  # seconds for a page that asks the helper: act.ask's own 150, and room to answer
 BUILD_WAIT = 30  # seconds a page waits while another builds a brief, before it says busy
 # a finished day is kept once its evidence has landed: three hours after it ends, as tvgw-analyze's SETTLE
 SETTLE = 10800
@@ -76,10 +83,21 @@ FORM_COOKIE = "__Host-tvgw-form"
 FORM_MAX_AGE = 3600  # seconds the sign-in form's cookie lasts
 DEVICE_COOKIE = "__Host-tvgw-device"  # a known device: spared the limit for unknown devices, signs nobody in
 DEVICE_MAX_AGE = 400 * 86400  # seconds: the longest a browser keeps a cookie
+LOOKED_COOKIE = "__Host-tvgw-looked"  # when this device last opened the front page, an epoch
+LOOKED = re.compile(r"[0-9]{10}")
+FOUND_SHOWN = 3  # names of a pause's report on the front page, the likeliest first
 CSP = (
     "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none';"
-    " base-uri 'none'"
+    " base-uri 'none'; manifest-src 'self'"
 )
+# every feature a page may ask a browser for (OWASP's list, read November 2026): the page asks for none
+FEATURES = (
+    "accelerometer", "autoplay", "camera", "clipboard-read", "clipboard-write", "cross-origin-isolated",
+    "display-capture", "encrypted-media", "fullscreen", "gamepad", "geolocation", "gyroscope", "hid",
+    "idle-detection", "keyboard-map", "magnetometer", "microphone", "midi", "payment",
+    "picture-in-picture", "publickey-credentials-get", "screen-wake-lock", "serial", "sync-xhr", "usb",
+    "web-share", "xr-spatial-tracking",
+)  # fmt: skip
 HEADERS = (
     ("Content-Security-Policy", CSP),
     ("X-Content-Type-Options", "nosniff"),
@@ -88,9 +106,21 @@ HEADERS = (
     ("X-Frame-Options", "DENY"),
     ("Cross-Origin-Opener-Policy", "same-origin"),
     ("Cross-Origin-Resource-Policy", "same-origin"),
+    ("Cross-Origin-Embedder-Policy", "require-corp"),
+    ("Permissions-Policy", ", ".join(f"{feature}=()" for feature in FEATURES)),
+    ("X-DNS-Prefetch-Control", "off"),
+    ("X-Permitted-Cross-Domain-Policies", "none"),
 )
 LOOPBACK = "127.0.0.1"
-PAGES = frozenset({"/", "/rules", "/about", "/name"})  # with /day/<day>, /day/<day>/full and /name/<name>
+# with /day/<day>, /day/<day>/full and /name/<name>
+PAGES = frozenset({"/", "/rules", "/about", "/name", "/privacy", "/receipt"})
+ACTIONS = frozenset({"/pause", "/allow"})  # there with WEB_ACTIONS=on alone
+# what a browser asks for without the session's cookie: nothing in them is from the record
+STATIC: dict[str, tuple[str | bytes, str]] = {
+    "/style.css": (webpages.STYLE, "text/css"),
+    "/manifest.webmanifest": (webpages.MANIFEST, "application/manifest+json"),
+    "/icon.png": (webpages.ICON, "image/png"),
+}
 _HOSTNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 SIOCGIFADDR = 0x8915  # Linux's ioctl for an interface's IPv4 address
 
@@ -487,6 +517,52 @@ class Record:
             days=days,
         )
 
+    def receipt(self, conn) -> list[str]:
+        """What `tvgw receipt` prints, for yesterday's viewing day, whatever the TV has shown since."""
+        from tvgw import appfront, receipt
+
+        now = self.clock()
+        a, b = receipt.evening_bounds(appfront.viewing_day(now) - 1)
+        if not self.build.acquire(timeout=BUILD_WAIT):
+            raise Busy()
+        try:
+            rec = receipt.gather(conn, self.prof, self.s.gw_ip, a, b, now=now)
+            return receipt.render_evening(rec, receipt.evening(rec), receipt.failed_starts(conn, rec))
+        finally:
+            self.build.release()
+
+    def offered(self, conn) -> list[webpages.Offered]:
+        """The names the helper offers to allow (`act.offers`), each with what the page may do about it, so
+        that no button asks for what the helper would refuse or the owner has done."""
+        from tvgw import localrules
+
+        allows = localrules.owner_allows(self.s.local_rules)
+
+        def state(name: str) -> str:
+            if localrules.allowed_by_owner(name, allows):
+                return webpages.ALLOWED
+            return webpages.COMMAND if localrules.needs_force(name, self.prof) else webpages.OPEN
+
+        return [webpages.Offered(o.name, o.why, state(o.name)) for o in act.offers(conn, self.clock())]
+
+    def pausing(self, conn, last: listpause.Pause | None) -> webpages.Pausing:
+        """The front page's card of the pause. What the `last` one's report found stays until the end of the
+        day after it."""
+        from tvgw import listpause, refused
+
+        now = self.clock()
+        left = act.left(conn, now)
+        card = webpages.Pausing(
+            ready=left[act.PAUSE] > 0 and listpause.refusal(self.prof, last, now) is None, left=left
+        )
+        if last is None or last.ended is None:
+            return card
+        next_day = datetime.fromtimestamp(last.ended).date() + timedelta(days=1)
+        if now < day_end(next_day.isoformat()):
+            card.ended = refused.clock(last.ended, now)
+            card.found = [o for o in self.offered(conn) if o.name in last.reached][:FOUND_SHOWN]
+        return card
+
     def groups(self) -> dict[str, list[str]] | None:
         """The filter's own rules by where each comes from (`adguardcfg.rule_groups`), or None when a rules
         file cannot be read."""
@@ -548,6 +624,40 @@ def rules_view(s: Settings, prof: Profile) -> tuple[str | None, list[tuple[str, 
     return None, rows
 
 
+def looked_at(cookie: str | None, now: float) -> float | None:
+    """When this device last looked, from its cookie; None for no cookie, or a time that has not come."""
+    t = float(cookie) if cookie else None
+    return t if t is not None and t <= now else None
+
+
+def changed_since(looked: float | None, now: float) -> list[str]:
+    """What changed since the device last looked, in `tvgw status`'s words; in the last 24 hours at a first
+    look. Nothing when the log of changes cannot be read."""
+    from tvgw import since
+
+    events = since.read()
+    if events is None:
+        return []
+    return since.changed(events, now, looked, since.period("24h") if looked is None else None)
+
+
+def needs(status_path: str, paused: listpause.Outcome, switches: int, now: float) -> list[webpages.Need]:
+    """What needs the owner, each only while it is true: a pause that is not over, what `tvgw status` says
+    of the updates, and the account privacy switches not marked done."""
+    from tvgw import status, verify
+
+    out = []
+    if paused.pause is not None and paused.pause.ended is None:
+        out.append(webpages.Need(" ".join(paused.lines)))
+    notes = status.read_notes(os.path.join(os.path.dirname(status_path), verify.NOTES), now)
+    out += [webpages.Need(line) for line in status.update_lines(notes)[0]]
+    if switches:
+        what = "1 account privacy switch" if switches == 1 else f"{switches} account privacy switches"
+        verb = "is" if switches == 1 else "are"
+        out.append(webpages.Need(f"{what} for apps this TV uses {verb} not marked done.", "/privacy"))
+    return out
+
+
 class Busy(Exception):
     """Another page is building a brief, and this one waited BUILD_WAIT."""
 
@@ -567,8 +677,10 @@ class App:
         wall: Callable[[], float] = time.time,
         status_path: str | None = None,
         hash_reader: Callable[[str], str | None] = webauth.read_hash,
+        helper: str = act.SOCKET,
     ):
         self.s, self.prof, self.address = s, prof, address
+        self.actions, self.helper = act.enabled(s), helper
         self.clock, self.wall = clock, wall
         self.status_path = status_path
         self.read_hash = hash_reader
@@ -588,14 +700,17 @@ class App:
 
 
 def _cookies(header: str | None) -> dict[str, str]:
-    """The page's own three cookies from a Cookie header; anything else, or a malformed value, is dropped."""
+    """The page's own four cookies from a Cookie header; anything else, or a malformed value, is dropped."""
+    shapes = {
+        SESSION_COOKIE: webauth.TOKEN,
+        FORM_COOKIE: webauth.TOKEN,
+        DEVICE_COOKIE: webauth.DEVICE,
+        LOOKED_COOKIE: LOOKED,
+    }
     out: dict[str, str] = {}
     for part in (header or "").split(";")[:64]:
         key, sep, value = part.strip().partition("=")
-        if not sep:
-            continue
-        shape = webauth.DEVICE if key == DEVICE_COOKIE else webauth.TOKEN
-        if key in (SESSION_COOKIE, FORM_COOKIE, DEVICE_COOKIE) and shape.fullmatch(value):
+        if sep and key in shapes and shapes[key].fullmatch(value):
             out[key] = value
     return out
 
@@ -670,9 +785,11 @@ class Handler(BaseHTTPRequestHandler):
         extra: list[tuple[str, str]] | None = None,
         ctype: str = "text/html",
     ) -> None:
+        if body and ctype == "text/html":
+            body = f"{body}{webpages.footer(self.server.app.actions)}"
         data = body if isinstance(body, bytes) else body.encode("utf-8")
         self.send_response(code)
-        self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+        self.send_header("Content-Type", ctype if isinstance(body, bytes) else f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         for key, value in extra or []:
             self.send_header(key, value)
@@ -795,10 +912,10 @@ class Handler(BaseHTTPRequestHandler):
         session = app.sessions.get(jar.get(SESSION_COOKIE), app.clock(), mark) if stored else None
         method = "GET" if self.command == "HEAD" else self.command
 
-        if path == "/style.css":
+        if path in STATIC:
             if method != "GET":
                 return self._not_allowed("GET, HEAD")
-            return self.respond(200, webpages.STYLE, ctype="text/css")
+            return self.respond(200, STATIC[path][0], ctype=STATIC[path][1])
         if path == "/login":
             if method == "POST":
                 return self._sign_in(app, jar, stored, mark)
@@ -811,6 +928,8 @@ class Handler(BaseHTTPRequestHandler):
             if method != "POST":
                 return self._not_allowed("POST")
             return self._sign_out(app, jar, session)
+        if path in ACTIONS and app.actions:
+            return self._action(app, path, method, session)
 
         day_m = re.fullmatch(r"/day/(\d{4}-\d{2}-\d{2})(/full)?", path)
         name_m = re.fullmatch(r"/name/([^/]{1,512})", path)
@@ -822,12 +941,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect("/login")
         csrf = session.csrf
         if path == "/":
-            return self._today(app, csrf)
+            return self._today(app, jar.get(LOOKED_COOKIE), csrf)
         if path == "/rules":
             message, rows = rules_view(app.s, app.prof)
             return self.respond(200, webpages.rules(message, rows, csrf))
         if path == "/about":
-            return self.respond(200, webpages.about(app.s.web_port, csrf))
+            return self.respond(200, webpages.about(app.s.web_port, csrf, app.actions))
+        if path in ("/privacy", "/receipt"):
+            return self._printed(app, path, csrf)
         if path == "/name":
             q = urllib.parse.parse_qs(query, max_num_fields=4).get("q", [""])[0].strip().lower().rstrip(".")
             if webpages.NAME.fullmatch(q):
@@ -902,38 +1023,141 @@ class Handler(BaseHTTPRequestHandler):
             cookies.append(("Set-Cookie", f"{DEVICE_COOKIE}={device}; Max-Age={DEVICE_MAX_AGE}; {flags}"))
         return self.redirect("/", cookies)
 
-    def _sign_out(self, app: App, jar: dict[str, str], session) -> None:
+    def _signed_form(self, app: App, session) -> dict[str, str] | None:
+        """The form of a POST from this page itself, by someone signed in, with the session's own token; or
+        None after answering why not. Every form but the sign-in's goes through here."""
         if not self._same_origin(app):
-            return self.respond(403, webpages.error(403))
+            self.respond(403, webpages.error(403))
+            return None
         form = self._form()
         if form is None:
             return None
         if session is None:
-            return self.redirect("/login")
+            self.redirect("/login")
+            return None
         token = form.get("csrf", "")
         if not webauth.TOKEN.fullmatch(token) or not hmac.compare_digest(token, session.csrf):
-            return self.respond(403, webpages.error(403, signed_in_csrf=session.csrf))
+            self.respond(403, webpages.error(403, signed_in_csrf=session.csrf))
+            return None
+        return form
+
+    def _sign_out(self, app: App, jar: dict[str, str], session) -> None:
+        if self._signed_form(app, session) is None:
+            return None
         app.sessions.close(jar.get(SESSION_COOKIE))
         clear = f"{SESSION_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict"
         return self.redirect("/login", [("Set-Cookie", clear)])
 
-    # -- the pages -------------------------------------------------------------------------------------
-    def _today(self, app: App, csrf: str) -> None:
-        from tvgw import plain, queries, status, verify
+    # -- the two actions -------------------------------------------------------------------------------
+    def _action(self, app: App, path: str, method: str, session) -> None:
+        """`/pause`, a page and its form, and `/allow`, a form alone: the only two that reach the helper."""
+        if method == "POST":
+            form = self._signed_form(app, session)
+            if form is None:
+                return None
+            if path == "/pause":
+                return self._pause(app, session.csrf)
+            return self._allow(app, form, session.csrf)
+        if path == "/allow":
+            return self._not_allowed("POST")
+        if session is None:
+            return self.redirect("/login")
+        return self._pause_page(app, session.csrf)
 
-        lines, tier = status.lines(status.read_status(app.status_path or verify.STATUS), app.wall())
+    def _pause_page(self, app: App, csrf: str) -> None:
+        from tvgw import listpause
+
+        now = app.wall()
+        if not os.path.exists(app.s.db_path):
+            return self.respond(404, webpages.error(404, "The gateway has no record yet.", csrf))
+        with contextlib.closing(open_store(app.s.db_path)) as conn:
+            left = act.left(conn, now)[act.PAUSE]
+        why_not = listpause.refusal(app.prof, listpause.status(app.s, now, timer=lambda: None).pause, now)
+        lines = why_not.lines if why_not else listpause.describe(app.prof, app.s, act.PAGE_MINUTES, now)
+        return self.respond(200, webpages.pause(lines, why_not is None, left, csrf))
+
+    def _pause(self, app: App, csrf: str) -> None:
+        self._more_time()
+        self._answer(act.ask("pause", path=app.helper), csrf)
+
+    def _allow(self, app: App, form: dict[str, str], csrf: str) -> None:
+        """Ask again before a name is allowed, then ask the helper, which decides by itself whether it may
+        be. A name that is not one, or not offered now, goes no further, and is not repeated."""
+        name = form.get("name", "")
+        offered = self._offered(app, name) if webpages.NAME.fullmatch(name) else None
+        if offered is None or offered.state != webpages.OPEN:
+            return self.respond(404, webpages.error(404, "That is not a name this page can allow.", csrf))
+        if form.get("confirm") != "yes":
+            return self.respond(200, webpages.allow(offered, csrf))
+        self._more_time()
+        return self._answer(act.ask(f"allow {name}", path=app.helper), csrf)
+
+    def _offered(self, app: App, name: str) -> webpages.Offered | None:
+        if not os.path.exists(app.s.db_path):
+            return None
+        with contextlib.closing(open_store(app.s.db_path)) as conn:
+            return next((o for o in app.record.offered(conn) if o.name == name), None)
+
+    def _more_time(self) -> None:
+        """The helper may take longer than a page may: an apply restarts the resolver and tests it."""
+        if self.watch is not None:
+            self.server.reaper.relax(self.watch, ACTION_DEADLINE)
+
+    def _answer(self, reply: act.Reply, csrf: str) -> None:
+        self.respond(200, webpages.result(reply.word, reply.lines, csrf))
+
+    # -- the pages -------------------------------------------------------------------------------------
+    def _today(self, app: App, looked: str | None, csrf: str) -> None:
+        from tvgw import listpause, plain, privacy, queries, status, verify
+
+        now, path = app.wall(), app.status_path or verify.STATUS
+        lines, tier = status.lines(status.read_status(path), now)
+        paused = listpause.status(app.s, now, timer=lambda: None)
+        switches, pausing = 0, None
         brief = None
         none_yet = "The gateway has no record yet. The first brief is ready the morning after it starts."
         if os.path.exists(app.s.db_path):
             conn = open_store(app.s.db_path)
             try:
-                day_ = (datetime.fromtimestamp(app.wall()) - timedelta(days=1)).strftime("%Y-%m-%d")
+                switches = privacy.not_done(conn, privacy.read_done(privacy.done_path(app.s.state_dir)), now)
+                if app.actions:
+                    pausing = app.record.pausing(conn, paused.pause)
+                day_ = (datetime.fromtimestamp(now) - timedelta(days=1)).strftime("%Y-%m-%d")
                 if queries.first_ingest(conn) is not None:
                     plain_lines, _, _ = app.record.brief(conn, day_)
                     brief = webpages.brief_parts(day_, plain_lines, plain.NOTHING, plain.FOOTER)
             finally:
                 conn.close()
-        self.respond(200, webpages.today(lines, str(tier), brief, csrf, none_yet))
+        page = webpages.today(
+            lines,
+            str(tier),
+            brief,
+            csrf,
+            none_yet,
+            changed_since(looked_at(looked, now), now),
+            needs(path, paused, switches, now),
+            pausing,
+        )
+        mark = (
+            f"{LOOKED_COOKIE}={int(now)}; Max-Age={DEVICE_MAX_AGE}; Path=/; Secure; HttpOnly; SameSite=Strict"
+        )
+        # a HEAD shows nobody anything, so it is no look
+        self.respond(200, page, [("Set-Cookie", mark)] if self.command == "GET" else None)
+
+    def _printed(self, app: App, path: str, csrf: str) -> None:
+        """What `tvgw privacy` or, for yesterday, `tvgw receipt` prints."""
+        from tvgw import privacy
+
+        if not os.path.exists(app.s.db_path):
+            return self.respond(404, webpages.error(404, "The gateway has no record yet.", csrf))
+        with contextlib.closing(open_store(app.s.db_path)) as conn:
+            if path == "/receipt":
+                title, lines = "What the TV talked to yesterday", app.record.receipt(conn)
+            else:
+                done = privacy.read_done(privacy.done_path(app.s.state_dir))
+                title = "The privacy switches of the TV's apps"
+                lines = privacy.render(privacy.report(conn, done, app.wall()))
+        return self.respond(200, webpages.printed(title, lines, csrf))
 
     def _day(self, app: App, day_: str, engineering: bool, csrf: str) -> None:
         from tvgw import plain
@@ -1007,9 +1231,14 @@ class Handler(BaseHTTPRequestHandler):
         conn = open_store(app.s.db_path)
         try:
             view = app.record.name(conn, name)
+            left = act.left(conn, app.wall())[act.ALLOW] if app.actions else 0
         finally:
             conn.close()
-        self.respond(200 if view.seen or view.under else 404, webpages.name(view, csrf))
+        offered = self._offered(app, name) if app.actions else None
+        self.respond(
+            200 if view.seen or view.under else 404,
+            webpages.name(view, csrf, app.actions, offered, left),
+        )
 
 
 class _HeadLimit:

@@ -31,6 +31,9 @@ from tvgw.config import Settings
 PASSWORD = "correct horse battery"
 DAY = "2026-10-26"  # every fixture row falls on it
 AFTER = NOW + 86400 + 60  # the next morning: the fixture day is yesterday, settled, and the store a day old
+EVERY_PAGE = (
+    "/", f"/day/{DAY}", f"/day/{DAY}/full", "/name/us.lgtvsdp.com", "/rules", "/about", "/privacy", "/receipt",
+)  # fmt: skip
 CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'"
 
 
@@ -77,8 +80,10 @@ class Clock:
 
 
 @contextmanager
-def running(s: Settings, prof, wall: float = AFTER, clock: Clock | None = None, ctx=None, hostname="gw"):
-    app = web.App(s, prof, web.LOOPBACK, hostname=hostname, clock=clock or Clock(), wall=lambda: wall)
+def running(
+    s: Settings, prof, wall: float = AFTER, clock: Clock | None = None, ctx=None, hostname="gw", **kw
+):
+    app = web.App(s, prof, web.LOOPBACK, hostname=hostname, clock=clock or Clock(), wall=lambda: wall, **kw)
     httpd = web.Server(("127.0.0.1", 0), app, ctx)
     t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     t.start()
@@ -162,15 +167,21 @@ def assert_headers(h: dict) -> None:
     assert h.get("x-content-type-options") == ["nosniff"]
     assert h.get("referrer-policy") == ["no-referrer"]
     assert h.get("cache-control") == ["no-store"]
+    assert h.get("cross-origin-embedder-policy") == ["require-corp"]
+    assert h.get("x-dns-prefetch-control") == ["off"]
+    assert h.get("x-permitted-cross-domain-policies") == ["none"]
+    features = h.get("permissions-policy", [""])[0].split(", ")
+    assert {"camera=()", "geolocation=()", "microphone=()"} <= set(features)
+    assert all(x.endswith("=()") for x in features)  # off for every origin, this page's included
     assert h.get("server") == ["tvgw"]  # no Python version
 
 
 # ---- signing in ----------------------------------------------------------------------------------------
 def test_every_page_but_the_sign_in_redirects_to_it_without_a_session(site, lg):
     with running(site, lg) as httpd:
-        for path in ("/", f"/day/{DAY}", f"/day/{DAY}/full", "/name/us.lgtvsdp.com", "/rules", "/about"):
-            status, h, _ = request(httpd, "GET", path)
-            assert (status, h.get("location")) == (303, ["/login"]), path
+        for path in EVERY_PAGE:
+            status, h, body = request(httpd, "GET", path)
+            assert (status, h.get("location"), body) == (303, ["/login"], ""), path
             assert_headers(h)
         bogus = "A" * 43
         status, h, _ = request(httpd, "GET", "/", headers={"Cookie": f"{web.SESSION_COOKIE}={bogus}"})
@@ -692,7 +703,7 @@ def test_serving_every_page_changes_no_file(site, lg, tmp_path):
     with running(site, lg) as httpd:
         session = sign_in(httpd)[3]
         before = snapshot()
-        for path in ("/", f"/day/{DAY}", f"/day/{DAY}/full", "/name/us.lgtvsdp.com", "/rules", "/about"):
+        for path in EVERY_PAGE:
             assert get(httpd, path, session)[0] == 200
         assert snapshot() == before
 

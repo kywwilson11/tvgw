@@ -13,7 +13,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `appeval.py` | `tvgw receipt --evaluate`: how well the app in front explains the TV's traffic, in numbers. | `cli` (`tvgw receipt --evaluate`) |
 | `appfront.py` | The app in front: viewing sessions from the TV's own account of itself, every connection held against the session it started in, and each app's picture learned over days. | `receipt`, `appeval`, `tvlive`, `ingest` (the events' parser), `analyst` (the app in front for a traffic shape) |
 | `activity.py` | Passive TV activity: when the TV was on, from the TV port's own byte counters, for any TV. | `queries` (the standby line, once calibrated), `ledger` (the classifier, without readings), `cli` (the plain brief's estimate, `tvgw activity calibrate`) |
-| `act.py` | `tvgw act`: the root helper behind the page's two actions, and the page's side of its socket. | `cli` |
+| `act.py` | `tvgw act`: the root helper behind the page's two actions, and the page's side of its socket. | `cli`, `web`, `webpages` |
 | `adbreaks.py` | Ad breaks read from the lookups an ad makes. | `experiments` |
 | `adguard.py` | AdGuard Home: its on-disk query log and its user rules. | `ingest`, `gfts`, `refused` |
 | `adguardcfg.py` | AdGuard Home as configuration: lists, rules and settings the gateway needs, applied to AdGuardHome.yaml. | `cli`, `analyst` |
@@ -85,7 +85,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `scrub.py` | What the gateway may print where others read it: text with the home's identifiers replaced. | `verify`; by hand, before output is shared |
 | `seal.py` | The gateway's own plain lookups held off the uplink while its VPN's tunnel is down, for a bounded time, behind `VPN_DNS_SEAL`. | `cli` (`tvgw seal`), which the dispatcher and `tvgw-vpnseal.service` run |
 | `setup.py` | `tvgw setup`: the guided installer. | `cli` |
-| `since.py` | What changed on the gateway between two looks, for `tvgw status`. | `verify` (`--record` appends to the log), `status`, `cli` (`--since`) |
+| `since.py` | What changed on the gateway between two looks, for `tvgw status` and the page. | `verify` (`--record` appends to the log), `status`, `cli` (`--since`), `web` |
 | `status.py` | `tvgw status`: is it working now, and do I need to do anything? | `cli` |
 | `receipt.py` | `tvgw receipt`: what the TV talked to, by the app that was in front. | `cli` (`tvgw receipt`), `queries` (the brief's section) |
 | `tizen.py` | Samsung Tizen's REST interface (tcp/8001): read a Samsung TV every hour without pairing. | `cli` (`tvcheck` for `samsung-tizen` only), `discover` |
