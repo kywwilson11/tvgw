@@ -104,7 +104,7 @@ jobs:
       # packaging/install-check.sh installs the package as a user would and checks its wheelhouse, tvgw
       # --version and the imports; then the package's own files go through the platform check
       - run: sh packaging/check-platform.sh --package dist/tvgw_*-1_arm64.deb
-      # the published release upgraded to this package, over a store and a settings file it made
+      # each published release upgraded to this package, over a store and a settings file it made
       - run: sh packaging/upgrade-check.sh dist/tvgw_*-1_arm64.deb
 
   install-check-amd64:
@@ -133,7 +133,7 @@ jobs:
       # packaging/install-check.sh installs the package as a user would and checks its wheelhouse, tvgw
       # --version and the imports; then the package's own files go through the platform check
       - run: sh packaging/check-platform.sh --package dist/tvgw_*-1_amd64.deb
-      # the published release upgraded to this package, over a store and a settings file it made
+      # each published release upgraded to this package, over a store and a settings file it made
       - run: sh packaging/upgrade-check.sh dist/tvgw_*-1_amd64.deb
 
   # the release's own files and, on a tag, their provenance. The one job that can sign: it runs this

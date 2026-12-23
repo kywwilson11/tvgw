@@ -1,18 +1,21 @@
 """The Python steps of the upgrade check (packaging/upgrade_check.py, docs/project/packaging.md#the-upgrade-check).
 
-The container run needs the published 0.8.0 and a built package, so CI and the release run it; here the
+The container run needs the published releases and a built package, so CI and the release run it; here the
 comparison that decides is held to cases of its own: a row lost, a row changed, a table dropped that no
-layout names, a column added, and a setting the doctor does not name."""
+layout names, a column added, and a setting the doctor does not name; and the script's loop over the
+releases it starts from, run with the one upgrade stubbed out."""
 
 import importlib.util
 import json
+import re
 import sqlite3
+import subprocess
 import sys
 
 import pytest
 from conftest import ROOT
 
-from tvgw import db, doctor
+from tvgw import config, db, doctor
 
 
 def load():
@@ -24,6 +27,49 @@ def load():
 
 
 uc = load()
+
+
+SCRIPT = (ROOT / "packaging" / "upgrade-check.sh").read_text(encoding="utf-8")
+
+
+def the_releases_it_runs(arch, stops="", table=None):
+    """upgrade-check.sh's own choice of releases and its loop over them, with one upgrade stubbed: it says
+    what it was given, and fails for the release `stops`."""
+    (listed,) = re.findall(r"^FROM='\n.*?'$", SCRIPT, re.M | re.S)
+    (chosen,) = re.findall(r"^PUBLISHED=.*\n.*$", SCRIPT, re.M)
+    loop = SCRIPT[SCRIPT.index("# ---- every published release") :]
+    stub = 'upgrade_from() { OLD=$1; echo "$1 $2"; [ "$1" != "$STOPS" ]; }'
+    die = 'die() { echo "$*" >&2; exit 1; }'
+    program = "\n".join(["set -eu", table or listed, f"ARCH={arch} STOPS={stops}", die, stub, chosen, loop])
+    out = subprocess.run(["sh", "-c", program], capture_output=True, text=True, encoding="utf-8")
+    return out, [line.split() for line in out.stdout.splitlines()]
+
+
+@pytest.mark.parametrize(
+    ("arch", "hashes"), [("arm64", ["8a686d84", "5d7bc508"]), ("amd64", ["dda6e9df", "7bc88b91"])]
+)
+def test_the_check_upgrades_from_every_listed_release_of_its_architecture_oldest_first(arch, hashes):
+    """It upgraded from the last release listed alone, so the path from any older one went untested."""
+    out, ran = the_releases_it_runs(arch)
+    versions = [version for version, _ in ran]
+    assert (out.returncode, out.stderr) == (0, "")
+    assert versions[:2] == ["0.8.0", "0.9.0"]
+    assert versions == sorted(versions, key=lambda v: [int(n) for n in v.split(".")])
+    assert [digest[:8] for _, digest in ran][:2] == hashes
+
+
+@pytest.mark.parametrize(("stops", "ran"), [("1.0.0", ["1.0.0"]), ("2.0.0", ["1.0.0", "2.0.0"])])
+def test_the_first_release_whose_upgrade_fails_stops_the_check_and_is_named(stops, ran):
+    listed = "FROM='\n1.0.0 arm64 a\n2.0.0 arm64 b\n3.0.0 arm64 c\n'"
+    out, done = the_releases_it_runs("arm64", stops, listed)
+    assert out.returncode != 0 and [version for version, _ in done] == ran
+    assert f"FAIL: the upgrade from {stops} stopped the check" in out.stderr
+
+
+def test_an_architecture_with_no_published_release_is_refused():
+    out, ran = the_releases_it_runs("riscv64")
+    assert (out.returncode, ran) == (1, [])
+    assert "no published release to upgrade from for riscv64" in out.stderr
 
 
 def table(columns, rows):
@@ -238,3 +284,42 @@ def test_the_check_fails_when_opening_the_store_a_second_time_changes_it(upgrade
     monkeypatch.setattr(db, "connect", second_open_rewrites)
     assert uc.check(upgraded) == 1
     assert "FAIL: opening the store a second time changed it: dns" in capsys.readouterr().err
+
+
+def test_the_old_settings_file_holds_every_switch_on_even_those_its_tvgw_no_longer_reads(tmp_path):
+    """From 0.9.0 the file held no retired key, though an owner who came from 0.8.0 still has them in it."""
+    uc.make_conf(tmp_path)
+    held = config.parse_conf((tmp_path / "tvgw.conf").read_text(encoding="utf-8"))
+    chosen = json.loads((tmp_path / "chosen.json").read_text(encoding="utf-8"))
+    assert uc.ON_VALUES.items() <= held.items() and uc.ON_VALUES.items() <= chosen.items()
+    assert config.CONF_KEYS.keys() <= held.keys()
+    assert chosen.keys() == uc.ON_VALUES.keys() | uc.LOAD_VALUES.keys()
+
+
+@pytest.mark.parametrize(
+    ("conf", "chosen", "silent", "said"),
+    [
+        # a value removed from a key that is still read
+        ('CLOCK_PORT="resolved"', {"CLOCK_PORT": "resolved"}, True, "CLOCK_PORT=resolved is no longer read"),
+        ('CLOCK_PORT="profile"', {"CLOCK_PORT": "profile"}, True, None),
+        # a path is named wherever the file sets it, at its default too
+        ('STATE_DIR="/var/lib/tvgw"', {}, False, None),
+        (
+            'NETWATCH="off-by-hand"',
+            {},
+            False,
+            "tvgw doctor names NETWATCH, which the old settings file leaves",
+        ),
+    ],
+    ids=["removed value unnamed", "value still taken", "path at its default", "named though not chosen"],
+)
+def test_the_doctor_must_name_exactly_what_the_old_file_still_carries_unread(
+    upgraded, capsys, monkeypatch, conf, chosen, silent, said
+):
+    (upgraded / "tvgw.conf").write_text(f"{conf}\n", encoding="utf-8")
+    (upgraded / "chosen.json").write_text(json.dumps(chosen), encoding="utf-8")
+    if silent:
+        monkeypatch.setattr(doctor, "retired_notes", lambda text: [])
+    assert uc.check(upgraded) == bool(said)
+    err = capsys.readouterr().err
+    assert said in err if said else "FAIL" not in err

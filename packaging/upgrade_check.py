@@ -5,9 +5,10 @@ The shell script installs the published release, then the package under test, ea
 own. What an owner of the old release has, and what the new one must keep, is made and compared here, with
 the tvgw of whichever virtualenv runs the step:
 
-  conf  DIR              (old tvgw) DIR/tvgw.conf holding every key the old config.CONF_KEYS has, and
-                         DIR/chosen.json, the keys an owner chose (not at the old default, or a removed
-                         feature's switch)
+  conf  DIR              (old tvgw) DIR/tvgw.conf holding every key the old config.CONF_KEYS has and the
+                         removed features' switches it no longer reads, as a file kept from an earlier
+                         release holds them, and DIR/chosen.json, the keys an owner chose (not at the old
+                         default, or a removed feature's switch)
   store DIR FIXTURE      (old tvgw) /var/lib/tvgw/tvgw.db made by the old ingest from FIXTURE's two logs, then
                          one placeholder row in each table still empty, and a row of fw_counters
                          for each removed count; prints each table and its rows
@@ -26,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -62,10 +64,13 @@ def make_conf(out: Path) -> None:
     values, chosen = {}, {}
     for key, field_name in config.CONF_KEYS.items():
         default = str(getattr(defaults, field_name))
-        values[key] = LOAD_VALUES.get(key) or ON_VALUES.get(key) or default
-        # ATTENTION_WALL=count is the old default and still a choice: a switch is always chosen
-        if values[key] != default or key in ON_VALUES:
+        values[key] = LOAD_VALUES.get(key) or default
+        if values[key] != default:
             chosen[key] = values[key]
+    # every switch is set on and always a choice (ATTENTION_WALL=count was the old default and still one),
+    # those this release stopped reading too: a file kept from an earlier release still holds them
+    values |= ON_VALUES
+    chosen |= ON_VALUES
     conf = out / "tvgw.conf"
     conf.write_text("".join(f'{key}="{value}"\n' for key, value in values.items()), encoding="utf-8")
     (out / "chosen.json").write_text(json.dumps(chosen), encoding="utf-8")
@@ -233,12 +238,22 @@ def check(work: Path) -> int:
         config.load(conf)
     except ValueError as e:
         found.append(f"the new tvgw refuses the old settings file: {e}")
-    # the doctor's own sentences: each key an owner chose that this tvgw no longer reads is named in them
-    notes = doctor.retired_notes(conf.read_text(encoding="utf-8"))
+    # the doctor's own sentences, each of which begins with the key it names: exactly the keys an owner chose
+    # that this tvgw no longer reads, or whose chosen value it no longer takes, and the three paths, which the
+    # doctor names wherever the file sets them (design decision 145)
+    text = conf.read_text(encoding="utf-8")
+    notes = doctor.retired_notes(text)
     chosen = json.loads((work / "chosen.json").read_text(encoding="utf-8"))
-    for key in sorted(chosen):
-        if key not in config.CONF_KEYS and not any(n.startswith((f"{key} ", f"{key}=")) for n in notes):
-            found.append(f"{key}={chosen[key]} is no longer read, and tvgw doctor does not say so")
+    named = {re.split("[ =]", note)[0] for note in notes}
+    gone = {
+        key
+        for key, value in chosen.items()
+        if key not in config.CONF_KEYS or value in config.RETIRED_VALUES.get(key, {})
+    }
+    for key in sorted(gone - named):
+        found.append(f"{key}={chosen[key]} is no longer read, and tvgw doctor does not say so")
+    for key in sorted(named - gone - (doctor.FIXED_PATHS.keys() & config.parse_conf(text).keys())):
+        found.append(f"tvgw doctor names {key}, which the old settings file leaves at its default")
     print(f"upgrade-check: tvgw doctor names {len(notes)} settings it no longer reads")
 
     before = json.loads((work / "before.json").read_text(encoding="utf-8"))

@@ -41,6 +41,13 @@
 - **What you must do.** On Ubuntu, nothing beyond updating. Captures already deleted by their retention are not read.
 - For developers: `deploy/apparmor/tshark.local`, `tshark_apparmor` in `install.sh`, `doctor.apparmor_notes`; the container workflow gives its runner the same block instead of unloading the profile; [design decision 152](docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
 
+### An upgrade is tested from 0.9.0 and from 0.8.0 (2026-12-23)
+
+- **What went wrong.** The upgrade check started from one published release, the last in its list. Once 0.9.0 was listed, the path straight from 0.8.0, which an owner can still take, would no longer have been tested.
+- **Now.** `packaging/upgrade-check.sh` runs its whole check once for each listed release, 0.8.0 and then 0.9.0, and the first that fails stops it and is named. From 0.9.0 the old settings file also holds the switches 0.9.0 had stopped reading, as a gateway that came from 0.8.0 still has them. `tvgw doctor` must name exactly what such a file carries unread.
+- **What you must do.** Nothing.
+- For developers: `packaging/upgrade-check.sh` (`upgrade_from`, the rows of `FROM`), `packaging/upgrade_check.py` (`make_conf`, `check`), `tests/unit/test_upgrade_check.py`; a release adds its two rows after the others ([the upgrade check](docs/project/packaging.md#the-upgrade-check)).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights
