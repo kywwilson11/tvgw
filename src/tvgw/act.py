@@ -11,14 +11,16 @@ reads itself:
   the refusal;
 - what is asked: the whole grammar is `pause` or `allow <name>` and a newline (`GRAMMAR`);
 - whether the name may be allowed from the page: it must be one the store offers (`offers()`), no rule of
-  the profile's or the owner's own may block it, and it may not be a whole domain;
+  the profile's or the owner's own may block it, the list of encrypted-DNS servers may hold no name at,
+  above or under it (`_on_bypass_list()`), and it may not be a whole domain;
 - how often: `LIMIT` of each in 24 hours, counted in the store, and `ALLOWS_IN_FORCE` names at one time,
   counted in the owner's rules file.
 
-It reads the settings, the profile, the owner's rules and the store, none of which the page's user can write,
-and nothing the page says but that line. The actions are `listpause.start` and `localrules.allow`, as the two
-commands run them; nothing of either is written again here. The page's side is `ask()`, which needs no
-privilege and never raises; `offers()` and `left()` are the one code both sides run, and write nothing.
+It reads the settings, the profile, the owner's rules, AdGuard Home's lists and the store, none of which the
+page's user can write, and nothing the page says but that line. The actions are `listpause.start` and
+`localrules.allow`, as the two commands run them; nothing of either is written again here. The page's side is
+`ask()`, which needs no privilege and never raises; `offers()` and `left()` are the one code both sides run,
+and write nothing.
 """
 
 from __future__ import annotations
@@ -122,9 +124,11 @@ def offers(conn: sqlite3.Connection, now: float, s: Settings, prof: Profile) -> 
     """The names the page may allow: those the last pause that is over named in its report, in its order,
     then those a tracker list refused the TV in the last OFFER_DAYS, the newest first. A refusal by a list
     `_list_ids` does not know offers nothing. A name any other list refused is left out whatever else
-    refused it, and so is one above it, since an allow reaches every name under it. So is one the profile or
-    the owner blocks now, and every name while the owner's rules cannot be read. A name the store holds only
-    as a tag (NAME_HMAC) stands for no name a rule could hold."""
+    refused it, and so is one above it, since an allow reaches every name under it, and one under it, which
+    the same rule blocks. So is one the profile or the owner blocks now, and every name while the owner's
+    rules cannot be read. A name the store holds only as a tag (NAME_HMAC) stands for no name a rule could
+    hold. The helper asks the list of encrypted-DNS servers itself as well (`_on_bypass_list()`), which the
+    page's user cannot read."""
     from tvgw import listpause, localrules, minimize, names  # here: the page's client needs none of them
     from tvgw.profile import covers
 
@@ -149,7 +153,7 @@ def offers(conn: sqlite3.Connection, now: float, s: Settings, prof: Profile) -> 
         for name, why in found.items()
         if names.is_public_name(name)
         and not minimize.is_tagged(name)
-        and not any(covers(name, b) for b in barred)
+        and not any(covers(name, b) or covers(b, name) for b in barred)
         and _blocked_by(name, prof, own) is None
     )
 
@@ -168,6 +172,21 @@ def left(conn: sqlite3.Connection, now: float) -> dict[str, int]:
     """How many pauses and how many allows the page may still ask for in these 24 hours."""
     used = [verb for _, verb in _taken(conn, now)]
     return {verb: max(0, LIMIT - used.count(verb)) for verb in (PAUSE, ALLOW)}
+
+
+def none_left(conn: sqlite3.Connection, verb: str, now: float) -> str | None:
+    """Why the page may not ask for this verb again yet, with when it may, or None while one is left."""
+    from tvgw.refused import clock
+
+    if left(conn, now)[verb] > 0:
+        return None
+    # the oldest of the last LIMIT is the one whose end makes room
+    frees = sorted(t for t, v in _taken(conn, now) if v == verb)[-LIMIT] + DAY
+    what = "pauses the lists" if verb == PAUSE else "allows a name"
+    return (
+        f"The page {what} at most {LIMIT} times in 24 hours; the next is possible at"
+        f" {clock(frees, now)}. On the gateway, sudo tvgw {verb} has no such limit."
+    )
 
 
 # ---- the page's side -----------------------------------------------------------------------------------
@@ -226,6 +245,25 @@ def _read_line(conn: socket.socket) -> bytes:
     return data
 
 
+def _on_bypass_list(name: str, s: Settings, prof: Profile) -> bool | None:
+    """Whether the list of encrypted-DNS servers, which closes a way around the filter, blocks this name, one
+    above it or one under it, from the file AdGuard Home keeps it in. The store alone cannot say: it holds
+    one list for each refusal, and only of the names the TV asked for. None when a list the profile
+    subscribes for it is not on, or cannot be read or judged."""
+    from tvgw import listguard
+    from tvgw.profile import BYPASS
+
+    wanted = {url for _, url in prof.adguard_filters if prof.filter_role(url) == BYPASS}
+    try:
+        held = [x for x in listguard.subscribed(s) or () if prof.filter_role(x.url) == BYPASS]
+        near = [listguard.blocks_near(x.path, name) for x in held]
+    except (OSError, ValueError):
+        return None
+    if True in near:
+        return True
+    return None if None in near or not wanted <= {x.url for x in held} else False
+
+
 def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: str, now: float) -> str | None:
     """Why the page may not allow this name, with the command that does it, or None. The owner's rules file is
     read here too, and one that cannot be read fails the request before anything is done."""
@@ -244,6 +282,17 @@ def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: st
         )
     if localrules.whole_domain(name):
         return f"{name} is a whole domain, which the page never allows. {command}"
+    listed = _on_bypass_list(name, s, prof)
+    if listed is None:
+        return (
+            "The shared list of encrypted lookup services could not be checked, so the page allows no name"
+            f" now. {command}"
+        )
+    if listed:
+        return (
+            f"{name}, or a name above or under it, is on the shared list of encrypted lookup services, which"
+            f" the page never lifts. {command}"
+        )
     ours = f" tvgw {ALLOW}: {REASON}"  # how localrules.note() ends for an allow of the page's
     held = sum(e.rule is not None and e.rule.kind == ALLOW and e.note.endswith(ours) for e in own)
     if held >= ALLOWS_IN_FORCE:
@@ -260,7 +309,6 @@ def _refusal(
     """Why the helper does not do this now, or None. The limit is asked last, so a request refused for what
     it is never says to come back later."""
     from tvgw import listpause
-    from tvgw.refused import clock
 
     if verb == PAUSE:
         done = listpause.refusal(prof, listpause.Pause.from_json(db.get_meta(conn, listpause.META_KEY)), now)
@@ -268,15 +316,7 @@ def _refusal(
             return done.lines[0]
     elif (why := _name_refusal(conn, s, prof, name, now)) is not None:
         return why
-    if left(conn, now)[verb] == 0:
-        # the oldest of the last LIMIT is the one whose end makes room
-        frees = sorted(t for t, v in _taken(conn, now) if v == verb)[-LIMIT] + DAY
-        what = "pauses the lists" if verb == PAUSE else "allows a name"
-        return (
-            f"The page {what} at most {LIMIT} times in 24 hours; the next is possible at"
-            f" {clock(frees, now)}. On the gateway, sudo tvgw {verb} has no such limit."
-        )
-    return None
+    return none_left(conn, verb, now)
 
 
 def _act(s: Settings, prof: Profile, verb: str, name: str, end_argv: list[str], now: float) -> Reply:

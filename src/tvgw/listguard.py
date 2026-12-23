@@ -750,6 +750,32 @@ def _lines(path: str) -> list[str]:
         return fh.read().splitlines()
 
 
+def _near(rule: Rule, name: str) -> bool | None:
+    """Whether a rule matches `name`, a name above it or one under it; None when what it matches under
+    `name` has no bound: a regex, or a pattern with no end (`||doh.`)."""
+    if rule.kind in (HOST, HOSTS):
+        return covers(rule.target, name) or covers(name, rule.target)
+    if any(rule.matches(x) for x in suffixes(name)):
+        return True
+    if rule.glob is None or not (rule.glob.tail or rule.glob.never):
+        return None
+    # every name it matches ends in its last piece, so one of them is under `name` only when they end alike
+    end = rule.glob.pieces[-1]
+    return not rule.glob.never and (f".{name}".endswith(end) or end.endswith(f".{name}"))
+
+
+def blocks_near(path: str, name: str) -> bool | None:
+    """(web) Whether the list in `path` blocks `name`, a name above it or one under it, all of which an allow
+    of `name` would lift. None when that cannot be told: the file holds no block, or a line whose reach the
+    model has no bound for. What only narrows a list, its exceptions and its rules' modifiers, is not
+    weighed, so the answer can be a yes too many and never a no too many."""
+    rules, unread = read_rules(_lines(path))
+    near = [_near(r, name) for r in rules if not (r.exception or r.badfilter)]
+    if True in near:
+        return True
+    return None if unread or not near or None in near else False
+
+
 def _digest(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:

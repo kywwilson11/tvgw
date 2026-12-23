@@ -39,6 +39,7 @@ URLS = {
     OWN_LIST: "https://lists.example/added-by-the-owner.txt",
 }
 END_ARGV = ["tvgw", "pause", "--end", "--timer"]
+BYPASS_HEAD = "[Adblock Plus]\n! Title: encrypted DNS servers\n"
 
 
 def connection(wait: float) -> tuple[socket.socket, socket.socket]:
@@ -83,6 +84,16 @@ class Helper:
         with open(self.s.local_rules, "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
 
+    def adguard(self, *on: int) -> None:
+        """AdGuard Home's settings, with the lists of `on` switched on."""
+        lists = [{"id": i, "name": f"list {i}", "url": url, "enabled": i in on} for i, url in URLS.items()]
+        Path(self.s.adguard_yaml).write_text(json.dumps({"filters": lists}), encoding="utf-8")
+
+    @property
+    def bypass(self) -> Path:
+        """The file AdGuard Home keeps its list of encrypted-DNS servers in."""
+        return Path(self.s.adguard_querylog).parent / "filters" / f"{DOH}.txt"
+
     def offered(self) -> list[tuple[str, str]]:
         return [(o.name, o.why) for o in act.offers(self.store(), NOW, self.s, self.prof)]
 
@@ -116,8 +127,13 @@ def helper(tmp_path, lg, monkeypatch) -> Helper:
         state_dir=str(tmp_path),
         local_rules=str(tmp_path / "local.rules"),
         auto_rules=str(tmp_path / "auto.rules"),
+        adguard_yaml=str(tmp_path / "AdGuardHome.yaml"),
+        adguard_querylog=str(tmp_path / "data" / "querylog.json"),
     )
     h = Helper(s, lg)
+    h.adguard(*URLS)
+    h.bypass.parent.mkdir(parents=True)
+    h.bypass.write_text(f"{BYPASS_HEAD}||resolver.example^\n", encoding="utf-8")
 
     def recorder(verb):
         def action(s, prof, *args, **kw):
@@ -341,12 +357,77 @@ def test_only_what_the_tracker_lists_refuse_is_offered_or_allowed(helper, lists,
     assert bool(helper.asked) is offered
 
 
-def test_a_name_above_one_another_list_refused_is_not_offered(helper):
-    """An allow reaches every name under its own, the encrypted-DNS server there too."""
+@pytest.mark.parametrize("refused", [f"dns.{LISTED}", LISTED.partition(".")[2]])
+def test_a_name_above_or_under_one_another_list_refused_is_not_offered(helper, refused):
+    """An allow reaches every name under its own, the encrypted-DNS server there too. And the rule that
+    refused a name blocks those under it, which were offered."""
     with helper.store() as conn:
-        looked_up(conn, f"dns.{LISTED}", filter_id=DOH)
-        looked_up(conn, "beside.example.net")
-    assert [name for name, _ in helper.offered()] == ["beside.example.net"]
+        looked_up(conn, refused, filter_id=DOH)
+        looked_up(conn, "beside.example.org")
+    assert [name for name, _ in helper.offered()] == ["beside.example.org"]
+
+
+@pytest.mark.parametrize(
+    ("line", "listed"),
+    [
+        (f"||{LISTED}^", True),
+        ("||example.net^", True),
+        (f"||doh.{LISTED}^", True),
+        (f"0.0.0.0 {LISTED}", True),
+        ("||beside.example.net^", False),
+    ],
+)
+def test_a_name_the_bypass_list_holds_is_never_allowed_though_the_store_names_a_tracker_list(
+    helper, line, listed
+):
+    """The store keeps one list for each refusal. A name on both lists whose row names the tracker list was
+    offered and allowed, and so the TV could reach an encrypted-DNS server."""
+    helper.bypass.write_text(f"{BYPASS_HEAD}||resolver.example^\n{line}\n", encoding="utf-8")
+    word, (said, *_) = helper.answer(f"allow {LISTED}\n".encode())
+    if listed:
+        assert word == "refused" and "is on the shared list of encrypted lookup services" in said
+        assert said.endswith(f"On the gateway, sudo tvgw allow {LISTED} does it.")
+    assert (word == "refused", not helper.asked, not helper.counted()) == (listed,) * 3
+
+
+def no_file(h: Helper) -> None:
+    h.bypass.unlink()
+
+
+def no_rule(h: Helper) -> None:
+    h.bypass.write_text(BYPASS_HEAD, encoding="utf-8")
+
+
+def an_unread_rule(h: Helper) -> None:
+    h.bypass.write_text("||resolver.example^\n||dns.example^$unknown\n", encoding="utf-8")
+
+
+def list_off(h: Helper) -> None:
+    h.adguard(LG_LIST, PRO)
+
+
+def half_written(h: Helper) -> None:
+    Path(h.s.adguard_yaml).write_text("filters: [", encoding="utf-8")
+
+
+def no_settings(h: Helper) -> None:
+    os.unlink(h.s.adguard_yaml)
+
+
+def not_text(h: Helper) -> None:
+    Path(h.s.adguard_yaml).write_bytes(b"\xff\xfe")
+
+
+@pytest.mark.parametrize(
+    "spoil", [no_file, no_rule, an_unread_rule, list_off, half_written, no_settings, not_text]
+)
+def test_while_the_bypass_list_cannot_be_judged_no_name_is_allowed(helper, spoil):
+    spoil(helper)
+    word, (said,) = helper.answer(f"allow {LISTED}\n".encode())
+    assert word == "refused" and "could not be checked, so the page allows no name now" in said
+    assert said.endswith(f"On the gateway, sudo tvgw allow {LISTED} does it.")
+    assert helper.asked == [] and helper.counted() == []
+    assert helper.answer(b"pause\n")[0] == "ok"  # which never touches that list
 
 
 def test_a_list_the_last_scan_found_off_offers_nothing_until_the_next(helper):
@@ -362,9 +443,9 @@ def test_a_list_the_last_scan_found_off_offers_nothing_until_the_next(helper):
     [
         ("homeprv.lgtvcommon.com", "", "the TV's profile"),  # a red line: `$important`
         ("x.homeprv.lgtvcommon.com", "", "the TV's profile"),
-        ("customerevents.netflix.com", "", "the TV's profile"),  # a block without `$important`
+        ("telemetry.media.example", "", "the TV's profile"),  # a block without `$important`
         ("us-ad-lgsmartad-com.aws-prd.net", "", "the TV's profile"),  # a regex, a red line
-        ("a-panelresearch.googlevideo.com", "", "the TV's profile"),  # and one that is none
+        ("a-panel.media.example", "", "the TV's profile"),  # and one that is none
         (LISTED, f"||{LISTED}^", "your own rules"),
         (LISTED, "||example.net^", "your own rules"),
         (LISTED, f"||deep.{LISTED}^", "your own rules"),
@@ -376,6 +457,8 @@ def test_a_list_the_last_scan_found_off_offers_nothing_until_the_next(helper):
 def test_a_name_the_profile_or_the_owner_blocks_now_is_neither_offered_nor_allowed(helper, name, rule, whose):
     """A list refused it on Monday and the owner blocked it on Tuesday: the page's allow on Wednesday once
     deleted the owner's block, or outranked the one above it or the profile's."""
+    plain = ("||telemetry.media.example^", r"/^[a-z]-panel\.media\./")  # two blocks of an app's own names
+    helper.prof = dataclasses.replace(helper.prof, custom_rules=(*helper.prof.custom_rules, *plain))
     helper.rules(rule)
     with helper.store() as conn:
         looked_up(conn, name)

@@ -766,6 +766,43 @@ def test_the_state_carries_no_name_the_tv_looked_up(gw, lg):
     assert json.loads(db.get_meta(conn, listguard.META_KEY))["lists"][0]["copy"]
 
 
+# ---- (web) what an allow of a name would reach in one list ---------------------------------------------
+@pytest.mark.parametrize(
+    ("line", "near"),
+    [
+        ("||dns.example.net^", True),  # above the name
+        ("||ads.dns.example.net^$dnstype=A", True),
+        ("||x.ads.dns.example.net^", True),  # under it
+        ("0.0.0.0 example.net", True),
+        ("example.org", False),
+        ("||s.dns.example.net^", False),
+        ("||net.example^", False),
+        ("||*.example.net^", True),
+        ("||x*.ads.dns.example.net^", True),  # matches x1.ads.dns.example.net, under the name
+        ("||x*y.dns.example.net^", False),
+        ("|dns.example.org|", False),
+        ("*^", True),
+        ("||dns.*^x", False),  # text after the end: it matches nothing
+        ("||ads.", True),
+        ("||doh.", None),  # doh.ads.dns.example.net is one of its names
+        ("/^ads/", True),
+        ("/^doh/", None),
+        ("||dns.example.org^$unknown", None),
+        ("@@||dns.example.net^", None),  # no block in the list at all
+        ("||dns.example.net^$badfilter", None),
+        ("! nothing", None),
+    ],
+)
+def test_a_lists_block_at_above_or_under_a_name_is_found_and_one_without_bound_is_not_judged(
+    tmp_path, line, near
+):
+    path = tmp_path / "1.txt"
+    path.write_text(f"[Adblock Plus]\n{line}\n", encoding="utf-8")
+    assert listguard.blocks_near(str(path), "ads.dns.example.net") is near
+    path.write_text(f"||dns.example.net^\n{line}\n", encoding="utf-8")
+    assert listguard.blocks_near(str(path), "ads.dns.example.net") is True  # what is known is not lost
+
+
 # ---- the brief, the red lines, verify and `tvgw lists` ---------------------------------------------------
 def finding(kind: str, first: float, source: str = "profile", **extra) -> dict:
     return {
