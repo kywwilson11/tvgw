@@ -39,14 +39,18 @@ jobs:
       - name: build the gateway's image
         # tests/container/Dockerfile: debian:13 by digest, with the package's dependencies
         run: docker build --tag tvgw-container tests/container
-      - name: take the runner's AppArmor profile off tshark
+      - name: give the runner's AppArmor profile for tshark the installer's lines
         # The runner's Ubuntu confines /usr/bin/tshark. A profile attaches by path, inside a privileged
-        # container too, so the runner's refused the Debian gateway's tshark every capture. Its rules are
-        # printed first: they are what an Ubuntu gateway would meet. Only this throwaway runner changes
+        # container too, so the guest's tshark is held as an Ubuntu gateway's is. The runner gets the block
+        # install.sh writes on such a gateway, and the tier's hourly run then has to read its capture
+        # (design decision 152). The profile's rules are printed first. Only this throwaway runner changes
         run: |
-          sudo grep '^tshark ' /sys/kernel/security/apparmor/profiles || exit 0
+          sudo grep '^tshark ' /sys/kernel/security/apparmor/profiles || { echo "no profile is loaded for tshark here"; exit 0; }
           sudo grep -rlE '^profile tshark ' /etc/apparmor.d | xargs --no-run-if-empty sudo cat
-          printf tshark | sudo tee /sys/kernel/security/apparmor/.remove
+          sudo install -d /etc/apparmor.d/local
+          sed 's|@PCAP_DIR@|/var/lib/tvgw/pcap|g' deploy/apparmor/tshark.local | sudo tee -a /etc/apparmor.d/local/tshark
+          sudo apparmor_parser -r /etc/apparmor.d/tshark
+          sudo grep '^tshark (enforce)' /sys/kernel/security/apparmor/profiles
       - name: run the container tier
         # TVGW_CONTAINER_REQUIRED=1 makes a missing Docker daemon a failure, not a skip
         run: >-

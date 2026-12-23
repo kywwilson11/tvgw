@@ -113,6 +113,13 @@
 - **What you must do.** Nothing. Each job takes its limits at its next run.
 - For developers: `tests/container/test_container_unit_exposure.py` (`CEILINGS`), `tests/container/test_container_confined_jobs.py`, `ctr.unconfined` and `ctr.timeless`; `RECORD` in `tests/unit/test_deploy_lint.py`; [design decision 150](docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined).
 
+### On Ubuntu, AppArmor no longer keeps tvgw from reading its captures (2026-12-22)
+
+- **What went wrong.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the gateway keeps its captures. On a gateway whose system loads that profile, **no capture was read**: the record held no TLS name and no HTTP request, and the hourly job only warned that it could not read the files. Raspberry Pi OS and Debian load no such profile.
+- **Now.** The installer adds two read lines for the capture directory to `/etc/apparmor.d/local/tshark`, in a block of its own that leaves your lines alone, and loads the profile again. `tvgw doctor` warns when the profile is enforced and the lines are missing. Removing the package takes them out.
+- **What you must do.** On Ubuntu, nothing beyond updating. Captures already deleted by their retention are not read.
+- For developers: `deploy/apparmor/tshark.local`, `tshark_apparmor` in `install.sh`, `doctor.apparmor_notes`; the container workflow gives its runner the same block instead of unloading the profile; [design decision 152](docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
+
 ## 0.8.0 (2026-12-17)
 
 ### Highlights

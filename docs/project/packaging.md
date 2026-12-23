@@ -81,6 +81,8 @@ The hash makes the script refuse any package but the one the release job built. 
 
 ### What removing the package gives back
 
+(AppArmor) The postrm takes tvgw's block out of `/etc/apparmor.d/local/tshark`, leaves every other line, deletes the file only when tvgw made it and nothing else is in it, and loads the profile again ([design decision 152](../design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures)).
+
 (uninstall) Two things `install.sh` changes are not files the postrm can delete: the wired connection it stops from connecting on its own, so that `tv-lan` has the TV port (`stand_aside`), and a dnsmasq apt installed for tvgw, which without tvgw's `/etc/dnsmasq.d/tvgw.conf` is Debian's stock resolver on every interface. The postinst keeps both in `/var/lib/tvgw/.installed-by-tvgw`, one fact a line, mode `640`, written only when there is something to keep:
 
 - `package <name>`, from the one-line installer's `/run/tvgw/fresh-deps` (step 4 of [the installer](#the-installer-getsh));

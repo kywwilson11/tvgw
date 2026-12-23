@@ -584,18 +584,22 @@ def test_the_workflow_runs_the_tier_on_a_hosted_runner_and_cannot_skip_it():
     assert upload["if"] == "always()"
 
 
-def test_the_workflow_takes_the_runners_tshark_profile_off_before_the_tier_runs():
-    """The runner's AppArmor profile for /usr/bin/tshark held the Debian gateway's tshark too, and the hourly
-    run read no capture in CI while it read them on a computer without AppArmor. That one profile goes, and its
-    rules are in the log before it does."""
+def test_the_workflow_gives_the_runners_tshark_profile_the_installers_lines_before_the_tier_runs():
+    """The runner's AppArmor profile for /usr/bin/tshark holds the Debian gateway's tshark too, and the hourly
+    run read no capture in CI while it read them on a computer without AppArmor. The profile stays, gets the
+    lines the installer writes (design decision 152), and is shown still enforced."""
     (job,) = load_workflow()["jobs"].values()
     runs = [step.get("run", "") for step in job["steps"]]
-    (unload,) = (i for i, r in enumerate(runs) if "apparmor" in r)
-    assert unload < next(i for i, r in enumerate(runs) if "-m container tests/container" in r)
-    loaded, rules, removal = runs[unload].splitlines()
-    assert loaded == "sudo grep '^tshark ' /sys/kernel/security/apparmor/profiles || exit 0"
+    (give,) = (i for i, r in enumerate(runs) if "apparmor" in r)
+    assert give < next(i for i, r in enumerate(runs) if "-m container tests/container" in r)
+    loaded, rules, folder, render, reload, held = runs[give].splitlines()
+    profiles = "/sys/kernel/security/apparmor/profiles"
+    assert loaded.startswith(f"sudo grep '^tshark ' {profiles} || {{ echo ") and loaded.endswith("exit 0; }")
     assert "'^profile tshark ' /etc/apparmor.d" in rules and rules.endswith("sudo cat")
-    assert removal == "printf tshark | sudo tee /sys/kernel/security/apparmor/.remove"
+    assert folder == "sudo install -d /etc/apparmor.d/local"
+    assert render.endswith("| sudo tee -a /etc/apparmor.d/local/tshark")
+    assert reload == "sudo apparmor_parser -r /etc/apparmor.d/tshark"
+    assert held == f"sudo grep '^tshark (enforce)' {profiles}"
 
 
 def test_every_action_of_the_workflow_is_pinned_by_commit_with_its_version_named():

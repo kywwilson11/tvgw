@@ -751,6 +751,32 @@ def kernel_notes(path: str = CGROUP_CONTROLLERS) -> list[str]:
     return [NO_MEMORY_NOTE] if controllers and "memory" not in controllers else []
 
 
+APPARMOR_PROFILES = "/sys/kernel/security/apparmor/profiles"
+APPARMOR_LOCAL = "/etc/apparmor.d/local/tshark"
+APPARMOR_NOTE = (
+    f"Warning: AppArmor confines tshark, and {APPARMOR_LOCAL} has no tvgw lines that let it read {{}}, so no"
+    " TLS name or HTTP request is read from the captures. Run the installer again."
+)
+
+
+def apparmor_notes(
+    pcap_dir: str, profiles: str = APPARMOR_PROFILES, local: str = APPARMOR_LOCAL
+) -> list[str]:
+    """The warning for a gateway whose AppArmor enforces a profile on tshark without the installer's read
+    lines for `pcap_dir` (design decision 152). Nothing where either file cannot be read."""
+    if "tshark (enforce)" not in verify.read_file(profiles).splitlines():
+        return []
+    try:
+        with open(local, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except FileNotFoundError:
+        text = ""
+    except OSError:
+        return []
+    block = re.search(r"^# tvgw begin$(.*?)^# tvgw end$", text, re.M | re.S)
+    return [] if block and f'"{pcap_dir}/*" r,' in block[1] else [APPARMOR_NOTE.format(pcap_dir)]
+
+
 def _unique(fixes: list[Fix]) -> list[Fix]:
     out: list[Fix] = []
     for f in fixes:
@@ -828,5 +854,9 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
         trim_backups=lambda: backup.trim(backup.directory(s.state_dir), TRIM_KEEP),
         status=lambda r: verify.write_status(r, verify.STATUS),
         scrub=scrub.scrub_for(s),
-        notes=lambda: [*retired_notes(verify.read_file(conf)), *kernel_notes()],
+        notes=lambda: [
+            *retired_notes(verify.read_file(conf)),
+            *apparmor_notes(s.pcap_dir),
+            *kernel_notes(),
+        ],
     )

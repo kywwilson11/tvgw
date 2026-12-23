@@ -55,6 +55,28 @@ remove | purge)
 		cat /etc/nginx/nginx.conf.tvgw-new >/etc/nginx/nginx.conf
 		rm -f /etc/nginx/nginx.conf.tvgw-new
 	fi
+	# (AppArmor) tvgw's block in the additions to tshark's profile, as install.sh wrote it (design decision
+	# 152); the file too, where tvgw made it and no line of anyone else's is in it
+	aa=/etc/apparmor.d/local/tshark
+	if [ -f "$aa" ] && grep -qx '# tvgw begin' "$aa"; then
+		made=no
+		! grep -qx '# tvgw made this file.' "$aa" || made=yes
+		awk '
+			$0 == "# tvgw begin" { printf "%s", held; held = $0 "\n"; next }
+			held != "" { held = held $0 "\n"; if ($0 == "# tvgw end") held = ""; next }
+			{ print }
+			END { printf "%s", held }' "$aa" >"$aa.tvgw-new"
+		cat "$aa.tvgw-new" >"$aa"
+		rm -f "$aa.tvgw-new"
+		if [ "$made" = yes ] && [ ! -s "$aa" ]; then rm -f "$aa"; fi
+		# loaded again without the lines, where AppArmor is on and the owner has not disabled the profile
+		if [ -f /etc/apparmor.d/tshark ] && [ ! -e /etc/apparmor.d/disable/tshark ] &&
+			{ aa-enabled -q 2>/dev/null || grep -qx Y /sys/module/apparmor/parameters/enabled 2>/dev/null; } &&
+			command -v apparmor_parser >/dev/null; then
+			apparmor_parser -r /etc/apparmor.d/tshark ||
+				echo "tvgw: AppArmor did not load tshark's profile again; run: sudo apparmor_parser -r /etc/apparmor.d/tshark" >&2
+		fi
+	fi
 	rm -rf /opt/tvgw-venv /var/lib/tvgw/.unit-stamps
 	if [ -d /run/systemd/system ]; then
 		systemctl daemon-reload || true

@@ -433,6 +433,24 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - `ProtectProc=`, `MemoryMax=` and `RestrictFileSystems=` are not among the lines: the last two do nothing on the reference gateway's kernel.
 - Not built: tighter sandboxes for the root daemons on the packet path, for the apply and for the check; AdGuard Home without root. The updater stays open by design: apt runs other packages' scripts as root, and a sandbox there breaks updates.
 
+## 152. Where AppArmor confines tshark, the installer adds the two lines that let it read the captures
+
+**Context.** Ubuntu ships an AppArmor profile for `/usr/bin/tshark` and enforces it. It lets tshark read `/usr/share/wireshark`, the journal and temporary files, and nothing under `/var/lib`. The hourly job runs tshark on each finished capture in `/var/lib/tvgw/pcap`, and the kernel refuses the open. CI's Ubuntu runner showed it on 2026-12-22, its container sharing the runner's kernel: `apparmor="DENIED" operation="open" profile="tshark" name="/var/lib/tvgw/pcap/tv_....pcap"`. On a gateway whose system loads that profile, no capture is read. The profile ends with `include if exists <local/tshark>`, the system's place for a site's additions.
+
+**Decision.**
+
+- **The installer adds two rules there,** read on the capture directory and on the files in it, only where `/etc/apparmor.d/tshark` exists. Their text is [`deploy/apparmor/tshark.local`](../deploy/apparmor/tshark.local).
+- **It owns one marked block,** `# tvgw begin` to `# tvgw end`, in a file that may hold the owner's lines. Every install replaces the block alone and leaves the other lines and the file's mode. Removing the package takes the block out, and the file too when tvgw made it and nothing else is in it.
+- **The profile is loaded again only after a change,** where AppArmor is on and the profile is not in `/etc/apparmor.d/disable/`, since loading it would undo the owner's disabling. A load that fails is a warning with the command, and stops nothing.
+- **`tvgw doctor` warns** where `tshark (enforce)` is loaded and the file has no block for the capture directory.
+
+**Consequences.**
+
+- An Ubuntu owner on an earlier tvgw had no TLS names and no HTTP requests in the record, and one warning an hour. Installing this version reads the captures that are still there.
+- Debian and Raspberry Pi OS load no such profile today, so nothing is written there.
+- The container workflow gives its runner the same block, so the tier's hourly run reads its capture under the runner's profile. Where a runner loads none, and on a computer without AppArmor, that run shows nothing about the rules.
+- Not built: a profile of tvgw's own for tshark, and a `tvgw verify` check. The doctor does not ask the kernel which rules it holds, so a load that failed shows only in the installer's warning and in the hourly job's.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*
