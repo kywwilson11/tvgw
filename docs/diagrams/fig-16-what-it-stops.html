@@ -46,7 +46,7 @@
   --border-strong: #cfd4dc;
   --ink: #101828;
   --ink-2: #4a5466;
-  --ink-3: #7b8494;
+  --ink-3: #667085;
 
   /* The one accent: cobalt. It marks the path a figure is about, nothing else. */
   --accent: #2e56d6;
@@ -115,7 +115,7 @@
     --border-strong: #3a4554;
     --ink: #e8ecf2;
     --ink-2: #a2adbd;
-    --ink-3: #727e8f;
+    --ink-3: #8b96a7;
     --accent: #7d9cff;
     --accent-ink: #a9bcff;
     --accent-wash: #18213a;
@@ -159,7 +159,7 @@
   --border-strong: #3a4554;
   --ink: #e8ecf2;
   --ink-2: #a2adbd;
-  --ink-3: #727e8f;
+  --ink-3: #8b96a7;
   --accent: #7d9cff;
   --accent-ink: #a9bcff;
   --accent-wash: #18213a;
@@ -505,6 +505,14 @@
 .term .ln b { font-weight: 500; color: var(--ink); }
 .term .ln.ask { color: var(--ink); }
 .term .ln.ok { color: var(--obs-ink); font-weight: 500; }
+/* .read: a terminal to be read, not typed from: 13 px on 22 px lines, with a gutter for .step markers that
+   a note beside the terminal repeats */
+.term.read .bar { height: 28px; padding: 0 14px; }
+.term.read .bar span { margin-left: 8px; font: 500 var(--fs-meta)/1 var(--font-mono); color: var(--ink-3); }
+.term.read .body { padding: 12px 0 14px; }
+.term.read .ln { position: relative; font-size: 13px; line-height: 22px; padding: 0 16px 0 44px; }
+.term.read .ln b { font-weight: 600; }
+.term.read .ln .step { position: absolute; left: 14px; top: 2px; width: 18px; height: 18px; margin: 0; font-size: 11px; }
 
 /* A round badge pinned to an object: a check for done (ok), a crossed radio for off. Its ring is the
    ground it sits on: the page, or a tile with .on-tile. */
@@ -899,38 +907,38 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-16-what-it-stops" data-audience="user">
-  <div class="stage" data-size="960x448" style="width:960px;height:448px">
+  <div class="stage" data-size="960x472" style="width:960px;height:472px">
 
-    <!-- The one road, y = 232: the TV's cable into the gateway, the gateway's cable out to the router. -->
-    <div class="art-caption" style="left:40px;top:112px;width:160px">
+    <!-- The one road, y = 256: the TV's cable into the gateway, the gateway's cable out to the router. -->
+    <div class="art-caption" style="left:40px;top:136px;width:160px">
       <div class="title">Your smart TV</div><div class="sub">one cable, to the gateway</div>
     </div>
-    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:32px;top:168px;width:192px;height:128px"><use href="#art-tv"/></svg>
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:32px;top:192px;width:192px;height:128px"><use href="#art-tv"/></svg>
 
-    <div class="art-caption" style="left:360px;top:112px;width:240px">
+    <div class="art-caption" style="left:360px;top:136px;width:240px">
       <div class="title">The gateway</div><div class="sub">sees only the cable</div>
     </div>
-    <svg class="art" data-id="gw" viewBox="0 0 200 112" style="left:392px;top:176px;width:176px;height:99px"><use href="#art-gateway"/></svg>
+    <svg class="art" data-id="gw" viewBox="0 0 200 112" style="left:392px;top:200px;width:176px;height:99px"><use href="#art-gateway"/></svg>
 
-    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:776px;top:184px;width:128px;height:83px"><use href="#art-router"/></svg>
-    <div class="art-caption" style="left:760px;top:280px;width:160px">
+    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:776px;top:208px;width:128px;height:83px"><use href="#art-router"/></svg>
+    <div class="art-caption" style="left:760px;top:304px;width:160px">
       <div class="title">Your router</div><div class="sub">to the internet</div>
     </div>
 
-    <svg class="art" data-id="phone" viewBox="0 0 64 112" style="left:116px;top:360px;width:40px;height:70px"><use href="#art-phone"/></svg>
+    <svg class="art" data-id="phone" viewBox="0 0 64 112" style="left:116px;top:384px;width:40px;height:70px"><use href="#art-phone"/></svg>
 
-    <div class="tag obs" style="left:408px;top:80px">LG webOS 5, once paired: checked every hour</div>
+    <div class="tag obs" style="left:408px;top:84px">LG webOS 5, once paired: checked every hour</div>
 
-    <div class="card world" style="left:448px;top:344px;width:288px">
+    <div class="card world" style="left:448px;top:368px;width:288px">
       <div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div>
       <div class="body"><div class="title">Nothing installed on the TV</div><div class="sub">no rooting, its software unchanged</div></div>
     </div>
 
     <!-- Wires -->
-    <div class="wire accent" data-from="@224,232" data-to="@400,232" data-label-at="above">the cable<span class="sub">all of it filtered</span></div>
-    <div class="wire accent" data-from="@560,232" data-to="@784,232" data-label-at="above">what it lets out</div>
-    <div class="wire stop" data-from="@216,168" data-to="router@t" data-via="216,72 840,72" data-end="arrow" data-label-at="above" data-label-seg="1">Wi-Fi and Wi-Fi Direct: must be off<span class="sub">and saved networks forgotten, or the TV can go around the gateway</span></div>
-    <div class="wire dashed" data-from="@136,296" data-to="@136,360" data-label-at="right">Bluetooth: outside its reach<span class="sub">the TV's presence, to phones nearby</span></div>
+    <div class="wire accent" data-from="@224,256" data-to="@400,256" data-label-at="above">the cable<span class="sub">all of it filtered</span></div>
+    <div class="wire accent" data-from="@560,256" data-to="@784,256" data-label-at="above">what it lets out</div>
+    <div class="wire stop" data-from="@216,192" data-to="router@t" data-via="216,72 840,72" data-end="arrow" data-label-at="above" data-label-seg="1">Wi-Fi and Wi-Fi Direct: must be off<span class="sub">and saved networks forgotten, or the TV can go around the gateway</span></div>
+    <div class="wire dashed" data-from="@136,320" data-to="@136,384" data-label-at="right">Bluetooth: outside its reach<span class="sub">the TV's presence, to phones nearby</span></div>
   </div>
   <figcaption class="fig-caption"><b>What it stops, and what it cannot.</b> The gateway filters only the cable, so the TV's Wi-Fi and Wi-Fi Direct must be off with its saved networks forgotten (an LG TV on webOS 5, once paired, is checked every hour), and Bluetooth stays outside its reach; nothing is installed on the TV.</figcaption>
 </figure>

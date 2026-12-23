@@ -65,7 +65,7 @@ ADTECH_PORT_WALL=yes
 #   none      no server: refused, counted ("clock port" under Firewall held) and sampled to the log
 #             (journalctl -k -g tvgw-ntp). Held back while the gateway's NTP count shows the TV used NTP
 #             in the last 14 days (its record, which a reboot keeps, or the live count), or cannot be read.
-# sudo tvgw ports says when the clock-server count has two clean weeks, and so whether none is safe.
+# sudo tvgw ports reads the clock port's own counter and says whether none is safe after two clean weeks.
 CLOCK_PORT=profile
 
 # count: keep a set of every address the TV's own lookups returned in the last day (fed by

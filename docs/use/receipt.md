@@ -13,20 +13,20 @@ sudo tvgw receipt
 ```text
 Last evening, Fri 6 Nov, 19:52 to 23:05 (exact times, reported by the TV)
 Home screen, 11 min in all: only the TV's own services.
-Netflix, 20:00 to 21:52 (1 h 52 min), 2.7 GB down
-  New for Netflix: nflxso.net (streaming), demdex.net (no category yet)
-  Advertising and measurement while it was in front: ichnaea.netflix.com, 4 connections, 105.5 KB
-  Asked for 4 blocked names 14 times, every one refused: customerevents.netflix.com 6 (advertising
-      or app measurement), us.info.lgsmartad.com 4 (LG advertising), ...
-YouTube, 21:55 to 23:05 (1 h 10 min; the gateway lost touch 22:40 to 22:49), 810.1 MB down
-  Not judged yet: the gateway has seen YouTube in front on 2 earlier days, and 3 are needed before a
-      name is called new.
+Example Stream, 20:00 to 21:52 (1 h 52 min), 2.7 GB down
+  New for Example Stream: streamcdn.example (streaming), metrics.example (no category yet)
+  Advertising and measurement while it was in front: beacon.stream.example, 4 connections, 105.5 KB
+  Asked for 4 blocked names 14 times, every one refused: events.stream.example 6 (advertising or
+      app measurement), us.info.lgsmartad.com 4 (LG advertising), ...
+Example Video, 21:55 to 23:05 (1 h 10 min; the gateway lost touch 22:40 to 22:49), 810.1 MB down
+  Not judged yet: the gateway has seen Example Video in front on 2 earlier days, and 3 are needed
+      before a name is called new.
   ...
 
 A connection is listed under the app that was in front when it started. That is a match in time, not
     proof of which software opened it: the TV's own software talks under every app.
-Action: ichnaea.netflix.com (advertising or app measurement) got through the filter; `sudo tvgw
-    check ichnaea.netflix.com` says why, and how to block it.
+Action: beacon.stream.example (advertising or app measurement) got through the filter; `sudo tvgw
+    check beacon.stream.example` says why, and how to block it.
 Every name: sudo tvgw receipt --since 1d   One name: sudo tvgw receipt --why NAME
 ```
 
@@ -36,7 +36,7 @@ A session is one stretch with one app in front. An evening runs from 5 in the mo
 
 - **The first line** says which evening, when the TV was in use, and whether the times are exact. "Exact times" means the TV reported each change itself. "Times to the hour" means the gateway asked the TV once an hour and saw the app at those readings only.
 - **Each block** is one app. Its first line gives the times and how much came down.
-- **New for Netflix** lists sites never seen with this app on an earlier evening. A site is the part of a name its owner registered, such as `nflxso.net`. It appears once the gateway has seen the app on 3 earlier evenings.
+- **New for Example Stream** lists sites never seen with this app on an earlier evening. A site is the part of a name its owner registered, such as `streamcdn.example`. It appears once the gateway has seen the app on 3 earlier evenings.
 - **Not judged yet** means the app has fewer evenings behind it than that. Nothing is called new before.
 - **Advertising and measurement** lists advertisers and measurement services reached while the app was in front, by full name. The TV maker's own advertising, usage reporting and device fingerprinting are listed here too. Its other services, such as smart-home links, are listed with the TV's own.
 - **Asked for N blocked names** counts what the TV looked up that the filter refused. It says `every one refused` only when none of those names was also answered in that time, and `3 of them refused` when some were.
@@ -53,9 +53,9 @@ Sometimes an app opens and the TV goes back to the home screen moments later. Wh
 
 ```text
 Did it work? Apps back at the home screen soon after opening, with almost nothing downloaded:
-  Netflix opened 2 times from 20:14, and each time the TV went back to the home screen within 18
-      seconds (39.1 KB down); in those minutes the filter refused api.example.net (other services),
-      which it had not refused before: sudo tvgw check api.example.net.
+  Example Stream opened 2 times from 20:14, and each time the TV went back to the home screen
+      within 18 seconds (39.1 KB down); in those minutes the filter refused api.example.net (other
+      services), which it had not refused before: sudo tvgw check api.example.net.
 ```
 
 - Once is often a change of mind, so a single quick exit is shown only when the gateway refused something unusual in that minute. The same goes for an app you had used earlier that evening, which can come back from memory with little to download.
@@ -70,7 +70,7 @@ A connection is listed under the app that was in front when it started. That is 
 
 The gateway cannot read what was said. It sees names, times and sizes.
 
-"New for Netflix" means new for this app in the last 28 days, and nothing more. An app's own rare name shows up as new once, and new does not mean harmful. "No name was new" does not mean no advertising: the advertising line stands beside it.
+"New for Example Stream" means new for this app in the last 28 days, and nothing more. An app's own rare name shows up as new once, and new does not mean harmful. "No name was new" does not mean no advertising: the advertising line stands beside it.
 
 Without exact times, a session under about two hours can be missing, and the hour an app started in is left out. Numbers stay incomplete for about three hours after a session.
 
@@ -148,12 +148,12 @@ The TV's own names, advertising and measurement, and names that two apps share a
 On the gateway:
 
 ```sh
-sudo tvgw receipt --why i.ytimg.com
+sudo tvgw receipt --why img.video.example
 ```
 
 ```text
-i.ytimg.com: streaming (ytimg.com), because the profile files it under Streaming. It belongs to an app's picture once it has been seen with that app.
-With YouTube it was seen on 6 of 6 viewing days: it is in YouTube's picture.
+img.video.example: streaming (video.example), because the profile files it under Streaming. It belongs to an app's picture once it has been seen with that app.
+With Example Video it was seen on 6 of 6 viewing days: it is in Example Video's picture.
 ```
 
 An app's picture is what has been seen with it on earlier evenings. `sudo tvgw receipt --picture` prints every app's picture.

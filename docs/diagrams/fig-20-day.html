@@ -46,7 +46,7 @@
   --border-strong: #cfd4dc;
   --ink: #101828;
   --ink-2: #4a5466;
-  --ink-3: #7b8494;
+  --ink-3: #667085;
 
   /* The one accent: cobalt. It marks the path a figure is about, nothing else. */
   --accent: #2e56d6;
@@ -115,7 +115,7 @@
     --border-strong: #3a4554;
     --ink: #e8ecf2;
     --ink-2: #a2adbd;
-    --ink-3: #727e8f;
+    --ink-3: #8b96a7;
     --accent: #7d9cff;
     --accent-ink: #a9bcff;
     --accent-wash: #18213a;
@@ -159,7 +159,7 @@
   --border-strong: #3a4554;
   --ink: #e8ecf2;
   --ink-2: #a2adbd;
-  --ink-3: #727e8f;
+  --ink-3: #8b96a7;
   --accent: #7d9cff;
   --accent-ink: #a9bcff;
   --accent-wash: #18213a;
@@ -505,6 +505,14 @@
 .term .ln b { font-weight: 500; color: var(--ink); }
 .term .ln.ask { color: var(--ink); }
 .term .ln.ok { color: var(--obs-ink); font-weight: 500; }
+/* .read: a terminal to be read, not typed from: 13 px on 22 px lines, with a gutter for .step markers that
+   a note beside the terminal repeats */
+.term.read .bar { height: 28px; padding: 0 14px; }
+.term.read .bar span { margin-left: 8px; font: 500 var(--fs-meta)/1 var(--font-mono); color: var(--ink-3); }
+.term.read .body { padding: 12px 0 14px; }
+.term.read .ln { position: relative; font-size: 13px; line-height: 22px; padding: 0 16px 0 44px; }
+.term.read .ln b { font-weight: 600; }
+.term.read .ln .step { position: absolute; left: 14px; top: 2px; width: 18px; height: 18px; margin: 0; font-size: 11px; }
 
 /* A round badge pinned to an object: a check for done (ok), a crossed radio for off. Its ring is the
    ground it sits on: the page, or a tile with .on-tile. */

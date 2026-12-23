@@ -1,0 +1,6 @@
+{#- The header's link to the repository. The theme's own partial starts a script that asks
+    api.github.com for a star count; this one is a link, so the site makes no request to another site. -#}
+<a href="{{ config.repo_url }}" title="{{ lang.t('source') }}" class="tv-source">
+  {% include ".icons/fontawesome/brands/github.svg" %}
+  <span>GitHub</span>
+</a>

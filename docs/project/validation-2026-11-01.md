@@ -27,12 +27,12 @@ Run on 2026-11-01, before the deploy.
 Run on 2026-11-01, during the deploy.
 
 8. **The install log** (CI's hardware job: `install.sh`, then the suite). Expect:
-   - no `tvgw: WARNING: dnsmasq ...` and no `tvgw: WARNING: nginx ...` (42);
-   - a `tvgw: wrote /etc/systemd/system/<unit>.service.d/10-tvgw-not-from-tv.conf` line per installed co-tenant, and `tvgw: changed /etc/avahi/avahi-daemon.conf` (42);
-   - `tvgw adguard: AdGuardHome restarted with --no-check-update (...20-tvgw-no-update.conf)` on the first deploy, `... is in place` later, then `tvgw adguard: applied N change(s)` with N of 1 or more on the first deploy (46);
-   - `tvgw: journald: /etc/systemd/journald.conf.d/50-persistent.conf sets MaxRetentionSec=<the owner's span>; ... keeps the journal 14day instead, for every service (JOURNAL_DAYS in tvgw.conf)`, or `which tvgw cannot compare with its own`, never "longer" or "shorter", for a span it cannot parse (47);
-   - the apply's summary ending in `adtech_wall=yes, dnsgate=..., doh4=<n> entries, tv_pin=<TV_IP>)` (42, 45);
-   - the install ending with `tvgw verify` exiting 0.
+    - no `tvgw: WARNING: dnsmasq ...` and no `tvgw: WARNING: nginx ...` (42);
+    - a `tvgw: wrote /etc/systemd/system/<unit>.service.d/10-tvgw-not-from-tv.conf` line per installed co-tenant, and `tvgw: changed /etc/avahi/avahi-daemon.conf` (42);
+    - `tvgw adguard: AdGuardHome restarted with --no-check-update (...20-tvgw-no-update.conf)` on the first deploy, `... is in place` later, then `tvgw adguard: applied N change(s)` with N of 1 or more on the first deploy (46);
+    - `tvgw: journald: /etc/systemd/journald.conf.d/50-persistent.conf sets MaxRetentionSec=<the owner's span>; ... keeps the journal 14day instead, for every service (JOURNAL_DAYS in tvgw.conf)`, or `which tvgw cannot compare with its own`, never "longer" or "shorter", for a span it cannot parse (47);
+    - the apply's summary ending in `adtech_wall=yes, dnsgate=..., doh4=<n> entries, tv_pin=<TV_IP>)` (42, 45);
+    - the install ending with `tvgw verify` exiting 0.
 9. **The hardware suite passes**, including `test_store_is_fresh_sound_and_at_the_current_schema`, `test_the_guard_is_loaded_enabled_and_cannot_be_stopped`, `test_cotenant_ip_filters_are_attached_to_their_running_cgroups` (passes, or skips with "bpftool is not installed"), `test_verify_passes_on_the_live_gateway`, `test_url_filter_blocks_and_passes`, `test_tls_passthrough_reaches_the_real_host`, `test_the_adtech_port_wall_is_loaded_as_the_settings_say`, `test_ingest_twice_duplicates_nothing` (now with `adport` and `changes`), `test_installed_file_matches_the_checkout[deploy/sysctl/60-tvgw.conf]`, `test_installed_files_match_checkout` for `/etc/logrotate.d/tvgw`, `test_backup_copy_is_fresh_and_sound`, `test_state_is_not_world_readable`, and `test_autoblock_file_record_and_resolver_tell_one_story`, which runs `tvgw autoblock check --no-watch` (it never watches the TV, and exits 0 having judged nothing when the timer's check holds the lock).
 
 ## Right after the deploy

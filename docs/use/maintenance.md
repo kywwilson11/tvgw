@@ -13,19 +13,27 @@ You can let it install updates for you. It then does so at night, in the hours s
 
 With the all setting it also installs the system's other updates and, when tvgw came from the package, newer tvgw releases. The system's updates need the package `unattended-upgrades`. When it is missing, `tvgw updates` says so, and `sudo apt install unattended-upgrades` adds it. Where `needrestart` is installed, the installer also tells it never to restart the gateway's own update run halfway through.
 
+### What happens after an install
+
 After each install the gateway runs the checks of `tvgw verify`. When the filter or tvgw breaks a check that passed just before the install, or the check itself cannot finish, it puts the version from before back. A check that was already failing before the install, such as a full disk or a silent router, does not count: the new version stays, and `tvgw updates` names that check.
 
 A new tvgw that changed the format of the record goes back with the record as it was, and the changed one is kept beside it. The system's own updates cannot be taken back.
 
 When an update needs a restart, the gateway restarts itself in the same hours and checks itself again once it is back. It restarts only when every install finished and its checks held. Otherwise it waits, and `tvgw updates` says why.
 
+### When the TV is in use every night
+
 A security update waits at most three days for a night when nobody is watching. After that, the gateway installs its system's updates in those hours even while the TV is on, and the TV may lose its connection for a few seconds. The filter, tvgw and any restart still wait for a quiet night.
+
+### Firmware, and the way back
 
 Before a night's updates that bring firmware, the gateway saves the firmware's files. After the restart it asks your router for up to 8 minutes. If the router never answers, it puts the firmware from before back and restarts once more, then says so in `tvgw status`. A new kernel is never taken back: if the gateway cannot reach your router after one, it stays so until someone starts it on another kernel by hand.
 
 Run `sudo tvgw updates --take-again` when you want those updates back; it says whether a restart is needed. To try the way back on a quiet night, run `sudo tvgw updates --guard-drill`; the TV is offline while the gateway restarts twice.
 
 It never installs a larger version of the filter on its own, and never a test release. It sends no alert of any kind. Each setting is described in [the settings](../reference/settings.md).
+
+### See what is waiting
 
 To see what is waiting, what the gateway installed and when, on the gateway:
 
@@ -40,6 +48,8 @@ If you turn the installs on, you can install now instead of waiting for the nigh
 ```sh
 sudo tvgw updates --now
 ```
+
+### Change what it installs
 
 To change what the gateway installs, edit the settings file, then run the installer again. With `off` the gateway installs nothing itself, and the sections below are how you update it by hand. A gateway set up with tvgw 0.4.0 had its installs turned on by its settings file, and an upgrade keeps that. To turn them off, put `off` on the first line below.
 
@@ -134,7 +144,7 @@ PYTHONPATH=src python3 -m tvgw restore --check backups/tvgw-<stamp>.db.age --ide
 ```
 
 ```text
-tvgw restore --check: tvgw-20261108T120000Z.db.age restores: integrity ok, schema 14 opened as 14 by this tvgw, checked again
+tvgw restore --check: tvgw-20261108T120000Z.db.age restores: integrity ok, schema <version> opened as <version> by this tvgw, checked again
 ```
 
 Run `make backup` when you like, for example once a week. Each copy holds the whole viewing record, so protect your computer and the key as you protect the gateway. To put a copy back on the gateway, decrypt it with `age --decrypt -i ~/tvgw-backup.key -o tvgw.db <file>`, copy it there, and follow the steps above.
@@ -223,6 +233,8 @@ A gateway that keeps its record on an SD card wears the card with every write, s
 ```sh
 sudo tvgw writes
 ```
+
+### What it prints
 
 It prints what the disk holding `/` took since the gateway last started. Under that is how much each process wrote, added up by service: the 15 largest, and the rest together.
 

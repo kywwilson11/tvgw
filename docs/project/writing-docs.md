@@ -51,6 +51,8 @@ A generated table sits between a `<!-- generated:NAME -->` line and a `<!-- /gen
 - Sections are H2 and subsections H3; nothing deeper. Headings use sentence case, with no trailing punctuation and no numbers. The glossary is the only exception: an H2 for each letter and an H3 for each term.
 - Keep every fixed H2 heading word for word, because other pages link to it. You may add H2 and H3 headings. Use code spans in headings only for literal names, and never in a fixed heading.
 - Folder READMEs follow A11.
+- A callout is for two things only: what the reader must do for the rest to hold, and what tvgw never does. It is a quotation with a bold lead, `> **What you must do.** ...` or `> **What it never does.** ...`, inside `<div class="tv-must" markdown>` or `<div class="tv-never" markdown>`, each on a line of its own with blank lines around it. At most two on a page.
+- Indent what belongs to a numbered step by four spaces, a code block included: the site does not nest three.
 - A user page opens with what the reader will be able to do, and how long it takes once that is measured. Its H2s name a task or answer a question, and it may end with one "Next:" line naming the next page of its reading path.
 
 **A4. Tone**

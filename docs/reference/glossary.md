@@ -340,7 +340,7 @@ The setting that turns odd-port counting into rejection, which stays off until t
 
 ### site
 
-(app in front) The receipt's word for a registrable domain: the part of a name its owner registered, such as `nflxvideo.net` for `ipv4-c012-sea001-ix.1.oca.nflxvideo.net`. Advertising, measurement and refused names are shown by their full name instead, because one site can hold an app's video and its beacon.
+(app in front) The receipt's word for a registrable domain: the part of a name its owner registered, such as `video.example` for `ipv4-c012-ix.1.cdn.video.example`. Advertising, measurement and refused names are shown by their full name instead, because one site can hold an app's video and its beacon.
 
 ### stood down
 
@@ -358,7 +358,7 @@ The network on the gateway's TV-side Ethernet port, which holds only the TV and 
 
 ### TLS fingerprint
 
-(app in front) The [JA4](#ja4) of a hello, read as a sign of which software opened a connection: a fingerprint with nine tenths of at least 100 hellos under one app names that app, and the receipt says "opened like YouTube's software". It suggests the software; it does not say which app was in front. See [the app in front](../how-it-works/app-in-front.md#the-tls-stack).
+(app in front) The [JA4](#ja4) of a hello, read as a sign of which software opened a connection: a fingerprint with nine tenths of at least 100 hellos under one app names that app, and the receipt says "opened like Example Video's software". It suggests the software; it does not say which app was in front. See [the app in front](../how-it-works/app-in-front.md#the-tls-stack).
 
 ## U
 

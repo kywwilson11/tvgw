@@ -1734,14 +1734,14 @@ def test_a_recorded_run_writes_each_change_once_and_never_what_stayed_the_same(
     assert recorded(monkeypatch, s, lg, NOW + 1800) == 0
     assert recorded(monkeypatch, s, lg, NOW + 2400) == 0
     assert recorded(monkeypatch, s, lg, NOW + 3000, boot=NEXT_BOOT, uptime=60) == 0
-    monkeypatch.setattr(since, "__version__", "0.9.0")
+    monkeypatch.setattr(since, "__version__", "99.0.0")  # a version no release has: the next install
     assert recorded(monkeypatch, s, lg, NOW + 3600, boot=NEXT_BOOT, uptime=660) == 0
     assert recorded(monkeypatch, s, lg, NOW + 4200, boot=NEXT_BOOT, uptime=1260) == 0
     assert log_of(since_log)[2:] == [
         (str(int(NOW + 600)), "check-failed", "tv_route", 'the check "tv_route" failed'),
         (str(int(NOW + 1800)), "check-held", "tv_route", 'the check "tv_route" held again'),
         (str(int(NOW + 2940)), "boot", NEXT_BOOT, "the gateway restarted"),
-        (str(int(NOW + 3600)), "version", "0.9.0", "tvgw 0.9.0 was installed"),
+        (str(int(NOW + 3600)), "version", "99.0.0", "tvgw 99.0.0 was installed"),
     ]
 
 

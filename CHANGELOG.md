@@ -6,6 +6,28 @@
 
 ### Status
 
+## 0.9.0 (2026-12-23)
+
+### Highlights
+
+- Five features that refused nothing are removed: the threat lists, the gateway's own blocking of names, the upload budget, the attention count and the hold of DNS answers. The program is about 9,000 lines shorter.
+- The analyst only proposes. Nothing blocks or unblocks a name unless you run the command, and a block an older version added stays until you take it out.
+- New, and off until you switch it on: a firewall for the gateway's home side. You try it, then confirm it from a new connection; without the confirmation it takes itself out again.
+- Thirteen checks can now fail the 10-minute check instead of only warning, the test from the TV's place among them, and an update is put back only for a check it broke.
+- `tvgw status` is shorter: three lines, its notes and what changed since you last looked. No count runs toward a future wall any more: each became a line in the brief or was removed.
+- The pages have a new look, laid out for a phone, a tablet, a laptop and a wide screen, and an upgrade from 0.8.0 is tested on every change.
+
+### Status
+
+The home-side firewall is off until its owner switches it on, tries it and confirms it; it is tested in containers and on a kernel on every change, and has not yet been switched on on hardware. Every removal ran on the reference gateway as it landed, the last on the day of this release, and the 10-minute check passed after each. The first start of 0.9.0 deletes the tables of the removed features, so their rows stay only in a backup made before the upgrade. The page for a phone is off by default and as it was in 0.8.0. tvgw is in daily use on one LG CX behind one Raspberry Pi 5, and no other TV or computer is tested on hardware.
+
+### The pages have a new look, and are laid out for the screen they are on (2026-12-23)
+
+- **What went wrong.** The site was a stock theme around long pages: nothing on the front page showed what an owner sees, and on a desktop everything sat in one narrow column. Five places still named `tvgw undo`, which 0.9.0 removes; several pages said the gateway blocks names on its own; and some pages named streaming services, one of them beside traffic measured on one day.
+- **Now.** The front page says what tvgw is, shows the daily brief and `tvgw status` with invented numbers, and gives the four steps. The site has its own colours, the figures' own, in light and dark, and its own layout for a phone, a tablet, a laptop and a wide screen. Commands show a `$` that a copy leaves out, the limits are three tables by status, and the install guide's steps keep their numbers. The pages say what 0.9.0 does, and no page names a streaming service beside a measurement.
+- **What you must do.** Nothing.
+- For developers: the stylesheet, the mark and the header's partial are under `docs/site/theme/`, named in `mkdocs.yml`; `README.md` gains `<div>` wrappers that GitHub renders as plain blocks; three figures are new and five redrawn under `docs/diagrams/`; the theme's request to api.github.com for a star count is gone, so the site still loads nothing from another site.
+
 ### The hold of DNS answers is removed (2026-12-23)
 
 - **What went wrong.** With `DNSGATE_FILL=inpath` a program stood in the path of every DNS answer to the TV and held it until its addresses were noted, so that a second count of the addresses the TV never looked up had no false alarms. It was built to make a wall possible. No wall can be made from what it counted, so it was a program, a unit and a queue in the path of the TV's lookups that served one number.

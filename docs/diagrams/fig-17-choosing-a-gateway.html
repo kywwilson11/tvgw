@@ -46,7 +46,7 @@
   --border-strong: #cfd4dc;
   --ink: #101828;
   --ink-2: #4a5466;
-  --ink-3: #7b8494;
+  --ink-3: #667085;
 
   /* The one accent: cobalt. It marks the path a figure is about, nothing else. */
   --accent: #2e56d6;
@@ -115,7 +115,7 @@
     --border-strong: #3a4554;
     --ink: #e8ecf2;
     --ink-2: #a2adbd;
-    --ink-3: #727e8f;
+    --ink-3: #8b96a7;
     --accent: #7d9cff;
     --accent-ink: #a9bcff;
     --accent-wash: #18213a;
@@ -159,7 +159,7 @@
   --border-strong: #3a4554;
   --ink: #e8ecf2;
   --ink-2: #a2adbd;
-  --ink-3: #727e8f;
+  --ink-3: #8b96a7;
   --accent: #7d9cff;
   --accent-ink: #a9bcff;
   --accent-wash: #18213a;
@@ -505,6 +505,14 @@
 .term .ln b { font-weight: 500; color: var(--ink); }
 .term .ln.ask { color: var(--ink); }
 .term .ln.ok { color: var(--obs-ink); font-weight: 500; }
+/* .read: a terminal to be read, not typed from: 13 px on 22 px lines, with a gutter for .step markers that
+   a note beside the terminal repeats */
+.term.read .bar { height: 28px; padding: 0 14px; }
+.term.read .bar span { margin-left: 8px; font: 500 var(--fs-meta)/1 var(--font-mono); color: var(--ink-3); }
+.term.read .body { padding: 12px 0 14px; }
+.term.read .ln { position: relative; font-size: 13px; line-height: 22px; padding: 0 16px 0 44px; }
+.term.read .ln b { font-weight: 600; }
+.term.read .ln .step { position: absolute; left: 14px; top: 2px; width: 18px; height: 18px; margin: 0; font-size: 11px; }
 
 /* A round badge pinned to an object: a check for done (ok), a crossed radio for off. Its ring is the
    ground it sits on: the page, or a tile with .on-tile. */
@@ -901,18 +909,18 @@
 <figure class="fig" id="fig-17-choosing-a-gateway" data-audience="user">
   <div class="stage" data-size="960x416" style="width:960px;height:416px">
     <div class="tile" style="left:32px;top:24px;width:288px;height:368px"></div>
-    <div class="card world plain center" style="left:48px;top:48px;width:120px;height:56px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
-    <div class="card world plain center" style="left:48px;top:200px;width:120px;height:56px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
+    <div class="card world plain center" style="left:48px;top:48px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
+    <div class="card world plain center" style="left:48px;top:200px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
     <svg class="art" viewBox="0 0 276 180" style="left:176px;top:110px;width:128px;height:83.5px"><use href="#art-pi5"/></svg>
     <div class="badge on-tile" style="left:204px;top:54px"><svg class="i"><use href="#i-wifi"/></svg></div>
     <div class="tile" style="left:336px;top:24px;width:288px;height:368px"></div>
-    <div class="card world plain center" style="left:352px;top:48px;width:120px;height:56px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
-    <div class="card world plain center" style="left:352px;top:200px;width:120px;height:56px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
+    <div class="card world plain center" style="left:352px;top:48px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
+    <div class="card world plain center" style="left:352px;top:200px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
     <svg class="art" viewBox="0 0 276 180" style="left:480px;top:110px;width:128px;height:83.5px"><use href="#art-pi5"/></svg>
     <svg class="art" viewBox="0 0 160 48" style="left:418.7px;top:148.0px;width:64px;height:19.2px"><use href="#art-usb-eth"/></svg>
     <div class="tile" style="left:640px;top:24px;width:288px;height:368px"></div>
-    <div class="card world plain center" style="left:656px;top:48px;width:120px;height:56px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
-    <div class="card world plain center" style="left:656px;top:200px;width:120px;height:56px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
+    <div class="card world plain center" style="left:656px;top:48px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
+    <div class="card world plain center" style="left:656px;top:200px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
     <svg class="art" viewBox="0 0 200 112" style="left:780px;top:114px;width:136px;height:76.2px;transform:scaleX(-1)"><use href="#art-gateway"/></svg>
     <div class="tile-text" style="left:48px;top:280px;width:256px"><div class="head" data-names-hardware>Raspberry Pi 5</div><div class="sub">its network port for the TV, Wi-Fi to your router</div><span class="tag accent">In daily use</span></div>
     <div class="tile-text" style="left:352px;top:280px;width:256px"><div class="head" data-names-hardware>Raspberry Pi 5 and a USB adapter</div><div class="sub">the adapter for the TV, the network port to your router</div><span class="tag">Not yet tested</span></div>

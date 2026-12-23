@@ -117,7 +117,7 @@ LG's file service also stays reachable, through a filter that looks at each requ
 - **Voice assistants do not answer.** Their back-ends are blocked, so a declined voice agreement stays a wall rather than a checkbox.
 - **The LG ThinQ app cannot control the TV.** LG's ThinQ servers are blocked.
 - **The TV cannot set up other remotes or devices by itself**, and Philips Hue sync does not work. Both services are blocked by name, with that cost written down in the profile.
-- **Prime Video's ads still play.** They come inside the video stream from the same servers as the show.
+- **A subscription service's ads still play.** They come inside the video stream from the same servers as the show.
 - **LG's home-screen promotions and LG Shopping may stay empty.** Their data is refused.
 - **LG Channels may not open on some 2024 and later sets.** Two LG service names it uses there stay blocked while the project decides. The CX played LG Channels with them blocked.
 
@@ -127,11 +127,11 @@ If an app stops working after a change, see [fix a problem](../use/troubleshooti
 
 The profile was built on an LG CX with webOS 5 in October 2026. Each finding is a dated comment in the profile's rules file.
 
-- LG's file service carries app packages and icons, and also the screen-recognition settings file and telemetry. Blocking it whole broke a Prime Video update on 2026-10-25, so since 2026-10-26 a filter splits it by request.
+- LG's file service carries app packages and icons, and also the screen-recognition settings file and telemetry. Blocking it whole broke a subscription service's app update in October 2026, so since 2026-10-26 a filter splits it by request.
 - The Content Store fails outright without its landing-page feed (found 2026-10-26).
-- Prime Video's client telemetry was the TV's biggest non-video upload on 2026-10-25. It is blocked.
-- Peacock played normally with its telemetry blocked, through playback, pause and resume (2026-10-25).
-- Blocking Prime Video's ad service did not remove its ads (tried 2026-10-25).
+- A subscription service's client telemetry was the TV's biggest non-video upload on one day in October 2026. It is blocked.
+- Another subscription service played normally with its telemetry blocked, through playback, pause and resume (October 2026).
+- Blocking that first service's ad server did not remove its ads (tried in October 2026).
 - The TV kept a push channel open to LG's ThinQ servers. It is blocked (2026-10-25).
 - The CX has no microphone in the TV. With Voice Information declined, the remote's mic button showed a consent prompt and sent nothing (2026-10-26).
 

@@ -39,6 +39,13 @@ A `RED LINE:` in the brief has its own fix in [the red lines](daily-brief.md#red
 
 Move the TV's cable from the gateway to your router. The TV then works, without the gateway's protection, while you find the cause, and tvgw keeps its settings for when you move the cable back.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-23-way-back.dark.png">
+  <img alt="Two arrangements of the same three devices. Every day, the TV's cable runs to the gateway, and a second cable runs from the gateway to the router. When the TV has no internet, the TV's cable runs straight to the router and the gateway is left out." src="../diagrams/fig-23-way-back.light.png" width="960">
+</picture>
+
+*Moving one cable gives the TV its internet back, without the protection, until you move it back.*
+
 Then look for the cause, on the gateway:
 
 1. **A check that fails.** Run `sudo tvgw doctor` and do what it says for each problem.
@@ -100,6 +107,8 @@ day                  TV in use  signal       weak     slowest link  drops  most 
 2026-10-25           4.0 h      -79/-79 dBm  120 min  300 Mbit/s    0/0    6.0 of 300 Mbit/s  weak
 ```
 
+### What each verdict means
+
 | Verdict | What it means | What to do |
 |---|---|---|
 | `good` | The gateway's link to your router was fine while the TV was on. | Look at the TV, the router or your internet connection. |
@@ -111,6 +120,8 @@ day                  TV in use  signal       weak     slowest link  drops  most 
 | `no samples` | The gateway kept no figures that day. | Run `sudo tvgw doctor`. |
 
 A day with a problem also gets one note in the daily brief, and the doctor warns when the last hour's link was weak or dropped. The figures behind each verdict are in [the Uplink section of the full brief](../reference/brief-sections.md#uplink).
+
+### When your router stops answering
 
 When your router stops answering the gateway, `tvgw status` says so in plain words: "The TV has had no internet since 13:53: your router is not answering the gateway." The day's brief says it too, with when it began and ended. Restart your router. If the TV is still offline after that, restart the gateway. `sudo tvgw verify --levels` says how long each check spent at each level.
 
@@ -263,7 +274,9 @@ The analyst prints one line for each outcome, to the terminal or to its service'
 
 ## AdGuard apply failures
 
-`sudo tvgw adguard apply` writes the profile's rules and settings into the filter. The installer runs it, and so do the analyst and `tvgw undo` after a change. It checks the new settings first, keeps a copy of the old ones, and puts that copy back if the filter does not answer within 30 seconds. How it works is in [the architecture](../how-it-works/architecture.md#how-tvgw-adguard-apply-works). Rows follow the order in which the command can fail.
+`sudo tvgw adguard apply` writes the profile's rules and settings into the filter. The installer runs it, and `tvgw allow`, `block`, `unallow`, `unblock`, `pause` and `resolver set` apply the filter the same way. The analyst only proposes and never applies it.
+
+The command checks the new settings first, keeps a copy of the old ones, and puts that copy back if the filter does not answer within 30 seconds. How it works is in [the architecture](../how-it-works/architecture.md#how-tvgw-adguard-apply-works). Rows follow the order in which the command can fail.
 
 | Message | What it means | What to do |
 |---|---|---|
@@ -272,11 +285,11 @@ The analyst prints one line for each outcome, to the terminal or to its service'
 | `cannot read /opt/AdGuardHome/AdGuardHome.yaml: <error> (is AdGuard Home installed and set up?)` | There is no config to merge into. | Run `sudo tvgw adguard install` ([installing it without the wizard](../how-it-works/adguard.md#installing-it-without-the-wizard)), or install AdGuard Home and finish its first-run wizard ([install what tvgw needs](../install/README.md#install-what-tvgw-needs)). |
 | `tvgw adguard: AdGuard Home on this computer was not set up by tvgw, and it serves more than the TV: ...`, exit 4; from the installer, `tvgw: this AdGuard Home serves other devices, ...`, exit 77 | The filter here was set up by someone else, and its log shows other devices that used it in the last 7 days. Taking it over would cut them off. Nothing changed ([taking over one that is not tvgw's](../how-it-works/adguard.md#taking-over-one-that-is-not-tvgws)). The same refusal, with `ADGUARD_TAKE_OVER=no refuses`, comes when the settings say never and the filter only listens on every address. | If other devices use it, put tvgw on a computer of its own. If nothing else does, add `ADGUARD_TAKE_OVER=yes` to `/etc/tvgw/tvgw.conf`, then run the command the message names again (`sudo dpkg --configure -a` after a package install, `sudo tvgw setup`, or `sudo tvgw adguard apply`). |
 | `tvgw adguard: AdGuard Home listens on every address of this computer but served no other device in the last 7 days: tvgw takes it over; ...` | Not a failure: the filter was set up by its own first-run page, which answers every interface, and nothing else has used it. tvgw takes it over and goes on. | Nothing, if you installed the filter for tvgw. If something else does use it, set `ADGUARD_TAKE_OVER=no` before the next apply. |
-| `tvgw adguard: another tvgw adguard apply is running` | The lock beside the config, `.tvgw-adguard.lock`, is held by a deploy, the analyst, the hourly check, `tvgw undo` or another hand run. Nothing changed. | Wait for the other apply to finish, then run it again. |
+| `tvgw adguard: another tvgw adguard apply is running` | The lock beside the config, `.tvgw-adguard.lock`, is held by a deploy, another command that applies the filter, an upgrade of the filter or another hand run. Nothing changed. | Wait for the other apply to finish, then run it again. |
 | `tvgw adguard: <path> has no schema_version (empty or truncated); restore a .bak-* file or rerun AdGuard's wizard; nothing changed` | The live config is damaged; apply refuses to complete it from a template. | Restore the newest good copy ([rolling back AdGuard alone](../project/deploying.md#rolling-back-adguard-alone)) or rerun AdGuard's wizard. |
 | `tvgw adguard: <path> is at schema_version <N>, above 35, the newest this tvgw release has been tested with; nothing changed. ...` | (lists) AdGuard Home is newer than tvgw has been tested with (it updated itself, or a newer release was installed) and migrated its config past schema 35 (`SCHEMA_CEILING` in src/tvgw/adguardcfg.py). The resolver runs as it is; nothing is written. | Update tvgw to a release that knows the schema, or go back by hand: stop AdGuardHome, copy the `AdGuardHome.bak-*` binary and the `AdGuardHome.yaml.bak-*` of the same stamp into place, start it, run `sudo tvgw adguard diff` ([the schema ceiling](../how-it-works/adguard.md#the-schema-ceiling)). `tvgw adguard upgrade` refuses this state too. |
 | `tvgw adguard: cannot read one ExecStart from <unit file>; add --no-check-update by hand` | (lists) `tvgw adguard service` found no `ExecStart=` in the unit's `[Service]` section, or more than one, so it cannot know which command to repeat with the flag. Nothing was written. | Read the unit with `systemctl cat AdGuardHome` and write the drop-in by hand: an empty `ExecStart=`, then the full command with `--no-check-update`; then `sudo systemctl daemon-reload && sudo systemctl restart AdGuardHome`, and `sudo tvgw verify` shows `adguard_pinned`. |
-| `tvgw adguard: deferred: upstream down (a fresh lookup under <name> SERVFAILs, or goes unanswered while AdGuard answers its own rules); ...`, exit 3 | (lists) The restart guard: the upstreams answer nothing (SERVFAIL, or silence past AdGuard's own upstream timeout while its filter still answers), so a restart would empty the cache the TV is living on. Nothing was staged or restarted ([the restart guard](../how-it-works/adguard.md#the-restart-guard)). The analyst, the hourly check and `tvgw undo` report the same text. | Check that the gateway reaches the DoH upstreams (`journalctl -u AdGuardHome`, the VPN client), then run the command again. |
+| `tvgw adguard: deferred: upstream down (a fresh lookup under <name> SERVFAILs, or goes unanswered while AdGuard answers its own rules); ...`, exit 3 | (lists) The restart guard: the upstreams answer nothing (SERVFAIL, or silence past AdGuard's own upstream timeout while its filter still answers), so a restart would empty the cache the TV is living on. Nothing was staged or restarted ([the restart guard](../how-it-works/adguard.md#the-restart-guard)). `tvgw allow` and `tvgw block` report the same text. | Check that the gateway reaches the DoH upstreams (`journalctl -u AdGuardHome`, the VPN client), then run the command again. |
 | `tvgw adguard: not validated: <binary> not found; the planned config was not validated before writing` | Not a failure: there is no `AdGuardHome` binary beside the config, so the check was skipped. | Check where AdGuard Home is installed. |
 | `tvgw adguard: AdGuard Home rejected the planned <path>; nothing changed`, then AdGuard's own reason | `AdGuardHome --check-config` refused the candidate before the service was touched, or did not finish in 120 seconds. | Fix what AdGuard's reason names, in the profile or the settings. |
 | `tvgw adguard: <error>; the previous config (<backup>) was put back` | A step from the stop onwards failed and the rollback worked. `AdGuardHome did not answer DNS after the change` means the resolver did not resolve the must-allow name within 30 seconds; SERVFAIL counts as not ready, so a deploy while the DoH upstreams are unreachable ends here. | Check that the gateway reaches the upstreams, then apply again. |
