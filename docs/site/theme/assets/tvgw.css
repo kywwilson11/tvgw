@@ -3,8 +3,16 @@
    thing: cool neutrals, one loud cobalt for what the reader follows, brick only for what is refused.
    Fonts are the system's and nothing is fetched (docs/site/check_site.py). 1rem is 20 px here.
 
-   Contents: tokens, page, header and tabs, sidebars, type, links, code, tables, lists, callouts, figures,
-   the front page, footer. */
+   Contents: tokens, the page's width, header and tabs, sidebars, type, code, tables, lists, callouts, figures,
+   the front page, footer, touch.
+
+   Four kinds of screen (a media query's em is 16 px whatever the page's rem is):
+     phone            under 37.5em (600 px)     one column
+     tablet           37.5em to 63.99em         two columns where two fit
+     laptop           64em to 89.99em           the theme's own sidebars start at 76.25em (1220 px), and the front
+                                                page's text and figures stand side by side from there too
+     wide desktop     90em (1440 px) and up     the theme raises the rem at 100em (1600 px) and 125em (2000 px)
+   Three rules turn on the theme's 45em (720 px) instead: tables become cards or scroll below it. */
 
 /* ---------- Tokens ---------- */
 
@@ -105,6 +113,35 @@ body {
   --md-code-font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
+/* ---------- The page's width ---------- */
+
+/* Header, tabs, page and footer share one width, so their edges line up. A page with a table of five columns or
+   more gets a wider one on a wide screen: its text keeps its measure, and the table has the room. */
+body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
+@media screen and (min-width: 37.5em) { body { --tv-gutter: 1.2rem; } }
+@media screen and (min-width: 76.25em) { body { --tv-page: min(62rem, 100vw - 2rem); --tv-gutter: 1rem; } }
+@media screen and (min-width: 90em) {
+  body { --tv-page: 64rem; }
+  body:has(.md-content__inner table:not([class]) th:nth-child(5)) { --tv-page: min(80rem, 100vw - 2.4rem); }
+}
+@media screen and (min-width: 100em) { body { --tv-page: 62rem; } }
+@media screen and (min-width: 125em) { body { --tv-page: 65rem; } }
+.md-grid { max-width: var(--tv-page); }
+
+/* Running text keeps to under 80 characters a line; tables, commands and figures may use the whole column. */
+.md-typeset { --tv-measure: 35.5em; }
+.md-content__inner:not(:has(.tv-hero)) > :is(p:not(:has(> picture)), ul, ol, .tv-must, .tv-never, details, blockquote) { max-width: var(--tv-measure); }
+
+/* On a tablet and a small laptop the column is centred, unless a table of five columns wants the room. */
+@media screen and (min-width: 45em) and (max-width: 76.234375em) {
+  [dir] .md-main .md-content .md-content__inner:not(:has(.tv-hero, table:not([class]) th:nth-child(5))) { max-width: 36rem; margin-inline: auto; }
+}
+/* Just over 1440 px such a page has room for the table and both lists only when the lists are narrower. */
+@media screen and (min-width: 90em) and (max-width: 99.984375em) {
+  .md-main__inner:has(.md-content__inner table:not([class]) th:nth-child(5)) .md-sidebar { width: 10rem; }
+  .md-main__inner:has(.md-content__inner table:not([class]) th:nth-child(5)) .md-sidebar__inner { padding-right: 0; }
+}
+
 /* ---------- Header and tabs ---------- */
 
 .md-header { background-color: var(--md-default-bg-color--light); -webkit-backdrop-filter: blur(0.6rem) saturate(1.4); backdrop-filter: blur(0.6rem) saturate(1.4); }
@@ -133,17 +170,39 @@ body {
 .md-nav--primary .md-nav__item .md-nav__link--active { font-weight: 600; color: var(--tv-accent-ink); }
 .md-nav--secondary .md-nav__title { font-size: 0.6rem; font-weight: 600; letter-spacing: 0.04em; color: var(--tv-ink-3); }
 .md-nav--secondary .md-nav__link { font-size: 0.62rem; }
+@media screen and (min-width: 76.25em) {
+  /* the section's name heads its menu; where the section has a page of its own, it is the link to that page */
+  .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__link { display: flex; margin-bottom: 0.3rem; font-size: 0.72rem; font-weight: 650; color: var(--tv-ink); }
+  .md-nav--primary .md-nav__container > .md-nav__link { font-weight: 650; color: var(--tv-ink); }
+  .md-nav--primary .md-nav__container > .md-nav__link--active { color: var(--tv-accent-ink); }
+}
+@media screen and (min-width: 60em) {
+  /* "on this page" hangs on a hairline, with the section being read marked on it */
+  .md-nav--secondary > .md-nav__list { border-left: 1px solid var(--tv-border); }
+  .md-nav--secondary > .md-nav__list .md-nav__link { margin-left: -1px; border-left: 0.1rem solid transparent; border-radius: 0; }
+  .md-nav--secondary > .md-nav__list > .md-nav__item > .md-nav .md-nav__link { padding-left: 1.2rem; }
+  .md-nav--secondary > .md-nav__list .md-nav__item .md-nav__list { margin-left: 0; }
+  .md-nav--secondary > .md-nav__list .md-nav__link--active { border-left-color: var(--tv-accent); }
+}
+@media screen and (min-width: 90em) {
+  .md-nav { font-size: 0.7rem; }
+  .md-nav--secondary .md-nav__link { font-size: 0.66rem; }
+  .md-tabs__link { font-size: 0.7rem; }
+}
 
 /* ---------- Type ---------- */
 
-.md-typeset { font-size: 0.78rem; line-height: 1.7; letter-spacing: 0; }
+/* 16 px on a phone and a laptop; 17, 18 and 20 px at 1440, 1920 and 2560 */
+.md-typeset { font-size: 0.8rem; line-height: 1.7; letter-spacing: 0; }
+@media screen and (min-width: 90em) { .md-typeset { font-size: 0.84rem; } }
 .md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset strong { color: var(--tv-ink); }
-.md-typeset h1 { margin-bottom: 0.6em; font-size: 1.7rem; font-weight: 700; line-height: 1.18; letter-spacing: -0.028em; text-wrap: balance; }
+.md-typeset h1 { margin-bottom: 0.6em; font-size: clamp(1.4rem, 1.15rem + 1.3vw, 2rem); font-weight: 700; line-height: 1.18; letter-spacing: -0.028em; text-wrap: balance; }
 /* the paragraph under the title says what the page is for: the page's lede */
 .md-typeset h1 + p { margin-bottom: 1.8em; font-size: 0.9rem; line-height: 1.6; color: var(--tv-ink-3); }
 .md-typeset h2 { padding-top: 1.1em; margin: 2em 0 0.6em; font-size: 1.12rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.018em; border-top: 1px solid var(--tv-border); }
 .md-typeset h3 { margin: 1.8em 0 0.5em; font-size: 0.88rem; font-weight: 650; line-height: 1.4; letter-spacing: -0.008em; }
 .md-typeset h2 + h3 { margin-top: 1em; }
+.md-typeset p { text-wrap: pretty; }
 .md-typeset strong { font-weight: 650; }
 .md-typeset a { text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 .md-typeset a:hover { text-decoration-color: currentcolor; }
@@ -177,14 +236,14 @@ body {
 .md-typeset table:not([class]) tbody tr:hover { background: none; }
 .md-typeset__scrollwrap { margin: 1.2em 0; }
 .md-typeset__table { display: block; padding: 0; margin: 0; }
-/* A table of five columns takes the width of the page's contents list; one wider still scrolls inside its own
-   frame, and the page never does. */
+/* Below the wide screen, a table of five columns takes the width of the page's contents list; one wider still
+   scrolls inside its own frame, and the page never does. */
 .md-typeset table:not([class]):has(th:nth-child(5)) td:nth-child(n + 2) { min-width: 6.5rem; }
 .md-typeset table:not([class]):has(th:nth-child(5)) td:nth-child(n + 2) code { display: inline; overflow-wrap: anywhere; }
-@media screen and (min-width: 76.25em) {
+@media screen and (min-width: 76.25em) and (max-width: 89.984375em) {
   .md-main__inner:has(.md-typeset table:not([class]) th:nth-child(5)) .md-sidebar--secondary { display: none; }
-  .md-content__inner:has(table:not([class]) th:nth-child(5)) > :is(p, ul, ol) { max-width: 36rem; }
 }
+@media screen and (min-width: 90em) { .md-typeset table:not([class]) { font-size: 0.7rem; } }
 @media screen and (max-width: 44.984375em) {
   .md-typeset table:where(:not([class]):has(th:nth-child(3))) { width: max-content; max-width: none; }
   .md-typeset table:where(:not([class]):has(th:nth-child(3))) :is(th, td) { max-width: 13rem; }
@@ -196,9 +255,9 @@ body {
 
 .md-typeset ul { list-style-type: disc; }
 .md-typeset ul > li::marker { color: var(--tv-ink-3); }
-[dir] .md-content__inner > ol { padding: 0; margin-left: 0; list-style: none; }
-[dir] .md-content__inner > ol > li { position: relative; padding-left: 1.9rem; margin: 0 0 0.75em; }
-.md-content__inner > ol > li::before { position: absolute; top: 0.1rem; left: 0; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; font-size: 0.62rem; font-weight: 650; line-height: 1; color: var(--tv-accent-ink); content: counter(list-item); background: var(--tv-accent-wash); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--tv-accent-edge); }
+[dir] :is(.md-content__inner, .tv-steps) > ol { padding: 0; margin-left: 0; list-style: none; }
+[dir] :is(.md-content__inner, .tv-steps) > ol > li { position: relative; padding-left: 1.9rem; margin: 0 0 0.75em; }
+:is(.md-content__inner, .tv-steps) > ol > li::before { position: absolute; top: 0.1rem; left: 0; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; font-size: 0.62rem; font-weight: 650; line-height: 1; color: var(--tv-accent-ink); content: counter(list-item); background: var(--tv-accent-wash); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--tv-accent-edge); }
 
 /* ---------- Callouts: a quotation in Markdown, so GitHub shows it as one ---------- */
 
@@ -220,7 +279,8 @@ body {
 
 /* ---------- Figures: the picture's ground is the page's, its caption the line under it ---------- */
 
-.md-typeset picture img { display: block; width: 100%; height: auto; }
+/* A figure is drawn on 960 px and never shown wider. */
+.md-typeset picture img { display: block; width: 100%; max-width: 960px; height: auto; }
 .md-typeset p:has(> picture) { margin: 1.6em 0 0.4em; }
 /* On a phone a figure keeps a width its labels can be read at, and scrolls in its place; the pictures that
    say it without their labels fit the screen. */
@@ -232,37 +292,101 @@ body {
 
 /* ---------- The front page ---------- */
 
-/* It is a page to land on, not one to look things up in: no sidebars, and one wider column. */
-@media screen and (min-width: 76.25em) {
-  .md-main__inner:has(.tv-hero) .md-sidebar { display: none; }
-  .md-main__inner:has(.tv-hero) .md-content { max-width: 46rem; margin: 0 auto; }
-}
-.md-content__inner:has(.tv-hero) .md-content__button, .md-main__inner:has(.tv-hero) .md-sidebar-button__wrapper { display: none; }
-.md-typeset .tv-hero { padding: 1.2rem 0 0.4rem; text-align: center; }
+/* It is a page to land on, not one to look things up in: no sidebars, and the whole width. Each wrapper is a
+   <div> in README.md, which GitHub keeps and shows as nothing: .tv-hero and .tv-beside hold text and one
+   .tv-figure, .tv-three, .tv-steps, .tv-pair, .tv-stops and .tv-links lay their items in columns. */
+.md-main__inner:has(.tv-hero) .md-sidebar--secondary, .md-content__inner:has(.tv-hero) .md-content__button { display: none; }
+[dir] .md-main .md-content .md-content__inner:has(.tv-hero) { margin-inline: var(--tv-gutter); }
+@media screen and (min-width: 64em) and (max-width: 76.234375em) { [dir] .md-main .md-content .md-content__inner:has(.tv-hero) { max-width: 960px; margin-inline: auto; } }
+@media screen and (min-width: 76.25em) { .md-main__inner:has(.tv-hero) .md-sidebar--primary { display: none; } }
+
+/* The hero: centred over its figure on a phone and a tablet */
+.md-typeset .tv-hero { padding: 1rem 0 0.4rem; text-align: center; }
 .md-typeset .tv-hero h1 { margin: 0 0 0.5rem; font: 600 0.72rem/1 var(--md-code-font-family); letter-spacing: 0; color: var(--tv-accent-ink); }
-.md-typeset .tv-hero h1 + p { margin: 0; font-size: 2.3rem; line-height: 1.1; letter-spacing: -0.035em; text-wrap: balance; }
+.md-typeset .tv-hero h1 + p { margin: 0; font-size: clamp(1.65rem, 1.1rem + 2.9vw, 2.5rem); line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
 .md-typeset .tv-hero h1 + p strong { font-weight: 700; color: var(--tv-ink); }
-.md-typeset .tv-hero h1 + p + p { max-width: 32rem; margin: 1rem auto 0; font-size: 0.95rem; line-height: 1.6; color: var(--tv-ink-2); text-wrap: pretty; }
-.md-typeset .tv-hero ul { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; padding: 0; margin: 1.5rem 0 0; list-style: none; }
-.md-typeset .tv-hero li { margin: 0; }
-.md-typeset .tv-hero li a { display: block; padding: 0.5rem 1.1rem; font-size: 0.75rem; text-decoration: none; border: 1px solid var(--tv-border-strong); border-radius: 0.45rem; }
+.md-typeset .tv-hero h1 + p + p { max-width: 32rem; margin: 1rem auto 0; font-size: clamp(0.85rem, 0.75rem + 0.5vw, 1rem); line-height: 1.6; color: var(--tv-ink-2); text-wrap: pretty; }
+[dir] .md-typeset .tv-hero ul { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; padding: 0; margin: 1.5rem 0 0; list-style: none; }
+[dir] .md-typeset .tv-hero li { margin: 0; }
+.md-typeset .tv-hero li a { display: block; padding: 0.55rem 1.1rem; font-size: 0.75rem; text-decoration: none; border: 1px solid var(--tv-border-strong); border-radius: 0.45rem; }
 .md-typeset .tv-hero li a strong { font-weight: 600; color: inherit; }
 .md-typeset .tv-hero li:first-child a { color: var(--tv-on-accent); background: var(--tv-accent); border-color: var(--tv-accent); }
 .md-typeset .tv-hero li:first-child a:hover { background: var(--tv-accent-ink); }
 .md-typeset .tv-hero li:last-child a { color: var(--tv-ink); }
 .md-typeset .tv-hero li:last-child a:hover { background: var(--tv-surface-2); }
-/* the release line under the hero */
-.md-typeset .tv-hero + p { margin: 1rem 0 0; font-size: 0.65rem; color: var(--tv-ink-3); text-align: center; }
-.md-typeset .tv-hero + p strong { font-weight: 500; color: inherit; }
-.md-content__inner:has(.tv-hero) > p:has(> picture) + p > em:only-child { text-align: center; }
+/* the release line under the buttons */
+.md-typeset .tv-hero > ul + p { margin: 1rem 0 0; font-size: 0.65rem; color: var(--tv-ink-3); }
+.md-typeset .tv-hero > ul + p strong { font-weight: 500; color: inherit; }
+.md-typeset .tv-figure { max-width: 960px; margin-inline: auto; }
+/* a caption starts where the drawing does, inside the canvas's empty edge */
+.md-typeset .tv-figure p:last-child { padding-inline: 3%; margin-bottom: 0; }
+.md-typeset .tv-beside, .md-typeset .tv-steps, .md-typeset .tv-pair, .md-typeset .tv-stops { margin-bottom: 1.6em; }
 
-/* What it does, in three cards: a table of three columns on GitHub */
+/* Running text on the front page, where it stands in no column of its own */
+.md-content__inner:has(.tv-hero) > p, .md-typeset .tv-beside > p { max-width: 42rem; }
+
+/* What it does, in three items: a table of three columns on GitHub */
 .md-typeset .tv-three { margin: 2.4rem 0 2rem; }
-.md-typeset .tv-three table:not([class]) { display: grid; font-size: 0.72rem; border: 0; border-radius: 0; }
+.md-typeset .tv-three table:not([class]) { display: grid; font-size: 1em; border: 0; border-radius: 0; }
 .md-typeset .tv-three :is(thead, tbody) { display: contents; }
 .md-typeset .tv-three table:not([class]) tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 2rem; }
-.md-typeset .tv-three table:not([class]) th { padding: 0.8rem 0 0.2rem; font-size: 0.82rem; font-weight: 650; color: var(--tv-ink); background: none; border-top: 2px solid var(--tv-accent); }
+.md-typeset .tv-three table:not([class]) th { padding: 0.8rem 0 0.2rem; font-size: 1.1em; font-weight: 650; color: var(--tv-ink); background: none; border-top: 2px solid var(--tv-accent); }
 .md-typeset .tv-three table:not([class]) td { padding: 0; color: var(--tv-ink-2); border: 0; }
+
+@media screen and (max-width: 63.984375em) {
+  /* one item after another, each heading over its own text: a cell's place is its column's */
+  .md-typeset .tv-three table:not([class]) tr { display: contents; }
+  .md-typeset .tv-three table:not([class]) { grid-template-columns: 1fr; width: 100%; }
+  .md-typeset .tv-three table:not([class]) :is(th, td) { position: static; max-width: none; background: none; box-shadow: none; }
+  .md-typeset .tv-three table:not([class]) td { padding-bottom: 1.4rem; }
+  .md-typeset .tv-three :is(th, td):nth-child(1) { order: 1; }
+  .md-typeset .tv-three :is(th, td):nth-child(2) { order: 2; }
+  .md-typeset .tv-three :is(th, td):nth-child(3) { order: 3; }
+  .md-typeset .tv-three { margin-bottom: 0.6rem; }
+}
+@media screen and (min-width: 37.5em) and (max-width: 63.984375em) {
+  /* two side by side, and the third under them across both */
+  .md-typeset .tv-three table:not([class]) { grid-template-columns: 1fr 1fr; column-gap: 1.6rem; }
+  .md-typeset .tv-three td:is(:nth-child(1), :nth-child(2)) { order: 2; }
+  .md-typeset .tv-three th:nth-child(2) { order: 1; }
+  .md-typeset .tv-three :is(th, td):nth-child(3) { grid-column: 1 / -1; }
+}
+@media screen and (min-width: 37.5em) {
+  .md-typeset .tv-steps ol { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem 1.6rem; }
+  .md-typeset .tv-links ul { columns: 2; column-gap: 2rem; }
+  .md-typeset .tv-links li { break-inside: avoid; }
+}
+@media screen and (min-width: 64em) {
+  .md-typeset .tv-steps ol { grid-template-columns: repeat(4, 1fr); }
+  .md-typeset .tv-pair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; }
+  .md-typeset .tv-pair > div > :first-child { margin-top: 0; }
+  .md-typeset .tv-links ul { columns: 3; }
+}
+/* Side by side: the text on the left, its figure on the right over all the text's rows, the last of which
+   takes up what the figure has over. The figure hangs out by the empty edge its canvas has. */
+@media screen and (min-width: 76.25em) {
+  .md-typeset :is(.tv-hero, .tv-beside) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(64%, 960px)); column-gap: 1.6rem; }
+  .md-typeset :is(.tv-hero, .tv-beside) > * { grid-column: 1; }
+  .md-typeset :is(.tv-hero, .tv-beside) > .tv-figure { grid-column: 2; grid-row: 1 / -1; width: 100%; margin-right: -1rem; }
+  .md-typeset .tv-figure p:has(> picture) { margin-top: 0; }
+  .md-typeset .tv-hero { grid-template-rows: 1fr repeat(5, auto) 1.6fr; padding: 0.6rem 0 1rem; text-align: left; }
+  .md-typeset .tv-hero h1 { grid-row: 2; }
+  .md-typeset .tv-hero h1 + p { grid-row: 3; }
+  .md-typeset .tv-hero h1 + p + p { grid-row: 4; margin-inline: 0; }
+  [dir] .md-typeset .tv-hero > ul { grid-row: 5; justify-content: flex-start; }
+  .md-typeset .tv-hero > ul + p { grid-row: 6; }
+  .md-typeset .tv-beside { grid-template-rows: repeat(3, auto) 1fr; padding-top: 2.4rem; margin-top: 2.4rem; border-top: 1px solid var(--tv-border); }
+  .md-typeset .tv-beside h2 { padding: 0; margin: 0 0 0.6em; font-size: 1.5rem; line-height: 1.2; border: 0; }
+  .md-typeset .tv-beside > p { margin-top: 0; }
+  .md-content__inner:has(.tv-hero) > h2 { font-size: 1.5rem; }
+  /* what you must do and what it never does, side by side over the three facts */
+  .md-typeset .tv-stops { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.4rem 2rem; }
+  .md-typeset .tv-stops > * { grid-column: span 3; margin: 0; }
+  .md-typeset .tv-stops > .tv-never { grid-row: 1; grid-column: 4 / -1; }
+  .md-typeset .tv-stops blockquote { height: 100%; margin: 0; }
+  [dir] .md-typeset .tv-stops > ul { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0; list-style: none; }
+  [dir] .md-typeset .tv-stops > ul > li { grid-column: span 2; padding-top: 0.8rem; margin: 0; border-top: 2px solid var(--tv-border-strong); }
+}
 
 /* The support table and the limits: rows become cards on a phone, each fact with its column's question */
 .md-typeset .tv-support td:nth-child(2) { min-width: 8rem; }
@@ -272,17 +396,6 @@ body {
 }
 @media screen and (max-width: 44.984375em) {
   .md-main__inner { margin-top: 0; }
-  .md-typeset .tv-hero { padding-top: 1.6rem; }
-  .md-typeset .tv-hero h1 + p { font-size: 1.65rem; }
-  .md-typeset .tv-hero h1 + p + p { font-size: 0.82rem; }
-  .md-typeset h1 { font-size: 1.4rem; }
-  .md-typeset .tv-three :is(thead, tbody, tr) { display: contents !important; }
-  .md-typeset .tv-three table:not([class]) { display: grid; grid-template-columns: 1fr; width: 100%; }
-  .md-typeset .tv-three table:not([class]) :is(th, td) { position: static; max-width: none; background: none; box-shadow: none; }
-  .md-typeset .tv-three :is(th, td):nth-child(1) { order: 1; }
-  .md-typeset .tv-three :is(th, td):nth-child(2) { order: 2; }
-  .md-typeset .tv-three :is(th, td):nth-child(3) { order: 3; }
-  .md-typeset .tv-three table:not([class]) td { padding-bottom: 1.4rem; }
   .md-typeset :is(.tv-support, .tv-limits) table:not([class]) { display: block; width: 100%; border: 0; }
   .md-typeset :is(.tv-support, .tv-limits) thead { display: none; }
   .md-typeset :is(.tv-support, .tv-limits) :is(tbody, tr) { display: block; }
@@ -306,3 +419,18 @@ body {
 .md-footer-meta { background: var(--tv-surface-2); }
 .md-copyright { font-size: 0.62rem; color: var(--tv-ink-3); }
 .md-copyright__highlight { color: inherit; }
+
+/* ---------- Touch: a finger needs 44 px ---------- */
+
+@media screen and (max-width: 63.984375em), (pointer: coarse) {
+  .md-typeset .tv-hero li a { display: grid; place-items: center; min-height: 2.2rem; }
+  .md-nav__link, .tv-source { min-width: 2.2rem; min-height: 2.2rem; align-items: center; }
+  .md-header__button { padding: 0.6rem; margin: 0; }
+  .md-typeset .md-content__button { padding: 0.65rem; }
+  .md-sidebar-button { padding: 0.65rem !important; }
+  .md-top { min-height: 2.2rem; align-items: center; }
+  .md-social__link { display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; }
+  /* the copy button keeps its size; the area that takes the finger grows around it */
+  .md-code__button { position: relative; }
+  .md-code__button::before { position: absolute; inset: -0.5rem; content: ""; }
+}
