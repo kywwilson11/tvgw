@@ -75,7 +75,7 @@ Linux owns an address for the whole host, not for one interface, so binding a se
 
 ### The answer's path
 
-The passive feeder of step 10 learns an address after its answer has left the gateway, and the TV can connect sooner, so most of what the gate counts is that race. Nothing holds an answer back to remove it ([design decision 148](../design-decisions.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief)). The brief marks each sample that follows an answer naming its address by moments, and nothing is refused.
+The passive feeder of step 10 learns an address after its answer has left the gateway, and the TV can connect sooner, so most of what the gate counts is that race. Nothing holds an answer back to remove it ([design decision 148](../history/design-decisions-137-148.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief)). The brief marks each sample that follows an answer naming its address by moments, and nothing is refused.
 
 ### The VPN boundary
 
@@ -166,7 +166,7 @@ Evidence moves through the gateway in stages, each written down before the next 
 - **The change ledger.** With `LEDGER=on`, the default, `tvgw verify --record` also stores a sample of the gateway's own counters in `gw_samples`, and `tvgw-apply`, the NetworkManager dispatcher and `install.sh` each append one line per change to `/var/lib/tvgw/changes.spool`. The hourly ingest loads the spool once and derives the change ledger, `changes`, from it and the samples; the brief's "Changes in effect" and the hour classifier read it ([design decision 48](../history/design-decisions-1-95.md#48-one-ledger-of-changes-one-hour-classifier-and-a-second-judge-that-only-watches)).
 - **The store.** `tvgw ingest` reads every other source into `tvgw.db` each hour, pcaps through a sandboxed tshark, and stores kernel log lines without the gateway's host name and with `MAC=` emptied ([how rows arrive](../reference/data-model.md#how-rows-arrive)).
 - **Reports.** `tvgw-analyze` writes the latest, daily and weekly reports from the store with `tvgw report`; `tvgw brief` computes the same from the store by hand ([sections](../reference/brief-sections.md#sections)).
-- **The analyst.** `tvgw analyst` reads the store read-only, builds a minimized evidence pack and writes proposals; nothing it proposes is applied ([the analyst](analyst-and-autonomy.md), [design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)).
+- **The analyst.** `tvgw analyst` reads the store read-only, builds a minimized evidence pack and writes proposals; nothing it proposes is applied ([the analyst](analyst-and-autonomy.md), [design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-5-capture-to-store.dark.png">

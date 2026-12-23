@@ -172,7 +172,7 @@ The first-seen ledger: the `hosts` table, with one row per public name seen in `
 
 ### judge v2 and shadow
 
-(ledger) A second judge of the blocks an older version added on its own, which recorded its verdicts beside the first one's. Both judges are gone ([design decision 142](../design-decisions.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)), and schema 19 drops the record of its verdicts.
+(ledger) A second judge of the blocks an older version added on its own, which recorded its verdicts beside the first one's. Both judges are gone ([design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)), and schema 19 drops the record of its verdicts.
 
 ### judgment
 
