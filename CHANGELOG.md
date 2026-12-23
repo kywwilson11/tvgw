@@ -6,6 +6,20 @@
 
 ### Status
 
+### The jobs that read what the TV sent hold only what their work needs (2026-12-22)
+
+- **What went wrong.** Six of the gateway's timed jobs run as root and read what the TV sent: the hourly job that reads the captures and the logs, the analyst's daily and weekly passes, the daily copy of the store, the hourly check for a pause that did not end, and the daily refresh of the DoH list. They already had some limits, but a fault in what reads the TV's data still had most of the computer in reach. And nothing noticed when a job's limits were loosened.
+- **Now.** Each of the six keeps only the powers its own work uses, and can write only the folders it writes. The copy of the store needs none of root's powers and no network, so it has neither. Each job was run with its limits and without, from the same state, and did the same work. Every job and service of the gateway now has a highest score for what it leaves in reach, and a change that raises one fails the project's tests.
+- **What you must do.** Nothing. Each job takes its limits at its next run.
+- For developers: `tests/container/test_container_unit_exposure.py` (`CEILINGS`), `tests/container/test_container_confined_jobs.py`, `ctr.unconfined` and `ctr.timeless`; `RECORD` in `tests/unit/test_deploy_lint.py`; [design decision 150](docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined).
+
+### On Ubuntu, AppArmor no longer keeps tvgw from reading its captures (2026-12-22)
+
+- **What went wrong.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the gateway keeps its captures. On a gateway whose system loads that profile, **no capture was read**: the record held no TLS name and no HTTP request, and the hourly job only warned that it could not read the files. Raspberry Pi OS and Debian load no such profile.
+- **Now.** The installer adds two read lines for the capture directory to `/etc/apparmor.d/local/tshark`, in a block of its own that leaves your lines alone, and loads the profile again. `tvgw doctor` warns when the profile is enforced and the lines are missing. Removing the package takes them out.
+- **What you must do.** On Ubuntu, nothing beyond updating. Captures already deleted by their retention are not read.
+- For developers: `deploy/apparmor/tshark.local`, `tshark_apparmor` in `install.sh`, `doctor.apparmor_notes`; the container workflow gives its runner the same block instead of unloading the profile; [design decision 152](docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights
@@ -148,20 +162,6 @@ The home-side firewall is off until its owner switches it on, tries it and confi
 - **Now.** `tvgw doctor` names those five keys as no longer read when a settings file sets them to anything but the value 0.8.0 had, as it does for the others; a file that only repeats the old value is not told, for these five and for the five of decision 145. A new check upgrades the published 0.8.0 to each built package in a clean Debian 13 container, over a store and a settings file 0.8.0 made, and fails unless every row of every table the new layout keeps survives, the layout is intact and the old settings file loads. It runs on every pull request that changes the package, and before a release is published.
 - **What you must do.** Nothing.
 - For developers: `packaging/upgrade-check.sh`, `packaging/upgrade_check.py` and `packaging/upgrade-fixture/`; `install-check.sh` and the new check share `packaging/adguard-home-step.sh`; a test holds the 0.8.0 key list and fails when a key is neither read nor in `doctor.RETIRED`; the table `FROM` in the script gains a row at each release ([the upgrade check](docs/project/packaging.md#the-upgrade-check)).
-
-### The jobs that read what the TV sent hold only what their work needs (2026-12-22)
-
-- **What went wrong.** Six of the gateway's timed jobs run as root and read what the TV sent: the hourly job that reads the captures and the logs, the analyst's daily and weekly passes, the daily copy of the store, the hourly check for a pause that did not end, and the daily refresh of the DoH list. They already had some limits, but a fault in what reads the TV's data still had most of the computer in reach. And nothing noticed when a job's limits were loosened.
-- **Now.** Each of the six keeps only the powers its own work uses, and can write only the folders it writes. The copy of the store needs none of root's powers and no network, so it has neither. Each job was run with its limits and without, from the same state, and did the same work. Every job and service of the gateway now has a highest score for what it leaves in reach, and a change that raises one fails the project's tests.
-- **What you must do.** Nothing. Each job takes its limits at its next run.
-- For developers: `tests/container/test_container_unit_exposure.py` (`CEILINGS`), `tests/container/test_container_confined_jobs.py`, `ctr.unconfined` and `ctr.timeless`; `RECORD` in `tests/unit/test_deploy_lint.py`; [design decision 150](docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined).
-
-### On Ubuntu, AppArmor no longer keeps tvgw from reading its captures (2026-12-22)
-
-- **What went wrong.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the gateway keeps its captures. On a gateway whose system loads that profile, **no capture was read**: the record held no TLS name and no HTTP request, and the hourly job only warned that it could not read the files. Raspberry Pi OS and Debian load no such profile.
-- **Now.** The installer adds two read lines for the capture directory to `/etc/apparmor.d/local/tshark`, in a block of its own that leaves your lines alone, and loads the profile again. `tvgw doctor` warns when the profile is enforced and the lines are missing. Removing the package takes them out.
-- **What you must do.** On Ubuntu, nothing beyond updating. Captures already deleted by their retention are not read.
-- For developers: `deploy/apparmor/tshark.local`, `tshark_apparmor` in `install.sh`, `doctor.apparmor_notes`; the container workflow gives its runner the same block instead of unloading the profile; [design decision 152](docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
 
 ## 0.8.0 (2026-12-17)
 
