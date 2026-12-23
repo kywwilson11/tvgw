@@ -7,8 +7,6 @@ at a public resolver, which the firewall redirects to the gateway and the gatewa
 connection to a web server by its address, out by the uplink. Each drill takes them before the part
 starts, while it runs and after it is killed with SIGKILL, which no part can catch or clean up after.
 
-- the in-path filler (`tvgw.inpath`, with `DNSGATE_FILL=inpath`): every lookup still answers, since the
-  kernel passes the answers itself when nobody holds the queue;
 - the passive feeder (`tvgw.dnsgate`, where tcpdump is installed): nothing changes, since the gate counts;
 - the live reading (`tvgw.tvlive`, `LIVE_READING=on`, a key file with no key): nothing changes, and the
   firewall's rules are what they were;
@@ -28,7 +26,6 @@ with the stand-in filter running."""
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import shutil
 import signal
@@ -45,7 +42,6 @@ import vnet
 pytestmark = pytest.mark.virtual
 
 DIRECT = next(s for s in vnet.parse_matrix(vnet.MATRIX.read_text(encoding="utf-8")) if s.name == "direct")
-INPATH = {**DIRECT.settings, "DNSGATE_FILL": "inpath"}
 REQUIRED = os.environ.get("TVGW_VIRTUAL_REQUIRED") == "1"
 SRC = str(vnet.ROOT / "src")
 ANALYZE = vnet.ROOT / "deploy" / "bin" / "tvgw-analyze"
@@ -58,13 +54,6 @@ UNFILTERED = f"answer:{vnet.WAN_ANSWER}"  # the public resolver's own answer: an
 # transactions give the drill twenty chances to kill it inside one
 FLOW_LINES = 200_000
 JOURNAL_WAIT = 120.0  # seconds the drill waits for the job's first write transaction
-INPATH_RUNNER = (  # the status file written every half second, as tests/virtual/test_virtual_inpath.py does
-    "import sys\n"
-    "sys.path.insert(0, sys.argv[1])\n"
-    "from tvgw import config, inpath\n"
-    "inpath.STATUS_EVERY = 0.5\n"
-    "sys.exit(inpath.main(config.Settings(dnsgate_fill='inpath'), status_path=sys.argv[2]))\n"
-)
 FEEDER_RUNNER = (
     "import sys\n"
     "sys.path.insert(0, sys.argv[1])\n"
@@ -185,22 +174,6 @@ def test_the_tv_has_its_internet_before_any_drill(gw):
     assert internet(gw) == KEPT
 
 
-def test_a_killed_in_path_filler_leaves_every_lookup_answered(gw):
-    net = gw
-    try:
-        out = apply(net, INPATH, "inpath")
-        if "in-path gate rules not loaded" in out.stderr:
-            unable(f"this kernel does not load the queue rules: {out.stderr.strip()[-300:]}")
-        status = scratch(net, "inpath-") / "status.json"
-        part = Part(net, "inpath", [sys.executable, "-I", "-c", INPATH_RUNNER, SRC, str(status)])
-        part.wait_for(lambda: _status(status).get("live") is True, "its live state")
-        assert internet(net) == KEPT
-        part.kill()
-        assert internet(net) == KEPT
-    finally:
-        apply(net, DIRECT.settings, "after-inpath")
-
-
 def test_a_killed_passive_feeder_changes_nothing(gw):
     net = gw
     if shutil.which("tcpdump") is None:
@@ -314,13 +287,6 @@ def keep_log(net, tag: str) -> None:
     path = net.artifacts / "services" / f"{net.gw}.log"
     with contextlib.suppress(OSError):
         path.rename(path.with_name(f"{net.gw}.before-{tag}.log"))
-
-
-def _status(path: Path) -> dict:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
 
 
 def run_quiet(argv: list[str]) -> int:

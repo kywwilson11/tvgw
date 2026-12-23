@@ -18,7 +18,7 @@ import test_guard_install
 import vnet
 from conftest import ROOT
 from test_apply import CONF, PROC, chain, run_apply
-from test_clock_port import supported, tvgw_says
+from test_clock_port import tvgw_says
 from test_fwcheck import SETTINGS
 
 from tvgw import config, verify
@@ -70,10 +70,8 @@ def both(tmp_path, monkeypatch, conf: str, stubs: dict | None = None, runs: int 
     seen = []
     for side, text in (("new", test_apply.APPLY), ("old", without_the_door(test_apply.APPLY))):
         d = tmp_path / side
-        # as test_fwcheck renders: the copy in which ntp=resolved is built, and a tvgw that answers
-        monkeypatch.setattr(
-            test_apply, "APPLY", supported(text).replace("/usr/local/bin/tvgw", f"{d}/bin/tvgw")
-        )
+        # as test_fwcheck renders: with a tvgw that answers
+        monkeypatch.setattr(test_apply, "APPLY", text.replace("/usr/local/bin/tvgw", f"{d}/bin/tvgw"))
         outs = [
             run_apply(d, conf=conf, proc=(*PROC, f"net/ipv4/conf/{vnet.VPN_IF}/forwarding"), stubs=stubs)
             for _ in range(runs)
@@ -208,16 +206,16 @@ def test_the_door_stands_once_each_where_the_decision_puts_it_with_the_confs_nam
     assert every.count("cast:") == 5 and every.count("@cast_peers") == 4
 
 
-def test_the_two_counts_a_cast_would_feed_leave_the_home_network_out(tmp_path):
-    every = airplay(tmp_path, AIRPLAY + "DNSGATE_FILL=inpath\n")
+def test_the_count_a_cast_would_feed_leaves_the_home_network_out(tmp_path):
+    every = airplay(tmp_path, AIRPLAY)
     counting = [
         line
         for script in every
         for line in script.splitlines()
         if "ct state new" in line and "ip daddr != 10.10.10.1 " in line and "tvgw_gate" in line
     ]
-    assert len(counting) == 2, counting  # the gate's two
-    assert all(f"ip daddr != 10.10.10.1 {HOME}ip daddr != @" in line for line in counting)
+    assert len(counting) == 1, counting  # the gate's
+    assert f"ip daddr != 10.10.10.1 {HOME}ip daddr != @" in counting[0]
 
 
 @pytest.mark.parametrize(

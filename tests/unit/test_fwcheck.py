@@ -17,7 +17,7 @@ import pytest
 import test_apply
 from conftest import ROOT
 from test_apply import PROC, run_apply
-from test_clock_port import supported, tvgw_says
+from test_clock_port import tvgw_says
 
 sys.path.append(str(ROOT / "tests" / "virtual"))
 import vnet
@@ -328,9 +328,8 @@ def gateway(
             path.parent.mkdir(parents=True)
             path.write_text(text, encoding="utf-8")
         conf, proc = vnet.render_conf(dict(settings)), (*PROC, f"net/ipv4/conf/{vnet.VPN_IF}/forwarding")
-        # as the namespace tier runs the clock port's variants: the copy of the script in which
-        # ntp=resolved is built, and a tvgw whose record holds no NTP of the TV's, so ntp=none is not held back
-        script = supported(test_apply.APPLY).replace("/usr/local/bin/tvgw", f"{d}/bin/tvgw")
+        # a tvgw whose record holds no NTP of the TV's, so ntp=none is not held back
+        script = test_apply.APPLY.replace("/usr/local/bin/tvgw", f"{d}/bin/tvgw")
         original, test_apply.APPLY = test_apply.APPLY, script
         try:
             done = run_apply(d, conf=conf, proc=proc, stubs={"tvgw": tvgw_says("")})
@@ -379,12 +378,8 @@ SETTINGS = {
     "a TV of no known make behind strict ports": GENERIC_STRICT,
     **{f"switches {i}": v for i, v in enumerate(SWITCHED)},
     **{f"the matrix's {name}": s.settings for name, s in SCENARIOS.items()},
-    # the clock port closed, and open only to the servers a lookup named; open to any is every row above
-    **{
-        f"clock {i}": v
-        for i, v in enumerate(vnet.CLOCK_VARIANTS)
-        if v["CLOCK_PORT"] == "none" or "DNSGATE_FILL" in v
-    },
+    # the clock port closed; open is every row above
+    **{f"clock {i}": v for i, v in enumerate(vnet.CLOCK_VARIANTS) if v["CLOCK_PORT"] == "none"},
 }
 # (cast) every gateway above that the cast door can stand on, with it open (design decision 126): CAST=airplay
 # needs UPLINK=direct, and the apply refuses it otherwise
@@ -428,10 +423,10 @@ def test_every_class_of_packets_ends_as_the_promises_say(name):
     }  # one that speaks of no packet proves nothing
 
 
-def test_the_switches_between_them_show_every_pair_of_values_in_a_fiftieth_of_the_renders():
+def test_the_switches_between_them_show_every_pair_of_values_in_a_thirtieth_of_the_renders():
     every = vnet.variants(vnet.script_choices(vnet.APPLY.read_text(encoding="utf-8")))
     assert set().union(*map(pairs, SWITCHED)) == set().union(*map(pairs, every))
-    assert len(SWITCHED) < len(every) / 50
+    assert len(SWITCHED) < len(every) / 30
 
 
 OPEN = "table inet a {\nchain f {\ntype filter hook forward priority filter; policy accept;\n}\n}"
@@ -664,13 +659,11 @@ QUIET = {
 }
 COUNTING = {
     "DNSGATE": "count",
-    "DNSGATE_FILL": "inpath",
     "NAME_BINDING": "count",
     "CAPTURE_MODE": "headers",
 }
 SILENT = {
     "DNSGATE": "off",
-    "DNSGATE_FILL": "passive",
     "NAME_BINDING": "off",
     "CAPTURE_MODE": "full",
 }
@@ -806,7 +799,7 @@ def test_a_rule_taken_out_breaks_a_promise(chain):
 # The firewall's work for the TV's payload is the rules a packet of a connection already open crosses, in
 # every base chain on its way, and the named sets it is looked up in. The model counts them here, on the
 # rules the apply renders; tests/virtual/test_virtual_path.py times the same path on a kernel.
-COUNTS_ON = {**QUIET, "DNSGATE_FILL": "inpath", "NAME_BINDING": "count"}
+COUNTS_ON = {**QUIET, "NAME_BINDING": "count"}
 COUNTS_ON |= {"BLOCK_QUIC": "yes", "ADTECH_PORT_WALL": "yes", "TV_PROBE": "on"}
 
 
@@ -856,10 +849,11 @@ def open_connection(site) -> tuple[dict, dict]:
 
 # settings: (rules crossed going up, coming down; named-set lookups going up, coming down). The stubs'
 # machine has no conntrack-event key, so `ct_events` holds no rule here: a gateway crosses one more each way.
-# (decision 146) One fewer each way than before: the retired clock-server count's forward rule
+# (decisions 146 and 148) Two fewer each way with every count than before: the forward rules of the retired
+# clock-server count and of the hold of DNS answers
 PATH_LENGTH = {
     "the matrix's direct": (SCENARIOS["direct"].settings, (14, 13, 0, 0)),
-    "every count and the probe on": (COUNTS_ON, (21, 20, 0, 0)),
+    "every count and the probe on": (COUNTS_ON, (20, 19, 0, 0)),
 }
 
 

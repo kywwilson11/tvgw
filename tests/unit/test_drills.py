@@ -42,7 +42,7 @@ def test_every_drill_has_its_row_and_every_row_its_drill():
     rows = table_rows()
     named = [re.search(r"`(test_[a-z_]+)`", row[-1]).group(1) for row in rows]
     assert named == drills, "the table's rows and the drills, in the order the drills run"
-    assert len(drills) == 5
+    assert len(drills) == 4
 
 
 def unit_value(unit: str, key: str) -> str:
@@ -55,7 +55,6 @@ def unit_value(unit: str, key: str) -> str:
 @pytest.mark.parametrize(
     ("part", "facts"),
     [
-        ("tvgw-dnsgate-inpath", {"Restart": "on-failure", "RestartSec": "5"}),
         ("tvgw-dnsgate", {"Restart": "on-failure", "RestartSec": "5"}),
         ("tvgw-tvlive", {"Restart": "on-failure", "RestartSec": "60"}),
     ],

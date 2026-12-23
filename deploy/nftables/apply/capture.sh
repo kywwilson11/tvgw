@@ -44,6 +44,6 @@ table inet tvgw_capture {
 }
 EOF
 else
-	drop_table inet tvgw_capture # (inplace) the queue quieted first, where the table stands
+	drop_table inet tvgw_capture
 fi
 # ---- (capture) end ----

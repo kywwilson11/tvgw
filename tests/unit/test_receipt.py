@@ -621,8 +621,6 @@ def test_the_brief_gains_its_section_only_when_the_store_holds_a_live_record(sto
     assert "App in front" not in io_text(persisted)
     assert "sudo tvgw receipt" in text(plain.plain_brief(persisted, None, None, profile=lg, first=False))
     after = queries.brief(store.conn, day, lg, now=NOW, app_in_front=True)
-    # (counting) the TV's own events never start the live reading's run: they say when it was watched
-    assert [r["state"] for r in after["counting"] if r["key"] == "live"] == ["off"]
     assert {k: v for k, v in after.items() if k != "app_sessions"} == {**before, "has_live_record": True}
     rows = after["app_sessions"]
     assert [(r["app"], r["timed"], r["conns"]) for r in rows] == [

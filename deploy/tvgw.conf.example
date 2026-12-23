@@ -62,8 +62,6 @@ ADTECH_PORT_WALL=yes
 # CLOCK_PORT: which clock servers the TV may send NTP (UDP port 123) to (design decision 71).
 #   profile   what the profile's [firewall] ntp says (any for every bundled profile today); the default
 #   any       any server, as before this key existed
-#   resolved  only an address one of the TV's own lookups returned; held back on a live gateway for now,
-#             and it needs DNSGATE=count and DNSGATE_FILL=inpath
 #   none      no server: refused, counted ("clock port" under Firewall held) and sampled to the log
 #             (journalctl -k -g tvgw-ntp). Held back while the gateway's NTP count shows the TV used NTP
 #             in the last 14 days (its record, which a reboot keeps, or the live count), or cannot be read.
@@ -76,15 +74,6 @@ CLOCK_PORT=profile
 #        ("to addresses DNS never gave") instead of guesses. Nothing is blocked.
 # off:   no set, no counting.
 DNSGATE=count
-# DNSGATE_FILL: how the gate's set is filled (read only with DNSGATE=count; nothing is refused either way).
-#   passive  tvgw-dnsgate alone, from a capture of the answers as they leave (the default). It adds an
-#            address a moment after the answer has left, so the TV's first connection can be counted.
-#   inpath   also tvgw-dnsgate-inpath: each DNS answer to the TV is held until its addresses are in a
-#            second set (typically well under a millisecond; at most 20 ms for an add, and up to the
-#            2 s watchdog if the program stalls, after which the answers it held are dropped and the
-#            TV asks again), and a second count runs beside the first so the two can be compared in
-#            the brief. If that program stops, the answers pass without it.
-DNSGATE_FILL=passive
 # NAME_BINDING: the live check of each TLS connection's server name against the names the TV's own DNS
 # answers gave that address (nothing is refused either way; the brief checks the same from the record).
 #   off    no live check (the default).

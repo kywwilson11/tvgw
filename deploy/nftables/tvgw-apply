@@ -33,14 +33,7 @@ fi
 # all of it back: the filter first, in one transaction, then the switches, then the routes, as an apply
 # orders them, and each switch and route only where it differs (the 2026-10-30 incident: a route
 # rewritten unchanged cut live connections). One thing is not kept on purpose, by one rule: a restore
-# touches nothing that counts only and can take nothing from the TV. The in-path filler's half (design
-# decision 64: the sets and the two queue chains inside `inet tvgw_gate`) is not kept or put back on its
-# own: it comes and goes with the gate table it lives in, as that table was listed, its
-# queue rules carry `bypass` so an in-path half put back before or without its filler refuses nothing,
-# and its sets are the filler's to fill again. What a restore cannot avoid: deleting a table removes
-# hooks, and the kernel drops whatever waits in the filler's queue at that moment (an answer or two,
-# which the TV's resolver asks for again), as decision 64's table says; an apply quiets the queue before
-# its loads, a restore reads no settings and does not.
+# touches nothing that counts only and can take nothing from the TV.
 # (revert) The gate's table is put back with the rest: where it stood before and stands now, its chains
 # go back as last-good listed them and its sets keep what they hold (restore_gate), so a rule of the gate
 # that an apply changed is undone like any other while the feeder's addresses stay.
@@ -360,72 +353,6 @@ case "$CAPTURE_MODE" in
 	*) echo "tvgw: CAPTURE_MODE must be full or headers" >&2; exit 1 ;;
 esac
 # ---- (capture) end ----
-# ---- (inpath) begin: DNSGATE_FILL, checked before anything is loaded (design decision 64) ----
-# How the DNS gate's set is filled. passive, the default and what a conf without the key means: by
-# tvgw-dnsgate alone, from a capture, as before the key existed. inpath: also by tvgw-dnsgate-inpath,
-# which holds each DNS answer to the TV until its addresses are in a second set (the block below the
-# gate's table). Read only with DNSGATE=count; nothing is refused in either.
-: "${DNSGATE_FILL:=passive}"
-case "$DNSGATE_FILL" in
-	passive | inpath) ;;
-	*) echo "tvgw: DNSGATE_FILL must be passive or inpath" >&2; exit 1 ;;
-esac
-INPATH_QUEUE=53053 # the netfilter queue the filler binds; inpath.QUEUE in src/tvgw/inpath.py
-FILL_INPUT="DNSGATE_FILL=$DNSGATE_FILL" # (revert) one of the apply's inputs, beside settings.applied's lines
-# One transaction empties the queue rules' chain and deletes the set inpath_live: from then on no DNS
-# answer is offered to the queue, and the filler cannot put its port back, since the set is gone. Then
-# INPATH_DRAIN_S seconds, and up to one more since the shell counts whole seconds, for the filler to
-# release what it held, and the chain, the first hook to go, goes; answers still held then are dropped
-# with it, and the apply says how many. quiet_queue below runs it before the first hook an apply
-# removes, and (revert) a held apply before its restore, which deletes and makes tables too. Status 1
-# where there is no in-path half (or under --check).
-INPATH_DRAIN_S=2 # the filler's own verdict deadline is far under it; an empty queue costs no wait at all
-inpath_waiting() { # WAITING: the answers queue $INPATH_QUEUE still holds, the third field of its line
-	local queue _
-	WAITING=0
-	[ -r /proc/net/netfilter/nfnetlink_queue ] || return 0
-	while read -r queue _ WAITING _; do
-		[ "$queue" != "$INPATH_QUEUE" ] || return 0
-	done </proc/net/netfilter/nfnetlink_queue
-	WAITING=0 # the filler has not bound the queue: nothing is held
-}
-inpath_drain() {
-	local WAITING give_up
-	[ "$CHECK_ONLY" = no ] || return 1
-	nft list chain inet tvgw_gate forward_inpath >/dev/null 2>&1 || return 1 # no in-path half: nothing to quiet
-	nft 'flush chain inet tvgw_gate answers; delete set inet tvgw_gate inpath_live' 2>/dev/null || true
-	# bounded by the clock: a count of polls is no bound, since a poll takes as long as the machine is busy
-	give_up=$((SECONDS + INPATH_DRAIN_S))
-	while inpath_waiting && [ "${WAITING:-0}" -gt 0 ] 2>/dev/null && ((SECONDS <= give_up)); do
-		sleep 0.01
-	done
-	[ "${WAITING:-0}" -gt 0 ] 2>/dev/null &&
-		echo "tvgw: the in-path filler still held $WAITING answers after ${INPATH_DRAIN_S} s; they are dropped with its hook" >&2
-	nft delete chain inet tvgw_gate answers 2>/dev/null || true
-	return 0
-}
-# ---- (inpath) end ----
-# ---- (inplace) begin: only an apply that removes a hook quiets the queue, once (design decision 110) ----
-# An apply that loads every table in place removes no hook, and the filler's queue rules stay live through
-# it. quiet_queue is called before anything that removes one: a table remade or taken away, a chain of
-# the in-path half deleted.
-QUIET=no
-quiet_queue() {
-	[ "$QUIET" = no ] || return 0
-	QUIET=yes
-	# ---- (inpath) begin: the filler's queue, the one this script fills (design decision 64) ----
-	inpath_drain || true
-	# ---- (inpath) end ----
-}
-drop_table() { # $1 $2: a table this apply does not load. Where it stands it goes, the queue quieted first
-	local tables
-	if tables=$(nft list tables 2>/dev/null) && ! grep -qxF "table $1 $2" <<<"$tables"; then
-		return 0 # not there: nothing to remove, and no reason to quiet the queue
-	fi
-	quiet_queue
-	nft delete table "$1" "$2" 2>/dev/null || true
-}
-# ---- (inplace) end ----
 # ---- (namebound) begin: NAME_BINDING, checked before anything is loaded (design decision 70) ----
 # off, the default and what a conf without the key means: no table, as before the key existed. count:
 # the names table below copies the TV's DNS answers and the first packets of its TLS connections to
@@ -441,19 +368,20 @@ NAMES_GROUP=8 # the NFLOG group tvgw-names binds; nametap.GROUP in src/tvgw/name
 # ---- (ports) begin: CLOCK_PORT, checked before anything is loaded (design decision 71) ----
 # Which clock servers the TV may send NTP (UDP 123) to. profile, the default and what a conf without the
 # key means: what the profile's [firewall] ntp says, which is any for every bundled profile; any: every
-# server, as before the key existed; resolved: only an address one of the TV's own lookups returned;
-# none: no server. The narrowings are held back below, on a live gateway, where they could cut the TV's
-# clock off.
+# server, as before the key existed; none: no server. none is held back below, on a live gateway, where it
+# could cut the TV's clock off.
 : "${CLOCK_PORT:=profile}"
+# (decision 148) retired: resolved, only an address one of the TV's own lookups returned, went with the hold
+# of DNS answers it needed. No live gateway ever built it, so a settings file that still asks for it gets
+# the default, and this never stops an apply; config.RETIRED_VALUES reads it the same way
+if [ "$CLOCK_PORT" = resolved ]; then
+	echo "tvgw: CLOCK_PORT=resolved was removed (design decision 148); it is read as profile, the default" >&2
+	CLOCK_PORT=profile
+fi
 case "$CLOCK_PORT" in
-	profile | any | resolved | none) ;;
-	*) echo "tvgw: CLOCK_PORT must be profile, any, resolved or none" >&2; exit 1 ;;
+	profile | any | none) ;;
+	*) echo "tvgw: CLOCK_PORT must be profile, any or none" >&2; exit 1 ;;
 esac
-# CLOCK_RESOLVED_SUPPORTED=no: on a live gateway ntp=resolved says so and the clock port stays open to any
-# server. What it lacks is in design decision 71 (the in-path filler's own two weeks, an alive switch with
-# an expiry, and the gate's sets kept across a reboot); the namespace tier runs copies with the line set to
-# yes, so what is built stays tested.
-CLOCK_RESOLVED_SUPPORTED=no
 # ---- (ports) end ----
 # (app in front) LIVE_READING, which must be exact, is recorded as the conf says it, and verify compares it
 # with the conf as before. Nothing here loads for it since design decision 144.
@@ -775,7 +703,7 @@ CLOCK_PROFILE=""
 if [ "$CLOCK_PORT" = profile ]; then
 	CLOCK_PROFILE=unread
 	clock_said=$(tvgw_says ntp profile --firewall)
-	case $clock_said in any | resolved | none) CLOCK_PROFILE=$clock_said ;; esac
+	case $clock_said in any | none) CLOCK_PROFILE=$clock_said ;; esac
 	[ "$CLOCK_PROFILE" != unread ] ||
 		echo "tvgw: the profile's clock port rule could not be read ($TVGW profile --firewall); NTP stays open to any server" >&2
 fi
@@ -811,16 +739,6 @@ if [ "$CHECK_ONLY" = no ] && [ "$CLOCK_WANT" = none ]; then
 		echo "tvgw: the clock port stays open: ntp=none was asked, but the gateway's record holds $clock_stored NTP request(s) of the TV's in the last 14 days (tvgw ports), and closing the port would cut its clock off" >&2
 	fi
 fi
-if [ "$CLOCK_WANT" = resolved ] && [ "$CLOCK_RESOLVED_SUPPORTED" != yes ]; then
-	CLOCK_USED=any
-	echo "tvgw: ntp=resolved is not supported on a live gateway yet (design decision 71 says what it lacks); NTP stays open to any server" >&2
-fi
-# ---- (inpath) begin: ntp=resolved reads the in-path filler's set (design decisions 64 and 71) ----
-if [ "$CLOCK_USED" = resolved ] && { [ "$DNSGATE" != count ] || [ "$DNSGATE_FILL" != inpath ]; }; then
-	CLOCK_USED=any
-	echo "tvgw: ntp=resolved needs DNSGATE=count and DNSGATE_FILL=inpath (the in-path filler's set); NTP stays open to any server" >&2
-fi
-# ---- (inpath) end ----
 # ---- (ports) end ----
 
 # ---- (revert) begin: what this apply is made of, and the hold (design decision 65, its note of 2026-11-08) ----
@@ -862,7 +780,6 @@ applied_settings() { # settings.applied's lines: the settings this apply uses, a
 digest() { sha256sum | cut -d ' ' -f 1; }
 INPUTS=$(
 	applied_settings | grep -v '^WAN_GW_USED='
-	[ -z "${FILL_INPUT:-}" ] || printf '%s\n' "$FILL_INPUT"
 	[ -z "${CAST_INPUT:-}" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open
 	printf '%s=%s\n' OUT_IF "$OUT_IF" TV_PIN "$TV_PIN" doh4 "$(digest <<<"$DOH4")" block4 "$(digest <<<"$BLOCK4")" \
 		script "$(digest <"$0")"
@@ -980,12 +897,8 @@ held_table100() { # last-good's table 100, with its default route moved to the r
 		cat "$LAST_GOOD/table100"
 	fi
 }
-held_restore() { # last-good again, for a held apply or one that found an apply that did not finish: the
-	# in-path queue quieted first (the restore deletes tables, which drops what waits in it), and table 100
-	# as held_table100 says
-	# ---- (inpath) begin: (revert) the filler's queue, quieted before the restore deletes a table ----
-	inpath_drain || true
-	# ---- (inpath) end ----
+held_restore() { # last-good again, for a held apply or one that found an apply that did not finish, with
+	# table 100 as held_table100 says
 	held_table100 >"$LAST_GOOD/table100.now" 2>/dev/null || return 1
 	restore_state "$LAST_GOOD" "$LAST_GOOD/table100.now" || return 1
 }
@@ -1216,8 +1129,7 @@ fi
 # down the chain as it did before the rule existed, and the probe's twin, which copies no rule that only
 # counts, has no copy of it. What it counts is let through: the walls stand above it, the odd-port rules
 # below it leave UDP 123 alone with STRICT_PORTS either way, and the chain's last rule accepts. Both are
-# rendered on the line of the odd-port log rule. resolved: in the gate's table, beside the sets it reads
-# (the in-path block below)
+# rendered on the line of the odd-port log rule
 CLOCK_RULES=""
 if [ "$CLOCK_USED" = none ]; then
 	CLOCK_RULES="udp dport 123 limit rate 6/minute log prefix \"tvgw-ntp: \""$'\n\t\t'
@@ -1256,44 +1168,13 @@ counters() {
 install -d -m 755 /run/tvgw
 [ "$CHECK_ONLY" = yes ] || counters >/run/tvgw/counters.before-apply.tmp # (virtual) --check writes nothing
 
-# ---- (inpath) begin: what of the in-path filler's half a setting took away (design decisions 64 and 110) ----
-# The kernel drops every packet waiting in any netfilter queue the moment any hook is removed
-# (nf_queue_nf_hook_drop). (inplace) The loads below remove none where they load in place, so the
-# filler's queue rules stay live through an apply. What a setting took away goes here, before them, each
-# hook only after quiet_queue has quieted the queue: with DNSGATE_FILL=passive, or the gate off, the
-# second count's sets and chain, the chain last, since it is what the next apply looks for; with the
-# clock port no longer narrowed, its chain and the set of the servers it admitted. Plain commands, never
-# a load, and none of it under --check: a passive conf renders what it always rendered, and a gateway
-# that never had the in-path half pays one listing.
-inpath_quiet() {
-	[ "$CHECK_ONLY" = no ] && nft list chain inet tvgw_gate forward_inpath >/dev/null 2>&1 || return 0
-	if [ "$CLOCK_USED" != resolved ]; then
-		# (ports) the clock port's resolved chain and its set live beside the in-path sets; with CLOCK_USED=resolved
-		# the clock load replaces its rules in place. Each goes where it stands: a refused delete holds the lock
-		if nft list chain inet tvgw_gate clock >/dev/null 2>&1; then
-			quiet_queue
-			nft 'flush chain inet tvgw_gate clock; delete chain inet tvgw_gate clock' 2>/dev/null || true
-		fi
-		! nft -t list set inet tvgw_gate ntp_ok4 >/dev/null 2>&1 || nft delete set inet tvgw_gate ntp_ok4 2>/dev/null || true # its addresses go with it
-	fi
-	if [ "$DNSGATE" != count ] || [ "$DNSGATE_FILL" != inpath ]; then
-		quiet_queue # the queue rules' chain and inpath_live go first
-		nft delete set inet tvgw_gate inpath_live 2>/dev/null || true # where the drain found no chain
-		nft flush chain inet tvgw_gate forward_inpath 2>/dev/null || true
-		nft delete set inet tvgw_gate resolved4_inpath 2>/dev/null || true
-		nft delete set inet tvgw_gate seen4_inpath 2>/dev/null || true
-		nft delete chain inet tvgw_gate forward_inpath 2>/dev/null || true
-	fi
-}
-inpath_quiet
-# ---- (inpath) end ----
 # ---- (inplace) begin: a table that stands is changed in place, and no hook goes (design decision 110) ----
 # Four tables are each loaded by one text that begins `table T` and `delete table T`: the filter, its IPv6
 # drop at the wire, and, where their settings ask for them, the tables of the headers capture and the
 # name count. Deleting a table removes every hook it holds, and the kernel then drops
-# what waits in every netfilter queue. So load_table changes a table that stands in place wherever that
-# ends where a fresh load ends, object for object: one transaction empties each of its chains and
-# declares them again with their rules, and no hook goes. That holds only when the table holds exactly
+# what waits in every netfilter queue, another program's too. So load_table changes a table that stands in
+# place wherever that ends where a fresh load ends, object for object: one transaction empties each of its
+# chains and declares them again with their rules, and no hook goes. That holds only when the table holds exactly
 # what the load defines: the same chains, with their hooks, priorities and policies, and the same sets,
 # with their properties and the addresses the apply puts in them. So each load leaves a record,
 # LOADED.<family>-<table>: a hash of what the load defined (its text without its rules) and a hash of nft's listing of
@@ -1301,12 +1182,11 @@ inpath_quiet
 # what this load defines and nft lists it as it listed it then: nothing was added to it, taken from it or
 # changed in it since. Its sets then hold what the load would put in them, and the change in place does
 # not touch them: it rests neither on how nft merges the intervals it adds with those it has read nor on
-# how the kernel compares a set declared again. Otherwise the table is remade as before, the queue
-# quieted first, and the apply says why. A table that is not there is made as rendered, which removes
-# nothing. These four tables hold no set a daemon fills, only sets the apply fills: an address list that
-# changed (the daily DoH list) changes what the load defines, and that apply remakes the table. The sets
-# the daemons fill live in the gate's table, which loads with `add` statements and keeps them, as
-# before.
+# how the kernel compares a set declared again. Otherwise the table is remade as before, and the apply
+# says why. A table that is not there is made as rendered, which removes nothing. These four tables hold
+# no set a daemon fills, only sets the apply fills: an address list that changed (the daily DoH list)
+# changes what the load defines, and that apply remakes the table. The set a daemon fills lives in the
+# gate's table, which loads with `add` statements and keeps it, as before.
 # (ledger) The record's third line is a hash of the load's whole text, which the change in place does not
 # need: it says whether a load in place was the same as the last, so that an apply can say it changed
 # nothing (design decision 136). The dispatcher reads the second line, so the lines keep their places.
@@ -1314,7 +1194,15 @@ inpath_quiet
 # elements (cast_listing): its devices come and go with the traffic, and a change in place keeps them.
 LOADED=/run/tvgw/loaded # files beside the apply's other records, root's alone
 REMADE="" # (ledger) "; <table> (<why>)" for each table this apply remade
-SAME=yes # (ledger) no once a table this apply loaded went in otherwise than in place with its record's text
+SAME=yes # (ledger) no once a table went in otherwise than in place with its record's text, or was taken away
+drop_table() { # $1 $2: a table this apply does not load. Where it stands it goes, and its hooks with it
+	local tables
+	if tables=$(nft list tables 2>/dev/null) && ! grep -qxF "table $1 $2" <<<"$tables"; then
+		return 0 # not there: nothing to remove
+	fi
+	SAME=no
+	nft delete table "$1" "$2" 2>/dev/null || true
+}
 load_text() { # $1: shape, body or flushes; $2 $3: the table; stdin: its load as rendered. Read by nesting:
 	# the table's block holds chains and sets, a chain its `type` line and its rules, a set its properties
 	# and its elements. shape: all but the rules, which is what the load defines; body: all but the sets
@@ -1373,7 +1261,6 @@ load_table() { # $1 $2: the table; stdin: its load as rendered, `table T` and `d
 	fi
 	if [ -n "$why" ]; then
 		REMADE+="; $family $table ($why)"
-		quiet_queue # the remake deletes the table, and every hook in it
 	fi
 	SAME=no # made, remade or refused: not the same as the last load
 	nft -f - < <(printf '%s' "$text") || return 1
@@ -1527,10 +1414,8 @@ esac
 # TV's port as the way out, one with a verdict it does not know, a jump to a chain that has no twin, a
 # rule of the TV's standing before "not the TV's port") stops the derivation with a line naming it: no
 # probe rules are loaded for this apply, and the probe says it has none. Never a twin that differs.
-# The twin is made from `inet tvgw` alone: the in-path filler's queue rules (design decision 64) live in
-# `inet tvgw_gate` and match the TV's port by name, so the probe's answers are never offered to the
-# filler's queue and its connections never enter the second count; a `queue` verdict inside `inet tvgw`
-# itself is one this derivation does not know, and would stop it.
+# The twin is made from `inet tvgw` alone; a `queue` verdict there is one this derivation does not know,
+# and would stop it.
 probe_chain() { # $1: the rendered table, $2: a chain's name; prints the chain's lines
 	awk -v c="$2" '$1 == "chain" && $2 == c && $3 == "{" { on = 1; next } on && $1 == "}" { exit } on' <<<"$1"
 }
@@ -1696,19 +1581,35 @@ flush chain inet tvgw_gate forward
 add rule inet tvgw_gate forward iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @resolved4 ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4 add @seen4 { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-gate: " comment "TV to an address DNS never returned"
 EOF
 else
-	drop_table inet tvgw_gate # (inplace) the queue quieted first, where the table stands
+	drop_table inet tvgw_gate
+fi
+
+# (decision 148) retired: the hold of DNS answers is gone. Its chains and sets stood in the gate's own
+# table, which the load above changes in place and never remakes, so a gateway where an older version
+# loaded them would keep them until its next boot. They go here in one transaction, whichever of them
+# stand, the chains emptied first so that no rule still names a set; the gate's own chain and sets are not
+# named. install.sh has stopped the process that held the answers before it runs this script, and without
+# it the kernel passes every answer itself. This block may go a release after 0.9.0.
+hold=$({ nft -t list table inet tvgw_gate 2>/dev/null || true; } |
+	sed -nE 's/^[[:space:]](chain (answers|forward_inpath)|set (resolved4_inpath|seen4_inpath|inpath_live)) \{$/\1/p')
+if [ -n "$hold" ]; then
+	SAME=no
+	{
+		sed -n 's/^chain /flush chain inet tvgw_gate /p' <<<"$hold"
+		sed -n 's/^chain /delete chain inet tvgw_gate /p' <<<"$hold"
+		sed -n 's/^set /delete set inet tvgw_gate /p' <<<"$hold"
+	} | nft -f - || echo "tvgw: the retired hold of DNS answers is still in inet tvgw_gate; it refuses nothing" >&2
 fi
 
 # (decision 146) retired: the clock servers' count is folded into the clock port's own rule, and nothing
-# loads its table. A gateway where an older version loaded inet tvgw_ntp loses it here, the queue quieted
-# first as for every table an apply takes away; where it is not there, nothing is deleted. This line, and
-# the clock port's reading of the table's set, may go a release after 0.9.0.
+# loads its table. A gateway where an older version loaded inet tvgw_ntp loses it here; where it is not
+# there, nothing is deleted. This line, and the clock port's reading of the table's set, may go a release
+# after 0.9.0.
 drop_table inet tvgw_ntp
 
 # (decision 144) retired: the count keyed to what is on screen is gone and nothing loads its table. A
-# gateway where 0.8.0 or an older version loaded inet tvgw_attn loses it here, the queue quieted first as
-# for every table an apply takes away; where it is not there, nothing is deleted. This line may go a
-# release after 0.9.0.
+# gateway where 0.8.0 or an older version loaded inet tvgw_attn loses it here; where it is not there,
+# nothing is deleted. This line may go a release after 0.9.0.
 drop_table inet tvgw_attn
 
 # ---- (capture) begin: position-based capture, CAPTURE_MODE=headers (docs/how-it-works/capture.md) ----
@@ -1744,7 +1645,7 @@ table inet tvgw_capture {
 }
 EOF
 else
-	drop_table inet tvgw_capture # (inplace) the queue quieted first, where the table stands
+	drop_table inet tvgw_capture
 fi
 # ---- (capture) end ----
 # ---- (namebound) begin: the live name count's copies, NAME_BINDING=count (design decision 70) ----
@@ -1753,8 +1654,8 @@ fi
 # policy accept and no verdict, like the capture's, so it can never drop, accept or redirect a packet
 # for the filter, and a failure to load it (nfnetlink_log missing, say) leaves the TV online and only
 # warns. The chain `answers` hooks output, where the resolver's answers to the TV pass with the
-# gateway's own address on them, one priority after the in-path filler's queue: every UDP datagram from
-# port 53, and the TCP segments from it that neither open nor reset a connection. The chain `hellos`
+# gateway's own address on them: every UDP datagram from port 53, and the TCP segments from it that
+# neither open nor reset a connection. The chain `hellos`
 # hooks forward after every chain that can refuse (inet tvgw at filter - 10, the guard at filter + 10,
 # the NTP count at filter + 20), so it sees only connections the filter let through: the first
 # NAMES_PACKETS packets the TV sends on each TCP connection to port 443 that neither open nor reset it,
@@ -1762,8 +1663,7 @@ fi
 # before any hello that follows it. SNAPLEN covers a hello the NIC's receive offload merged from two or
 # three segments, and an answer up to the 4,096 bytes the reader reads; queue-threshold 1 sends each
 # copy at once. A table made anew at every apply: its rules' counters count copies since the last
-# apply, which the store reads as a reload. It is loaded before the in-path block, the last load: its
-# `delete table` removes hooks, which may only happen before the filler switches its queue on again.
+# apply, which the store reads as a reload.
 NAMES_PACKETS=8
 NAMES_SNAPLEN=4096
 if [ "$NAME_BINDING" = count ]; then
@@ -1791,72 +1691,8 @@ fi
 # ---- (namebound) end ----
 # (mint) retired by design decision 123: the made-up-address shadow is gone and nothing loads its table.
 # Where the last apply, an older version's, was asked for it (its settings.applied says MINT=shadow), the
-# table goes here, the queue quieted first as for every table an apply takes away. This line may go a
-# release after 0.6.0.
+# table goes here. This line may go a release after 0.6.0.
 [ "$(sed -n 's/^MINT=//p' "$APPLIED" 2>/dev/null | head -n 1 || true)" != shadow ] || drop_table inet tvgw_mint
-# ---- (inpath) begin: the gate's set filled in the path of the answer, DNSGATE_FILL=inpath (design decision 64) ----
-# A second set, resolved4_inpath, filled by tvgw-dnsgate-inpath before each DNS answer leaves for the TV,
-# and a second count beside the gate's own, so the two fillers can be compared. In the gate's table, in
-# a load of its own and in chains of its own: a failure here (a kernel without nft_queue) leaves the
-# passive gate as it was and the TV online, and the gate's own load is what it always was. Nothing here
-# drops, rejects or changes a packet.
-# It is the last load of the script, after every one that deletes a table: from here on the filler
-# may switch its queue rules on again (inpath_quiet above says why it may not before).
-# The chain `answers` hooks output, where the resolver's answers to the TV pass with the gateway's
-# own address still on them (the reverse of the DNS redirect is written in postrouting). Its two rules
-# hand the answers to netfilter queue INPATH_QUEUE: every UDP datagram from the port, and the TCP
-# segments from it that neither open nor reset the connection (an answer's last segment can carry
-# FIN; a segment without data is read as nothing and released).
-# `bypass`: with no process bound to the queue the kernel accepts the packet itself. `sport
-# @inpath_live`: the filler puts port 53 into that set once its queue is bound and configured and
-# takes it out before it lets go, so the rules match only while a configured filler is there; a
-# bound queue that is not yet configured would drop what reaches it. The set is made empty here. The
-# chain `forward_inpath` is the second count: the gate's rule again, one priority later, against
-# resolved4_inpath, with its own tuple set, counter and log prefix; `add` keeps what the two sets hold.
-if [ "$DNSGATE" = count ] && [ "$DNSGATE_FILL" = inpath ]; then
-	modprobe -a nfnetlink_queue nft_queue 2>/dev/null || true # both load on demand too; this says so early
-	nft -f - <<EOF || echo "tvgw: in-path gate rules not loaded; DNS answers pass unheld and the passive gate counts as before" >&2
-add table inet tvgw_gate
-add set inet tvgw_gate resolved4_inpath { type ipv4_addr; flags timeout; size 65536; }
-add set inet tvgw_gate seen4_inpath { type ipv4_addr . ipv4_addr . inet_proto . inet_service . inet_service; flags dynamic, timeout; timeout 2m; size 65536; }
-add set inet tvgw_gate inpath_live { type inet_service; }
-add chain inet tvgw_gate answers { type filter hook output priority filter + 5; policy accept; }
-flush chain inet tvgw_gate answers
-add rule inet tvgw_gate answers oifname "$TV_IF" ip daddr $TV_NET udp sport @inpath_live counter queue flags bypass to $INPATH_QUEUE comment "in-path: UDP answers offered to the filler"
-add rule inet tvgw_gate answers oifname "$TV_IF" ip daddr $TV_NET tcp sport @inpath_live tcp flags & (syn | rst) == 0 counter queue flags bypass to $INPATH_QUEUE comment "in-path: TCP answers offered to the filler"
-add chain inet tvgw_gate forward_inpath { type filter hook forward priority filter - 4; policy accept; }
-flush chain inet tvgw_gate forward_inpath
-add rule inet tvgw_gate forward_inpath iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @resolved4_inpath ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4_inpath add @seen4_inpath { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-inpath: " comment "in-path: TV to an address the filler never added"
-EOF
-fi
-# ---- (inpath) end ----
-# ---- (inpath) begin: (ports) the clock port narrowed to the addresses lookups returned, CLOCK_USED=resolved ----
-# In the gate's table, beside the two sets it reads, in a load of its own after the in-path block that makes
-# resolved4_inpath, and a chain of its own one priority after the in-path count (design decision 71). An
-# address is admitted when either set holds it (the passive feeder's set too, so a filler that died costs
-# the first request to a new server, never the clock), and an address admitted once stays admitted while
-# the TV keeps asking it, ten days after its last request (ntp_ok4, as the NTP count kept its servers),
-# though the gate forgets an address a day after its lookup. A full ntp_ok4 admits nothing new by itself,
-# and the two sets still admit what they hold. Only CLOCK_USED=resolved gets here, which a live gateway
-# never has while CLOCK_RESOLVED_SUPPORTED=no. The probe's port crosses none of the gate's table. The load
-# names the table and the two sets again, as the loads that make them write them (an `add` of what is
-# there changes nothing), so that it stands on its own, as `--check` hands each load to `nft -c` alone.
-if [ "$CLOCK_USED" = resolved ]; then
-	nft -f - <<EOF || echo "tvgw: the clock port's resolved rule not loaded; NTP stays open to any server" >&2
-add table inet tvgw_gate
-add set inet tvgw_gate resolved4 { type ipv4_addr; flags timeout; size 65536; }
-add set inet tvgw_gate resolved4_inpath { type ipv4_addr; flags timeout; size 65536; }
-add set inet tvgw_gate ntp_ok4 { type ipv4_addr; flags dynamic, timeout; timeout 10d; size 1024; }
-add chain inet tvgw_gate clock { type filter hook forward priority filter - 3; policy accept; }
-flush chain inet tvgw_gate clock
-add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr @resolved4 update @ntp_ok4 { ip daddr }
-add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr @resolved4_inpath update @ntp_ok4 { ip daddr }
-add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr @ntp_ok4 update @ntp_ok4 { ip daddr }
-add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr != @ntp_ok4 ip daddr != @resolved4 ip daddr != @resolved4_inpath limit rate 6/minute log prefix "tvgw-ntp: "
-add rule inet tvgw_gate clock iifname "$TV_IF" ip saddr $TV_NET udp dport 123 ip daddr != @ntp_ok4 ip daddr != @resolved4 ip daddr != @resolved4_inpath counter reject comment "clock port: only to an address a lookup returned"
-EOF
-fi
-# ---- (inpath) end ----
 [ "$CHECK_ONLY" = no ] || end "$CHECK_RC" # (virtual) --check stops here, before anything is published
 # the settings this apply used: the conf also holds keys this script never reads (the TV's identity,
 # retention, the analyst), and verify must not call an edit to those an unapplied firewall change.
@@ -1868,18 +1704,16 @@ recorded_settings() {
 	# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
 	printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
 	printf '%s=%s\n' LIVE_READING "$LIVE_READING" # (app in front) as the conf says it
-	printf '%s=%s\n' DNSGATE_FILL "$DNSGATE_FILL" # (inpath) a line of its own, after the others
 	[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open: off records as before
 }
 # (inplace) how the tables went in, in one line and in the change ledger's: in place, or which were remade and why.
-# (ledger) unchanged when nothing went (no table remade or taken away, no hook removed: the queue was not
-# quieted), every table loaded in place with its last load's text, and the apply made of what the last
-# was made of and with the settings it records, before this apply writes its own over those records (design
-# decision 136)
+# (ledger) unchanged when nothing went (no table remade or taken away, no hook removed), every table loaded
+# in place with its last load's text, and the apply made of what the last was made of and with the settings
+# it records, before this apply writes its own over those records (design decision 136)
 LOAD="in place"
 if [ -n "$REMADE" ]; then
 	LOAD="remade: ${REMADE#; }"
-elif [ "$QUIET" = no ] && [ "$SAME" = yes ] && [ -f /run/tvgw/inputs.applied ] &&
+elif [ "$SAME" = yes ] && [ -f /run/tvgw/inputs.applied ] &&
 	[ "$(</run/tvgw/inputs.applied)" = "$INPUTS" ] && [ -f "$APPLIED" ] && [ "$(<"$APPLIED")" = "$(recorded_settings)" ]; then
 	LOAD=unchanged
 fi

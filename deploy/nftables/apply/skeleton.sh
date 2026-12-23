@@ -55,8 +55,6 @@ esac
 # refuses stops the apply before anything is loaded.
 : "${TV_IF:=eth0}" "${TV_NET:=10.10.10.0/24}" "${GW_IP:=10.10.10.1}"
 #@include capture settings
-#@include inpath settings
-#@include inplace quiet
 #@include namebound settings
 #@include ports settings
 # (app in front) LIVE_READING, which must be exact, is recorded as the conf says it, and verify compares it
@@ -390,7 +388,6 @@ counters() {
 install -d -m 755 /run/tvgw
 [ "$CHECK_ONLY" = yes ] || counters >/run/tvgw/counters.before-apply.tmp # (virtual) --check writes nothing
 
-#@include inpath quiet
 #@include inplace load
 
 # (probe) the table's text, rendered before it is loaded, so that the probe's rules can be made from it.
@@ -566,30 +563,43 @@ flush chain inet tvgw_gate forward
 add rule inet tvgw_gate forward iifname "$TV_IF" ip saddr $TV_NET ct state new ip daddr != $TV_ADDR ${CAST_HOME}ip daddr != @resolved4 ip saddr . ip daddr . meta l4proto . th sport . th dport != @seen4 add @seen4 { ip saddr . ip daddr . meta l4proto . th sport . th dport } counter limit rate 6/minute log prefix "tvgw-gate: " comment "TV to an address DNS never returned"
 EOF
 else
-	drop_table inet tvgw_gate # (inplace) the queue quieted first, where the table stands
+	drop_table inet tvgw_gate
+fi
+
+# (decision 148) retired: the hold of DNS answers is gone. Its chains and sets stood in the gate's own
+# table, which the load above changes in place and never remakes, so a gateway where an older version
+# loaded them would keep them until its next boot. They go here in one transaction, whichever of them
+# stand, the chains emptied first so that no rule still names a set; the gate's own chain and sets are not
+# named. install.sh has stopped the process that held the answers before it runs this script, and without
+# it the kernel passes every answer itself. This block may go a release after 0.9.0.
+hold=$({ nft -t list table inet tvgw_gate 2>/dev/null || true; } |
+	sed -nE 's/^[[:space:]](chain (answers|forward_inpath)|set (resolved4_inpath|seen4_inpath|inpath_live)) \{$/\1/p')
+if [ -n "$hold" ]; then
+	SAME=no
+	{
+		sed -n 's/^chain /flush chain inet tvgw_gate /p' <<<"$hold"
+		sed -n 's/^chain /delete chain inet tvgw_gate /p' <<<"$hold"
+		sed -n 's/^set /delete set inet tvgw_gate /p' <<<"$hold"
+	} | nft -f - || echo "tvgw: the retired hold of DNS answers is still in inet tvgw_gate; it refuses nothing" >&2
 fi
 
 # (decision 146) retired: the clock servers' count is folded into the clock port's own rule, and nothing
-# loads its table. A gateway where an older version loaded inet tvgw_ntp loses it here, the queue quieted
-# first as for every table an apply takes away; where it is not there, nothing is deleted. This line, and
-# the clock port's reading of the table's set, may go a release after 0.9.0.
+# loads its table. A gateway where an older version loaded inet tvgw_ntp loses it here; where it is not
+# there, nothing is deleted. This line, and the clock port's reading of the table's set, may go a release
+# after 0.9.0.
 drop_table inet tvgw_ntp
 
 # (decision 144) retired: the count keyed to what is on screen is gone and nothing loads its table. A
-# gateway where 0.8.0 or an older version loaded inet tvgw_attn loses it here, the queue quieted first as
-# for every table an apply takes away; where it is not there, nothing is deleted. This line may go a
-# release after 0.9.0.
+# gateway where 0.8.0 or an older version loaded inet tvgw_attn loses it here; where it is not there,
+# nothing is deleted. This line may go a release after 0.9.0.
 drop_table inet tvgw_attn
 
 #@include capture load
 #@include namebound load
 # (mint) retired by design decision 123: the made-up-address shadow is gone and nothing loads its table.
 # Where the last apply, an older version's, was asked for it (its settings.applied says MINT=shadow), the
-# table goes here, the queue quieted first as for every table an apply takes away. This line may go a
-# release after 0.6.0.
+# table goes here. This line may go a release after 0.6.0.
 [ "$(sed -n 's/^MINT=//p' "$APPLIED" 2>/dev/null | head -n 1 || true)" != shadow ] || drop_table inet tvgw_mint
-#@include inpath load
-#@include inpath resolved-clock
 [ "$CHECK_ONLY" = no ] || end "$CHECK_RC" # (virtual) --check stops here, before anything is published
 # the settings this apply used: the conf also holds keys this script never reads (the TV's identity,
 # retention, the analyst), and verify must not call an edit to those an unapplied firewall change.
@@ -601,18 +611,16 @@ recorded_settings() {
 	# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
 	printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
 	printf '%s=%s\n' LIVE_READING "$LIVE_READING" # (app in front) as the conf says it
-	printf '%s=%s\n' DNSGATE_FILL "$DNSGATE_FILL" # (inpath) a line of its own, after the others
 	[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open: off records as before
 }
 # (inplace) how the tables went in, in one line and in the change ledger's: in place, or which were remade and why.
-# (ledger) unchanged when nothing went (no table remade or taken away, no hook removed: the queue was not
-# quieted), every table loaded in place with its last load's text, and the apply made of what the last
-# was made of and with the settings it records, before this apply writes its own over those records (design
-# decision 136)
+# (ledger) unchanged when nothing went (no table remade or taken away, no hook removed), every table loaded
+# in place with its last load's text, and the apply made of what the last was made of and with the settings
+# it records, before this apply writes its own over those records (design decision 136)
 LOAD="in place"
 if [ -n "$REMADE" ]; then
 	LOAD="remade: ${REMADE#; }"
-elif [ "$QUIET" = no ] && [ "$SAME" = yes ] && [ -f /run/tvgw/inputs.applied ] &&
+elif [ "$SAME" = yes ] && [ -f /run/tvgw/inputs.applied ] &&
 	[ "$(</run/tvgw/inputs.applied)" = "$INPUTS" ] && [ -f "$APPLIED" ] && [ "$(<"$APPLIED")" = "$(recorded_settings)" ]; then
 	LOAD=unchanged
 fi

@@ -26,7 +26,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `config.py` | Gateway settings: `/etc/tvgw/tvgw.conf` (KEY=VALUE, shell-style) plus the paths everything uses. | every command, through `cli.main()`; `setup` writes through it |
 | `connpoll.py` | The one-second poll: what the TV sent, second by second and destination by destination, read from the connection table. | `cli` |
 | `conntrack.py` | Parses `conntrack -E -e DESTROY -o timestamp,extended` lines into `Flow`; `directions()` and `counter()` read the two directions of any line conntrack prints. | `ingest`, `connpoll` |
-| `counting.py` | What is counting: every mechanism that counts and refuses nothing, what it counts, since when, and the earliest day its two weeks end. | `verify` (`keep_counting`), `queries` (the brief's `counting`), `cli` (the Counting section), `plain` (the Counting line), `status` |
 | `coverage.py` | When was a source of the record not looking? | `queries`, `receipt`, `drafts`, `plain`, `cli` |
 | `db.py` | The store: one SQLite file, rollback journal (readers need no extra files), versioned schema. | `ingest`, `verify`, `cli` |
 | `didit.py` | Failed app starts, read from the TV's own account of itself and joined with what the gateway refused in the same minutes. | `receipt` (`failed_starts`), `queries` (the brief's `failed_starts`), `cli`, `plain` |
@@ -35,7 +34,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `dnsgate.py` | DNS-gated egress, the count-only phase: feed `inet tvgw_gate resolved4` with every IPv4 address the resolver hands the TV. | `cli` |
 | `privacy.py` | `tvgw privacy`: the privacy switches in each service's own account, for the apps the TV used, and which the owner marked done. | `cli` |
 | `drafts.py` | `tvgw requests`: the companies the TV reached, against the ones it only tried to reach. | `cli` |
-| `evidencekit.py` | The arithmetic every judgement needs: how much a count rules out. | `counting`, `activity` |
+| `evidencekit.py` | The arithmetic a judgement needs: how far a share can be trusted. | `activity` |
 | `experiments.py` | `tvgw experiment`: the cheapest experiment of five of research pass 4's inventions and one of pass 6's, each a report over the store that changes nothing. | `cli` |
 | `flowlog.py` | The flow logger's event socket, found and read through /proc: how many events the kernel could not queue to it. | `verify`, `ingest`, `queries` |
 | `dnsmsg.py` | Decode the answer section of a raw DNS message (RFC 1035), as AdGuard stores it base64-encoded. | `adguard`, `adguardcfg`, `dnsgate`, `dnsq` |
@@ -49,7 +48,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `ingest.py` | Incremental ingest of every source into the store. | `cli` |
 | `homewall.py` | The home-side wall, `inet tvgw_home`: tried with its way back armed first and the programs it would refuse named, confirmed only from a new ssh connection, loaded at boot only as confirmed, and taken down. | `cli` (`tvgw home`), which `tvgw-home.service` and the try's timer run; `verify` (`home_wall`) |
 | `health.py` | The gateway's own health, sampled every 10 minutes beside the change ledger's counters, and the findings that need the owner. | `verify`, `queries` |
-| `inpath.py` | DNS-gated egress, the in-path filler: hold each DNS answer the Pi sends the TV until its addresses are in `inet tvgw_gate resolved4_inpath`, then let it go. | `tvgw dnsgate-inpath` |
 | `later.py` | A module named at the head of another and read at its first use: `later.module("tvgw.queries")` stands in for the module until an attribute of it is asked for. | `cli` (the seven modules its commands share), `lgwebos` (`asyncio`, `ssl`) |
 | `ledger.py` | The change ledger and the hour classifier. | `ingest`, `verify`, `queries`, `cli`, `policy` |
 | `localrules.py` | Site rules: the owner's own allow and block rules for AdGuard Home. | `cli`, `adguardcfg`, `analyst`, `namecheck`, `rulestats`, `listpause` and `resolver` (the rules lock) |
@@ -65,7 +63,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `namebound.py` | Name-bound egress, stage 1: which names the filter answered with which address, and whether each TLS connection the TV made named one of them. | `ingest`, `queries`, `plain`, `cli` |
 | `nametap.py` | Name-bound egress, stage 2: the live count, read beside the packet path. | `tvgw names-tap`, `verify`, `queries` |
 | `names.py` | Which names are public internet names, which addresses are the home LAN (`LAN_NETS`, the firewall's `lan4` set), registrable domains, and Shannon entropy for random-looking labels. | `ingest`, `queries` |
-| `nfnl.py` | nfnetlink, the few messages the in-path gate filler speaks. | `inpath.py`, `nametap.py` |
+| `nfnl.py` | nfnetlink, the few messages the live name count speaks. | `nametap.py` |
 | `onscreen.py` | On-screen confirmations: the owner's dated word on a TV setting the TV does not report. | none yet |
 | `ownwrote.py` | The sentence every tvgw job says as it ends, how many bytes its process wrote, with the standard library only so that saying it loads nothing else; `writes` imports it. | `cli`, `writes` |
 | `pcaps.py` | The pcap directory as a store: which files the capture has finished with, and which may go. | `ingest`, `cli` |

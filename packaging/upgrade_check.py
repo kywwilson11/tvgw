@@ -9,8 +9,8 @@ the tvgw of whichever virtualenv runs the step:
                          DIR/chosen.json, the keys an owner chose (not at the old default, or a removed
                          feature's switch)
   store DIR FIXTURE      (old tvgw) /var/lib/tvgw/tvgw.db made by the old ingest from FIXTURE's two logs, then
-                         one placeholder row in each table still empty, and an attention count's row of
-                         fw_counters; prints each table and its rows
+                         one placeholder row in each table still empty, and a row of fw_counters
+                         for each removed count; prints each table and its rows
   dump  DB OUT           (no tvgw) every table of DB, in order, into OUT
   check DIR              (new tvgw) the new tvgw against what DIR holds: DIR/tvgw.conf, DIR/chosen.json and
                          DIR/before.json (dump of the old store); prints what it found, and `kept dropped`
@@ -24,6 +24,7 @@ that it does not name fails the check, and so does one it names that is still th
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import sqlite3
 import sys
@@ -40,15 +41,17 @@ ON_VALUES = {
     "TRIAL": "record",
     "UPLOAD_CEILING": "4M",
     "ATTENTION_WALL": "count",
+    "DNSGATE_FILL": "inpath",
+    "CLOCK_PORT": "resolved",  # a value removed from a key that is still read
 }
 # the table whose one row the upgrade itself rewrites: the layout's version (checked on its own)
 VERSION_ROW = ("meta", "schema")
-# what layout 19 drops (design decision 147): these tables, and the rows of the kept fw_counters whose rule
-# begins with ROWS. Named here apart from db.DROPPED_TABLES, so that a table added there by mistake fails. A
-# release of layout 19 or later has nothing left to lose
-DROP_LAYOUT = 19
-DROPPED = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention")
-ROWS = "attention:"
+# what layouts 19 and 20 drop (design decisions 147 and 148): these tables, and the rows of the kept
+# fw_counters whose rule begins with one of ROWS. Named here apart from db.DROPPED_TABLES, so that a table
+# added there by mistake fails. No release had layout 19, and one of layout 20 or later has nothing to lose
+DROP_LAYOUT = 20
+DROPPED = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention", "gate_inpath")
+ROWS = ("attention:", "in-path:")
 PLACEHOLDERS = {"INT": 1, "REAL": 1.5, "FLOA": 1.5, "DOUB": 1.5, "NUME": 1.5, "BLOB": b"x"}
 
 
@@ -86,18 +89,13 @@ def make_store(out: Path, fixture: Path) -> None:
         db_days=36500,
     )
     quiet = lambda since: []  # noqa: E731 - the journal is not there to read in a container
-    ingest.run(
-        s,
-        cli._load_profile(s.profile, s),
-        flowlog_lines=quiet,
-        oddport_lines=quiet,
-        gate_lines=quiet,
-        adport_lines=quiet,
-        inpath_lines=quiet,
-    )
+    # every journal this release reads: each reader is a parameter of ingest.run named for its journal
+    journals = [name for name in inspect.signature(ingest.run).parameters if name.endswith("_lines")]
+    ingest.run(s, cli._load_profile(s.profile, s), **dict.fromkeys(journals, quiet))
     conn = db.connect(s.db_path)
     fill_empty_tables(conn)
-    conn.execute("INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (1.5, ?, 1, 1)", (f"{ROWS} x",))
+    for rows in ROWS:
+        conn.execute("INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (1.5, ?, 1, 1)", (f"{rows} x",))
     conn.commit()
     for table, n in row_counts(conn).items():
         print(f"upgrade-check: old store: {table} {n}")
@@ -178,14 +176,15 @@ def without_version(table: str, dumped: dict) -> dict:
 
 
 def without_removed_rows(dumped: dict, found: list[str]) -> dict:
-    """fw_counters as the upgrade should leave it: without the rows whose rule begins with ROWS. The old store
-    must hold one, or nothing shows they were deleted."""
+    """fw_counters as the upgrade should leave it: without the rows whose rule begins with one of ROWS. The
+    old store must hold one of each, or nothing shows they were deleted."""
     column = dumped["columns"].index("rule")
     rows = [r for r in dumped["rows"] if not r[column].startswith(ROWS)]
-    gone = len(dumped["rows"]) - len(rows)
-    if not gone:
-        found.append(f"fw_counters held no {ROWS} row before the upgrade")
-    print(f"upgrade-check: fw_counters: {gone} {ROWS} rows to be deleted")
+    for prefix in ROWS:
+        gone = sum(r[column].startswith(prefix) for r in dumped["rows"])
+        if not gone:
+            found.append(f"fw_counters held no {prefix} row before the upgrade")
+        print(f"upgrade-check: fw_counters: {gone} {prefix} rows to be deleted")
     return {"columns": dumped["columns"], "rows": rows}
 
 

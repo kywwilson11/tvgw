@@ -5,19 +5,20 @@
 # ---- (ports) begin: CLOCK_PORT, checked before anything is loaded (design decision 71) ----
 # Which clock servers the TV may send NTP (UDP 123) to. profile, the default and what a conf without the
 # key means: what the profile's [firewall] ntp says, which is any for every bundled profile; any: every
-# server, as before the key existed; resolved: only an address one of the TV's own lookups returned;
-# none: no server. The narrowings are held back below, on a live gateway, where they could cut the TV's
-# clock off.
+# server, as before the key existed; none: no server. none is held back below, on a live gateway, where it
+# could cut the TV's clock off.
 : "${CLOCK_PORT:=profile}"
+# (decision 148) retired: resolved, only an address one of the TV's own lookups returned, went with the hold
+# of DNS answers it needed. No live gateway ever built it, so a settings file that still asks for it gets
+# the default, and this never stops an apply; config.RETIRED_VALUES reads it the same way
+if [ "$CLOCK_PORT" = resolved ]; then
+	echo "tvgw: CLOCK_PORT=resolved was removed (design decision 148); it is read as profile, the default" >&2
+	CLOCK_PORT=profile
+fi
 case "$CLOCK_PORT" in
-	profile | any | resolved | none) ;;
-	*) echo "tvgw: CLOCK_PORT must be profile, any, resolved or none" >&2; exit 1 ;;
+	profile | any | none) ;;
+	*) echo "tvgw: CLOCK_PORT must be profile, any or none" >&2; exit 1 ;;
 esac
-# CLOCK_RESOLVED_SUPPORTED=no: on a live gateway ntp=resolved says so and the clock port stays open to any
-# server. What it lacks is in design decision 71 (the in-path filler's own two weeks, an alive switch with
-# an expiry, and the gate's sets kept across a reboot); the namespace tier runs copies with the line set to
-# yes, so what is built stays tested.
-CLOCK_RESOLVED_SUPPORTED=no
 # ---- (ports) end ----
 
 #@section decide
@@ -43,7 +44,7 @@ CLOCK_PROFILE=""
 if [ "$CLOCK_PORT" = profile ]; then
 	CLOCK_PROFILE=unread
 	clock_said=$(tvgw_says ntp profile --firewall)
-	case $clock_said in any | resolved | none) CLOCK_PROFILE=$clock_said ;; esac
+	case $clock_said in any | none) CLOCK_PROFILE=$clock_said ;; esac
 	[ "$CLOCK_PROFILE" != unread ] ||
 		echo "tvgw: the profile's clock port rule could not be read ($TVGW profile --firewall); NTP stays open to any server" >&2
 fi
@@ -79,16 +80,6 @@ if [ "$CHECK_ONLY" = no ] && [ "$CLOCK_WANT" = none ]; then
 		echo "tvgw: the clock port stays open: ntp=none was asked, but the gateway's record holds $clock_stored NTP request(s) of the TV's in the last 14 days (tvgw ports), and closing the port would cut its clock off" >&2
 	fi
 fi
-if [ "$CLOCK_WANT" = resolved ] && [ "$CLOCK_RESOLVED_SUPPORTED" != yes ]; then
-	CLOCK_USED=any
-	echo "tvgw: ntp=resolved is not supported on a live gateway yet (design decision 71 says what it lacks); NTP stays open to any server" >&2
-fi
-# ---- (inpath) begin: ntp=resolved reads the in-path filler's set (design decisions 64 and 71) ----
-if [ "$CLOCK_USED" = resolved ] && { [ "$DNSGATE" != count ] || [ "$DNSGATE_FILL" != inpath ]; }; then
-	CLOCK_USED=any
-	echo "tvgw: ntp=resolved needs DNSGATE=count and DNSGATE_FILL=inpath (the in-path filler's set); NTP stays open to any server" >&2
-fi
-# ---- (inpath) end ----
 # ---- (ports) end ----
 
 #@section rules
@@ -100,8 +91,7 @@ fi
 # down the chain as it did before the rule existed, and the probe's twin, which copies no rule that only
 # counts, has no copy of it. What it counts is let through: the walls stand above it, the odd-port rules
 # below it leave UDP 123 alone with STRICT_PORTS either way, and the chain's last rule accepts. Both are
-# rendered on the line of the odd-port log rule. resolved: in the gate's table, beside the sets it reads
-# (the in-path block below)
+# rendered on the line of the odd-port log rule
 CLOCK_RULES=""
 if [ "$CLOCK_USED" = none ]; then
 	CLOCK_RULES="udp dport 123 limit rate 6/minute log prefix \"tvgw-ntp: \""$'\n\t\t'

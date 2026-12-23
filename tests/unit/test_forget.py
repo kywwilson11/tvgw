@@ -507,7 +507,7 @@ def test_no_cursor_keeps_bytes_of_a_file_forget_deleted(gateway, lg):
     assert b"dispatcher" not in bytes(heads.get("changes") or b"")  # 0.4.0: b'1793023800\tdispatcher\t...'
 
 
-@pytest.mark.parametrize("source", ["oddport", "gate", "adport", "gate_inpath", "flowlog"])
+@pytest.mark.parametrize("source", ["oddport", "gate", "adport", "flowlog"])
 @pytest.mark.parametrize(
     ("before", "after"),
     [(NOW - 2799.876544, NOW), (NOW + 5.0, NOW + 5.0), (None, NOW)],

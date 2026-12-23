@@ -1,20 +1,16 @@
-"""`tvgw status`: is it working now, and do I need to do anything? Three lines, then what is counting.
+"""`tvgw status`: is it working now, and do I need to do anything? Three lines, then what changed.
 
 It reads files and nothing else, not the settings file, not the store: `/run/tvgw/status.txt`, which
-every `tvgw verify` run replaces with its verdict by check name (verify.write_status), and (counting)
-`counting.txt` beside it, which every `tvgw verify --record` run replaces with the runs of the count-only
-mechanisms (design decision 72). So it needs no root and no `adm` group, and it works when the settings
-file cannot be read. The first line says whether the protection held at the last check, the second how
-old that check is, the third what to do; then one line for each mechanism that counts and refuses nothing,
-since when and when its two weeks end or what they counted, under up to two headings (what no wall is built
-for, then what has one: design decision 112), and none when nothing counts or the file is not there.
+every `tvgw verify` run replaces with its verdict by check name (verify.write_status). So it needs no root
+and no `adm` group, and it works when the settings file cannot be read. The first line says whether the
+protection held at the last check, the second how old that check is, the third what to do.
 (decision 114) A note the last recorded run left in `notes.txt` beside the status takes the third line's
 place: a router that has stopped answering the gateway, or has given it no address, is said in plain words,
 with what to do. (decision 120) The notes of the updates follow it, or take its place when it says
 nothing needs your attention: a put-back of the update guard, a restart held back, security updates that
-have waited too long. (decision 130) Before what is counting, when `/var/lib/tvgw/status-events.log` can be
-read: what changed since the account running it last looked, or in the last 7 days, or in `--since`'s
-period (tvgw.since); nothing at all, and the exit status as it was, when the log cannot be read.
+have waited too long. (decision 130) Last, when `/var/lib/tvgw/status-events.log` can be read: what changed
+since the account running it last looked, or in the last 7 days, or in `--since`'s period (tvgw.since);
+nothing at all, and the exit status as it was, when the log cannot be read.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -31,7 +27,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple
 
-from tvgw import counting, since, updates, uplink, verify
+from tvgw import since, updates, uplink, verify
 
 STALE = 30 * 60  # tvgw-verify.timer runs every 10 minutes: three missed runs are a stopped check
 ACT_CHECKS = frozenset({"tv_paths"})  # failed checks whose fix is on the TV, not on the gateway
@@ -145,7 +141,7 @@ def read_status(path: str) -> str | None:
 
 
 def _file_age(path: str, now: float) -> float | None:
-    """(counting) Seconds since the file was last written, or None when it cannot be told."""
+    """Seconds since the file was last written, or None when it cannot be told."""
     try:
         return now - os.stat(path).st_mtime
     except OSError:
@@ -247,9 +243,6 @@ def main(
     # that goes wrong in it leaves the output and the exit status as they were
     with contextlib.suppress(Exception):
         shown += since.status_lines(now, period, mark)
-    # (counting) what counts and refuses nothing, from the file verify --record leaves beside the status
-    beside = counting.file_beside(path)
-    shown += counting.status_lines(read_status(beside), now, _file_age(beside, now))
     for line in shown:
         out(line)
     return code

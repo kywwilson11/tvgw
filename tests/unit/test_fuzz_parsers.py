@@ -97,7 +97,7 @@ ANY_DNS = st.binary(max_size=600) | dns_messages()
 
 @GATE
 @given(ANY_DNS)
-def test_the_dns_readers_raise_only_a_format_error_and_agree_on_the_a_records(msg):
+def test_the_dns_readers_raise_only_a_format_error(msg):
     try:
         found = dnsmsg.decode_answers(msg)
     except (dnsmsg.DnsFormatError, struct.error):
@@ -105,15 +105,8 @@ def test_the_dns_readers_raise_only_a_format_error_and_agree_on_the_a_records(ms
     text = dnsmsg.answers_text(msg)
     assert text is None or isinstance(text, str)
     assert dnsmsg.rcode(msg) >= -1
-    try:
-        a = dnsmsg.a_rdata(msg)
-    except dnsmsg.DnsFormatError:
-        a = None
-    if found is not None:  # the in-path filler's reader takes the same A records as the full decoder
-        assert a is not None
-        assert [".".join(map(str, x)) for x in a] == [x.value for x in found if x.rtype == "A"]
-        for x in found:  # and a label can never forge the stored `A:1.2.3.4,CNAME:x` grammar
-            assert x.rtype != "CNAME" or all(32 < ord(c) < 127 and c not in ",:" for c in x.value)
+    for x in found or ():  # a label can never forge the stored `A:1.2.3.4,CNAME:x` grammar
+        assert x.rtype != "CNAME" or all(32 < ord(c) < 127 and c not in ",:" for c in x.value)
 
 
 @GATE
@@ -470,12 +463,11 @@ def test_the_attempts_ledger_reads_only_real_times(data, now):
 def test_the_netlink_decoders_raise_only_their_own_error(data):
     with contextlib.suppress(nfnl.NlError):
         for m in nfnl.messages(data):
-            for decode in (nfnl.queue_packet, nfnl.log_packet, nfnl.ack):
+            for decode in (nfnl.log_packet, nfnl.ack):
                 with contextlib.suppress(nfnl.NlError):
                     decode(m)
     with contextlib.suppress(nfnl.NlError):
         nfnl.attrs(data)
-    assert isinstance(nfnl.batch_result([data], 1), int)
 
 
 HTTP_OK = b"HTTP/1.1 200 OK\r\n"

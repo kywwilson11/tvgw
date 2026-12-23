@@ -74,7 +74,6 @@ TABLES: dict[str, tuple[str, str]] = {
     "changes": (FORGET, "(ledger) the change ledger: TV link edges and consent flips say when it was used"),
     "gw_samples": (FORGET, "(ledger) ten-minute samples with the TV port's byte counters"),
     # research pass 4 (schema 11)
-    "gate_inpath": (FORGET, "(inpath) connections to addresses the in-path gate set did not hold"),
     # research pass 5 (schema 15)
     "answer_ip": (FORGET, "(namebound) the addresses each lookup's answer named, and when"),
 }
@@ -96,15 +95,12 @@ TIME_COLUMNS: dict[str, str | tuple[str, str]] = {
     "adport": "t",
     "changes": "t",
     "gw_samples": "t",
-    "gate_inpath": "t",
     "answer_ip": "t",  # (namebound)
 }
 # meta keys that carry viewing: the hosts watermark (row ids of forgotten rows), the last warnings
 # (which can name a pcap or a host), (budget) the upload budget's ceiling an older version stored,
 # whose derivation names a destination and an hour,
-# (listguard) the list-update previews, which name what the TV looked up (listguard.PREVIEW_KEY), and
-# (counting) the runs of the count-only mechanisms, whose two weeks are judged by rows forget empties: the
-# next `verify --record` begins each again from what its own record still holds (counting.META_KEY). The
+# (listguard) the list-update previews, which name what the TV looked up (listguard.PREVIEW_KEY). The
 # list guard's own state, the lists' lines and the TV's rules, is policy and stays. (namebound) The answer
 # table's record of what it covers goes with its rows, so no window before the forget is read as covered;
 # (threats) the days the threat lists were matched, which without their rows would read as matched with
@@ -114,7 +110,6 @@ META_FORGET = (
     "last_warnings",
     "upload_budget",
     "list_preview",
-    "counting",
     "answer_ip_from",  # (namebound) namebound.META_KEYS: the next ingest starts the table's record again
     "answer_ip_done",
     "answer_ip_since",
@@ -163,7 +158,7 @@ QUERYLOG_CURSOR = "adguard"
 # cursors of the journal's sources, which forget cannot empty: each keeps the second of the TV's newest
 # sample. It is moved up to the forget's time, which the ingest reads the same way: lines up to it are
 # skipped (ingest._ingest_kernel_log). Deleting the row would read thirty days of journal again
-JOURNAL_CURSORS = ("oddport", "gate", "adport", "gate_inpath", "flowlog")
+JOURNAL_CURSORS = ("oddport", "gate", "adport", "flowlog")
 # meta: the capture files a forget could not delete because they were open (their names). The hourly
 # `tvgw prune-pcaps` deletes each once the capture has moved on and ingest has read it, and the key goes
 # with the floor

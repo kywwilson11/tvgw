@@ -45,7 +45,7 @@ FW_LINES = (
     ("TV may not reach the home LAN", "LAN"),
     ("manual IP blocks", "IP blocks"),
     ("LG adtech port", "adtech ports"),  # (acr) the port wall: its increase is the ACR red line's second form
-    ("clock port", "clock port"),  # (ports) NTP refused, CLOCK_PORT none or resolved (design decision 71)
+    ("clock port", "clock port"),  # (ports) NTP refused, CLOCK_PORT=none (design decision 71)
     ("invalid", "invalid"),
     ("TV source outside its subnet", "foreign source"),  # (guard) the input chain's "(input)" too
     ("TV source is not the TV", "second TV address"),  # (guard) the pin, once TV_MAC is known
@@ -1230,17 +1230,15 @@ NTP_RULE = "NTP from the TV, by server"
 NTP_SERIES = "ntp: "
 NTP_LET_THROUGH = (NTP_OPEN_RULE, NTP_RULE)
 NTP_NAMED_CHUNK = 200  # addresses named per scan of the answers: SQLite refuses over 1,000 terms
-# (inpath) the prefix of every counter and series of the gate's in-path filler (inpath.RULE_PREFIX,
-# design decision 64): kept out of the firewall's activity like the two above, and shown in the gate's
-# own section beside the passive count
-INPATH_RULE = "in-path:"
 # (namebound) the prefix of the live name count's rules and series (nametap.RULE_PREFIX): kept out of
 # "Firewall held", shown in the names section
 NAMES_RULE = "names:"
-# (attention) the prefix of the counters an older version's attention count stored (design decision 144
-# removed it): layout 19 deletes them (design decision 147). A reader of a store no writer has migrated yet
-# still meets them, and they stay out of the firewall's activity, and so out of the analyst's pack
-ATTENTION_RULE = "attention:"
+# (retired) the prefixes of the counters two removed counts stored: the attention count's (design decision
+# 144; layout 19 deletes them) and the hold of DNS answers' (design decision 148; layout 20 does). A reader of
+# a store no writer has migrated yet still meets them, and so does one after the apply that took the hold's
+# rules away, whose listing of the rules before it is stored once. They refused nothing, so they stay out of
+# the firewall's activity, and so out of the analyst's pack
+RETIRED_COUNTS = ("attention:", "in-path:")
 # seconds: a gate sample this soon after an answer naming its address is the feeder arriving after the
 # TV's connect (it adds an address once the answer has left the Pi), not a forgotten lookup or a bypass
 FEEDER_LATE = 2.0
@@ -1249,23 +1247,14 @@ FEEDER_LATE = 2.0
 KNOWN_DAYS = 7
 
 
-# (inpath) the two tables of gate samples: the passive feeder's count and the in-path filler's (design
-# decision 64). The same columns, so the same queries read either
-GATE_TABLES = ("gate", "gate_inpath")
-
-
-def _late_samples(
-    conn: sqlite3.Connection, dst: str, dport: int, since: float, until: float, table: str = "gate"
-) -> set[int]:
+def _late_samples(conn: sqlite3.Connection, dst: str, dport: int, since: float, until: float) -> set[int]:
     """The ids of the gate samples for (dst, dport) in the window that came within FEEDER_LATE of an A
     answer naming the address exactly (`A:203.0.113.45` must not excuse 203.0.113.4). CROSS JOIN keeps
-    the samples outside, so dns is read by its time index a few seconds at a time instead of scanned.
-    (inpath) `table` is one of GATE_TABLES."""
-    assert table in GATE_TABLES, table
+    the samples outside, so dns is read by its time index a few seconds at a time instead of scanned."""
     return {
         sample
         for sample, answers in conn.execute(
-            f"""SELECT g.id, d.answers FROM {table} g CROSS JOIN dns d ON d.t >= g.t - ? AND d.t <= g.t
+            """SELECT g.id, d.answers FROM gate g CROSS JOIN dns d ON d.t >= g.t - ? AND d.t <= g.t
                WHERE g.dst = ? AND g.dport = ? AND g.t >= ? AND g.t < ? AND d.answers IS NOT NULL""",
             (FEEDER_LATE, dst, dport, since, until),
         )
@@ -1327,35 +1316,32 @@ def gate_unexplained(
 
 
 def gate_examples(
-    conn: sqlite3.Connection, since: float, until: float | None = None, limit: int = 10, table: str = "gate"
+    conn: sqlite3.Connection, since: float, until: float | None = None, limit: int = 10
 ) -> list[dict]:
     """The sampled connections the DNS gate logged (at most six a minute), by address and port, with
     the TLS name a hello gave that address in the window. `late` counts the samples that came within
     FEEDER_LATE of an A answer naming the address: the TV connected before the feeder had added it.
     Otherwise a name means the address was known to the TV by a lookup the gate had forgotten (a day
     old, or before the Pi last booted); no name is a hardcoded server or a resolver bypass, which is
-    what the gate is for. (inpath) With `table="gate_inpath"` the same for the in-path filler's count,
-    where `late` is an answer the filler did not hold (it was down, late, or the answer came whole in
-    no one TCP segment)."""
-    assert table in GATE_TABLES, table
+    what the gate is for."""
     out = [
         dict(zip(("dst", "dport", "n", "first", "last", "name"), r, strict=True))
         for r in conn.execute(
-            f"""SELECT g.dst, g.dport, COUNT(*), MIN(g.t), MAX(g.t),
+            """SELECT g.dst, g.dport, COUNT(*), MIN(g.t), MAX(g.t),
                       (SELECT x.sni FROM tls x WHERE x.dst = g.dst AND x.t >= ? AND x.t < ?
                        ORDER BY x.t DESC LIMIT 1)
-               FROM {table} g WHERE g.t >= ? AND g.t < ?
+               FROM gate g WHERE g.t >= ? AND g.t < ?
                GROUP BY g.dst, g.dport ORDER BY 3 DESC, g.dst LIMIT ?""",
             (since, _until(until), since, _until(until), limit),
         )
     ]
     for e in out:
-        e["late"] = len(_late_samples(conn, e["dst"], e["dport"], since, _until(until), table))
+        e["late"] = len(_late_samples(conn, e["dst"], e["dport"], since, _until(until)))
     return out
 
 
 def series_gain(conn: sqlite3.Connection, rule: str, since: float, until: float | None = None) -> int:
-    """(inpath) What one fw_counters series gained in the window, read on its own as flowlog_drops reads
+    """What one fw_counters series gained in the window, read on its own as flowlog_drops reads
     the flow logger's: the series' last snapshot in the FW_BASELINE seconds before the window is the
     baseline (without one, the window's first snapshot is), then each step in the order the snapshots
     were stored, a lower count being a restarted process whose whole count is new. For a series only
@@ -1375,40 +1361,6 @@ def series_gain(conn: sqlite3.Connection, rule: str, since: float, until: float 
             gained += packets - prev if packets >= prev else packets
         prev = packets
     return gained
-
-
-def gate_inpath(
-    conn: sqlite3.Connection, since: float, until: float | None, counted: dict[str, int]
-) -> dict | None:
-    """(inpath) The DNS gate's second count (design decision 64) for the window, or None when the window
-    holds no snapshot of its counter and no sample: DNSGATE_FILL was passive, and there is nothing to set
-    beside the passive count. `counted` is fw_activity's gain per rule. `new_connections` is the second
-    rule's count, floored at the samples it logged, as the gate's own is; `offered` is what the two queue
-    rules handed the filler's queue, and `filler` what the filler itself counted (inpath.SERIES): the
-    difference between `offered` and `filler.received` is what the kernel passed on its own (no filler
-    bound, a full queue). A read-only reader of a store no writer has taken to schema 11 has no samples."""
-    from tvgw import inpath  # here, not at module level: only this section needs the filler's names
-
-    until = _until(until)
-    try:
-        samples = conn.execute(
-            "SELECT COUNT(*) FROM gate_inpath WHERE t >= ? AND t < ?", (since, until)
-        ).fetchone()[0]
-        examples = gate_examples(conn, since, until, table="gate_inpath") if samples else []
-    except sqlite3.OperationalError:
-        samples, examples = 0, []
-    counted_here = conn.execute(
-        "SELECT 1 FROM fw_counters WHERE rule = ? AND t >= ? AND t < ? LIMIT 1",
-        (inpath.MISS_RULE, since, until),
-    ).fetchone()
-    if not counted_here and not samples:
-        return None
-    return {
-        "new_connections": max(counted.get(inpath.MISS_RULE, 0), samples),
-        "offered": sum(counted.get(rule, 0) for rule in inpath.OFFERED_RULES),
-        "filler": {key: series_gain(conn, rule, since, until) for key, _fields, rule in inpath.SERIES},
-        "examples": examples,
-    }
 
 
 # (extractor) the public names ECH providers put in the outer hello. A hello carrying the extension
@@ -1830,15 +1782,11 @@ def window_report(
         for r, n in activity.items()
         if not r.startswith((LEAK_RULE, NTP_SERIES)) and r not in (flowlog.DROPS_RULE, *NTP_LET_THROUGH)
     }
-    # (inpath) the in-path filler's counters and series measure the filler, not what the firewall held
-    # (design decision 64): out of the firewall's activity, into the gate's own section below
-    inpath_counted = {r: n for r, n in activity.items() if r.startswith(INPATH_RULE)}
-    activity = {r: n for r, n in activity.items() if r not in inpath_counted}
     # (namebound) and the live name count's copies and counts measure that count (design decision 70): its
     # own line in the names section, read from the series themselves
     activity = {r: n for r, n in activity.items() if not r.startswith(NAMES_RULE)}
-    # (attention) nor an older version's attention counters: what nothing refused (design decision 144)
-    activity = {r: n for r, n in activity.items() if not r.startswith(ATTENTION_RULE)}
+    # (retired) nor what the removed counts stored: nothing refused it (design decisions 144 and 148)
+    activity = {r: n for r, n in activity.items() if not r.startswith(RETIRED_COUNTS)}
     ranked = sorted(activity.items(), key=lambda kv: (-kv[1], kv[0]))
     rows = [({"rule": r, "packets": n}, r.startswith(CAPTURE_RULE)) for r, n in ranked]
     o["firewall"]["activity"] = [x for x, capture in rows if not capture]
@@ -1919,9 +1867,6 @@ def window_report(
         "examples": gate_examples(conn, a, b),
         "unexplained": gate_unexplained(conn, a, b),
     }
-    fill = gate_inpath(conn, a, b, inpath_counted)  # (inpath) only when the window has the second count
-    if fill is not None:
-        o["gate"]["inpath"] = fill
     _ledger_keys(o, conn, a, b, profile, now, ledger_on)  # (ledger)
     _guard_keys(o, conn, a, b)  # (listguard) design decision 68
     _admit_key(o, conn, a, b)  # (admit) design decision 104
@@ -1937,7 +1882,6 @@ def window_report(
     # (app in front) interactive only; never persisted
     rec = _app_sessions(o, conn, a, b, profile, now, gw_ip) if app_in_front else None
     _failed_starts(o, conn, a, b, profile, now, gw_ip, app_in_front, rec)  # (did it work)
-    _counting_key(o, conn, b, profile, now)  # (counting)
     o["red_lines"] = red_lines(o)
     return o
 
@@ -2217,20 +2161,6 @@ def _failed_starts(
     o["failed_starts"] = didit.summary(found)
     if detail:
         o["failed_starts"]["lines"] = [didit.describe(f) for f in found]
-
-
-def _counting_key(o: dict, conn: sqlite3.Connection, b: float, profile: Profile, now: float) -> None:
-    """(counting) What is counting as of `now` (design decision 72): each count-only mechanism, since when,
-    and when its two weeks end; one whose two weeks ended by the window's end `b` is judged over them.
-    Count-only and never a red line: a failure is a warning in the report and the key is None."""
-    from tvgw import counting  # here, not at module level: counting's mechanisms import this module
-
-    try:
-        rows = counting.status(conn, now, until=b, profile=profile)
-        o["counting"] = [r.as_dict() for r in rows]
-    except Exception as e:
-        o["counting"] = None
-        o.setdefault("warnings", []).append(f"counting: {type(e).__name__}: {str(e)[:120]}")
 
 
 def _ledger_conf(ledger_on: bool | None) -> bool:

@@ -77,7 +77,6 @@ from dataclasses import asdict, dataclass
 
 from tvgw import adguard, clienthello, dnsmsg, nfnl, probe
 from tvgw.config import Settings
-from tvgw.inpath import notify, read_dns, write_status
 from tvgw.namebound import BOUND, ECH, NEVER, NONAME, SHARED, UNASSESSED, WINDOW, addresses, chain
 from tvgw.names import is_public_address, is_public_name, normalize
 
@@ -85,7 +84,8 @@ GROUP = 8  # the NFLOG group; tvgw-apply's NAMES_GROUP (test_deploy_lint keeps t
 COPY_RANGE = 4096  # bytes of each copy this socket asks for; the rules' snaplen is the same
 RCVBUF = 1 << 21  # the socket's receive buffer: a burst of a few hundred copies fits
 RECV_SIZE = 1 << 17
-MAX_DNS = 4096  # bytes of DNS message read; a longer one is counted unparsed, as the in-path filler counts it
+MAX_DNS = 4096  # bytes of DNS message read; a longer one is not read (counted `answers_unread`)
+TCP_MESSAGES = 16  # DNS messages read from one TCP segment
 MAX_ADDRESSES = 65_536  # addresses remembered, the oldest answered first out: the gate's set holds as many
 # names remembered per address within their day; past it the soonest to expire goes, and while that name's
 # day lasts the address is crowded: a mismatch there may be the name let go
@@ -232,9 +232,41 @@ def read_message(msg: bytes) -> tuple[list[str], list[str]] | None:
     return chain(qname, text), addresses(text)
 
 
+def read_dns(packet: bytes, read: Callable[[bytes], object]) -> list | None:
+    """`read(message)` of each DNS message a whole IPv4 packet that is no fragment carries: a UDP
+    datagram's one, or each of a TCP segment that is exactly one or more whole messages, each after its
+    two-byte length, at most TCP_MESSAGES (a part of a longer answer is not read). None for any other
+    packet, and at the first message `read` returns None for."""
+    if len(packet) < 20 or packet[0] >> 4 != 4:
+        return None
+    ihl = (packet[0] & 0x0F) * 4
+    total, frag = struct.unpack_from(">H2xH", packet, 2)
+    if ihl < 20 or total < ihl or total > len(packet) or frag & 0x3FFF:
+        return None  # lengths that disagree, or a fragment (MF set or an offset)
+    if packet[9] == 17:
+        one = read(packet[ihl + 8 : total]) if total >= ihl + 8 else None
+        return None if one is None else [one]
+    if packet[9] != 6 or total < ihl + 20:
+        return None
+    off = ihl + (packet[ihl + 12] >> 4) * 4  # where the segment's data starts
+    if off < ihl + 20 or off > total:
+        return None
+    out = []
+    while off < total:
+        if len(out) >= TCP_MESSAGES or off + 2 > total:
+            return None
+        end = off + 2 + struct.unpack_from(">H", packet, off)[0]
+        one = read(packet[off + 2 : end]) if off + 2 < end <= total else None  # empty, or past the end
+        if one is None:
+            return None
+        out.append(one)
+        off = end
+    return out
+
+
 def read_answer(packet: bytes) -> list[tuple[list[str], list[str]]] | None:
     """The DNS messages of a copied answer (UDP, or a TCP segment that is exactly one or more whole
-    length-prefixed messages); None when it cannot be read. The in-path filler's reader (`read_dns`)."""
+    length-prefixed messages); None when it cannot be read."""
     return read_dns(packet, read_message)
 
 
@@ -807,6 +839,41 @@ def run(
             if msg.kind == (nfnl.NFNL_SUBSYS_ULOG << 8) | nfnl.NFULNL_MSG_PACKET:
                 tap.copy(packet)
     publish(tap.status(started))
+
+
+def write_status(path: str, doc: dict) -> bool:
+    """Replace `path` with `doc`, whole. False when it could not be written (no such directory when the
+    count runs outside its unit): the status is a report, never a reason to stop. Mode 0640: its counts
+    say how much the TV looked up, and the gateway has other accounts (design decision 63)."""
+    tmp = f"{path}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, sort_keys=True)
+            fh.write("\n")
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, path)
+    except OSError:
+        return False
+    return True
+
+
+_notify_sock: socket.socket | None = None  # one for the life of the process: a ping is one sendto
+
+
+def notify(state: str, env: dict[str, str] | None = None) -> bool:
+    """sd_notify: one datagram to the socket systemd named, if it named one."""
+    global _notify_sock
+    path = (os.environ if env is None else env).get("NOTIFY_SOCKET", "")
+    if not path or path[0] not in "/@":
+        return False
+    address = "\0" + path[1:] if path[0] == "@" else path
+    try:
+        if _notify_sock is None:
+            _notify_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        _notify_sock.sendto(state.encode("ascii"), address)
+    except OSError:
+        return False
+    return True
 
 
 def wanted(s: Settings) -> bool:

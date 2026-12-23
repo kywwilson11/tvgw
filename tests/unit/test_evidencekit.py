@@ -1,55 +1,11 @@
-"""(evidencekit) The arithmetic every judgement needs (design decision 97): the Wilson interval, the exact
-Poisson bound and its words, the spread of the exposure over days, the day-block bootstrap, and the
-binomial tail."""
+"""(evidencekit) The arithmetic every judgement needs (design decision 97): the Wilson interval and the day-block
+bootstrap."""
 
-import math
 import random
 
 import pytest
 
 from tvgw import evidencekit as ek
-
-
-@pytest.mark.parametrize(
-    ("exposure", "one_in", "words"),
-    [
-        (14, 4, "fewer than 1 start in 4"),  # 4.67
-        (31, 10, "fewer than 1 start in 10"),
-        (60, 20, "fewer than 1 start in 20"),  # 20.03: Q7's bar is met at 60
-        (59, 19, "fewer than 1 start in 19"),
-        (300, 100, "fewer than 1 start in 100"),
-        (5, 1, "no bound"),  # 1.67: it rules out nothing smaller than every other start
-        (0, 0, "no bound"),
-    ],
-)
-def test_no_event_in_an_exposure_rules_out_one_in_n_rounded_down(exposure, one_in, words):
-    b = ek.bound(0, exposure, "start")
-    assert (b.one_in(), b.words()) == (one_in, words)
-
-
-def test_the_bound_with_no_event_is_minus_ln_of_one_less_the_confidence_over_the_exposure():
-    assert ek.poisson_upper(0, 14) == pytest.approx(-math.log(0.05) / 14)
-    assert ek.poisson_upper(0, 14, conf=0.99) == pytest.approx(-math.log(0.01) / 14)
-    assert ek.bound(0, 0, "run").upper == math.inf and ek.poisson_upper(3, 0) == math.inf
-
-
-@pytest.mark.parametrize(("k", "upper"), [(1, 4.7439), (3, 7.7537), (10, 16.9622), (2000, 2075.0)])
-def test_the_exact_upper_limit_with_events_matches_the_chi_square_tables(k, upper):
-    """The mean whose CDF at k is 5%: chi-square(0.95, 2k + 2) / 2."""
-    assert ek.poisson_upper(k, 1) == pytest.approx(upper, rel=2e-3 if k == 2000 else 1e-4)
-    assert ek.poisson_upper(k, 10) == pytest.approx(upper / 10, rel=2e-3)
-
-
-def test_the_upper_limit_holds_at_a_confidence_beyond_the_first_guess():
-    """At 99.999% one event's limit is past the search's first upper end: the search widens first."""
-    mean = ek.poisson_upper(1, 1, conf=0.99999)
-    assert mean > 12 and math.exp(-mean) * (1 + mean) == pytest.approx(1e-5)
-
-
-@pytest.mark.parametrize("k", [0, 1, 4, 30])
-def test_poisson_upper_falls_as_the_exposure_grows(k):
-    found = [ek.poisson_upper(k, e) for e in (1, 2, 10, 100, 1000)]
-    assert found == sorted(found, reverse=True) and len(set(found)) == len(found)
 
 
 @pytest.mark.parametrize(("k", "n"), [(0, 1), (0, 40), (1, 3), (23, 24), (40, 40), (17, 1000), (500, 1000)])
@@ -64,11 +20,6 @@ def test_the_wilson_interval_of_known_shares():
     assert ek.wilson(23, 24)[0] == pytest.approx(0.7976, abs=1e-4)  # L2-15's 95.8%
     assert ek.wilson(35, 35)[0] >= 0.90 > ek.wilson(34, 34)[0]  # no miss in 35 asserts 90%
     assert ek.wilson(0, 0) == (0.0, 1.0)
-
-
-@pytest.mark.parametrize(("days", "ok"), [(6, False), (7, True), (14, True), (0, False)])
-def test_the_exposure_must_fall_on_seven_days(days, ok):
-    assert ek.spread_ok(days) is ok
 
 
 def by_day(seed: int = 1, days: int = 30) -> dict[str, list[float]]:

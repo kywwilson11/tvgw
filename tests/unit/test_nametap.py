@@ -13,6 +13,7 @@ import json
 import random
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -25,7 +26,6 @@ from test_apply import CONF, STUBS, listing, nft_changes, run_apply
 from test_apply import scripts as nft_scripts
 from test_apply_check import checked
 from test_apply_check import run_check as apply_check
-from test_inpath import a, dns, framed, ip4, name
 from test_nfnl import ack_bytes
 
 from tvgw import cli, config, db, nametap, nfnl, queries, verify
@@ -37,6 +37,32 @@ TV, GW = "10.10.10.17", "10.10.10.1"
 
 def h(text: str) -> bytes:
     return bytes.fromhex(text.replace(" ", ""))
+
+
+def ip4(text: str) -> bytes:
+    return bytes(int(x) for x in text.split("."))
+
+
+def name(text: str) -> bytes:
+    return b"".join(bytes([len(x)]) + x.encode("ascii") for x in text.split(".")) + b"\x00"
+
+
+def dns(answers=(), flags=0x8180, qname="cdn.example", qd=1, an=None) -> bytes:
+    """A DNS response: one question, then (type, rdata) answers, each owned by a pointer to the question."""
+    msg = struct.pack(">HHHHHH", 0x1234, flags, qd, len(answers) if an is None else an, 0, 0)
+    msg += (name(qname) + struct.pack(">HH", 1, 1)) * qd
+    for rtype, rdata in answers:
+        msg += b"\xc0\x0c" + struct.pack(">HHIH", rtype, 1, 300, len(rdata)) + rdata
+    return msg
+
+
+def a(text: str) -> tuple[int, bytes]:
+    return 1, ip4(text)
+
+
+def framed(*messages: bytes) -> bytes:
+    """DNS over TCP: each message after its two-byte length."""
+    return b"".join(struct.pack(">H", len(m)) + m for m in messages)
 
 
 def cname(target: str) -> tuple[int, bytes]:
@@ -98,6 +124,77 @@ def counts(t: nametap.Tap) -> dict[str, int]:
         for k in ("bound", "shared", "never", "noname", "ech", "unassessed")
         if getattr(st, k)
     }
+
+
+# ---- a packet's DNS messages -----------------------------------------------------------------------------
+ANSWER, OTHER = dns([a("203.0.113.5"), a("203.0.113.6")]), dns([a("198.51.100.1")])
+
+
+def udp(payload: bytes, frag: int = 0, total: int | None = None, ihl: int = 5) -> bytes:
+    """An IPv4/UDP packet from the gateway's port 53 to the TV, its header's fields as asked."""
+    datagram = struct.pack(">HHHH", 53, 40000, 8 + len(payload), 0) + payload
+    length = ihl * 4 + len(datagram) if total is None else total
+    head = struct.pack(">BBHHHBBH4s4s", 0x40 | ihl, 0, length, 1, frag, 64, 17, 0, ip4(GW), ip4(TV))
+    return head + b"\x01" * ((ihl - 5) * 4) + datagram
+
+
+def tcp(data: bytes, doff: int = 5, options: int = 0) -> bytes:
+    """An IPv4/TCP segment from the same port: a header that says `doff` words, and `options` bytes of them."""
+    head = struct.pack(">HHIIBBHHH", 53, 40000, 1, 1, doff << 4, 0x18, 1000, 0, 0) + b"\x01" * options
+    return ipv4(GW, TV, 6, head + data)
+
+
+PAST = struct.pack(">H", len(ANSWER) + 1) + ANSWER  # one byte promised that never comes
+WHOLE = {
+    "UDP": (udp(ANSWER), [ANSWER]),
+    "UDP after IP options": (udp(ANSWER, ihl=7), [ANSWER]),
+    "a datagram padded past its length": (udp(ANSWER) + bytes(6), [ANSWER]),
+    "TCP, one message": (tcp(framed(ANSWER)), [ANSWER]),
+    "TCP, two messages after TCP options": (
+        tcp(framed(ANSWER, OTHER), doff=8, options=12),
+        [ANSWER, OTHER],
+    ),
+    "TCP, a bare acknowledgement": (tcp(b""), []),
+    "TCP, the most messages": (tcp(framed(*[OTHER] * nametap.TCP_MESSAGES)), [OTHER] * nametap.TCP_MESSAGES),
+    "TCP, the byte that was promised": (tcp(PAST + b"\x00"), [ANSWER + b"\x00"]),
+}
+NOT_WHOLE = {
+    "no packet": b"",
+    "shorter than an IP header": udp(ANSWER)[:19],
+    "not IPv4": b"\x65" + udp(ANSWER)[1:],
+    "an IP header of four words": b"\x44" + udp(ANSWER)[1:],
+    "neither UDP nor TCP": ipv4(GW, TV, 1, framed(ANSWER)),
+    "more fragments follow": udp(ANSWER, frag=0x2000),
+    "a later fragment": udp(ANSWER, frag=0x0010),
+    "a total length shorter than the header": udp(ANSWER, total=10),
+    "a total length longer than the packet": udp(ANSWER, total=4000),
+    "a UDP header cut": udp(ANSWER, total=27),
+    "a TCP header cut": ipv4(GW, TV, 6, tcp(framed(ANSWER))[20:39]),
+    "TCP data at four words": tcp(framed(ANSWER), doff=4),
+    "TCP data past the end": ipv4(GW, TV, 6, tcp(b"", doff=15)[20:]),
+    "the message goes on in the next segment": tcp(framed(ANSWER)[:-1]),
+    "the rest of a message that began earlier": tcp(framed(ANSWER)[5:]),
+    "one byte of the next length": tcp(framed(ANSWER) + b"\x00"),
+    "a message of no bytes": tcp(framed(ANSWER) + b"\x00\x00"),
+    "one byte promised that never comes": tcp(PAST),
+    "one message too many": tcp(framed(*[OTHER] * (nametap.TCP_MESSAGES + 1))),
+}
+
+
+@pytest.mark.parametrize(("packet", "messages"), WHOLE.values(), ids=WHOLE)
+def test_a_whole_packet_gives_each_dns_message_it_carries(packet, messages):
+    assert nametap.read_dns(packet, bytes) == messages
+
+
+@pytest.mark.parametrize("packet", NOT_WHOLE.values(), ids=NOT_WHOLE)
+def test_a_packet_that_is_not_whole_messages_gives_none(packet):
+    """Each check holds where the bytes past it would read as an answer."""
+    assert nametap.read_dns(packet, bytes) is None
+
+
+def test_a_message_the_caller_cannot_read_makes_the_packet_unread():
+    assert nametap.read_dns(udp(ANSWER), lambda m: None) is None
+    assert nametap.read_dns(tcp(framed(ANSWER, OTHER)), lambda m: m if m == ANSWER else None) is None
 
 
 # ---- netlink ---------------------------------------------------------------------------------------------
@@ -699,6 +796,34 @@ def test_the_brief_shows_the_live_count_and_keeps_it_out_of_firewall_held(tmp_pa
     assert "live count (stage 2, from the firewall's copies as they happened):" in buf.getvalue()
 
 
+# ---- what the unit tells systemd, and the status file ---------------------------------------------------
+def test_the_status_file_is_replaced_whole_and_kept_from_the_other_accounts(tmp_path):
+    path, doc = tmp_path / "status.json", {"stats": {"bound": 2}, "t": NOW}
+    path.write_text("older", encoding="utf-8")
+    assert nametap.write_status(str(path), doc) and json.loads(path.read_text(encoding="utf-8")) == doc
+    assert [p.name for p in tmp_path.iterdir()] == ["status.json"]  # nothing left of the way it was written
+    assert oct(path.stat().st_mode & 0o777) == "0o640"  # its counts say how much the TV looked up
+    assert nametap.write_status(str(tmp_path / "no" / "such" / "status.json"), doc) is False
+
+
+def test_notify_writes_one_datagram_to_the_socket_systemd_named(tmp_path):
+    path = str(tmp_path / "notify")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
+        try:
+            server.bind(path)
+        except OSError:
+            pytest.skip("the temporary path is too long for a unix socket")
+        assert nametap.notify("READY=1", {"NOTIFY_SOCKET": path}) is True
+        assert server.recv(64) == b"READY=1"
+        kept = nametap._notify_sock
+        assert nametap.notify("STOPPING=1", {"NOTIFY_SOCKET": path}) is True
+        assert server.recv(64) == b"STOPPING=1"
+        assert kept is not None and nametap._notify_sock is kept  # one socket for every message
+    assert nametap.notify("READY=1", {}) is False
+    assert nametap.notify("READY=1", {"NOTIFY_SOCKET": "relative"}) is False
+    assert nametap.notify("READY=1", {"NOTIFY_SOCKET": str(tmp_path / "nobody")}) is False
+
+
 # ---- verify ----------------------------------------------------------------------------------------------
 TABLE = "\n".join(f'\t\t... comment "{c}"' for c in nametap.COPY_RULES)
 PROC = "    8   4242     0 2  4096    100  1\n"
@@ -765,9 +890,7 @@ def test_off_is_the_script_without_the_blocks_but_one_settings_line(tmp_path, mo
     settings line cut out runs. The only difference is NAME_BINDING=off in settings.applied."""
     cut = APPLIED_LINE.sub("", BLOCKS.sub("", APPLY))
     assert len(BLOCKS.findall(APPLY)) == 2 and "NAME_BINDING" not in cut and "tvgw_names" not in cut
-    for n, conf in enumerate(
-        (CONF, CONF + "NAME_BINDING=off\n", CONF + "DNSGATE_FILL=inpath\nCAPTURE_MODE=headers\n")
-    ):
+    for n, conf in enumerate((CONF, CONF + "NAME_BINDING=off\n", CONF + "CAPTURE_MODE=headers\n")):
         now, before = tmp_path / f"now{n}", tmp_path / f"cut{n}"
         assert run_apply(now, conf=conf).returncode == 0
         with monkeypatch.context() as m:
@@ -792,14 +915,13 @@ def test_off_after_count_takes_the_table_away_once(tmp_path):
 
 
 @needs_bash
-def test_count_loads_the_table_after_the_capture_and_before_the_in_path_block(tmp_path):
-    conf = CONF + "NAME_BINDING=count\nDNSGATE_FILL=inpath\nCAPTURE_MODE=headers\n"
+def test_count_loads_the_table_last_after_the_capture(tmp_path):
+    conf = CONF + "NAME_BINDING=count\nCAPTURE_MODE=headers\n"
     out = run_apply(tmp_path, conf=conf)
     assert out.returncode == 0, out.stderr
     loaded = nft_scripts(tmp_path)
-    names = next(i for i, s in enumerate(loaded) if "table inet tvgw_names {" in s)
-    assert "tvgw_capture" in loaded[names - 1] and "resolved4_inpath" in loaded[names + 1] == loaded[-1]
-    table = loaded[names]
+    table = loaded[-1]
+    assert "table inet tvgw_names {" in table and "tvgw_capture" in loaded[-2]
     assert table.splitlines()[:2] == ["table inet tvgw_names", DELETE]
     assert table.count("log group 8 snaplen 4096 queue-threshold 1") == 3
     assert "type filter hook output priority filter + 6; policy accept;" in table
@@ -848,37 +970,35 @@ def unit_value(key: str) -> str:
     return value
 
 
-def test_the_unit_holds_nothing_back_and_is_sandboxed_like_the_filler():
+def test_the_unit_holds_nothing_back_and_is_sandboxed():
     assert (unit_value("Type"), unit_value("NotifyAccess")) == ("notify", "main")
     assert "WatchdogSec" not in UNIT  # nothing waits for it, so nothing needs killing in a hurry
     assert (
         unit_value("ExecStart") == "/usr/local/bin/tvgw names-tap" and unit_value("Restart") == "on-failure"
     )
     assert f"/run/{unit_value('RuntimeDirectory')}/status.json" == nametap.STATUS
-    filler = (UNITS / "tvgw-dnsgate-inpath.service").read_text(encoding="utf-8").splitlines()
     mine = UNIT.splitlines()
-    for line in filler:
-        if line.startswith(
-            (
-                "NoNewPrivileges",
-                "Protect",
-                "PrivateTmp",
-                "SystemCallArch",
-                "RestrictRealtime",
-                "MemoryMax",
-                "CapabilityBoundingSet",
-                "AmbientCapabilities",
-                "RuntimeDirectoryMode",
-            )
-        ):
-            assert line in mine, line
+    for line in (
+        "NoNewPrivileges=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=yes",
+        "ProtectKernelTunables=yes",
+        "ProtectKernelModules=yes",
+        "ProtectControlGroups=yes",
+        "PrivateTmp=yes",
+        "SystemCallArchitectures=native",
+        "RestrictRealtime=yes",
+        "MemoryMax=128M",
+        "CapabilityBoundingSet=CAP_NET_ADMIN",
+        "AmbientCapabilities=CAP_NET_ADMIN",
+        "RuntimeDirectoryMode=0750",
+    ):
+        assert line in mine, line
     assert not [line for line in mine if line.startswith(("Requires=", "BindsTo=", "Requisite="))]
 
 
 def test_the_unit_may_speak_to_the_gateways_own_resolver_and_to_nothing_else():
-    """(byname) The filler's sandbox, loosened by exactly one UDP socket's family and loopback."""
-    filler = (UNITS / "tvgw-dnsgate-inpath.service").read_text(encoding="utf-8")
-    assert re.findall(r"^RestrictAddressFamilies=(.*)$", filler, re.M) == ["AF_NETLINK AF_UNIX"]
+    """(byname) Beside its netlink and systemd sockets, exactly one UDP socket's family and loopback."""
     assert unit_value("RestrictAddressFamilies") == "AF_INET AF_NETLINK AF_UNIX"
     assert (unit_value("IPAddressDeny"), unit_value("IPAddressAllow")) == ("any", "localhost")
     assert "PrivateNetwork" not in UNIT and nametap.RESOLVER == "127.0.0.1"

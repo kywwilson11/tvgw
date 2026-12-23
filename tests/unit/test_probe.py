@@ -1426,20 +1426,21 @@ def test_the_command_exits_by_verdict_and_takes_no_packet_path_without_root(
     assert probe.EXIT == {PASS: 0, FAIL: 3, UNKNOWN: 4}  # tvgw-apply reads 0, 3 and "anything else"
 
 
-def test_the_check_is_a_warning_at_most_while_it_is_new():
-    """Decision 58: a new check starts at WARN, whatever it finds."""
+def test_a_failed_test_fails_the_check_and_one_that_could_not_judge_only_warns():
+    """(decision 146) The test from the TV's place was held at WARN while it counted two weeks, so a gateway
+    whose path had broken still passed its checks."""
     ok = verify.probe_check(probe.judge(P, GOOD, PORT, UP, never))
     assert ok.line() == (
         "OK   tv_probe: every step passed for a test client beside the TV's port (the TV itself is not tested)"
     )
     assert "would work" not in ok.line()  # a pass says what was tested, and the TV was not
     failed = verify.probe_check(probe.judge(P, obs(dot="connected"), PORT, UP, never))
-    assert failed.ok and failed.warn and failed.detail.endswith(verify.HELD)
+    assert not failed.ok and not failed.warn and not failed.held
     assert failed.detail.startswith("fail: dot: DNS over TLS was not refused by the gateway")
     cannot = verify.probe_check(probe.judge(P, FAILED_TLS, PORT, DOWN, never))
     assert cannot.ok and cannot.warn and not cannot.detail.endswith(verify.HELD)
     assert cannot.detail == f"unknown: path: {DOWN.why}"
-    assert verify.FAIL_AFTER["tv_probe"] == verify.FAIL and "tv_probe" not in verify.PROMOTED
+    assert verify.FAIL_AFTER["tv_probe"] == verify.FAIL and "tv_probe" in verify.PROMOTED
 
 
 def test_only_the_recorded_run_of_a_gateway_with_the_probe_on_sends_it(tmp_path, monkeypatch, lg):
@@ -1743,7 +1744,7 @@ COUNTS = [{"match": {"op": "==", "left": {"meta": {"key": "iifname"}}, "right": 
     [
         ((1, ""), "absent"),
         ((0, gate_table(COUNTS, [{"log": {"prefix": "tvgw-gate: "}}])), "counts"),
-        ((0, gate_table([{"queue": {"num": 53053, "flags": "bypass"}}])), "counts"),  # the in-path queue
+        ((0, gate_table([{"queue": {"num": 53053, "flags": "bypass"}}])), "counts"),  # a queue that lets go
         ((0, gate_table([{"queue": {"num": 53053, "flags": ["bypass"]}}])), "counts"),
         ((0, gate_table(COUNTS, [*COUNTS, {"drop": None}])), "refuses"),
         ((0, gate_table([{"reject": {"type": "icmpx"}}])), "refuses"),

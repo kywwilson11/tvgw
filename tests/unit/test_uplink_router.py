@@ -664,7 +664,7 @@ def test_a_change_of_level_stays_out_of_the_brief(store, lg):
     [
         (verify.Check("disk", True, "fine"), "ok"),
         (verify.Check("disk", True, "low", warn=True), "warn"),
-        (verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed")), "held"),
+        (verify.Check("tv_probe", True, "failed" + verify.HELD, warn=True), "held"),
         (verify.Check("disk", False, "full"), "fail"),
     ],
 )

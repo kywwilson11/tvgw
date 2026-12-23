@@ -93,8 +93,7 @@ MAIN = START | PARSER | SETTINGS
 # queries, read for its constants by appfront, nametap and tvlive, and what its own head reads
 QUERIES = {"queries", "activity", "adguard", "coverage", "dnsmsg", "flowlog", "gfts", "health", "lgkeys"}
 QUERIES |= {"lgwebos"}
-FILLER = {"inpath", "dnsgate", "dnsmsg", "nfnl"}
-NAMES = {"nametap", "namebound", "clienthello", "dnsq", "probe", "minimize"} | FILLER | QUERIES
+NAMES = {"nametap", "namebound", "clienthello", "dnsgate", "dnsq", "nfnl", "probe", "minimize"} | QUERIES
 STANDS_DOWN = "DNSGATE=off\nNAME_BINDING=off\nLIVE_READING=off\n"
 # what runs; what its own code then reads where it is in use; the package's modules it may hold; and
 # which of an event loop and TLS are its to read (the name count's probe module speaks TLS)
@@ -106,7 +105,6 @@ STARTS = {
     "the parser": (None, "tvgw.cli.build_parser()", START | PARSER, set()),
     "tvgw sql": (["sql", "SELECT 1"], "", MAIN, set()),
     "tvgw pcap-ring": (["pcap-ring"], "", MAIN | {"pcaps"}, set()),
-    "the in-path filler": (["dnsgate-inpath"], "", MAIN | FILLER, set()),
     "the passive feeder": (["dnsgate-feed"], "", MAIN | {"dnsgate", "dnsmsg"}, set()),
     "the name count": (
         ["names-tap"],
@@ -180,19 +178,3 @@ def test_the_tv_client_s_constants_come_without_an_event_loop_or_tls(tmp_path):
     assert "tvgw.lgwebos" in read and not {"asyncio", "ssl"} & read
     read = read_by(tmp_path, None, "from tvgw import lgwebos; lgwebos.asyncio.sleep; lgwebos.ssl.CERT_NONE")
     assert {"asyncio", "ssl"} <= read
-
-
-def test_a_recorded_check_keeps_what_is_counting_without_the_tv_client(tmp_path):
-    """`verify.keep_counting` asks whether the live reading stood down and which profile it is for, on
-    every recorded run. Neither question reads tvlive, which would bring an event loop with it."""
-    then = (
-        "from tvgw import config, counting, db, profile, verify\n"
-        f"s = config.Settings(state_dir={str(tmp_path)!r}, db_path={str(tmp_path / 'tvgw.db')!r},"
-        " live_reading='on')\n"
-        f"verify.STATUS = {str(tmp_path / 'status.txt')!r}\n"
-        "conn = db.connect(s.db_path)\n"
-        "verify.keep_counting(conn, s, profile.load('lg-webos'), verify.Result(t=1793000000.0))\n"
-        "assert 'live' in counting.load(conn), counting.load(conn)\n"
-    )
-    read = read_by(tmp_path, None, then)
-    assert "tvgw.counting" in read and "tvgw.tvlive" not in read and "asyncio" not in read
