@@ -71,47 +71,47 @@ After a deploy (`make deploy` runs `deploy/sync-install.sh`), check each of thes
 
 1. **The store is at schema 8 or later**, the schema that added `tls_noname` and the JA4 columns (`SCHEMA_VERSION` in `src/tvgw/db.py` is the current one). The hardware suite's schema test does this; by hand:
 
-   ```sh
-   tvgw sql "SELECT value FROM meta WHERE key = 'schema'"
-   tvgw sql "SELECT COUNT(*) FROM tls_noname"
-   ```
+    ```sh
+    tvgw sql "SELECT value FROM meta WHERE key = 'schema'"
+    tvgw sql "SELECT COUNT(*) FROM tls_noname"
+    ```
 
 2. **The sandbox runs tshark.** The next hourly ingest must not warn `pcap(s) could not be read`. To try one file at once, as root:
 
-   ```sh
-   f=$(ls /var/lib/tvgw/pcap/tv-*.pcap | head -1)
-   sudo /opt/tvgw-venv/bin/python -c "import sys; from tvgw import tshark; print(len(tshark.extract(sys.argv[1])))" "$f"
-   ```
+    ```sh
+    f=$(ls /var/lib/tvgw/pcap/tv-*.pcap | head -1)
+    sudo /opt/tvgw-venv/bin/python -c "import sys; from tvgw import tshark; print(len(tshark.extract(sys.argv[1])))" "$f"
+    ```
 
-   A `tshark rc=` error naming a signal or `Bad system call` means a hardening property blocks something tshark needs; the property list is `HARDENING` in `src/tvgw/tshark.py`. The hardware suite checks this at every deploy: `test_the_sandboxed_tshark_reads_the_newest_finished_pcap` runs the sandbox on the newest finished pcap, and `test_finished_pcaps_yield_rows_while_the_tv_is_on` fails when every pcap read in the last 4 hours failed.
+    A `tshark rc=` error naming a signal or `Bad system call` means a hardening property blocks something tshark needs; the property list is `HARDENING` in `src/tvgw/tshark.py`. The hardware suite checks this at every deploy: `test_the_sandboxed_tshark_reads_the_newest_finished_pcap` runs the sandbox on the newest finished pcap, and `test_finished_pcaps_yield_rows_while_the_tv_is_on` fails when every pcap read in the last 4 hours failed.
 
 3. **The corpus agrees with the installed tshark.** As an ordinary user, in a copy of the deployed tree (it belongs to root):
 
-   ```sh
-   cp -a /opt/tvgw/src ~/tvgw-corpus && cd ~/tvgw-corpus
-   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src /opt/tvgw-venv/bin/python -m pytest -q tests/unit/test_corpora.py -p no:cacheprovider
-   PYTHONPATH=src /opt/tvgw-venv/bin/python tests/corpora/record.py
-   ```
+    ```sh
+    cp -a /opt/tvgw/src ~/tvgw-corpus && cd ~/tvgw-corpus
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src /opt/tvgw-venv/bin/python -m pytest -q tests/unit/test_corpora.py -p no:cacheprovider
+    PYTHONPATH=src /opt/tvgw-venv/bin/python tests/corpora/record.py
+    ```
 
-   The tshark tests must run and pass, not skip. Copy the `tests/corpora/rows/tshark-<version>/` that `record.py` writes into a development checkout and commit it.
+    The tshark tests must run and pass, not skip. Copy the `tests/corpora/rows/tshark-<version>/` that `record.py` writes into a development checkout and commit it.
 
 4. **A day of pcaps, before and after.** The pcaps of the last `PCAP_DAYS` days are kept after they are read, and `pcaps_done.tls_rows` holds what the old extractor stored from each. This reads one day's files again with the new extractor, without writing to the store, and prints both:
 
-   ```sh
-   sudo /opt/tvgw-venv/bin/python - 20261031 <<'EOF'
-   import glob, os, sqlite3, sys
-   from tvgw import config, tshark
-   s = config.load()
-   conn = sqlite3.connect(f"file:{s.db_path}?mode=ro", uri=True)
-   old = dict(conn.execute("SELECT name, tls_rows FROM pcaps_done WHERE error IS NULL"))
-   print("file old named nameless partial quic ja4 ech raw_named")
-   for path in sorted(glob.glob(os.path.join(s.pcap_dir, f"tv-{sys.argv[1]}T*.pcap"))):
-       name = os.path.basename(path)
-       if name in old:
-           new = tshark.summary(tshark.extract(path), s.tv_ip)
-           raw = tshark.summary(tshark.extract(path, keep_repeats=True), s.tv_ip)
-           print(name, old[name], *new.values(), raw["named"])
-   EOF
-   ```
+    ```sh
+    sudo /opt/tvgw-venv/bin/python - 20261031 <<'EOF'
+    import glob, os, sqlite3, sys
+    from tvgw import config, tshark
+    s = config.load()
+    conn = sqlite3.connect(f"file:{s.db_path}?mode=ro", uri=True)
+    old = dict(conn.execute("SELECT name, tls_rows FROM pcaps_done WHERE error IS NULL"))
+    print("file old named nameless partial quic ja4 ech raw_named")
+    for path in sorted(glob.glob(os.path.join(s.pcap_dir, f"tv-{sys.argv[1]}T*.pcap"))):
+        name = os.path.basename(path)
+        if name in old:
+            new = tshark.summary(tshark.extract(path), s.tv_ip)
+            raw = tshark.summary(tshark.extract(path, keep_repeats=True), s.tv_ip)
+            print(name, old[name], *new.values(), raw["named"])
+    EOF
+    ```
 
-   Read it this way. `raw_named` must be at least `old` in every file: every hello the old extractor stored is still found. `named` may be lower than `old` by the repeats now dropped, and higher by partial hellos whose name was recovered. `partial` is the number of split hellos the capture cut; `nameless` minus `partial` is hellos sent without a name; `quic` is HTTP/3 attempts. A file where `raw_named` is below `old` is a regression: keep the file and open an issue.
+    Read it this way. `raw_named` must be at least `old` in every file: every hello the old extractor stored is still found. `named` may be lower than `old` by the repeats now dropped, and higher by partial hellos whose name was recovered. `partial` is the number of split hellos the capture cut; `nameless` minus `partial` is hellos sent without a name; `quic` is HTTP/3 attempts. A file where `raw_named` is below `old` is a regression: keep the file and open an issue.
