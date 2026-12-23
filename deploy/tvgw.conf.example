@@ -298,8 +298,9 @@ WEB=off
 # WEB_BIND=uplink                    # uplink: WAN_IF's address; loopback: 127.0.0.1 only, for an SSH tunnel
 # on, with WEB=on: whoever is signed in to the page may also ask for two things and no third: pause the
 # shared tracker lists for 15 minutes, and allow one name those lists refused the TV in the last 7 days.
-# Each at most 3 times in 24 hours. The page itself still changes nothing: a separate helper decides and does
-# it. Off: the page only reads, and has no button. Run the installer after a change.
+# Each at most 3 times in 24 hours, and at most 10 names at one time; never a name your TV's profile or your own
+# rules block. The page itself still changes nothing: a separate helper decides and does it. Off: the page
+# only reads, and has no button. Run the installer after a change.
 WEB_ACTIONS=off
 # REVERT_SUPPORTED=no                # yes lets revert undo an apply here; leave no until two weeks of
 #                                    # report showed no working apply as one it would have undone

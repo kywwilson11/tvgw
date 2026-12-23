@@ -12,22 +12,32 @@ import itertools
 import json
 import os
 import pwd
+import signal
 import socket
 import subprocess
 import sys
 import threading
+import time
 import types
+from pathlib import Path
 
 import pytest
 from conftest import NOW, ROOT, UNITS
 
-from tvgw import act, config, db, listpause, localrules
+from tvgw import act, config, db, ledger, listguard, listpause, localrules
 from tvgw.config import Settings
 
 PAGE_UID = 990
 HOUR, DAY = 3600, 86400
 LISTED = "ads.example.net"  # a shared list refused it an hour ago
 WHOLE = "doubleclick.net"  # a whole domain of tracking, which `tvgw allow` takes only with --force
+LG_LIST, PRO, DOH, OWN_LIST = 72, 48, 1700000001, 1700000002  # AdGuard's ids of the lists it holds
+URLS = {
+    LG_LIST: "https://adguardteam.github.io/HostlistsRegistry/assets/filter_72.txt",
+    PRO: "https://adguardteam.github.io/HostlistsRegistry/assets/filter_48.txt",
+    DOH: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh.txt",
+    OWN_LIST: "https://lists.example/added-by-the-owner.txt",
+}
 END_ARGV = ["tvgw", "pause", "--end", "--timer"]
 
 
@@ -68,8 +78,22 @@ class Helper:
     def counted(self) -> list:
         return json.loads(db.get_meta(self.store(), act.META_KEY) or "[]")
 
+    def rules(self, *lines: str) -> None:
+        """The owner's rules file, holding `lines`."""
+        with open(self.s.local_rules, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
 
-def looked_up(conn, name: str, t: float = NOW - HOUR, blocked: int = 1, filter_id: int | None = 48) -> None:
+    def offered(self) -> list[tuple[str, str]]:
+        return [(o.name, o.why) for o in act.offers(self.store(), NOW, self.s, self.prof)]
+
+
+def scanned(conn, ids: tuple[int, ...] = tuple(URLS)) -> None:
+    """What the hourly scan recorded of the lists AdGuard Home has on."""
+    lists = [{"id": i, "name": f"list {i}", "url": URLS[i], "state": "ok"} for i in ids]
+    db.set_meta(conn, listguard.META_KEY, json.dumps({"t": NOW - HOUR, "lists": lists}))
+
+
+def looked_up(conn, name: str, t: float = NOW - HOUR, blocked: int = 1, filter_id: int | None = PRO) -> None:
     conn.execute(
         "INSERT INTO dns(t, qname, qtype, blocked, filter_id) VALUES (?, ?, 'A', ?, ?)",
         (t, name, blocked, filter_id),
@@ -85,7 +109,14 @@ def paused(conn, ended: float | None = NOW - 60, reached: tuple[str, ...] = ()) 
 
 @pytest.fixture
 def helper(tmp_path, lg, monkeypatch) -> Helper:
-    s = Settings(web="on", web_actions="on", db_path=str(tmp_path / "tvgw.db"), state_dir=str(tmp_path))
+    s = Settings(
+        web="on",
+        web_actions="on",
+        db_path=str(tmp_path / "tvgw.db"),
+        state_dir=str(tmp_path),
+        local_rules=str(tmp_path / "local.rules"),
+        auto_rules=str(tmp_path / "auto.rules"),
+    )
     h = Helper(s, lg)
 
     def recorder(verb):
@@ -104,6 +135,7 @@ def helper(tmp_path, lg, monkeypatch) -> Helper:
         pwd, "getpwnam", lambda name: types.SimpleNamespace(pw_uid={"tvgw-web": PAGE_UID}[name])
     )
     with h.store() as conn:
+        scanned(conn)
         looked_up(conn, LISTED)
         looked_up(conn, WHOLE)
     return h
@@ -169,6 +201,16 @@ def test_a_caller_that_sends_nothing_is_let_go(helper, monkeypatch):
     ours, theirs = connection(wait=1)
     with ours, theirs:
         assert act.serve(theirs, helper.s, helper.prof, END_ARGV).word == "refused"
+
+
+def test_a_caller_that_stays_on_the_line_is_not_waited_for_once_it_is_answered(helper):
+    """The helper reads what is left of the request before it closes, and nothing more can come."""
+    ours, theirs = connection(wait=1)
+    with ours, theirs:
+        ours.sendall(b"pause\nand more")
+        began = time.monotonic()
+        assert act.serve(theirs, helper.s, helper.prof, END_ARGV).word == "refused"
+        assert time.monotonic() - began < act.READ_WAIT / 2
 
 
 def test_a_caller_that_sends_a_byte_at_a_time_has_10_seconds_for_all_of_them(monkeypatch):
@@ -259,8 +301,7 @@ def test_the_store_offers_what_the_last_pause_named_then_what_a_list_refused_in_
             looked_up(conn, name, t, blocked, filter_id)
         paused(conn, reached=("second.example.net", "both.example.net", "<title>.example.net"))
         before = list(conn.iterdump())
-        found = act.offers(conn, NOW)
-        assert [(o.name, o.why) for o in found] == [
+        assert [(o.name, o.why) for o in act.offers(conn, NOW, helper.s, helper.prof)] == [
             ("second.example.net", act.BY_PAUSE),
             ("both.example.net", act.BY_PAUSE),
             ("newest.example.net", act.BY_LIST),
@@ -270,24 +311,161 @@ def test_the_store_offers_what_the_last_pause_named_then_what_a_list_refused_in_
         assert list(conn.iterdump()) == before  # both only read
 
 
-def test_an_empty_store_offers_nothing(tmp_path):
-    assert act.offers(db.connect(str(tmp_path / "new.db")), NOW) == ()
+def test_an_empty_store_offers_nothing(tmp_path, helper):
+    assert act.offers(db.connect(str(tmp_path / "new.db")), NOW, helper.s, helper.prof) == ()
 
 
 @pytest.mark.parametrize(
-    ("name", "why"),
+    ("lists", "offered"),
     [
-        ("other.example.net", "On the gateway, sudo tvgw allow other.example.net does it."),
-        ("sub.ads.example.net", "On the gateway, sudo tvgw allow sub.ads.example.net does it."),
-        (WHOLE, f"On the gateway, sudo tvgw allow {WHOLE} --force does it."),
+        ((PRO,), True),
+        ((LG_LIST,), True),
+        ((DOH,), False),
+        ((OWN_LIST,), False),
+        ((PRO, DOH), False),  # the bypass list refuses it too: an allow would lift that as well
+        ((4711,), False),  # a list the scan does not know
+        ((PRO, 4711), True),
     ],
 )
-def test_a_name_not_offered_or_one_that_takes_force_is_refused_with_the_command_that_does_it(
-    helper, name, why
-):
-    word, (line,) = helper.answer(f"allow {name}\n".encode())
-    assert word == "refused" and line.endswith(why)
+@pytest.mark.parametrize("reached", [False, True], ids=["refused only", "reached during the pause"])
+def test_only_what_the_tracker_lists_refuse_is_offered_or_allowed(helper, lists, offered, reached):
+    """Any list's refusal once offered its name, so `allow` of an encrypted-DNS server was done."""
+    name = "edge.example.org"
+    with helper.store() as conn:
+        for list_id in lists:
+            looked_up(conn, name, filter_id=list_id)
+        paused(conn, reached=(name,) if reached else ())
+    offered = offered or (reached and not {DOH, OWN_LIST} & set(lists))
+    assert (name in dict(helper.offered())) is offered
+    assert helper.answer(f"allow {name}\n".encode())[0] == ("ok" if offered else "refused")
+    assert bool(helper.asked) is offered
+
+
+def test_a_name_above_one_another_list_refused_is_not_offered(helper):
+    """An allow reaches every name under its own, the encrypted-DNS server there too."""
+    with helper.store() as conn:
+        looked_up(conn, f"dns.{LISTED}", filter_id=DOH)
+        looked_up(conn, "beside.example.net")
+    assert [name for name, _ in helper.offered()] == ["beside.example.net"]
+
+
+def test_a_list_the_last_scan_found_off_offers_nothing_until_the_next(helper):
+    """A scan in the middle of a pause leaves the paused lists out, and an id nothing explains is no
+    tracker list's."""
+    with helper.store() as conn:
+        scanned(conn, (DOH,))
+    assert helper.offered() == []
+
+
+@pytest.mark.parametrize(
+    ("name", "rule", "whose"),
+    [
+        ("homeprv.lgtvcommon.com", "", "the TV's profile"),  # a red line: `$important`
+        ("x.homeprv.lgtvcommon.com", "", "the TV's profile"),
+        ("customerevents.netflix.com", "", "the TV's profile"),  # a block without `$important`
+        ("us-ad-lgsmartad-com.aws-prd.net", "", "the TV's profile"),  # a regex, a red line
+        ("a-panelresearch.googlevideo.com", "", "the TV's profile"),  # and one that is none
+        (LISTED, f"||{LISTED}^", "your own rules"),
+        (LISTED, "||example.net^", "your own rules"),
+        (LISTED, f"||deep.{LISTED}^", "your own rules"),
+        (LISTED, "||other.example.net^", None),
+        (LISTED, f"@@||x.{LISTED}^$important", None),
+        (LISTED, "||*.example.net^", None),  # in neither form: AdGuard never gets it
+    ],
+)
+def test_a_name_the_profile_or_the_owner_blocks_now_is_neither_offered_nor_allowed(helper, name, rule, whose):
+    """A list refused it on Monday and the owner blocked it on Tuesday: the page's allow on Wednesday once
+    deleted the owner's block, or outranked the one above it or the profile's."""
+    helper.rules(rule)
+    with helper.store() as conn:
+        looked_up(conn, name)
+        paused(conn, reached=(name,))
+    assert (name in dict(helper.offered())) is (whose is None)
+    word, lines = helper.answer(f"allow {name}\n".encode())
+    if whose is None:
+        assert word == "ok"
+    else:
+        said = f"{name}, or a name under it, is blocked by {whose}, which the page never lifts."
+        assert (word, lines) == ("refused", [f"{said} On the gateway, sudo tvgw allow {name} does it."])
+        assert helper.asked == [] and helper.counted() == []
+
+
+def test_while_the_owners_rules_cannot_be_read_nothing_is_offered_or_allowed(helper):
+    os.mkdir(helper.s.local_rules)
+    assert helper.offered() == []
+    assert helper.answer(f"allow {LISTED}\n".encode())[0] == "failed"
     assert helper.asked == [] and helper.counted() == []
+
+
+@pytest.mark.parametrize(
+    ("name", "why", "command"),
+    [
+        ("other.example.net", "is not a name the page may allow", "other.example.net"),
+        ("sub.ads.example.net", "is not a name the page may allow", "sub.ads.example.net"),
+        (WHOLE, "is blocked by the TV's profile", f"{WHOLE} --force"),
+        ("tracker.example", "is a whole domain, which the page never allows", "tracker.example"),
+        ("smetrics.com", "is a whole domain, which the page never allows", "smetrics.com"),
+    ],
+)
+def test_a_name_the_page_may_not_allow_is_refused_with_the_command_that_does_it(helper, name, why, command):
+    """A whole domain was refused only where the profile knew it for tracking, so most trackers' passed."""
+    if "whole domain" in why:
+        with helper.store() as conn:
+            looked_up(conn, name)
+    word, (line,) = helper.answer(f"allow {name}\n".encode())
+    assert word == "refused" and why in line
+    assert line.endswith(f"On the gateway, sudo tvgw allow {command} does it.")
+    assert helper.asked == [] and helper.counted() == []
+
+
+# ---- the allows that stay --------------------------------------------------------------------------------
+def test_the_page_holds_ten_allows_at_one_time_and_the_eleventh_is_refused(helper):
+    """Each stays until `tvgw unallow`, so three a day had no total. The owner's own allows and blocks, and
+    one of his that took --force, are none of the page's."""
+    page = localrules.note("allow", act.REASON, NOW - DAY)
+    ten = [line for i in range(10) for line in (page, f"@@||a{i}.example.org^$important")]
+    own = [
+        localrules.note("allow", "from the page of a book", NOW),
+        "@@||b.example.org^$important",
+        localrules.note("allow", act.REASON, NOW, forced=True),
+        "@@||c.example.org^$important",
+        localrules.note("block", act.REASON, NOW),
+        "||d.example.org^",
+    ]
+    helper.rules(*own, *ten[2:])
+    assert helper.answer(f"allow {LISTED}\n".encode())[0] == "ok"
+    helper.rules(*own, *ten)
+    assert helper.answer(f"allow {LISTED}\n".encode()) == (
+        "refused",
+        [
+            "10 names the page allowed are still allowed, and it may hold 10 at most. On the gateway, sudo tvgw"
+            " rules --local lists them, and sudo tvgw unallow NAME takes one out."
+        ],
+    )
+    assert len(helper.asked) == len(helper.counted()) == 1
+
+
+# ---- a stop in the middle --------------------------------------------------------------------------------
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
+def test_a_signal_during_an_allow_arrives_after_its_ledger_line(helper, monkeypatch, sig):
+    """The apply holds the signals off itself and lets them in as it returns: the unit's stop at its time
+    limit then ended the helper with the rule in force and no line that says so."""
+    spool, seen = Path(ledger.spool_path(helper.s)), []
+
+    def arrived(*_):
+        seen.append(spool.read_text(encoding="utf-8") if spool.exists() else "no ledger line")
+
+    monkeypatch.undo()  # the real localrules.allow, whose own apply is stood in for
+    monkeypatch.setattr(act.time, "time", lambda: NOW)
+    monkeypatch.setattr(localrules, "_default_apply", lambda *a: lambda: signal.raise_signal(sig))
+    old = signal.signal(sig, arrived)
+    try:
+        reply = act._act(helper.s, helper.prof, "allow", LISTED, END_ARGV, NOW)
+        assert not signal.pthread_sigmask(signal.SIG_BLOCK, ()) & {sig}  # and nothing is held off after it
+    finally:
+        signal.signal(sig, old)
+    assert reply.word == "ok" and len(seen) == 1
+    assert f"owner\tallow\t{LISTED}" in seen[0]
 
 
 # ---- how often -----------------------------------------------------------------------------------------
@@ -451,12 +629,15 @@ def test_started_by_anything_but_its_socket_it_refuses_and_exits_1():
     assert err == "tvgw act: not started by its socket: refused\n"
 
 
-def test_the_command_answers_its_connection_and_refuses_whoever_runs_these_tests():
+@pytest.mark.parametrize("line", [b"pause\n", b"x" * 5000], ids=["a request", "more than a request"])
+def test_the_command_answers_its_connection_and_refuses_whoever_runs_these_tests(line):
+    """A caller refused for who it is has its line unread, and Linux resets a connection closed on unread
+    bytes: the caller lost the reply that said why."""
     ours, theirs = connection(wait=60)
     with ours:
+        ours.sendall(line)
         with theirs:
             p = tvgw_act(theirs)
-        ours.sendall(b"pause\n")
         said = ours.makefile(encoding="utf-8").read()
     err = p.communicate(timeout=60)[1]
     assert said == "refused\nOnly the gateway's page (tvgw-web) may ask this.\n"
@@ -508,6 +689,8 @@ def test_the_socket_is_the_pages_users_alone_one_connection_at_a_time_and_gone_w
         "RemoveOnStop=yes",
         "Accept=yes",
         "MaxConnections=1",
+        "TriggerLimitIntervalSec=60",  # a page that floods the helper loses it
+        "TriggerLimitBurst=12",
     ):
         assert line in lines, line
 

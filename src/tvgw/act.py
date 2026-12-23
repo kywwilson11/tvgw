@@ -10,14 +10,15 @@ reads itself:
 - who asks: the kernel's word for the peer (`SO_PEERCRED`) must be the user `tvgw-web`, root included in
   the refusal;
 - what is asked: the whole grammar is `pause` or `allow <name>` and a newline (`GRAMMAR`);
-- whether the name may be allowed from the page: it must be one the store offers (`offers()`), and one
-  `tvgw allow` takes without `--force`;
-- how often: `LIMIT` of each in 24 hours, counted in the store.
+- whether the name may be allowed from the page: it must be one the store offers (`offers()`), no rule of
+  the profile's or the owner's own may block it, and it may not be a whole domain;
+- how often: `LIMIT` of each in 24 hours, counted in the store, and `ALLOWS_IN_FORCE` names at one time,
+  counted in the owner's rules file.
 
-It reads the settings, the profile and the store, none of which the page's user can write, and nothing the
-page says but that line. The actions are `listpause.start` and `localrules.allow`, as the two commands run
-them; nothing of either is written again here. The page's side is `ask()`, which needs no privilege and
-never raises; `offers()` and `left()` are the one code both sides run, and write nothing.
+It reads the settings, the profile, the owner's rules and the store, none of which the page's user can write,
+and nothing the page says but that line. The actions are `listpause.start` and `localrules.allow`, as the two
+commands run them; nothing of either is written again here. The page's side is `ask()`, which needs no
+privilege and never raises; `offers()` and `left()` are the one code both sides run, and write nothing.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import json
 import os
 import pwd
 import re
+import signal
 import socket
 import sqlite3
 import struct
@@ -34,10 +36,14 @@ import sys
 import time
 import traceback
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from tvgw import db
 from tvgw.config import Settings
 from tvgw.profile import Profile
+
+if TYPE_CHECKING:
+    from tvgw.localrules import Entry
 
 SOCKET = "/run/tvgw-act/sock"  # tvgw-act.socket's ListenStream=
 USER = "tvgw-web"  # the one user the helper answers
@@ -46,6 +52,7 @@ GRAMMAR = re.compile(rb"(pause)\n|(allow) ([a-z0-9_.-]{1,253})\n")
 PAGE_MINUTES = 15  # a pause from the page; the length is never the caller's
 REASON = "from the page"  # what the owner's rules file says above a name allowed here
 LIMIT = 3  # of each verb in DAY
+ALLOWS_IN_FORCE = 10  # names allowed from the page that the owner's rules file may hold at one time
 DAY = 86400.0
 OFFER_DAYS = 7  # how far back a list's refusal still offers its name
 META_KEY = "page_actions"  # the row in the store's meta table: [[time, verb], ...]
@@ -86,26 +93,64 @@ def enabled(s: Settings) -> bool:
     return s.web == "on" and s.web_actions == "on"
 
 
-def offers(conn: sqlite3.Connection, now: float) -> tuple[Offer, ...]:
-    """The names the page may allow: those the last pause that is over named in its report, in its order,
-    then those a shared list refused the TV in the last OFFER_DAYS, the newest first. A list's rule carries
-    the list's id, above 0; the profile's, the owner's and the machine's rules carry 0, and are never
-    offered. A name the store holds only as a tag (NAME_HMAC) stands for no name a rule could hold."""
-    from tvgw import listpause, minimize, names  # here: the page's client needs none of them
+def _list_ids(conn: sqlite3.Connection, prof: Profile) -> tuple[set[int], set[int]]:
+    """AdGuard's ids of the profile's tracker lists, and of every other list it holds: the list of
+    encrypted-DNS servers, and any the owner added. From the hourly scan's record (`listguard.run`), which
+    leaves out a list that was off at the time."""
+    from tvgw import listguard
 
+    urls = {url for _, url in prof.tracking_filters()}
+    tracking, other = set(), set()
+    for entry in listguard.load_state(conn).get("lists") or []:
+        (tracking if entry["url"] in urls else other).add(entry["id"])
+    return tracking, other
+
+
+def _blocked_by(name: str, prof: Profile, own: list[Entry]) -> str | None:
+    """Whose rule in force blocks the name, one above it or one under it, all of which an allow of the name
+    would lift: the profile's or the owner's, in words, or None."""
+    from tvgw import localrules
+    from tvgw.profile import covers
+
+    if localrules.held_blocks(name, prof, every=True):
+        return "the TV's profile"
+    blocks = [e.rule.host for e in own if e.rule is not None and e.rule.kind == localrules.BLOCK]
+    return "your own rules" if any(covers(b, name) or covers(name, b) for b in blocks) else None
+
+
+def offers(conn: sqlite3.Connection, now: float, s: Settings, prof: Profile) -> tuple[Offer, ...]:
+    """The names the page may allow: those the last pause that is over named in its report, in its order,
+    then those a tracker list refused the TV in the last OFFER_DAYS, the newest first. A refusal by a list
+    `_list_ids` does not know offers nothing. A name any other list refused is left out whatever else
+    refused it, and so is one above it, since an allow reaches every name under it. So is one the profile or
+    the owner blocks now, and every name while the owner's rules cannot be read. A name the store holds only
+    as a tag (NAME_HMAC) stands for no name a rule could hold."""
+    from tvgw import listpause, localrules, minimize, names  # here: the page's client needs none of them
+    from tvgw.profile import covers
+
+    try:
+        own = localrules.entries(s.local_rules)
+    except (OSError, ValueError):
+        return ()
     pause = listpause.Pause.from_json(db.get_meta(conn, listpause.META_KEY))
     found = dict.fromkeys(pause.reached, BY_PAUSE) if pause is not None else {}
+    tracking, other = _list_ids(conn, prof)
     rows = conn.execute(
-        "SELECT qname FROM dns WHERE t >= ? AND blocked = 1 AND filter_id > 0"
-        " GROUP BY qname ORDER BY MAX(t) DESC, qname",
+        "SELECT qname, filter_id FROM dns WHERE t >= ? AND blocked = 1 AND filter_id > 0"
+        " GROUP BY qname, filter_id ORDER BY MAX(t) DESC, qname",
         (now - OFFER_DAYS * DAY,),
-    )
-    for (name,) in rows:
-        found.setdefault(name, BY_LIST)
+    ).fetchall()
+    for name, list_id in rows:
+        if list_id in tracking:
+            found.setdefault(name, BY_LIST)
+    barred = {name for name, list_id in rows if list_id in other}
     return tuple(
         Offer(name, why)
         for name, why in found.items()
-        if names.is_public_name(name) and not minimize.is_tagged(name)
+        if names.is_public_name(name)
+        and not minimize.is_tagged(name)
+        and not any(covers(name, b) for b in barred)
+        and _blocked_by(name, prof, own) is None
     )
 
 
@@ -181,27 +226,48 @@ def _read_line(conn: socket.socket) -> bytes:
     return data
 
 
-def _refusal(conn: sqlite3.Connection, prof: Profile, verb: str, name: str, now: float) -> str | None:
+def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: str, now: float) -> str | None:
+    """Why the page may not allow this name, with the command that does it, or None. The owner's rules file is
+    read here too, and one that cannot be read fails the request before anything is done."""
+    from tvgw import localrules
+
+    own = localrules.entries(s.local_rules)
+    force = " --force" if localrules.needs_force(name, prof) else ""
+    command = f"On the gateway, sudo tvgw allow {name}{force} does it."
+    whose = _blocked_by(name, prof, own)
+    if whose is not None:
+        return f"{name}, or a name under it, is blocked by {whose}, which the page never lifts. {command}"
+    if name not in {offer.name for offer in offers(conn, now, s, prof)}:
+        return (
+            f"{name} is not a name the page may allow: the last pause did not name it, and no shared list of"
+            f" trackers refused it to the TV in the last {OFFER_DAYS} days. {command}"
+        )
+    if localrules.whole_domain(name):
+        return f"{name} is a whole domain, which the page never allows. {command}"
+    ours = f" tvgw {ALLOW}: {REASON}"  # how localrules.note() ends for an allow of the page's
+    held = sum(e.rule is not None and e.rule.kind == ALLOW and e.note.endswith(ours) for e in own)
+    if held >= ALLOWS_IN_FORCE:
+        return (
+            f"{held} names the page allowed are still allowed, and it may hold {ALLOWS_IN_FORCE} at most. On"
+            " the gateway, sudo tvgw rules --local lists them, and sudo tvgw unallow NAME takes one out."
+        )
+    return None
+
+
+def _refusal(
+    conn: sqlite3.Connection, s: Settings, prof: Profile, verb: str, name: str, now: float
+) -> str | None:
     """Why the helper does not do this now, or None. The limit is asked last, so a request refused for what
     it is never says to come back later."""
-    from tvgw import listpause, localrules
+    from tvgw import listpause
     from tvgw.refused import clock
 
     if verb == PAUSE:
         done = listpause.refusal(prof, listpause.Pause.from_json(db.get_meta(conn, listpause.META_KEY)), now)
         if done is not None:
             return done.lines[0]
-    elif name not in {offer.name for offer in offers(conn, now)}:
-        return (
-            f"{name} is not a name the page may allow: the last pause did not name it, and no shared list"
-            f" refused it to the TV in the last {OFFER_DAYS} days. On the gateway, sudo tvgw allow {name}"
-            " does it."
-        )
-    elif localrules.needs_force(name, prof):
-        return (
-            f"{name} is a whole domain of known tracking, which the page never allows. On the gateway, sudo"
-            f" tvgw allow {name} --force does it."
-        )
+    elif (why := _name_refusal(conn, s, prof, name, now)) is not None:
+        return why
     if left(conn, now)[verb] == 0:
         # the oldest of the last LIMIT is the one whose end makes room
         frees = sorted(t for t, v in _taken(conn, now) if v == verb)[-LIMIT] + DAY
@@ -215,7 +281,9 @@ def _refusal(conn: sqlite3.Connection, prof: Profile, verb: str, name: str, now:
 
 def _act(s: Settings, prof: Profile, verb: str, name: str, end_argv: list[str], now: float) -> Reply:
     """Decide, count and do one request. It is counted before it is done, so a helper stopped part way, or
-    an action AdGuard Home did not take, has used its turn: each may have restarted the TV's resolver."""
+    an action AdGuard Home did not take, has used its turn: each may have restarted the TV's resolver. The
+    unit's stop and the other two signals an apply holds off wait for the whole action: one that arrived
+    between an allow's apply and its ledger line left a rule in force that no record named."""
     from tvgw import listpause, localrules
 
     # the setting counts from the moment it is written, before install.sh has closed the socket
@@ -223,17 +291,21 @@ def _act(s: Settings, prof: Profile, verb: str, name: str, end_argv: list[str], 
         return Reply(REFUSED, ("The page's actions are off (WEB_ACTIONS and WEB in tvgw.conf).",))
     conn = db.connect(s.db_path)
     try:
-        why = _refusal(conn, prof, verb, name, now)
+        why = _refusal(conn, s, prof, verb, name, now)
         if why is not None:
             return Reply(REFUSED, (why,))
         db.set_meta(conn, META_KEY, json.dumps([*_taken(conn, now), (now, verb)]))
         conn.commit()
     finally:
         conn.close()
-    if verb == PAUSE:
-        done = listpause.start(s, prof, PAGE_MINUTES, argv=end_argv)
-    else:
-        done = localrules.allow(s, prof, name, REASON)
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGHUP, signal.SIGINT})
+    try:
+        if verb == PAUSE:
+            done = listpause.start(s, prof, PAGE_MINUTES, argv=end_argv)
+        else:
+            done = localrules.allow(s, prof, name, REASON)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
     word = {listpause.OK: OK, listpause.DEFERRED: DEFERRED}.get(done.code, FAILED)
     return Reply(word, tuple(done.lines))
 
@@ -279,6 +351,11 @@ def serve(conn: socket.socket, s: Settings, prof: Profile, end_argv: list[str]) 
         conn.settimeout(READ_WAIT)
         conn.sendall(_encoded(reply))
         conn.shutdown(socket.SHUT_WR)  # the end of the reply now: systemd holds the connection until we exit
+        # Linux resets a connection closed on unread bytes, and a caller refused unread lost the reply. Shut,
+        # it takes nothing more, so this reads what did arrive, a socket's buffer at most, and never waits
+        conn.shutdown(socket.SHUT_RD)
+        while conn.recv(LINE_MAX):
+            pass
     return reply
 
 

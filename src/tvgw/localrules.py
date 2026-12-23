@@ -249,28 +249,30 @@ def unblocks(host: str, prof: Profile) -> list[str]:
     return [c for c in dict.fromkeys(cats) if plain.is_tracking(c)]
 
 
-def held_blocks(host: str, prof: Profile) -> list[str]:
+def held_blocks(host: str, prof: Profile, every: bool = False) -> list[str]:
     """(listguard) What of the profile's red-line blocks (those it loads with `$important`, design decision
     68) an allow of `host` lifts, in words for the allow's message: the name of a block at, above or under
     `host`, and, for a regex block, `the names <rule> matches` when it matches `host` or a name under it
     that the profile's categories describe (`profile.filled_names`). A list's plain exception cannot lift
-    them; the owner's allow, `@@||host^$important`, outranks them all the same."""
+    them; the owner's allow, `@@||host^$important`, outranks them all the same. (web) With `every`, of all the
+    profile's blocks, those without `$important` too: the page's helper lifts none of them."""
     from tvgw.profile import filled_names, regex_body, rule_target
 
     out = []
+    under = [n for n in filled_names(prof) if covers(host, n)]
     for rule in prof.custom_rules:
-        if not rule.endswith("$important"):
+        if not (every or rule.endswith("$important")):
             continue
         kind, target = rule_target(rule)
         if kind == BLOCK and target and (covers(host, target) or covers(target, host)):
             out.append(target)
         elif kind == "regex":
-            body = regex_body(rule[: -len("$important")])
+            body = regex_body(rule.removesuffix("$important"))
             try:
                 rx = re.compile(body or "(?!)", re.IGNORECASE)
             except re.error:
                 continue
-            if rx.search(host) or any(rx.search(n) for n in filled_names(prof) if covers(host, n)):
+            if rx.search(host) or any(rx.search(n) for n in under):
                 out.append(f"the names {rule} matches")
     return list(dict.fromkeys(out))
 

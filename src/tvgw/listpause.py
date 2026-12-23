@@ -183,6 +183,19 @@ def _put(conn: sqlite3.Connection, p: Pause | None) -> None:
     conn.commit()
 
 
+def _recorded(conn: sqlite3.Connection, p: Pause) -> bool:
+    """`_put` for an end, which a store that takes no write must not stop: whether the store took the row.
+    Whoever may read the store can hold every write off for as long as it reads (the rollback journal,
+    db.py). What a refused write began is rolled back, or its lock would keep every reader out too."""
+    try:
+        _put(conn, p)
+    except sqlite3.Error:
+        with contextlib.suppress(sqlite3.Error):
+            conn.rollback()
+        return False
+    return True
+
+
 def paused_urls(prof: Profile, s: Settings, now: float | None = None) -> tuple[str, ...]:
     """The URLs of the profile's tracker lists a pause in force switches off, for `adguardcfg.desired()`;
     none when no pause is in force. A row that cannot be read is no pause: the lists stay on, the safe
@@ -536,7 +549,13 @@ def end(
     renders the lists on, and an end cut short there, by an interrupt, a kill or a reboot, is finished by
     the timer's next try, or the hourly check (`fallback`) or `--end` when the timer's own end was killed.
     A refused or deferred apply puts the row back as it was, in force, to be tried again. With no pause in
-    force there is nothing to do."""
+    force there is nothing to do.
+
+    A store that takes no write does not keep the lists off: they are applied on all the same, the outcome is
+    a failed try that says so, and the timer, which is left set, or the hourly check writes the row when one
+    can. So does a store that cannot even be read. A stale row costs this much: after an early `--end` it
+    still says the pause is in force, so another apply before the planned end may switch the lists off again
+    until that end, and never past it."""
     from tvgw import adguardcfg
     from tvgw.refused import clock as hhmm
 
@@ -544,10 +563,35 @@ def end(
     disarm_fn = disarm_fn or disarm
     verb = " --end"
 
-    def body() -> Outcome:
-        conn = db.connect(s.db_path)
+    def unread(why: sqlite3.Error) -> Outcome:
         try:
-            p = _row(conn)
+            _apply(apply_fn, (), sleep)
+        except Exception as e:
+            return Outcome(
+                REFUSED,
+                [
+                    f"tvgw pause{verb}: cannot read the gateway's record ({why}), and AdGuard Home did not"
+                    f" take the change ({e}); the shared blocklists may still be off"
+                ],
+            )
+        return Outcome(
+            REFUSED,
+            [
+                f"tvgw pause{verb}: the shared blocklists are on, but the gateway's record could not be read"
+                f" ({why}), so it may still say a pause is in force"
+            ],
+        )
+
+    def body() -> Outcome:
+        try:
+            conn = db.connect(s.db_path)
+        except sqlite3.Error as e:
+            return unread(e)
+        try:
+            try:
+                p = _row(conn)
+            except sqlite3.Error as e:
+                return unread(e)
             now = clock()
             # nothing ended here: no pause in the outcome, so no report follows
             if p is None or p.ended is not None:
@@ -557,16 +601,16 @@ def end(
                     OK, [f"tvgw pause{verb}: this pause ends at {hhmm(p.end, now)}, not now; nothing changed"]
                 )
             # past its end from here on, and not yet over: recorded as ended only once the lists are back
-            _put(conn, dataclasses.replace(p, end=max(p.start, min(p.end, now))))
+            _recorded(conn, dataclasses.replace(p, end=max(p.start, min(p.end, now))))
             try:
                 _apply(apply_fn, (), sleep)
             except adguardcfg.Deferred as e:
-                _put(conn, p)
+                _recorded(conn, p)
                 return Outcome(
                     DEFERRED, [f"tvgw pause{verb}: {e}; the shared blocklists stay off for now"], p
                 )
             except Exception as e:  # said and tried again, never a traceback that ends the timer's tries
-                _put(conn, p)
+                _recorded(conn, p)
                 return Outcome(
                     REFUSED,
                     [
@@ -576,7 +620,16 @@ def end(
                     p,
                 )
             done = dataclasses.replace(p, ended=clock(), how=how)  # the lists are back from here on
-            _put(conn, done)
+            if not _recorded(conn, done):  # no ledger line and no timer stopped: the try that records it does
+                return Outcome(
+                    REFUSED,
+                    [
+                        f"tvgw pause{verb}: the shared blocklists are back on, but the gateway could not"
+                        " record the pause's end: its record took no change. The pause's timer or the hourly"
+                        " check records it; until then sudo tvgw pause --status may say it is not over."
+                    ],
+                    p,
+                )
         finally:
             conn.close()
         if how != TIMER:  # the timer that fired needs no stopping
@@ -605,8 +658,9 @@ def end_by_timer(
     **kw,
 ) -> Outcome:
     """The timer's end: `end()` with TIMER, waiting END_WAIT for the lock, tried again every RETRY_EVERY
-    seconds for RETRY_FOR while AdGuard holds its restart back or does not take the change. Each failed
-    try is said as it happens (the unit's journal)."""
+    seconds for RETRY_FOR while AdGuard holds its restart back or does not take the change, or the store
+    takes no row, though the lists are back by then. Each failed try is said as it happens (the unit's
+    journal)."""
     deadline = clock() + RETRY_FOR
     wait = kw.pop("wait", END_WAIT)
     while True:
