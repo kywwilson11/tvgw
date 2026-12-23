@@ -247,6 +247,7 @@ def test_a_connection_held_open_lives_through_three_applies_in_place(gw):
     try:
         assert held.stdout.readline().strip() == f"connected:{vnet.GW_WLAN}"
         before, tables = entries(net), handles(net)
+        assert before is None or before, "the held connection has an entry"
         for n in range(3):
             assert KEPT.search(apply(net, DIRECT, run_dir, f"held-{n}").stdout)
             time.sleep(0.3)
@@ -262,10 +263,14 @@ def test_a_connection_held_open_lives_through_three_applies_in_place(gw):
 
 
 def entries(net) -> set[str] | None:
-    """The ids of the gateway's conntrack entries for TCP to the web server, or None without conntrack."""
+    """The ids of the gateway's conntrack entries for open TCP connections to the web server, or None without
+    conntrack. Only the open ones: a closed one an earlier file left goes when its timer ends."""
     if shutil.which("conntrack") is None:
         return None
     out = net.ns(
-        net.gw, "conntrack", "-L", "-p", "tcp", "-d", vnet.WEB, "--dport", "443", "-o", "id", check=False
+        net.gw,
+        *("conntrack", "-L", "-p", "tcp", "--state", "ESTABLISHED"),
+        *("-d", vnet.WEB, "--dport", "443", "-o", "id"),
+        check=False,
     )
     return {word.removeprefix("id=") for word in out.stdout.split() if word.startswith("id=")}
