@@ -1,0 +1,20 @@
+[Unit]
+Description=LG TV gateway: where the page on the home network asks for its two actions (off unless WEB=on and WEB_ACTIONS=on)
+
+[Socket]
+# only root and the page's user can reach it (design decision 149): the directory is made here, because the
+# one systemd would make for the socket is root's group's, and the page could not enter it
+ExecStartPre=/usr/bin/install -d -o root -g tvgw-web -m 0750 /run/tvgw-act
+ListenStream=/run/tvgw-act/sock
+SocketUser=root
+SocketGroup=tvgw-web
+SocketMode=0660
+DirectoryMode=0750
+# stopped, there is nothing left to connect to
+RemoveOnStop=yes
+# one tvgw-act@.service for each connection, and one connection at a time
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target

@@ -13,6 +13,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `appeval.py` | `tvgw receipt --evaluate`: how well the app in front explains the TV's traffic, in numbers. | `cli` (`tvgw receipt --evaluate`) |
 | `appfront.py` | The app in front: viewing sessions from the TV's own account of itself, every connection held against the session it started in, and each app's picture learned over days. | `receipt`, `appeval`, `tvlive`, `ingest` (the events' parser), `analyst` (the app in front for a traffic shape) |
 | `activity.py` | Passive TV activity: when the TV was on, from the TV port's own byte counters, for any TV. | `queries` (the standby line, once calibrated), `ledger` (the classifier, without readings), `cli` (the plain brief's estimate, `tvgw activity calibrate`) |
+| `act.py` | `tvgw act`: the root helper behind the page's two actions, and the page's side of its socket. | `cli` |
 | `adbreaks.py` | Ad breaks read from the lookups an ad makes. | `experiments` |
 | `adguard.py` | AdGuard Home: its on-disk query log and its user rules. | `ingest`, `gfts`, `refused` |
 | `adguardcfg.py` | AdGuard Home as configuration: lists, rules and settings the gateway needs, applied to AdGuardHome.yaml. | `cli`, `analyst` |

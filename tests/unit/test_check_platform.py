@@ -607,7 +607,9 @@ def test_systemd_verifies_the_units_and_drop_ins_install_sh_writes(box):
     assert box.run("--source").returncode == 0
     (verify,) = box.ran("systemd-analyze")
     sd = box.root / "etc/systemd/system"
-    units = sorted(p.name for p in (ROOT / "deploy/systemd").iterdir() if p.suffix in (".service", ".timer"))
+    units = sorted(
+        p.name for p in (ROOT / "deploy/systemd").iterdir() if p.suffix in (".service", ".timer", ".socket")
+    )
     args = verify.split()
     assert args[:3] == ["systemd-analyze", "verify", "--man=no"] and args[-2:] == [
         "dnsmasq.service",

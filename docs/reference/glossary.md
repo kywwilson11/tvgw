@@ -368,7 +368,7 @@ The network on the gateway's TV-side Ethernet port, which holds only the TV and 
 
 ### unit
 
-A systemd service or timer from `deploy/systemd/`; tvgw runs as twenty-three services and ten timers. See [the units](../../deploy/systemd/README.md#units).
+A systemd service, timer or socket from `deploy/systemd/`; tvgw runs as twenty-four services, ten timers and one socket. See [the units](../../deploy/systemd/README.md#units).
 
 ### Unresolved
 

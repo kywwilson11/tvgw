@@ -416,7 +416,7 @@ systemd_check() { # tvgw's units and drop-ins as install.sh installs them, read 
 	_sd=$ROOT/etc/systemd/system
 	install -d -m 755 "$_sd/tvgw-pcap.service.d" "$_sd/tvgw-pcap-headers.service.d" "$_sd/dnsmasq.service.d" \
 		"$_sd/nginx.service.d" "$ROOT/usr/local/sbin" "$ROOT/usr/local/bin"
-	install -m 644 "$DEPLOY"/systemd/*.service "$DEPLOY"/systemd/*.timer "$_sd/"
+	install -m 644 "$DEPLOY"/systemd/*.service "$DEPLOY"/systemd/*.timer "$DEPLOY"/systemd/*.socket "$_sd/"
 	printf '[Service]\nEnvironment=TV_IF=%s TV_NET=%s GW_IP=%s %s\n' "$TV_IF" "$TV_NET" "$GW_IP" "$RING" \
 		>"$_sd/tvgw-pcap.service.d/tv-side.conf"
 	printf '[Service]\nEnvironment=%s\n' "$RING" >"$_sd/tvgw-pcap-headers.service.d/ring.conf"
@@ -434,7 +434,7 @@ systemd_check() { # tvgw's units and drop-ins as install.sh installs them, read 
 	ln -sf "$TVGW" "$ROOT/usr/local/bin/tvgw"
 	_log=$OUT/systemd-analyze.log
 	_rc=0
-	systemd-analyze verify --man=no "$_sd"/tvgw*.service "$_sd"/tvgw*.timer dnsmasq.service nginx.service \
+	systemd-analyze verify --man=no "$_sd"/tvgw*.service "$_sd"/tvgw*.timer "$_sd"/tvgw*.socket dnsmasq.service nginx.service \
 		>"$_log" 2>&1 || _rc=$?
 	if ! judge "$_log"; then
 		failed systemd "systemd-analyze verify found a tvgw file this distribution does not accept (above)"

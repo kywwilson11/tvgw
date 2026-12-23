@@ -585,7 +585,7 @@ def _forget_store(
     timeline, the floor, the cursor resets, the names of the capture files left open and the count the
     clock port's guard reads, which the record held before its counters were folded into one total each."""
     # at the call: ports reads walls, which reads ingest, which reads this module
-    from tvgw import ports
+    from tvgw import listpause, ports
 
     conn.execute("PRAGMA secure_delete=ON")  # deleted content is overwritten with zeros, not just freed
     with conn:
@@ -600,6 +600,7 @@ def _forget_store(
             conn.execute(f"DELETE FROM fw_counters WHERE NOT ({FW_LAST})")
             conn.execute("UPDATE fw_counters SET t = ?", (t,))
         conn.executemany("DELETE FROM meta WHERE key=?", [(k,) for k in META_FORGET])
+        listpause.forget_reached(conn)  # (pause) the names of its report; the pause itself stays
         db.set_meta(conn, FLOOR_KEY, repr(t))
         cursors = (*CURSORS, QUERYLOG_CURSOR) if querylog else CURSORS
         conn.executemany("DELETE FROM ingest_state WHERE source=?", [(c,) for c in cursors])

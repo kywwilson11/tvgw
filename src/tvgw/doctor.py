@@ -737,6 +737,14 @@ def moved_path_note(key: str, value: str, what: str, default: str) -> str:
     )
 
 
+def web_notes(s: Settings) -> list[str]:
+    """(web) WEB_ACTIONS=on needs WEB=on. A note and no refusal of the settings file: turning the page off is
+    one line, and must not stop every other command until the other line is off too."""
+    if s.web_actions == "on" and s.web != "on":
+        return ["WEB_ACTIONS=on needs WEB=on: with the page off, nothing can ask for its two actions."]
+    return []
+
+
 CGROUP_CONTROLLERS = "/sys/fs/cgroup/cgroup.controllers"
 NO_MEMORY_NOTE = (
     "This kernel was started without the memory controller (Raspberry Pi OS does this), so the memory limits"
@@ -828,5 +836,5 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
         trim_backups=lambda: backup.trim(backup.directory(s.state_dir), TRIM_KEEP),
         status=lambda r: verify.write_status(r, verify.STATUS),
         scrub=scrub.scrub_for(s),
-        notes=lambda: [*retired_notes(verify.read_file(conf)), *kernel_notes()],
+        notes=lambda: [*retired_notes(verify.read_file(conf)), *web_notes(s), *kernel_notes()],
     )

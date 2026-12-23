@@ -407,3 +407,88 @@ def test_an_apply_through_its_unit_loads_every_table_and_its_stop_leaves_the_tv_
     again = gw.sh("systemctl start tvgw.service", check=False, timeout=300)
     assert again.returncode == 0, again.stderr
     assert tables(gw) == before and forwarding(gw) == "1"
+
+
+# ---- (web) the page's two actions, asked for as the page asks and done under the helper's sandbox -------
+ACT_SOCKET = "/run/tvgw-act/sock"
+ASK = (
+    "import dataclasses, json, sys; from tvgw import act;"
+    " print(json.dumps(dataclasses.asdict(act.ask(sys.argv[1]))))"
+)
+
+
+def ask_as(gw: ctr.Gateway, user: str, line: str) -> tuple[str, str]:
+    """`act.ask(line)` run as `user`: the reply's word and its lines."""
+    argv = shlex.join(["runuser", "-u", user, "--", ctr.PYTHON, "-c", ASK, line])
+    reply = json.loads(gw.sh(argv, timeout=200).stdout)
+    return reply["word"], "\n".join(reply["lines"])
+
+
+def lists_on(gw: ctr.Gateway) -> dict[str, bool]:
+    """Whether AdGuard Home's YAML has each of the profile's tracker lists on."""
+    code = (
+        "import json; from tvgw import adguardcfg, config, profile; s = config.load();"
+        " urls = {u for _, u in profile.load(s.profile).tracking_filters()};"
+        " print(json.dumps({f['url']: f['enabled'] for f in adguardcfg.load_yaml(s.adguard_yaml)['filters']"
+        " if f['url'] in urls}))"
+    )
+    return json.loads(gw.py(code).stdout)
+
+
+def test_the_pages_helper_is_not_there_until_asked_for_and_then_answers_the_page_alone(gw):
+    """Neither install above turned the page's actions on, so the socket's unit is there, disabled, and its
+    socket is not. Started, the socket lets the page's user in and no other (its directory's and its own
+    mode); root, whom no mode keeps out, is refused by the helper; and so is a line that is no request."""
+    assert gw.sh("systemctl is-enabled tvgw-act.socket", check=False).stdout.strip() == "disabled"
+    assert absent(gw, ACT_SOCKET)
+    gw.sh(
+        "printf 'WEB=on\\nWEB_ACTIONS=on\\n' >>/etc/tvgw/tvgw.conf && systemctl enable --now tvgw-act.socket"
+    )
+    modes = gw.sh(f"stat -c '%a %U:%G' {ACT_SOCKET} $(dirname {ACT_SOCKET})").stdout.splitlines()
+    assert modes == ["660 root:tvgw-web", "750 root:tvgw-web"]
+    word, said = ask_as(gw, "tvgw-web", "pause 60")
+    assert word == "refused" and "nothing else" in said, said
+    word, said = ask_as(gw, "nobody", "pause")
+    assert word == "failed" and "could not be reached" in said, said
+    word, said = ask_as(gw, "root", "pause")
+    assert word == "refused" and "Only the gateway's page" in said, said
+    assert all(lists_on(gw).values())
+
+
+def test_a_pause_and_an_allow_from_the_page_are_done_under_the_helpers_sandbox(gw):
+    """The two actions' own work: AdGuard Home's configuration written, checked by its binary and the
+    service restarted, the timer that ends the pause set, the owner's rules file written, and the store."""
+    word, said = ask_as(gw, "tvgw-web", "pause")
+    journal = gw.sh("journalctl --sync; journalctl -u 'tvgw-act@*' -o cat --no-pager").stdout
+    gw.keep("act.txt", journal)
+    assert word == "ok" and "the shared blocklists are off until" in said, said + journal
+    assert "tvgw act: pause: ok" in journal
+    off = lists_on(gw)
+    assert off and not any(off.values())
+    assert show(gw, "tvgw-pause-end.timer", "ActiveState") == {"ActiveState": "active"}
+    gw.sh("tvgw pause --end")
+    assert all(lists_on(gw).values())
+
+    refused = "ads.example.com"
+    row = (
+        "import sys, time; from tvgw import db; c = db.connect(sys.argv[1]); c.execute('INSERT INTO dns(t,"
+        " qname, qtype, blocked, filter_id) VALUES (?, ?, ?, 1, 48)', (time.time(), sys.argv[2], 'A'));"
+        " c.commit(); c.close()"
+    )
+    assert ask_as(gw, "tvgw-web", f"allow {refused}")[0] == "refused"  # the TV never asked for it
+    gw.py(row, DB, refused)
+    word, said = ask_as(gw, "tvgw-web", f"allow {refused}")
+    assert word == "ok", (
+        said + gw.sh("journalctl --sync; journalctl -u 'tvgw-act@*' -o cat --no-pager").stdout
+    )
+    assert f"@@||{refused}^$important" in gw.read(AGH_YAML)
+    assert "tvgw allow: from the page" in gw.read("/etc/tvgw/local.rules")
+    assert gw.sh("stat -c '%a %U:%G' /etc/tvgw/local.rules").stdout.strip() == "640 root:adm"
+    gw.sh(f"tvgw unallow {refused}")
+
+    gw.sh("sed -i '/^WEB=on$/d; /^WEB_ACTIONS=on$/d' /etc/tvgw/tvgw.conf")
+    assert ask_as(gw, "tvgw-web", "pause")[0] == "refused"  # the setting counts before the installer runs
+    gw.sh("systemctl disable --now tvgw-act.socket")
+    assert absent(gw, ACT_SOCKET)
+    failed = gw.sh("systemctl list-units --failed --plain --no-legend 'tvgw-act*'").stdout
+    assert failed == "", failed

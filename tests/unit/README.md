@@ -105,6 +105,7 @@ ingest.run(
 | `tvdouble.py` | A stand-in that plays the TV's part for the screen test, on a clock of its own: no socket, no sleep, nothing that can run late. |
 | `test_acr.py` | The ACR red line: the upload test, daily and hourly, on synthetic flows built from published statistics (acr_synth), and the adtech port wall's counter and samples. |
 | `test_acr_profile.py` | The rule-set edits: the Nevo hub regex, rules of our own for `rdl.`, `wiseconfig.` and `ads.lgtvcommon.com`, `lgchhomeapp` as ads, the FAST category allowed and never blocked. |
+| `test_act.py` | (web) `tvgw act`: each request the grammar takes and refuses, who may ask, which names are offered, the limits, the reply, `ask()`'s failures, and the two units and the installer's lines. |
 | `test_adtech_wall.py` | The adtech port wall in `tvgw-apply`: its place in `tv_out` in every mode, `ADTECH_PORT_WALL=no` removing it, the near misses refused, and the settings record `verify` compares. |
 | `ledger_store.py` | A synthetic store for the change ledger, the hour classifier and judge v2: hours of streaming, hours on an input, hours off, changes and gateway samples, each one call. |
 | `mutated.py` | Not a test file: `read_source(path)`, a module's text for a test that reads it, and `importable()`, which holds off mutmut's forced failure while conftest.py imports the package. |

@@ -671,7 +671,7 @@ RING=$(tvgw pcap-ring)
 # an installed gateway; tvgw-pause-fallback.timer runs the pause's hourly check it also ran
 systemctl disable --now tvgw-autoblock.timer tvgw-autoblock.service >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/tvgw-autoblock.timer /etc/systemd/system/tvgw-autoblock.service
-install -m 644 systemd/*.service systemd/*.timer /etc/systemd/system/
+install -m 644 systemd/*.service systemd/*.timer systemd/*.socket /etc/systemd/system/
 # (decision 144) retired: the holder of the TV's state, tvgw-attention, is gone with the count it fed. A
 # gateway that 0.8.0 or an older version installed it on stops and disables it here, and loses its unit
 # file, its restart stamp and its runtime directory. The live reading's runtime directory held only the
@@ -1015,6 +1015,15 @@ if [ "${WEB:-off}" = on ] && [ -s /etc/tvgw/web-password ] && [ -s /etc/tvgw/web
 else
 	[ "${WEB:-off}" != on ] || echo "tvgw: WEB=on, but the page has no password or certificate yet: run sudo tvgw web password and sudo tvgw web cert, then the installer again" >&2
 	systemctl disable --now tvgw-web.service >/dev/null 2>&1 || true
+fi
+# The page's two actions (design decision 149): the root helper's socket is there only with WEB=on and
+# WEB_ACTIONS=on, and is taken away otherwise, so nothing can reach the helper. Restarted, not only
+# started, so a changed socket unit is the one in force; an action under way is left to finish
+if [ "${WEB:-off}" = on ] && [ "${WEB_ACTIONS:-off}" = on ]; then
+	systemctl enable tvgw-act.socket && systemctl restart tvgw-act.socket ||
+		echo "tvgw: WARNING: tvgw-act.socket did not start (journalctl -u tvgw-act.socket); the page's actions are off" >&2
+else
+	systemctl disable --now tvgw-act.socket >/dev/null 2>&1 || true
 fi
 # ---- (web) end
 # (updates) The weekly check and the installs (design decision 77): tvgw-update.timer runs in the deploy

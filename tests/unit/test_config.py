@@ -196,6 +196,7 @@ READ = {
     "WEB": "off",  # (web) nothing listens
     "WEB_PORT": "8443",  # (web)
     "WEB_BIND": "uplink",  # (web)
+    "WEB_ACTIONS": "off",  # (web) the page only reads
     "ADMIT": "off",  # (admit) no apply is judged
     "UPLINK_REJOIN": "off",  # (decision 114) no try to rejoin the Wi-Fi
     "HOME_WALL": "off",  # (home) nothing faces the home network

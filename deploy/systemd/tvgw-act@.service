@@ -1,0 +1,48 @@
+[Unit]
+Description=LG TV gateway: one action asked for by the page on the home network, a pause of the tracker lists or one allowed name
+# a run that failed is said in the journal and leaves no failed unit behind
+CollectMode=inactive-or-failed
+
+[Service]
+# Python reads, writes and prints UTF-8 whatever the system locale says
+Environment=PYTHONUTF8=1
+Type=oneshot
+# the connection is its input and output; what it says goes to the journal
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/local/bin/tvgw act
+# the wait for the rules lock and an AdGuard apply; the page itself waits 150 seconds
+TimeoutStartSec=3min
+UMask=0027
+# root, since it changes AdGuard's config, restarts it and sets the timer that ends a pause; it takes two
+# requests from one user and nothing else (design decision 149). The sandbox is tvgw-pause-fallback's and
+# what of tvgw-web's its work allows
+NoNewPrivileges=yes
+# the files it writes keep their owner, group and mode
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+# the store, AdGuard's config and the owner's rules file (LOCAL_RULES), each replaced whole in its directory
+ReadWritePaths=/var/lib/tvgw /opt/AdGuardHome /etc/tvgw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# nothing it does listens
+SocketBindDeny=any
+# neither action reads these
+InaccessiblePaths=-/var/lib/tvgw/pcap -/var/lib/tvgw/backup -/var/lib/tvgw/probe -/var/lib/tvgw/reports -/var/lib/tvgw/lgtv-keys.sqlite -/etc/tvgw/claude.key -/etc/tvgw/adguard-admin -/etc/tvgw/web-key.pem -/etc/tvgw/web-password

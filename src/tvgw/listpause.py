@@ -9,15 +9,16 @@ vendor's native list) go off for at most `MAX_MINUTES`; the profile's own blocks
 machine's rules, the must-allow exceptions, the URL filter's rewrites, the withheld record types, the list
 of encrypted-DNS servers (`role = "bypass"`), every firewall wall and the TV's isolation stay as they are.
 
-The pause is a row in the store's `meta` (`META_KEY`: start, planned end, minutes, the lists, and once it
-is over when and how it ended). AdGuard changes only through the plan: `adguardcfg.desired()` reads the row
-(`paused_urls()`) and renders the lists `enabled: false` while it is in force and on after its end, so any
-apply after the end, a reboot's included, takes the pause away. It ends on its own two independent ways: a
-transient systemd timer (`systemd-run --on-active`, unit `UNIT`) runs `tvgw pause --end --timer` at the end,
-and the hourly check (`tvgw pause --fallback`, tvgw-pause-fallback.timer) ends a pause it finds past its end
-(`fallback()`). A start that cannot set the timer pauses nothing. Every restart goes through
-AdGuard's restart guard: with the upstreams down a start pauses nothing and exits 3, and an end is tried
-again. Each start and end is an `owner_pause` line in the change ledger.
+The pause is a row in the store's `meta` (`META_KEY`: start, planned end, minutes, the lists, and once it is
+over when and how it ended, and the names its report found). AdGuard changes only through the plan:
+`adguardcfg.desired()` reads the row (`paused_urls()`) and renders the lists `enabled: false` while it is in
+force and on after its end, so any apply after the end, a reboot's included, takes the pause away. It ends on
+its own two independent ways: a transient systemd timer (`systemd-run --on-active`, unit `UNIT`) runs
+`tvgw pause --end --timer` at the end, and the hourly check (`tvgw pause --fallback`,
+tvgw-pause-fallback.timer) ends a pause it finds past its end (`fallback()`). A start that cannot set the
+timer pauses nothing. Every restart goes through AdGuard's restart guard: with the upstreams down a start
+pauses nothing and exits 3, and an end is tried again. Each start and end is an `owner_pause` line in the
+change ledger.
 
 At the end it reads AdGuard's query log for the pause's window as `tvgw refused` reads it, asks AdGuard's
 check_host, with the lists back, about the names the TV resolved (at most `ASKED`), keeps the ones a
@@ -47,6 +48,7 @@ from tvgw.profile import BYPASS, HARMLESS_QTYPES, Profile, rule_target
 META_KEY = "pause"  # the row in the store's meta table
 DEFAULT_MINUTES = 10
 MAX_MINUTES = 60  # a pause is a test, not a way to live without the lists
+REACHED = 20  # names of the end's report kept in the row, the likeliest first (`end_report()`)
 ASKED = 200  # distinct names the end asks AdGuard about, the likeliest first (`candidates()`)
 UNIT = "tvgw-pause-end"  # the transient timer and service systemd-run makes for one pause
 TVGW = "/usr/local/bin/tvgw"  # where the units find tvgw when PATH does not
@@ -79,7 +81,8 @@ NOT_THE_CAUSE = (
 @dataclass(frozen=True)
 class Pause:
     """One pause: when it began, when it ends, the lists it switched off as (name, url), and once it is
-    over when and how it ended."""
+    over when and how it ended, and the names its report found: reached during the pause, blocked again
+    now by a list it paused."""
 
     start: float
     end: float
@@ -87,6 +90,7 @@ class Pause:
     lists: tuple[tuple[str, str], ...]
     ended: float | None = None
     how: str | None = None
+    reached: tuple[str, ...] = ()
 
     @property
     def urls(self) -> tuple[str, ...]:
@@ -113,6 +117,7 @@ class Pause:
                 "lists": [list(x) for x in self.lists],
                 "ended": self.ended,
                 "how": self.how,
+                **({"reached": list(self.reached)} if self.reached else {}),
             },
             sort_keys=True,
         )
@@ -127,7 +132,8 @@ class Pause:
             lists = tuple((str(n), str(u)) for n, u in d["lists"])
             ended = None if d.get("ended") is None else float(d["ended"])
             how = d.get("how")
-            p = cls(float(d["start"]), float(d["end"]), int(d["minutes"]), lists, ended, how)
+            reached = tuple(str(name) for name in d.get("reached") or ())
+            p = cls(float(d["start"]), float(d["end"]), int(d["minutes"]), lists, ended, how, reached)
         except (ValueError, TypeError, KeyError):
             return None
         stamps = [p.start, p.end, *([p.ended] if p.ended is not None else [])]
@@ -138,11 +144,13 @@ class Pause:
 
 @dataclass
 class Outcome:
-    """What a step did: the exit status, the lines it prints, and the pause it left, where there is one."""
+    """What a step did: the exit status, the lines it prints, the pause it left, where there is one, and
+    the names a report ranked."""
 
     code: int
     lines: list[str] = field(default_factory=list)
     pause: Pause | None = None
+    names: tuple[str, ...] = ()
 
 
 # ---- the row -------------------------------------------------------------------------------------------
@@ -879,7 +887,28 @@ def _words(p, now, until, window, ranked, notes, lists=None) -> Outcome:
         " right after it fails."
     )
     out += [f"Note: {n}" for n in notes]
-    return Outcome(NAMED, out, p)
+    return Outcome(NAMED, out, p, tuple(n.name for n in ranked))
+
+
+def end_report(s: Settings, prof: Profile, p: Pause, **kw) -> Outcome:
+    """The report of a pause that has just ended, with its first REACHED names kept in the pause's row: the
+    page on the home network offers to allow those (act.offers). Nothing is kept when another pause has begun
+    meanwhile, and a store that cannot take them costs the report nothing."""
+    done = report(s, prof, p, **kw)
+    if done.names:
+        with contextlib.suppress(sqlite3.Error), contextlib.closing(db.connect(s.db_path)) as conn:
+            conn.execute("BEGIN IMMEDIATE")  # no start may write its row between the read and the write
+            if _row(conn) == p:
+                _put(conn, dataclasses.replace(p, reached=done.names[:REACHED]))
+    return done
+
+
+def forget_reached(conn: sqlite3.Connection) -> None:
+    """`tvgw forget`: the names the TV reached leave the pause's row, which otherwise stays, since a pause in
+    force ends by it. The caller commits."""
+    p = _row(conn)
+    if p is not None and p.reached:
+        db.set_meta(conn, META_KEY, dataclasses.replace(p, reached=()).as_json())
 
 
 def last_report(s: Settings, prof: Profile, now: float | None = None, **kw) -> Outcome:

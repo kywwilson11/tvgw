@@ -61,6 +61,8 @@ echo 'BRIEF_STYLE=plain' | sudo tee -a /etc/tvgw/tvgw.conf
 
 You can read the brief in your phone's browser, at home, without a terminal. The gateway serves it as a page behind a password, and the TV cannot reach it. The page only shows: nothing on it changes the gateway. It is off until you turn it on.
 
+A second setting, also off, lets the page ask for two things: a 15-minute pause of the shared tracker lists, and one name allowed that those lists refused ([the settings](../reference/settings.md)). The buttons for them come in the same release.
+
 To turn it on, on the gateway:
 
 1. Set the page's password: at least 12 characters. The gateway keeps only a scrambled form of it.
@@ -91,7 +93,7 @@ To change the password, run `sudo tvgw web password` again: everyone signed in i
 
 ```sh
 echo 'WEB=off' | sudo tee -a /etc/tvgw/tvgw.conf
-sudo systemctl disable --now tvgw-web
+sudo systemctl disable --now tvgw-web tvgw-act.socket   # the page, and the helper behind its two actions
 ```
 
 ## Once a week

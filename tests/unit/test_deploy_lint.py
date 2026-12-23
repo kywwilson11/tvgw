@@ -117,6 +117,7 @@ def test_every_oneshot_unit_has_a_start_timeout(unit):
 
 def test_the_oneshot_list_is_what_the_tree_holds():
     assert ONESHOT == [
+        "tvgw-act@.service",  # (web)
         "tvgw-analyst-weekly.service",
         "tvgw-analyst.service",
         "tvgw-analyze.service",
@@ -250,6 +251,36 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
     ),
     # (home) the guard's sandbox line for line: one table loaded with CAP_NET_ADMIN, nothing written
     "tvgw-home.service": (sandbox("tvgw-guard.service"), {}),
+    # (web) design decision 149: root for one pause or one allow, so the pause's hourly check and more
+    "tvgw-act@.service": (
+        MODEL,
+        {
+            "CapabilityBoundingSet": (
+                "CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER",
+                "the files it replaces keep their owner, group and mode",
+            ),
+            "ReadWritePaths": (
+                "/var/lib/tvgw /opt/AdGuardHome /etc/tvgw",
+                "the store, AdGuard Home's config and the owner's rules file",
+            ),
+            "SystemCallArchitectures": (
+                None,
+                "it runs AdGuard Home's binary, of whatever architecture it was installed for",
+            ),
+            "SocketBindDeny": ("any", "nothing it does listens"),
+            "MemoryDenyWriteExecute": ("yes", "neither Python nor AdGuard Home's check of a config needs it"),
+            "InaccessiblePaths": (
+                "-/var/lib/tvgw/pcap -/var/lib/tvgw/backup -/var/lib/tvgw/probe -/var/lib/tvgw/reports"
+                " -/var/lib/tvgw/lgtv-keys.sqlite -/etc/tvgw/claude.key -/etc/tvgw/adguard-admin"
+                " -/etc/tvgw/web-key.pem -/etc/tvgw/web-password",
+                "neither action reads a capture, a report or another service's secret",
+            ),
+            "MemoryMax": (
+                None,
+                "a run killed in the middle of an apply would leave the TV without its filter",
+            ),
+        },
+    ),
     "tvgw-cast.service": (
         MODEL,
         {

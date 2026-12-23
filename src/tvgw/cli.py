@@ -1532,7 +1532,7 @@ def _pause_fallback(s, prof) -> bool:
         for line in done.lines:
             print(clean(line))
         if done.code == listpause.OK and done.pause is not None and done.pause.ended is not None:
-            for line in listpause.report(s, prof, done.pause).lines:
+            for line in listpause.end_report(s, prof, done.pause).lines:
                 print(clean(line))
         sys.stdout.flush()
         return done.code == listpause.REFUSED
@@ -2117,6 +2117,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_privacy_parser(sub)
     _add_screen_parser(sub)  # (screentest) design decision 88
     _add_web_parser(sub)  # (web) design decision 76
+    sub.add_parser("act").set_defaults(fn=cmd_act)  # (web) design decision 149; no help: a unit runs it
     _add_updates_parser(sub)  # (updates) design decision 77
     # (setup) the guided installer: docs/install/README.md
     su = sub.add_parser("setup", help="guided install: find the TV, pair, write the settings, apply, verify")
@@ -2468,7 +2469,7 @@ def cmd_pause(a, s, prof) -> int:
         code = show(done)
         if done.code == listpause.OK and done.pause is not None and done.pause.how is not None:
             sys.stdout.flush()
-            show(listpause.report(s, prof, done.pause, ask=None if a.timer else ask))
+            show(listpause.end_report(s, prof, done.pause, ask=None if a.timer else ask))
         return code
     minutes = listpause.DEFAULT_MINUTES if a.minutes is None else a.minutes
     if not 1 <= minutes <= listpause.MAX_MINUTES:
@@ -2777,6 +2778,13 @@ def cmd_web(a, s, prof) -> int:
     from tvgw import web
 
     return web.main(a.web_action, s, prof)
+
+
+def cmd_act(a, s, prof) -> int:
+    """(web) One action the page asked for, over the socket that started this (design decision 149)."""
+    from tvgw import act, listpause
+
+    return act.main(s, prof, listpause.end_argv(a.conf, a.db))
 
 
 def _add_receipt_parser(sub) -> None:

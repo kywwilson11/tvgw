@@ -389,6 +389,29 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - No key is added or retired, and `CLOCK_PORT` keeps its four values.
 - Not built: a count on the `resolved` rules, a list of servers by address in the record, and a check that enforces the 30 days.
 
+## 149. The page on the home network may ask for two things, and a root helper behind a socket decides
+
+*2026-12-22.*
+
+**Context.** The page on the home network ([decision 76](history/design-decisions-1-95.md#76-the-brief-on-your-phone-a-read-only-page-of-its-own-on-the-home-network-behind-https-and-a-password-closed-to-the-tv-and-off-by-default)) only reads. When an app breaks, its owner has a phone in hand and no terminal, and the two commands that help, `tvgw pause` ([decision 79](history/design-decisions-1-95.md#79-a-pause-lifts-only-the-shared-tracker-lists-for-at-most-an-hour-through-the-plan-ends-on-its-own-two-ways-and-then-names-what-the-lists-were-stopping)) and `tvgw allow` ([decision 59](history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint)), need root. A web process that can run commands as root is the riskiest thing this project has added. Two faults of others shaped the design: a filter whose web session that could only read shared a code path with an action that writes (CVE-2026-35491), and root scripts that read files the web user could write. So the page's process gets no privilege, and the program that has it takes nothing on the page's word.
+
+**Decision.**
+
+1. **One setting, off.** `WEB_ACTIONS=on` with `WEB=on` turns the two actions on. With either off, `install.sh` stops and disables the socket unit and the socket file is gone. `WEB=on` alone goes on meaning a page that only reads, so no gateway gains the actions by an upgrade. `tvgw doctor` says when `WEB_ACTIONS=on` stands without `WEB=on`; the settings file is not refused for it, since turning the page off must not stop every other command.
+2. **A socket and a program of its own.** `tvgw-act.socket` listens on `/run/tvgw-act/sock`, which only root and the group `tvgw-web` can reach, and takes one connection at a time. systemd starts `tvgw-act@.service` for each: root, in a sandbox, with the connection as its input and output.
+3. **The helper decides.** `tvgw act` (src/tvgw/act.py) answers the user `tvgw-web` alone, by the kernel's word for the peer (`SO_PEERCRED`), root included in the refusal. It reads one line, and the whole grammar is `pause` or `allow <name>`. A pause is 15 minutes, whatever the caller wants, and runs through `listpause.start`; an allow runs through `localrules.allow` without `--force`, with the reason `from the page`. A name must be one the store offers: the last pause's report named it, or a shared list refused it to the TV in the last 7 days. At most 3 pauses and 3 allows are taken in 24 hours, counted in the store before the action is done, so one that fails has used its turn. The answer is one word and the lines to show; the journal has one line for each request.
+4. **One reading shared, and it writes nothing.** `act.offers` and `act.left` read the store for both sides: the helper to decide, the page to show what can be asked. `act.ask` is the page's side of the socket; it needs no privilege, and a helper that is not there, does not answer or dies is an answer that says so.
+5. **The page's unit gains nothing.** It already may open UNIX sockets, and it still has no path to write.
+
+The report made when a pause ends was kept nowhere, so its first 20 names now stay in the pause's row until the next pause; `tvgw forget` takes them out and leaves the row, by which a pause in force ends.
+
+**Consequences.**
+
+- The page can pause the lists and allow a name; its buttons come in the same release, as a change of their own.
+- Whoever holds the page's password, or takes over its process, can at most switch the shared tracker lists off for 45 minutes in 24 hours and allow three names the lists refused the TV. Each is a line in the change ledger, and an allow is a dated line in the owner's rules file, undone by `sudo tvgw unallow`.
+- The profile's own blocks, the owner's rules, every firewall wall and the TV's isolation are out of its reach.
+- Not built: an early end of a pause from the page, a forced allow, and any third action.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

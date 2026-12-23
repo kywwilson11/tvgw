@@ -18,6 +18,7 @@ remove | purge)
 	rm -f /usr/local/sbin/tvgw-apply /usr/local/sbin/tvgw-doh-update /usr/local/sbin/tvgw-analyze
 	rm -f /usr/local/bin/tvgw
 	rm -f /etc/systemd/system/tvgw.service /etc/systemd/system/tvgw-*.service /etc/systemd/system/tvgw-*.timer
+	rm -f /etc/systemd/system/tvgw-*.socket # (web)
 	rm -rf /etc/systemd/system/tvgw-analyst.timer.d /etc/systemd/system/tvgw-analyst-weekly.timer.d
 	rm -rf /etc/systemd/system/tvgw-pcap.service.d /etc/systemd/system/tvgw-tvlive.service.d
 	rm -rf /etc/systemd/system/tvgw-pcap-headers.service.d # (edges) the capture's ring

@@ -6,6 +6,13 @@
 
 ### Status
 
+### The page on your phone may be given two actions, which a separate helper decides and does (2026-12-22)
+
+- **What went wrong.** When an app stops working you have your phone in your hand, and the two commands that help, `tvgw pause` and `tvgw allow`, need a terminal on the gateway. The page could only show what was refused.
+- **Now.** A new setting, `WEB_ACTIONS`, off by default. With it and `WEB=on`, the page may ask for two things: pause the shared tracker lists for 15 minutes, and allow one name that the last pause named or that those lists refused the TV in the last 7 days. Each can be asked for 3 times in 24 hours. The page itself still has no right to change anything: it asks a small helper through a socket only it can reach, and the helper decides. A name that would let a whole domain of tracking through is refused, and so is any other request. The buttons come with the page in this same release. The names a pause's report found are now kept until the next pause, and `tvgw forget` deletes them.
+- **What you must do.** Nothing: it stays off, and `WEB=on` alone still means a page that only reads. To turn it on, set `WEB_ACTIONS=on` beside `WEB=on` and run the installer.
+- For developers: `src/tvgw/act.py` (`tvgw act`, `ask`, `offers`, `left`, `enabled`), `deploy/systemd/tvgw-act.socket` and `tvgw-act@.service`, `install.sh`'s `(web)` block, `listpause.end_report`, `forget_reached` and `Pause.reached`, `doctor.web_notes`, `tests/unit/test_act.py`; the packaging's checks and removal take `*.socket` files; [design decision 149](docs/design-decisions.md#149-the-page-on-the-home-network-may-ask-for-two-things-and-a-root-helper-behind-a-socket-decides).
+
 ### The clock port counts the TV's NTP on its own rule, and the count of clock servers is removed (2026-12-21)
 
 - **What went wrong.** The TV's requests for the time were counted by server, in a firewall table of its own whose shape every apply had to check, and the count never ended: it was still listed as counting weeks after it had answered its question. On the reference gateway it saw no request in 44 days. What an owner needs before closing the clock port is only whether the TV used it.

@@ -182,6 +182,10 @@ class Settings:
     web_cert: str = "/etc/tvgw/web-cert.pem"
     web_key: str = "/etc/tvgw/web-key.pem"
     web_password: str = "/etc/tvgw/web-password"
+    # on: the page may ask for two things, a 15-minute pause of the tracker lists and one refused name
+    # allowed, which a root helper of its own decides and does (act.py, design decision 149); it needs WEB=on.
+    # off, which a file without the key means: the page only reads, and the helper's socket is not there
+    web_actions: str = "off"
     # ---- (web) end
     # (admit) report: every apply of AdGuardHome.yaml first asks what AdGuard would answer before and after
     # the change, and writes what it would refuse the change for to the change ledger and the brief, then
@@ -261,6 +265,7 @@ CONF_KEYS = {
     "WEB": "web",
     "WEB_PORT": "web_port",
     "WEB_BIND": "web_bind",
+    "WEB_ACTIONS": "web_actions",  # (web) read by tvgw act and install.sh (design decision 149)
     "REVERT_SUPPORTED": "revert_supported",  # (revert) read by tvgw-apply; verify reads the hold it leaves
     "ADMIT": "admit",  # (admit) read by every apply of AdGuardHome.yaml
     "UPLINK_REJOIN": "uplink_rejoin",  # (decision 114) read by tvgw verify --record
@@ -305,6 +310,7 @@ MODES = {
     "VPN_DNS_SEAL": ("off", "on"),  # (reliability) read by tvgw seal; the dispatcher reads `on` alone
     "WEB": ("off", "on"),  # (web) read by tvgw web serve, tvgw verify and install.sh
     "WEB_BIND": ("uplink", "loopback"),  # (web)
+    "WEB_ACTIONS": ("off", "on"),  # (web) read by tvgw act and install.sh
     "ADMIT": ("off", "report"),  # (admit) read by every apply of AdGuardHome.yaml; nothing refuses
     "UPLINK_REJOIN": ("off", "on"),  # (decision 114) read by tvgw verify --record
     "HOME_WALL": ("off", "on"),  # (home) read by install.sh and tvgw home; install.sh refuses it as here

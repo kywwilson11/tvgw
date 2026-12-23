@@ -659,6 +659,18 @@ def test_an_end_adguard_fails_in_any_way_is_said_and_tried_again_by_the_timer(si
     assert site.row().end == NOW + 10 * MIN  # the planned end, as it was
 
 
+def test_the_hourly_checks_end_keeps_the_names_of_its_report_too(site, lg, monkeypatch, capsys):
+    monkeypatch.setattr(listpause, "_default_apply", lambda s, prof: site.apply)
+    monkeypatch.setattr(listpause, "disarm", lambda: None)
+    monkeypatch.setattr(
+        listpause, "report", lambda s, prof, p: listpause.Outcome(1, ["named"], p, ("api.example.net",))
+    )
+    started(site, lg, at=NOW - 30 * MIN)
+    assert cli._pause_fallback(site.s, lg) is False
+    assert capsys.readouterr().out.splitlines()[-1] == "named"
+    assert (site.row().how, site.row().reached) == ("fallback", ("api.example.net",))
+
+
 def test_the_hourly_check_runs_the_fallback(site, lg, monkeypatch, capsys):
     calls = []
 
@@ -892,6 +904,7 @@ def test_the_report_ranks_what_the_lists_block_again_as_tvgw_refused_does(site, 
         tracker,
     ]
     assert "HaGeZi LG webOS" in done.lines[1] and "a known tracker" in done.lines[3]
+    assert done.names == ("eu.lgtvsdp.com", "api.example.net", tracker)
     assert done.lines[4] == (
         "If the app worked during the pause, the likely cause is eu.lgtvsdp.com (HaGeZi LG webOS): sudo tvgw"
         " allow eu.lgtvsdp.com"
@@ -913,6 +926,31 @@ def test_the_fix_line_names_the_list_and_the_allow(site, lg):
         "If the app failed during the pause too, the shared lists were not the cause: run sudo tvgw refused"
         " right after it fails.",
     ]
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["that pause is the last", "another has begun"])
+def test_the_report_at_the_end_keeps_its_first_20_names_in_that_pauses_row_and_a_later_one_none(
+    site, lg, monkeypatch, again
+):
+    """The page on the home network offers to allow these names (design decision 149); the store had kept
+    nothing of the report."""
+    p = ended_pause(lg)
+    row = dataclasses.replace(p, start=p.start + 1) if again else p
+    names = tuple(f"n{i}.example.net" for i in range(25))
+    monkeypatch.setattr(listpause, "report", lambda *a, **k: listpause.Outcome(1, ["n0"], p, names))
+    with db.connect(site.s.db_path) as conn:
+        db.set_meta(conn, listpause.META_KEY, row.as_json())
+    conn.close()
+    assert listpause.last_report(site.s, lg).names == names and site.row() == row
+    assert listpause.end_report(site.s, lg, p).lines == ["n0"]
+    assert site.row() == (row if again else dataclasses.replace(p, reached=names[:20]))
+
+
+def test_a_store_that_cannot_take_the_names_costs_the_report_nothing(site, lg, monkeypatch):
+    done = listpause.Outcome(listpause.NAMED, ["n0"], ended_pause(lg), ("n0.example.net",))
+    monkeypatch.setattr(listpause, "report", lambda *a, **k: done)
+    Path(site.s.db_path).write_text("not a database, and long enough to be read as a damaged one" * 9)
+    assert listpause.end_report(site.s, lg, done.pause) is done
 
 
 def test_with_nothing_the_lists_block_reached_they_were_not_the_cause(site, lg):
@@ -1117,7 +1155,7 @@ def test_end_prints_the_report_only_when_it_ended_a_pause(site, lg, conf, monkey
 
     def report(s, prof, p, ask=None):
         reports.append(p)
-        return listpause.Outcome(listpause.NOTHING, [listpause.NOT_THE_CAUSE])
+        return listpause.Outcome(listpause.NAMED, ["named"], p, ("api.example.net",))
 
     monkeypatch.setattr(listpause, "report", report)
     monkeypatch.setattr(listpause, "_default_apply", lambda s, prof: site.apply)
@@ -1125,6 +1163,7 @@ def test_end_prints_the_report_only_when_it_ended_a_pause(site, lg, conf, monkey
     started(site, lg, at=NOW - MIN)
     assert cli.main(["--conf", conf, "pause", "--end"]) == 0
     assert len(reports) == 1 and reports[0].how == "early"
-    assert capsys.readouterr().out.splitlines()[-1] == listpause.NOT_THE_CAUSE
+    assert capsys.readouterr().out.splitlines()[-1] == "named"
+    assert site.row() == dataclasses.replace(reports[0], reached=("api.example.net",))
     assert cli.main(["--conf", conf, "pause", "--end"]) == 0  # nothing in force: no report again
     assert len(reports) == 1

@@ -53,6 +53,8 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | Prune under its unit | Beside the capture, which runs as `tvgw-pcap`, a finished capture the store has read and older than `PCAP_DAYS` is deleted, the files the capture holds open stay, and the run says `deleted 1, kept`, which it says only once it read the capture's descriptors. |
 | The DoH refresh under its unit | `systemctl start tvgw-doh-update.service` exits 0, says `N DoH IPs loaded` and `tvgw: applied`, rewrites `doh4.txt`, and leaves the same tables loaded and the TV port forwarding. |
 | The firewall under its unit | `systemctl restart tvgw.service` loads the same tables and forwards the TV, which reaches the outside; `systemctl stop` turns forwarding off and removes `inet tvgw`, and the TV reaches nothing; `systemctl start` puts both back. |
+| (web) The page's helper | Neither install turned it on: `tvgw-act.socket` is disabled and its socket absent. Started with `WEB_ACTIONS=on`, it lets the user `tvgw-web` in and refuses a line that is no request; `nobody` cannot reach the socket, and root is refused by the helper. |
+| The page's two actions | As `tvgw-web`, `pause` switches the tracker lists off and sets the timer that ends it; `allow` is refused for a name no list refused the TV, and writes the owner's rule for one that a list did. With the settings off again the helper refuses, and with the socket stopped its file is gone; no failed unit is left. |
 
 `test_container_no_pass.py` takes the installer's own full run on a second new computer, with the template's placeholder MAC, as the package's postinst and `sudo ./install.sh` meet it:
 

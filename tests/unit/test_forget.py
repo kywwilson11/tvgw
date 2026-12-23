@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from conftest import DNS_BLOCKED, FLOW_TCP, NOW, ROOT, fake_extract, fake_oddport
 
-from tvgw import backup, cli, config, db, forget, ingest, pcaps, ports, queries
+from tvgw import backup, cli, config, db, forget, ingest, listpause, pcaps, ports, queries
 
 CANARY = "zz-forget-canary-7f3a.example"
 FORMS = [CANARY.encode(), b"\x15zz-forget-canary-7f3a\x07example", CANARY.upper().encode()]
@@ -249,6 +249,19 @@ def test_forget_leaves_no_trace_of_the_canary_and_keeps_the_gateway(tree):
         assert (state / name).read_bytes() == data
     assert (state / ".unit-stamps" / "tvgw-pcap").read_text(encoding="utf-8") == KEPT
     assert any("journal" in line for line in r.residue) and any("Anthropic" in line for line in r.residue)
+
+
+@pytest.mark.parametrize("ended", [None, NOW - 600], ids=["in force", "over"])
+def test_the_names_a_pause_let_through_go_and_the_pause_itself_stays(tree, ended):
+    """A pause in force ends by its row, so the row stays; the names in it are what the TV looked up."""
+    p = listpause.Pause(NOW - 900, NOW + 300, 20, (("Pro", "https://lists.example/pro"),), ended, None)
+    with db.connect(tree.db_path) as conn:
+        named = dataclasses.replace(p, reached=(f"{CANARY}.example.net",))
+        db.set_meta(conn, listpause.META_KEY, named.as_json())
+    conn.close()
+    forget.run(tree, live=live(tree), lock=False)
+    assert listpause.read(tree.db_path) == p
+    assert not [f for f in every_file(*roots(tree)) if contains_canary(f)]
 
 
 def test_late_evidence_of_the_forgotten_time_does_not_come_back(tree, lg):
