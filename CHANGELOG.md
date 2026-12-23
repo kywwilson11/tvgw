@@ -6,6 +6,13 @@
 
 ### Status
 
+### Nothing is counting toward a wall any more, and the test from the TV's place can fail (2026-12-23)
+
+- **What went wrong.** The gateway kept a list of what was counting toward two clean weeks, in `tvgw status`, in the brief and in a file of its own, though no count was left that would end that way. The test from the TV's place, with `TV_PROBE=on`, could only warn, so a gateway whose path for the TV had broken still passed its checks.
+- **Now.** The list is gone: `tvgw status` is its three lines, its notes and what changed since you last looked, and the brief has no `Counting` line or section. The name count and admission by name keep their numbers in the brief. `tv_probe` promoted: a failed test now fails the check. On the reference gateway it had run 4,445 times since 22 November, with 6 failures on one day and none in the 27 days after.
+- **What you must do.** Nothing.
+- For developers: `src/tvgw/counting.py` and its tests are removed, with `evidencekit.bound`, `poisson_upper`, `Bound`, `spread_ok` and `MIN_DAYS`; `verify.keep_counting` is gone; `db.RETIRED_META_KEYS` names the meta row a writer's open deletes; the report has no `counting` key; [design decision 146](docs/design-decisions.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes).
+
 ### The store drops the tables of the removed features (2026-12-22)
 
 - **What went wrong.** The features this release removes left five tables in the store that nothing writes: names the TV looked up that a threat list covered, the record and queue of the gateway's own blocks, the second judge's verdicts and the attention count's samples.

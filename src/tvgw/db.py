@@ -282,6 +282,8 @@ DROPPED_INDEXES = ("dns_q", "tls_dst", "flows_dst", "fw_counters_rule_t")
 # the tables of features removed since: the threat lists, the autonomy and its second judge, and the
 # attention count (design decision 147). A name here has also left SCHEMA, which would create it again
 DROPPED_TABLES = ("threat_hits", "auto_queue", "decisions", "judge_shadow", "attention")
+# meta rows of features removed since: the runs of the count-only mechanisms (design decision 146)
+RETIRED_META_KEYS = ("counting",)
 
 
 def _migrate(conn: sqlite3.Connection, found: str | None) -> None:
@@ -294,6 +296,9 @@ def _migrate(conn: sqlite3.Connection, found: str | None) -> None:
         conn.execute(f"DROP INDEX IF EXISTS {index}")
     for table in DROPPED_TABLES:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
+    for key in RETIRED_META_KEYS:  # read first: a delete that finds nothing still takes the write lock
+        if get_meta(conn, key) is not None:
+            conn.execute("DELETE FROM meta WHERE key = ?", (key,))
     # the attention count's counters in a kept table, once: a scan of fw_counters is not for every open. It
     # commits with the version, so a run cut short deletes them on the next open
     if found is None or int(found) < 19:

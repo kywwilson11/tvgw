@@ -145,7 +145,6 @@ ingest.run(
 | `test_conntrack.py` | conntrack `DESTROY` lines from `flows.log`, including the ones no store can hold. |
 | `test_container_harness.py` | The container tier's own parts that need no Docker. |
 | `test_corpora.py` | The extractor against its golden corpus (tests/corpora): every reader of a hello must reach the same hellos, names and JA4 strings the corpus expects. |
-| `test_counting.py` | What is counting: each count-only mechanism's run, kept by `tvgw verify --record` and backfilled from its own record; the judging of two weeks. |
 | `test_deploy_files.py` | The shell jobs as text: what tvgw-analyze promises, checked before it runs anywhere (shell syntax and the contracts between deploy files are in test_deploy_lint.py). |
 | `test_deploy_lint.py` | The deploy tree as a system: contracts between files that only the live gateway used to check. |
 | `test_deploy_units.py` | The units as text: UTC pcap names and why, the analyze unit's OOM score, no stray `%` or `$` in an `Exec` line. |
@@ -163,7 +162,7 @@ ingest.run(
 | `test_durable.py` | durable.replace(): the order a power cut cannot tear (bytes, fsync, mode, rename, the directory's fsync), the failure paths that leave the old file, and the writers that go through it. |
 | `test_encoding.py` | Every text file the package reads or writes names UTF-8, and the CLI's streams are UTF-8, run in a child interpreter pinned to an ASCII locale with UTF-8 mode off. |
 | `test_events_apply.py` | What the events workstream changed in the deploy tree, run for real against stubs. |
-| `test_evidencekit.py` | The arithmetic every judgement needs: the Wilson interval, the exact Poisson bound and its words, the spread of the exposure over days, the day-block bootstrap, and the binomial tail. |
+| `test_evidencekit.py` | The arithmetic every judgement needs: the Wilson interval and the day-block bootstrap. |
 | `test_experiments.py` | `tvgw experiment`, design decision 75: its five report-only experiments over a synthetic store (the sixth, design decision 89's ad breaks, is in test_adbreaks.py; the command's test here runs all six). |
 | `test_extractor_store.py` | Schema 8: the migration of a schema 7 store, named and nameless hellos into `tls` and `tls_noname`, pruning, `queries.tls_noname`, flow names unchanged, the ECH canary's public names. |
 | `test_figures.py` | The documentation figures stay consistent with their shared files, the code and their embeds. |

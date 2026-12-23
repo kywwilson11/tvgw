@@ -1785,6 +1785,16 @@ def test_a_recorded_run_writes_each_change_once_and_never_what_stayed_the_same(
     ]
 
 
+def test_a_recorded_run_removes_the_retired_counts_file_beside_the_status(
+    monkeypatch, tmp_path, lg, since_log, status_file
+):
+    """(decision 146) A gateway that counted keeps counting.txt in /run until it restarts."""
+    s, retired = recording(tmp_path), status_file.parent / "counting.txt"
+    retired.write_text("probe counting 2026-10-23 2026-11-06\n", encoding="utf-8")
+    for t in (NOW, NOW + 600):  # the second run finds none, and says nothing of it
+        assert recorded(monkeypatch, s, lg, t) == 0 and not retired.exists()
+
+
 def test_the_router_note_is_written_when_it_appears_and_when_it_clears(
     monkeypatch, tmp_path, lg, since_log, status_file
 ):

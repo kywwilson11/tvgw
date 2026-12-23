@@ -518,7 +518,6 @@ def test_brief_has_every_section_and_quiet_ones_are_empty(conn, lg):
         "standby_names", "standby_notice",  # (tripwire)
         "has_live_record",  # (app in front) the cheap flag the plain brief's pointer reads
         "failed_starts",  # (did it work) counts only in every report; lines only in an interactive one
-        "counting",  # (counting) every count-only mechanism, since when, when its two weeks end
         "names",  # (namebound) server names against the filter's answers
         "uplink",  # (uplink quality)
         "updates",  # (updates) what the gateway installed, from the store's meta (design decision 77)

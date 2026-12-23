@@ -964,9 +964,8 @@ def apply_held_check(s: Settings, read: Callable[[str], str], now: float | None 
 
 def probe_check(v: tvprobe.Verdict) -> Check:
     """(probe) The probe's verdict as a check: a pass is OK, an unknown a WARN (it could not tell, which is
-    no finding about the TV's path), and a failure of FAIL level, held at WARN while the check is new
-    (FAIL_AFTER). The detail is the stage that decided it, in the probe's own fixed words: no name it
-    asked for and no address."""
+    no finding about the TV's path), and a failure fails the check (decision 146). The detail is the stage
+    that decided it, in the probe's own fixed words: no name it asked for and no address."""
     if v.verdict == tvprobe.PASS:
         return Check("tv_probe", *held("tv_probe", OK, tvprobe.VERDICT_PLAIN[tvprobe.PASS]))
     level = FAIL if v.verdict == tvprobe.FAIL else WARN
@@ -1725,10 +1724,10 @@ def must_allow_check(
 # 137) Thirteen were promoted at once, after 8 days of the reference's runs with none failing, each named in
 # the changelog, once an update was put back only for a check it broke: before, a full disk or a silent
 # router would have undone every night's update. (decision 142) `jobs` left them, since it can only warn.
-# dnsgate_inpath and tv_probe wait for the end of their counts. Until it is promoted, a check's finding of
-# FAIL level says so in its detail (HELD). Every detail here is built from counts, check names, interface
-# names, paths of tvgw's own and fixed words: never an address, a MAC or a host name: a detail is printed
-# where others may read it.
+# (decision 146) tv_probe followed once it was no longer a count. dnsgate_inpath waits for the end of its
+# count. Until it is promoted, a check's finding of FAIL level says so in its detail (HELD). Every detail
+# here is built from counts, check names, interface names, paths of tvgw's own and fixed words: never an
+# address, a MAC or a host name: a detail is printed where others may read it.
 OK, WARN, FAIL = "ok", "warn", "fail"
 # (decision 114) a check's level as a recorded run keeps it: HELD_BACK is a finding of FAIL level that held()
 # keeps a warning (Check.held)
@@ -1781,7 +1780,7 @@ FAIL_AFTER: dict[str, str] = {
 PROMOTED: frozenset[str] = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "tv_side_others",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others", "tv_probe",
     }
 )  # fmt: skip
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -2883,7 +2882,6 @@ def main(
             conn = db.connect(s.db_path)
             try:
                 record(conn, r)
-                keep_counting(conn, s, profile, r)  # (counting)
                 if smp is not None:  # (ledger) a sample that cannot be stored is not a failed check
                     try:
                         ledger.record_sample(conn, smp)
@@ -2895,6 +2893,8 @@ def main(
             print(f"tvgw verify: could not record the run: {e}", file=sys.stderr)
             ok = False
         keep_after(s, r)  # (decision 114)
+        with contextlib.suppress(OSError):  # (decision 146) an older version left its counts beside STATUS
+            os.unlink(beside("counting.txt"))
         try:  # (decision 130) what changed since the run before, for tvgw status: never the run's verdict
             from tvgw import since
 
@@ -3159,35 +3159,6 @@ def router_answers(s: Settings, run: Runner = run_cmd, read: Callable[[str], str
     has carrier and a default route, and the router answers a ping or its neighbour entry is up. Anything
     else (no carrier, no route, no answer) is no answer."""
     return router_look(s, run, read, time.time()).state in (ANSWERS, THERE)
-
-
-# (counting) the file in STATE_DIR whose presence says the live reading stood down: tvlive.STOOD_DOWN_FILE,
-# named here so that a recorded run does not read the TV's client and an event loop for a file name
-# (tests/unit/test_counting.py holds the two equal)
-LIVE_STOOD_DOWN = "tvlive-stood-down"
-
-
-def keep_counting(conn: sqlite3.Connection, s: Settings, profile: Profile, r: Result) -> None:
-    """(counting) What is counting (design decision 72): this run's look at each count-only mechanism, kept
-    in the store's meta (`counting.observe`), with the judgement of each run's two weeks once they have
-    settled (`keep`, design decision 97), and the runs in `counting.txt` beside STATUS for `tvgw status`.
-    A failure is a line on stderr, never a failed check."""
-    from tvgw import counting  # here: only the recorded run needs them
-
-    try:
-        obs = counting.Observation(
-            s,
-            {rule for rule, _packets, _bytes in r.counters},
-            r.probe is not None,
-            os.path.exists(os.path.join(s.state_dir, LIVE_STOOD_DOWN)),
-        )
-        counting.observe(conn, obs, r.t)
-        conn.commit()
-        rows = counting.status(conn, r.t, profile=profile, judge=False, keep=True)
-        conn.commit()
-        counting.write_file(rows, counting.file_beside(STATUS))
-    except (sqlite3.Error, OSError, ValueError) as e:
-        print(f"tvgw verify: could not keep what is counting: {e}", file=sys.stderr)
 
 
 def gw_sample(s: Settings) -> ledger.Sample | None:

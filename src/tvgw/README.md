@@ -26,7 +26,6 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `config.py` | Gateway settings: `/etc/tvgw/tvgw.conf` (KEY=VALUE, shell-style) plus the paths everything uses. | every command, through `cli.main()`; `setup` writes through it |
 | `connpoll.py` | The one-second poll: what the TV sent, second by second and destination by destination, read from the connection table. | `cli` |
 | `conntrack.py` | Parses `conntrack -E -e DESTROY -o timestamp,extended` lines into `Flow`; `directions()` and `counter()` read the two directions of any line conntrack prints. | `ingest`, `connpoll` |
-| `counting.py` | What is counting: every mechanism that counts and refuses nothing, what it counts, since when, and the earliest day its two weeks end. | `verify` (`keep_counting`), `queries` (the brief's `counting`), `cli` (the Counting section), `plain` (the Counting line), `status` |
 | `coverage.py` | When was a source of the record not looking? | `queries`, `receipt`, `drafts`, `plain`, `cli` |
 | `db.py` | The store: one SQLite file, rollback journal (readers need no extra files), versioned schema. | `ingest`, `verify`, `cli` |
 | `didit.py` | Failed app starts, read from the TV's own account of itself and joined with what the gateway refused in the same minutes. | `receipt` (`failed_starts`), `queries` (the brief's `failed_starts`), `cli`, `plain` |
@@ -35,7 +34,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `dnsgate.py` | DNS-gated egress, the count-only phase: feed `inet tvgw_gate resolved4` with every IPv4 address the resolver hands the TV. | `cli` |
 | `privacy.py` | `tvgw privacy`: the privacy switches in each service's own account, for the apps the TV used, and which the owner marked done. | `cli` |
 | `drafts.py` | `tvgw requests`: the companies the TV reached, against the ones it only tried to reach. | `cli` |
-| `evidencekit.py` | The arithmetic every judgement needs: how much a count rules out. | `counting`, `activity` |
+| `evidencekit.py` | The arithmetic a judgement needs: how far a share can be trusted. | `activity` |
 | `experiments.py` | `tvgw experiment`: the cheapest experiment of five of research pass 4's inventions and one of pass 6's, each a report over the store that changes nothing. | `cli` |
 | `flowlog.py` | The flow logger's event socket, found and read through /proc: how many events the kernel could not queue to it. | `verify`, `ingest`, `queries` |
 | `dnsmsg.py` | Decode the answer section of a raw DNS message (RFC 1035), as AdGuard stores it base64-encoded. | `adguard`, `adguardcfg`, `dnsgate`, `dnsq` |

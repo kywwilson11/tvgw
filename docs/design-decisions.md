@@ -373,9 +373,9 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
   | Trial record | Removed | Decision 143 |
   | Connections by what is on screen (the attention count) | Removed | Decision 144 |
   | Clock servers | Folded into the clock wall | This decision |
-  | Server names against lookups (the name count) | A line in the brief | Decided 2026-12-21; the change follows |
-  | The test from the TV's place | Kept, and no longer a count: it confirms an apply and is a check | Decided 2026-12-21; the change follows |
-  | The reading of which app is in front | Kept; it never refused or proposed anything, and is not a count | Decided 2026-12-21; the change follows |
+  | Server names against lookups (the name count) | A line in the brief | Built 2026-12-23 |
+  | The test from the TV's place | Kept, and no longer a count: it confirms an apply and is a check | Built 2026-12-23 |
+  | The reading of which app is in front | Kept; it never refused or proposed anything, and is not a count | Built 2026-12-23 |
   | Addresses the TV never looked up (the address check, and admission by name) | To decide on or after 26 December 2026 | It must first see a live event with many viewers |
   | The hold of DNS answers that serves it (the in-path filler) | To decide with it | The same |
 
@@ -388,6 +388,8 @@ These decisions were made up to release 0.8.0 and moved, unchanged, to three pag
 - An owner sees how many times the clock port let the TV's NTP through, and no longer which servers it asked. `tvgw ports` says the same sentences from the new counter.
 - No key is added or retired, and `CLOCK_PORT` keeps its four values.
 - Not built: a count on the `resolved` rules, a list of servers by address in the record, and a check that enforces the 30 days.
+
+*Note of 2026-12-23.* The framework that tracked a count's two weeks is removed (`counting.py`): no mechanism counts toward a wall that it judges, so there is no run left to keep. An owner no longer sees `tvgw status`'s list of counts or the brief's `Counting` lines and section. The name count and admission by name keep their numbers in the brief as readings, and the reading of the app in front stays. A writer's open deletes the store's `counting` row, and the next recorded check removes `counting.txt`. `tv_probe` is promoted (`verify.PROMOTED`). On the reference gateway it had run 4,445 times since 22 November 2026. 6 runs failed, all on 25 November, two hours apart, each 6 to 10 seconds after the uplink renewed its lease and the firewall was applied again, so the apply's own test and the timed one ran back to back. The test has kept a spacing between runs since ([decision 111](history/design-decisions-96-125.md#111-a-renewal-that-moved-nothing-runs-no-apply-probe-runs-keep-seven-seconds-apart-and-a-recorded-failure-is-looked-at-once-more)), and no run failed in the 27 days after. The 11 runs that could not judge were 9 in the outage of 6 December and 2 single ones. A failed test now fails the recorded 10-minute run, which `tvgw status` names, where it was a warning held back. The update guard reads the checks without `--record`, which sends no test, so this check puts no package back and holds no restart ([decision 137](#137-an-update-answers-only-for-a-check-it-broke-and-thirteen-checks-are-promoted)). `APPLY_CONFIRM` and what it does are unchanged.
 
 ## 147. The store drops the tables of the removed features
 

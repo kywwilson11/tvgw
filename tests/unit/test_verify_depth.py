@@ -48,7 +48,7 @@ NEW = (
 PROMOTED = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "tv_side_others",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others", "tv_probe",
     }
 )  # fmt: skip
 TV_MAC = "00:00:5e:00:53:17"  # documentation MACs (RFC 7042)
@@ -80,9 +80,9 @@ def level(c: verify.Check) -> str:
 
 
 # ---- the promotion rule ---------------------------------------------------------------------------------
-def test_every_new_check_names_the_level_it_is_promoted_to_and_twelve_are_promoted():
-    """(decision 137) Promoted together once an update was put back only for a check it broke. The two
-    counts' checks wait for the end of their counts, and a check of WARN level never becomes more."""
+def test_every_new_check_names_the_level_it_is_promoted_to_and_thirteen_are_promoted():
+    """(decision 137) Twelve were promoted together once an update was put back only for a check it broke, and
+    (decision 146) the probe once it was no longer a count. The filler's check waits for the end of its count, and a check of WARN level never becomes more."""
     assert tuple(verify.FAIL_AFTER) == NEW
     assert set(verify.FAIL_AFTER.values()) <= {verify.WARN, verify.FAIL}
     assert verify.FAIL_AFTER["tv_port_neighbours"] == verify.WARN  # never more (design 4.6)
@@ -90,7 +90,6 @@ def test_every_new_check_names_the_level_it_is_promoted_to_and_twelve_are_promot
     assert verify.PROMOTED == PROMOTED and all(verify.FAIL_AFTER[n] == verify.FAIL for n in PROMOTED)
     assert {n for n in NEW if n not in PROMOTED and verify.FAIL_AFTER[n] == verify.FAIL} == {
         "dnsgate_inpath",
-        "tv_probe",
     }
 
 
@@ -1013,7 +1012,7 @@ def test_a_gateway_named_like_a_word_of_the_holds_own_text_still_holds_its_findi
     scrubbed detail: on a gateway named `check` no finding was ever held."""
     token = verify._SCRUBBER.set(scrub.Scrubber(hostname="check"))
     try:
-        found = verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed"))
+        found = verify.Check("tv_probe", True, "failed" + verify.HELD, warn=True)
     finally:
         verify._SCRUBBER.reset(token)
     assert found.held and not found.detail.endswith(verify.HELD)
@@ -1036,7 +1035,8 @@ def test_a_gateway_named_like_a_word_of_the_holds_own_text_still_holds_its_findi
         "a failure of a promoted check, which fails",
     ],
 )
-def test_a_held_finding_is_one_of_fail_level_that_only_warns(name, level, is_held):
+def test_a_held_finding_is_one_of_fail_level_that_only_warns(name, level, is_held, monkeypatch):
+    monkeypatch.setattr(verify, "PROMOTED", verify.PROMOTED - {"tv_probe"})  # a check still held back
     assert verify.Check(name, *verify.held(name, level, "found")).held is is_held
 
 
@@ -1051,14 +1051,14 @@ def test_a_held_finding_is_one_of_fail_level_that_only_warns(name, level, is_hel
             [
                 verify.Check("ruleset", True),
                 verify.Check("dnsgate_inpath", *verify.held("dnsgate_inpath", verify.FAIL, "dropped")),
-                verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed")),
+                verify.Check("tv_probe", True, "failed" + verify.HELD, warn=True),
             ],
             "ok 1793026800 3 held dnsgate_inpath tv_probe\n",
         ),
         (
             [
                 verify.Check("services", False),
-                verify.Check("tv_probe", *verify.held("tv_probe", verify.FAIL, "failed")),
+                verify.Check("tv_probe", True, "failed" + verify.HELD, warn=True),
             ],
             "fail 1793026800 services\n",
         ),

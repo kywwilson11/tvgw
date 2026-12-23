@@ -102,9 +102,7 @@ TIME_COLUMNS: dict[str, str | tuple[str, str]] = {
 # meta keys that carry viewing: the hosts watermark (row ids of forgotten rows), the last warnings
 # (which can name a pcap or a host), (budget) the upload budget's ceiling an older version stored,
 # whose derivation names a destination and an hour,
-# (listguard) the list-update previews, which name what the TV looked up (listguard.PREVIEW_KEY), and
-# (counting) the runs of the count-only mechanisms, whose two weeks are judged by rows forget empties: the
-# next `verify --record` begins each again from what its own record still holds (counting.META_KEY). The
+# (listguard) the list-update previews, which name what the TV looked up (listguard.PREVIEW_KEY). The
 # list guard's own state, the lists' lines and the TV's rules, is policy and stays. (namebound) The answer
 # table's record of what it covers goes with its rows, so no window before the forget is read as covered;
 # (threats) the days the threat lists were matched, which without their rows would read as matched with
@@ -114,7 +112,6 @@ META_FORGET = (
     "last_warnings",
     "upload_budget",
     "list_preview",
-    "counting",
     "answer_ip_from",  # (namebound) namebound.META_KEYS: the next ingest starts the table's record again
     "answer_ip_done",
     "answer_ip_since",

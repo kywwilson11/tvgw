@@ -789,27 +789,6 @@ def test_verify_leaves_its_verdict_by_check_name_in_the_status_file():
         assert (word, rest) == ("ok", want), (word, rest, want)
 
 
-def test_the_counting_file_names_each_count_by_key_state_and_time_only():
-    """(counting) Every `tvgw verify --record` run replaces counting.txt beside the status file, 644 and
-    root's: one line a count-only mechanism, its key, its state, two dates and two counts, and no detail.
-    (decision 146) The clock servers' count is gone, and no line names it. Only keys and states are
-    printed."""
-    from tvgw import counting
-
-    path = counting.file_beside(verify.STATUS)
-    if not os.path.exists(path):
-        pytest.skip("no tvgw verify --record run of this version yet: the timer writes it within 10 minutes")
-    st = os.stat(path)
-    assert stat.S_IMODE(st.st_mode) == 0o644 and st.st_uid == 0, oct(st.st_mode)
-    text = Path(path).read_text(encoding="utf-8")
-    # only counts and state words reach output that may be shared: a failed assert never shows the file's dates
-    parsed = {m.key: state for m, state, *_dates_and_counts in counting.parse_file(text)}
-    lines, known, expected = len(text.splitlines()), len(parsed), len(counting.MECHANISMS)
-    del text
-    assert lines == known == expected, f"{known} of {lines} lines read, {expected} expected"
-    assert "ntp" not in parsed
-
-
 def test_verify_prints_no_home_identifier():
     """(deploy window) `tvgw verify` ends every deploy's log, which CI publishes: no detail names a
     private address outside TV_NET, a MAC, a USB adapter by the MAC in its name, or this computer's

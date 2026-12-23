@@ -743,7 +743,6 @@ def plain_brief(
         *_tv_notes(o),
         *_off_note(o),  # (tripwire)
         *_starts_note(o),  # (did it work)
-        *_counting_note(o),  # (counting)
         *_names_note(o),  # (namebound)
         *_resolver_note(o),  # (units)
         *_sent_note(o),  # (units)
@@ -940,23 +939,6 @@ def _starts_note(o: dict) -> list[str]:
     more = len(lines) - 1
     tail = f" {more} more: sudo tvgw receipt --since {didit.day_arg(o)}" if more else ""
     return [f"  Apps: {lines[0][0].upper()}{lines[0][1:]}.{tail}"]
-
-
-def _counting_note(o: dict) -> list[str]:
-    """(counting) One line for each count-only mechanism whose two weeks ended by the window's end (design
-    decision 72): what the two weeks hold, and what the owner may now decide. On the REPEAT_DAYS-th day
-    it says so once, and after that the full brief keeps it. Never an action: nothing changes on its own."""
-    from tvgw import counting  # here: counting's mechanisms import the queries module this one imports
-
-    now = o.get("generated")
-    out = []
-    for r in o.get("counting") or []:
-        if r["state"] != counting.REACHED or r.get("days_past_end") is None or now is None:
-            continue
-        run = max(r["days_past_end"], 0) + 1
-        if run <= REPEAT_DAYS:
-            out.append(f"  Counting: {counting.plain_line(r, now)}{_repeats(run)}")
-    return out
 
 
 def _receipt_line(o: dict) -> list[str]:

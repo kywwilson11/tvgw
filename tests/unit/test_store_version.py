@@ -229,3 +229,19 @@ def test_schema_19_drops_the_removed_features_tables_and_their_counters_and_noth
     with pytest.raises(db.StoreTooNew):
         db.connect(path)
     assert fingerprint(path)[:2] == before
+
+
+def test_a_writers_open_drops_the_retired_counts_row_and_keeps_every_other(tmp_path):
+    """(decision 146) The counting framework is gone, and its runs stood in meta on every gateway."""
+    path = str(tmp_path / "counted.db")
+    old = db.connect(path)
+    for key in ("counting", "counting_kept", "last_run"):
+        db.set_meta(old, key, "{}")
+    old.commit()
+    expected = [row for row in old.execute("SELECT * FROM meta ORDER BY key") if row[0] != "counting"]
+    old.close()
+    for _open in ("first", "second"):
+        conn = db.connect(path)
+        assert conn.execute("SELECT * FROM meta ORDER BY key").fetchall() == expected
+        assert conn.total_changes == (1 if _open == "first" else 0)
+        conn.close()
