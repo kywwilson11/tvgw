@@ -175,6 +175,19 @@ jobs:
           path: mutants
           key: mutants-${{ github.run_id }}
           restore-keys: mutants-
+      # mutmut copies the tree into `mutants/` and never takes a copy out again, so a file the tree has lost
+      # stays in the carried-over folder: one deleted test file stopped the collection of every run after 0.9.0
+      - name: drop the carried-over copies of files the tree no longer has
+        run: |
+          for dir in mutants/src mutants/tests; do
+            [ -d "$dir" ] || continue
+            find "$dir" -type f -print0 | while IFS= read -r -d '' copy; do
+              file=${copy#mutants/}
+              file=${file%.meta}
+              file=${file%.spans}
+              [ -e "$file" ] || rm -f -- "$copy"
+            done
+          done
       - name: mutmut run, stopped by SIGINT at 320 minutes
         run: |
           # 124: `timeout` sent SIGINT and mutmut stopped, with every result kept; 137: it had to send SIGKILL
