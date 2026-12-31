@@ -6,6 +6,27 @@
 
 ### Status
 
+### The brief files the ad-break trackers it refuses under tracking, not under Other (2026-12-31)
+
+- **What went wrong.** In 66 days the reference TV asked 8,827 times for names the lists refuse that the LG profile filed under `Other`: one app's second telemetry host, and the ad-verification and audience-measurement companies its apps' ad breaks ask for. So the brief counted them as unclassified, not as tracking.
+- **Now.** The LG profile files them under `3rd-party ads`: the app's telemetry hosts by their common ending, and 21 companies by name. Nothing new is refused and nothing new is allowed: the category only says how a name is counted.
+- **What you must do.** Nothing. The brief's `3rd-party ads` line grows and its `Other` line shrinks by the same lookups.
+- For developers: `categories` in `src/tvgw/profiles/lg-webos.toml`. Names seen refused whose owner is not known stay in `Other`.
+
+### The mutation job runs again after a test file is deleted (2026-12-31)
+
+- **What went wrong.** The job carries its `mutants/` folder from one run to the next, and mutmut never takes a copy out of it. 0.9.0 deleted a test file; its copy stayed, could not be collected, and the scheduled runs of 2026-12-24 and 2026-12-28 failed before the first mutant.
+- **Now.** After restoring the folder, the job removes every copy under `mutants/src` and `mutants/tests` whose file the tree no longer has, with the result files beside it.
+- **What you must do.** Nothing.
+- For developers: one step in the `mutation` job of `.github/workflows/ci.yml`.
+
+### The build backend is setuptools 84.2.1 (2026-12-31)
+
+- **What went wrong.** GitHub listed a low advisory for setuptools 84.0.0, the pinned build backend: a path escape while installing a legacy wheel on Windows. tvgw builds on Linux and installs no such wheel, so nothing was exposed.
+- **Now.** `packaging/build-requirements.in` pins 84.2.1, published 2026-10-20, with PyPI's digests in the lock.
+- **What you must do.** Nothing.
+- For developers: `packaging/build-requirements.in` and `.lock`; the other locks are as they were.
+
 ### The measured page covers two months, not one week (2026-12-31)
 
 - **What went wrong.** The page of measurements, and the numbers the front page quotes from it, were one day and one week of the first days of the project, read on 2026-11-01. The gateway has kept a record since.

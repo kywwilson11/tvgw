@@ -98,7 +98,7 @@ ACR = ["alphonso.tv", "samba.tv", "nielsentam.tv"]
   "yumenetworks.com", "service.idsync.analytics.yahoo.com",
   # app analytics / telemetry, grouped with ads
   "conviva.com", "browser-intake-datadoghq.com", "ichnaea.netflix.com", "customerevents.netflix.com",
-  "telemetry.insights.video.a2z.com", "minerva.devices.a2z.com", "eligibility-panelresearch.googlevideo.com",
+  "insights.video.a2z.com", "minerva.devices.a2z.com", "eligibility-panelresearch.googlevideo.com",
   "unagi-na.amazon.com", "unagi.amazon.com", "omtrdc.net", "imrworldwide.com", "scorecardresearch.com",
   "nr-data.net", "ingest.webcol.sdp.peacocktv.com",
   # audience measurement: Google's TV user panel / YouTube panel research, Neustar, Active Metering
@@ -111,6 +111,12 @@ ACR = ["alphonso.tv", "samba.tv", "nielsentam.tv"]
   "telegraph.prd.api.discomax.com", "mediamelon.com", "newrelic.com",
   # the browser engine's own chatter (Chrome update/usage pings, WebRTC STUN discovery): no TV function
   "tools.google.com", "stun.services.mozilla.com",
+  # ad verification, ad serving and audience measurement the apps' ad breaks ask for: every one was refused
+  # by a subscribed blocklist on the reference CX in 66 days (to 2026-12-30) and counted under Other
+  "doubleverify.com", "dv.tech", "adsafeprotected.com", "innovid.com", "adsrvr.org", "flashtalking.com",
+  "rlcdn.com", "extremereach.io", "tvsquared.com", "ispot.tv", "videoamp.com", "demdex.net", "adobedc.net",
+  "dotomi.com", "samplicio.us", "researchnow.com", "survata.com", "insightexpressai.com", "nbcuas.com",
+  "telemetry.tataritv.com", "analytics-ingress-global.bitmovin.com", "ingest.us.sentry.io",
 ]
 # one streaming app's own reporting (design decision 113): the first is the app's log upload, the second the
 # names it asks for around its ad breaks; filed apart from the service's streaming names so that their
