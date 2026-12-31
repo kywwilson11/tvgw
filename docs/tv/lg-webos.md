@@ -135,7 +135,7 @@ The profile was built on an LG CX with webOS 5 in October 2026. Each finding is 
 - The TV kept a push channel open to LG's ThinQ servers. It is blocked (2026-10-25).
 - The CX has no microphone in the TV. With Voice Information declined, the remote's mic button showed a consent prompt and sent nothing (2026-10-26).
 
-The week behind these findings, in numbers, is in [what an LG CX does, measured](lg-cx-measured.md).
+The record behind these findings, in numbers, is in [what an LG CX does, measured](lg-cx-measured.md).
 
 ## Models and versions
 

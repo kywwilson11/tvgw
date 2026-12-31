@@ -38,7 +38,7 @@ On the documentation site, every command these pages show exists in the latest r
 |---|---|
 | [Which TVs work](tv/README.md) | find your TV's support level, and what tvgw does for a TV it has no profile for |
 | [LG TVs](tv/lg-webos.md) | set up an LG TV: pairing, and what tvgw found on one |
-| [What an LG CX does on the network, measured](tv/lg-cx-measured.md) | see a week of one LG CX behind the gateway, in numbers |
+| [What an LG CX does on the network, measured](tv/lg-cx-measured.md) | see two months of one LG CX behind the gateway, in numbers |
 | [Samsung TVs](tv/samsung-tizen.md) | set up a Samsung TV, and help test the Samsung profile |
 | [Roku TVs](tv/roku.md) | set up a Roku TV or player |
 | [Vizio TVs](tv/vizio-smartcast.md) | set up a Vizio TV |

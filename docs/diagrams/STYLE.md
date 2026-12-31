@@ -66,12 +66,13 @@ asks no font service for anything. Open a figure with `#dark` or `#light` in the
 | `fig-15-two-walls` | What holds when `inet tvgw` is gone: the guard and the services' own walls | engineer | `docs/how-it-works/architecture.md`, `deploy/nftables/README.md` |
 | `fig-16-what-it-stops` | What it stops, and what it cannot: the cable filtered, Wi-Fi that must be off, Bluetooth outside its reach | user | `docs/what-it-stops.md` |
 | `fig-17-choosing-a-gateway` | Three computers that can be the gateway and where their cables go, each with its status | user | `docs/install/choosing-a-gateway.md` |
-| `fig-18-tv-day` | What the LG CX tried in one measured day, by category, and what got through | user | `docs/tv/lg-cx-measured.md` |
+| `fig-18-tv-record` | What the LG CX tried in 66 measured days, by category, and what got through | user | `docs/tv/lg-cx-measured.md` |
 | `fig-19-lookup` | What a lookup goes through: a real address, `0.0.0.0`, or the URL filter | engineer | `docs/how-it-works/adguard.md` |
 | `fig-20-day` | A day in the gateway's life, its lanes generated from the timers | user | `docs/how-it-works/architecture.md` |
 | `fig-21-what-you-see` | The daily brief and the status, line by line, for an invented day | user | `README.md` |
 | `fig-22-four-steps` | The four steps from a small computer to the first brief | user | `README.md` |
 | `fig-23-way-back` | Where the TV's cable goes every day, and where to move it when the TV has no internet | user | `docs/use/troubleshooting.md` |
+| `fig-24-tv-weeks` | The LG CX's lookups in nine measured weeks, the refused part of each | user | `docs/tv/lg-cx-measured.md` |
 
 A new figure takes the next number. Copy the wrapper of an existing `fig-*.html`, keep the
 `<!-- figure -->` markers, set the stage's `data-size` and the `<figure>`'s `data-audience` (`user` for a

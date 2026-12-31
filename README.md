@@ -18,7 +18,7 @@ A small computer between your smart TV and the internet. It blocks the TV's trac
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fig-1-gateway.dark.png">
-  <img alt="Inside your home, the smart TV's only cable runs to a small computer with two network connections, the gateway. Known advertising, tracking and fingerprinting services are stopped at the gateway, and nothing from the TV reaches your phones or laptops. The rest goes out through your router to the internet. A card shows one measured day of the project's LG CX: every one of its 3,983 lookups of known tracking services was refused." src="docs/diagrams/fig-1-gateway.light.png" width="960">
+  <img alt="Inside your home, the smart TV's only cable runs to a small computer with two network connections, the gateway. Known advertising, tracking and fingerprinting services are stopped at the gateway, and nothing from the TV reaches your phones or laptops. The rest goes out through your router to the internet. A card shows 65 measured days of the project's LG CX: every one of its 193,452 lookups of known tracking services was refused." src="docs/diagrams/fig-1-gateway.light.png" width="960">
 </picture>
 
 *The TV's only way out is the gateway, which stops what it should, keeps the TV away from your other devices, and writes a brief every day.*
@@ -54,9 +54,9 @@ Every day the gateway writes a short brief: whether the protection held, what th
 
 </div>
 
-In one measured day on the LG CX the project was built on, the TV asked for known advertising, tracking and fingerprinting services 3,983 times. Every one was refused, and none led to a connection.
+In 65 measured days on the LG CX the project was built on, the TV asked for known advertising, tracking and fingerprinting services 193,452 times. Every one was refused, and none led to a connection.
 
-What went through was the streaming itself (59 GB), LG's own services, and 28 names the profile does not classify, which carried 2.7 GB ([the measurements](docs/tv/lg-cx-measured.md)).
+What went through was the streaming itself, 97% of what the TV downloaded, LG's own services, and names the profile does not classify ([the measurements](docs/tv/lg-cx-measured.md)).
 
 </div>
 

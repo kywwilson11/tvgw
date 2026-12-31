@@ -6,6 +6,13 @@
 
 ### Status
 
+### The measured page covers two months, not one week (2026-12-31)
+
+- **What went wrong.** The page of measurements, and the numbers the front page quotes from it, were one day and one week of the first days of the project, read on 2026-11-01. The gateway has kept a record since.
+- **Now.** [What an LG CX does on the network, measured](docs/tv/lg-cx-measured.md) starts with the whole record, 66 days from 2026-10-25 to 2026-12-30: 267,379 lookups and 210,683 refused, by category and week by week; the ten names behind 91 in 100 refusals; the hours the TV was off; what changed when one app updated itself; and what the firewall and the filter for LG's file service counted. From the third day on, each of the 193,452 lookups of a known tracking service was refused. The first day and week stay on the page for comparison. The front page, its figure and [what it stops](docs/what-it-stops.md) quote the 65 days. Services are named by neutral labels, as before, and no date beside one is narrower than a month.
+- **What you must do.** Nothing.
+- For developers: `fig-18-tv-day` is now `fig-18-tv-record`, redrawn for the whole record; `fig-24-tv-weeks` is new; `fig-1-gateway`'s card and the social preview carry the 65 days. The numbers come from `tvgw report --json` over the whole window and each ISO week, and from `queries.categories` for each day, run read-only over the nightly backup.
+
 ### The page on your phone is switched on with one command (2026-12-22)
 
 - **What went wrong.** Switching the page on took four steps in a fixed order, one of them a line typed into the settings file, and then an address with a port had to be typed into a phone.

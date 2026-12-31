@@ -25,14 +25,14 @@ One cable is the TV's only connection to anything:
 
 ## What it stops
 
-Measured on the LG CX the project was built on, over one day ([the measurements](tv/lg-cx-measured.md)):
+Measured on the LG CX the project was built on, over 65 days ([the measurements](tv/lg-cx-measured.md)):
 
-- **Known tracking names are refused.** The TV asked for known advertising, tracking and fingerprinting services 3,983 times. Every one was refused. A refused name gets no address, so none of them led to a connection.
-- **The TV cannot reach your other devices.** That day the TV tried five addresses on the home network, 266 times each. The gateway dropped every attempt, so your phones, laptops and other devices stay out of its sight.
+- **Known tracking names are refused.** The TV asked for known advertising, tracking and fingerprinting services 193,452 times. Every one was refused. A refused name gets no address, so none of them led to a connection.
+- **The TV cannot reach your other devices.** The TV tried five private addresses about every 5 minutes while it was on, 71,219 times in all. The gateway dropped every attempt, so your phones, laptops and other devices stay out of its sight.
 - **The known ways around the filter are closed.** A lookup the TV sends to another DNS server is answered by the filter instead. Encrypted lookups are refused: on their own port always, and over the web's port to the known public servers. Apps that try the newer UDP web transport are refused too, and fall back to an ordinary connection the gateway can name.
 - **The record stays at home.** What the TV did is written to a database on the gateway, and `sudo tvgw forget` deletes it. Only the optional analyst sends anything out: a scrubbed daily summary.
 
-What got through that day: the streaming itself, LG's own services, and 28 names the profile does not classify, which carried 2.7 GB.
+What got through: the streaming itself, 97% of what the TV downloaded, LG's own services, and names the profile does not classify.
 
 ## What it cannot stop
 
