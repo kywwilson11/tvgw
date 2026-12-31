@@ -516,7 +516,9 @@ def test_a_unit_without_its_sandbox_runs_the_same_commands_the_same_way(path):
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if re.match(r"[A-Z]\w+=", line)]
     confining = {line.partition("=")[0] for line in lines} - keys
     assert not [
-        key for key in keys if re.match(r"(Private|Protect|Restrict[^a]|Capability|SystemCall|UMask)", key)
+        key
+        for key in keys
+        if re.match(r"(Private|ProcSubset|Protect|Restrict[^a]|Capability|IPAddress|SystemCall|UMask)", key)
     ]
     assert not confining & {
         "Restart",
@@ -528,6 +530,15 @@ def test_a_unit_without_its_sandbox_runs_the_same_commands_the_same_way(path):
         "User",
         "Nice",
     }
+
+
+def test_a_unit_without_its_sandbox_keeps_what_its_own_account_was_given():
+    """Root has every capability without asking; tvgw-pcap has the ones its unit hands it, and none is no run."""
+    unit = "{}AmbientCapabilities=CAP_NET_RAW\nCapabilityBoundingSet=CAP_NET_RAW\n"
+    assert (
+        ctr.unconfined(unit.format("User=tvgw-pcap\n")) == "User=tvgw-pcap\nAmbientCapabilities=CAP_NET_RAW\n"
+    )
+    assert ctr.unconfined(unit.format("")) == ""
 
 
 @pytest.mark.parametrize(

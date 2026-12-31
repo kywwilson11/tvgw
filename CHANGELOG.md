@@ -69,6 +69,13 @@
 - **What you must do.** Nothing. If `sudo tvgw doctor` names a line with `export`, take that word out of it.
 - For developers: `web.switch_on`, `web.switch_off`, `web._came_up`, `web._pair_loads` and `Handler._none_left`; `act._on_bypass_list` and `act.none_left`; `listguard.blocks_near`; `Pause.overdue`, `listpause.UNITS`, `listpause.end` and `listpause.status`; `config.exported`, `config.unexport` and `doctor.export_notes`; `setup.install_lock`, `install.sh` and `sync-install.sh`; the note under [design decision 151](docs/design-decisions.md#151-the-page-answers-three-questions-at-a-glance-and-has-the-two-buttons).
 
+### The daemons that watch the TV's traffic hold only what their work needs (2026-12-31)
+
+- **What went wrong.** Five of the gateway's services read what the TV sends as it is sent: the two forms of the packet capture, the service that notes each address the TV was given, the live count of names, and the one that holds this computer's own lookups back while a VPN stops. They had some limits, but a fault in one of them still had much of the computer in reach. The capture could even have changed the firewall.
+- **Now.** Each keeps only the powers its own work uses, and can write only its own folder, or nothing at all. The capture can no longer touch the firewall. Each was run with its limits and without, given traffic to work on, and left the same behind.
+- **What you must do.** Nothing. The update restarts the capture and the other services that changed, a moment each, and the TV notices nothing.
+- For developers: `tests/container/test_container_confined_daemons.py`, `ctr.REFUSED`, `PACKET_PATH` in `tests/unit/test_deploy_lint.py`, `CEILINGS`; `test_capture_runs_as_the_capture_user_with_one_capability` in the hardware suite; [design decision 154](docs/design-decisions.md#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

@@ -19,7 +19,7 @@ Capture v2 implements two rows of the October 2026 survey ([state of the art, se
 | File names | `tv_<YYYYmmddHHMMSS>_<nnnnn>.pcap` | `tvhdr_<YYYYmmddHHMMSS>_<nnnnn>.pcap` |
 | Link type | Ethernet (1) | NFLOG (239) |
 
-Both units write the same directory, `/var/lib/tvgw/pcap`, as the same user with the same sandbox, and the ingest, retention and `tvgw verify` treat their files alike. Exactly one runs.
+Both units write the same directory, `/var/lib/tvgw/pcap`, as the same user with the same sandbox but for the capability each needs, and the ingest, retention and `tvgw verify` treat their files alike. Exactly one runs.
 
 ## The ring: dumpcap in place of tcpdump
 
@@ -55,9 +55,9 @@ dumpcap closes the hour's file before it opens the next one, so for a moment it 
 
 ### What dumpcap needs
 
-dumpcap comes with the Debian package `wireshark-common`, which `tshark` depends on, so a gateway with tshark has it. The unit runs it as `tvgw-pcap` with `CAP_NET_RAW` and `CAP_NET_ADMIN` as ambient capabilities and `NoNewPrivileges=yes`, as tcpdump ran.
+dumpcap comes with the Debian package `wireshark-common`, which `tshark` depends on, so a gateway with tshark has it. The unit runs it as `tvgw-pcap` with one ambient capability and `NoNewPrivileges=yes`: `CAP_NET_RAW` for the full capture's packet socket, `CAP_NET_ADMIN` for the headers capture's NFLOG group.
 
-The package asks at install time whether non-superusers may capture. Answered No (the default, and what an unattended install gets), dumpcap is `0755 root:root` and the unit's capabilities are all it needs. Answered Yes, the package creates the group `wireshark` and makes dumpcap `0754 root:wireshark` with file capabilities (`4754`, setuid, where `setcap` is missing), and `tvgw-pcap`, not in that group, cannot execute it. Either reconfigure the package and answer No:
+The package asks at install time whether non-superusers may capture. Answered No (the default, and what an unattended install gets), dumpcap is `0755 root:root` and the unit's capability is all it needs. Answered Yes, the package creates the group `wireshark` and makes dumpcap `0754 root:wireshark` with file capabilities (`4754`, setuid, where `setcap` is missing), and `tvgw-pcap`, not in that group, cannot execute it. Either reconfigure the package and answer No:
 
 ```
 sudo dpkg-reconfigure wireshark-common

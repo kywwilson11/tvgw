@@ -187,7 +187,7 @@ def parse_lease(text: str) -> dict[str, str]:
 # the lines of a unit file that confine what it runs; what it runs, when, and at what priority are the rest
 CONFINES = re.compile(
     r"^(AmbientCapabilities|CapabilityBoundingSet|InaccessiblePaths|IPAddress\w+|LockPersonality|"
-    r"MemoryDenyWriteExecute|NoNewPrivileges|Private\w+|Protect\w+|Read\w+Paths|Restrict(?!art)\w+|"
+    r"MemoryDenyWriteExecute|NoNewPrivileges|Private\w+|ProcSubset|Protect\w+|Read\w+Paths|Restrict(?!art)\w+|"
     r"SystemCall\w+|UMask)=.*\n",
     re.MULTILINE,
 )
@@ -195,8 +195,16 @@ CONFINES = re.compile(
 
 def unconfined(unit_text: str) -> str:
     """The unit less every line that confines it: root with the whole system in reach, the run its sandbox is
-    held against."""
-    return CONFINES.sub("", unit_text)
+    held against. A unit with an account of its own (User=) keeps its ambient capabilities, which give that
+    account what root already has and take nothing away: without them there is no run to hold it against."""
+    grants = "AmbientCapabilities" if re.search(r"^User=", unit_text, re.MULTILINE) else None
+    return CONFINES.sub(lambda line: line[0] if line[1] == grants else "", unit_text)
+
+
+# what a refused capability, path, socket or system call says, in a program's words or systemd's
+REFUSED = re.compile(
+    "Operation not permitted|Permission denied|Read-only file system|not supported by protocol|SIGSYS|Bad system call"
+)
 
 
 # what two runs of one job say differently whatever they did: when, for how long, and how many bytes the disk

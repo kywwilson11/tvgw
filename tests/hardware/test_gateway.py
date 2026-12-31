@@ -1158,9 +1158,9 @@ def test_backup_copy_is_fresh_and_sound():
         conn.close()
 
 
-def test_capture_runs_as_the_capture_user_with_two_capabilities():
-    """The capture never runs as root: the unit starts as tvgw-pcap holding only CAP_NET_RAW and
-    CAP_NET_ADMIN, so a bug in the dissector of a frame the TV sent cannot become root."""
+def test_capture_runs_as_the_capture_user_with_one_capability():
+    """The capture never runs as root: the unit starts as tvgw-pcap holding only CAP_NET_RAW, or for the
+    headers mode only CAP_NET_ADMIN, so a bug in the dissector of a frame the TV sent cannot become root."""
     import pwd
 
     pid = int(sh("systemctl", "show", "-p", "MainPID", "--value", f"{CAPTURE_UNIT}.service").strip() or 0)
@@ -1169,7 +1169,9 @@ def test_capture_runs_as_the_capture_user_with_two_capabilities():
         line.split(":\t", 1) for line in Path(f"/proc/{pid}/status").read_text().splitlines() if ":\t" in line
     )
     assert int(status["Uid"].split()[0]) == pwd.getpwnam("tvgw-pcap").pw_uid, status["Uid"]
-    assert int(status["CapBnd"], 16) == (1 << 12) | (1 << 13), status["CapBnd"]  # NET_ADMIN, NET_RAW
+    net_admin, net_raw = 1 << 12, 1 << 13
+    needs = {"tvgw-pcap": net_raw, "tvgw-pcap-headers": net_admin}[CAPTURE_UNIT]
+    assert int(status["CapBnd"], 16) == needs, status["CapBnd"]
 
 
 def test_dns_gate_table_set_rule_and_feeder_are_in_place():

@@ -292,6 +292,41 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - The home-side wall of [decision 140](history/design-decisions-137-148.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection) opens the page's port only once the installer has rendered it with `WEB=on`. The command says so when that wall is on, and does not render it.
 - Not built: a QR code made in Python, a certificate authority of the gateway's own, and renewal by itself.
 
+## 154. The five root daemons on the packet path hold only what their work needs, and each is shown at work
+
+*2026-12-31. Package UC2. It builds the first item [decision 150](#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined) left out.*
+
+**Context.**
+
+- Decision 150 confined the six timed jobs that read the record, and gave every unit a ceiling. It left five daemons that read what the TV sends as it is sent: the copies of its DNS answers, the first packets of its TLS connections, its traffic through dumpcap. Two of them run all day on every gateway. Each held part of the sandbox already.
+- A daemon that cannot start fails the `services` check, and an install is then put back. One that starts and does less than before says nothing.
+
+**Decision.**
+
+- **Each holds every line its own code path permits.** All five share `NoNewPrivileges=`, a read-only system, no devices, no homes, no kernel settings, modules, logs or control groups, no clock or host name to set, no namespaces, realtime, set-id files or memory both writable and executable, native system calls of the `@system-service` group, a `/proc` that shows no other account's processes, and `IPAddressDeny=any`. What each keeps beyond that:
+
+  | Unit | Before | Now | May write | Capabilities | Sockets |
+  |---|---|---|---|---|---|
+  | `tvgw-dnsgate` | 5.5 | 2.0 | nothing | `CAP_NET_RAW` for tcpdump, `CAP_NET_ADMIN` for nft | packet, netlink, unix |
+  | `tvgw-names` | 5.1 | 2.0 | `/run/tvgw-names` | `CAP_NET_ADMIN` for the NFLOG group | netlink, unix, IPv4 to loopback alone |
+  | `tvgw-pcap` | 5.2 | 1.7 | `/var/lib/tvgw/pcap` | `CAP_NET_RAW` | packet, netlink, IPv4 |
+  | `tvgw-pcap-headers` | 5.2 | 1.6 | `/var/lib/tvgw/pcap` | `CAP_NET_ADMIN` for the NFLOG group | netlink, IPv4 |
+  | `tvgw-vpnseal` | 5.7 | 1.6 | `/run/tvgw` | `CAP_NET_ADMIN` for nft | netlink, unix |
+
+- **The full capture loses `CAP_NET_ADMIN`,** the capability that rewrites the firewall. dumpcap makes the same system calls, with the same answers, without it. The headers capture loses `CAP_NET_RAW` in the same way.
+- **`tvgw-vpnseal` goes without `ProcSubset=pid`.** It reads whether the tunnel is up from `/proc/sys/net/ipv4/conf`, which that line hides. The unit would start, say nothing, and leave a hold behind a working tunnel.
+- **`/run` is named read-only.** On systemd 257, `ProtectSystem=strict` leaves `/run` writable in a unit that gets a `/proc` of its own (`ProtectProc=`, `ProcSubset=`). `ReadOnlyPaths=/run` closes it, and the exposure score shows neither.
+- **Each daemon is shown at work.** `tests/container/test_container_confined_daemons.py` runs each without its sandbox and then under it. The captures hold the hello the TV sent, the gate's set holds the address the TV was given, the count judges two connections and asks the resolver about one, and the seal holds port 53 when the tunnel goes and releases it when the tunnel is back. What each leaves, its result and its journal less its times and counts must be equal, and the confined journal may name no refusal. A second test reads the mounts each unit gets, and fails when any path but its own is writable.
+- **The ceilings follow,** and the class "root daemons on the packet path" is gone: the five are confined.
+
+**Consequences.**
+
+- An install that brings this restarts the capture, the feeder and, with `NAME_BINDING=count`, the live name count, as any change of their units does. None of them holds a packet back, so the TV notices nothing.
+- A daemon that comes to need another path, socket or capability gains the line in its unit, in its row of `SANDBOXES` (tests/unit/test_deploy_lint.py) and in its comment.
+- The guest's tunnel is a stand-in, an interface with no VPN client behind it.
+- The units confined earlier that hold both `ProtectSystem=strict` and `ProtectProc=` do not name `/run`. That is a change of its own.
+- Not built: tighter sandboxes for the firewall's apply and the 10-minute check, and AdGuard Home without root. The updater stays open by design.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

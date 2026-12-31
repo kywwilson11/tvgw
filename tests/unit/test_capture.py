@@ -137,15 +137,15 @@ def test_a_missing_or_unusable_dumpcap_fails_the_start_with_a_message_that_says_
 # ---- the two units side by side ---------------------------------------------------------------------
 
 SANDBOX = re.compile(
-    r"^(User|Group|AmbientCapabilities|CapabilityBoundingSet|NoNewPrivileges|UMask|Protect\w+|PrivateTmp|"
-    r"ReadWritePaths|RestrictAddressFamilies|SystemCallArchitectures|RestrictRealtime|Environment|"
-    r"Restart|RestartSec)="
+    r"^(User|Group|NoNewPrivileges|UMask|Proc\w+|Protect\w+|Private\w+|Read\w+Paths|IPAddress\w+|"
+    r"Restrict(?!Address)\w+|LockPersonality|MemoryDenyWriteExecute|SystemCall\w+|Environment|Restart|RestartSec)="
 )
 
 
 def test_both_units_run_with_the_same_user_sandbox_and_directory():
     """The headers capture writes into the same directory for the same extractor, so it must make
-    the same files (640 tvgw-pcap:nogroup) under the same limits; a difference is a mistake."""
+    the same files (640 tvgw-pcap:nogroup) under the same limits; a difference is a mistake. Only what
+    each needs to reach its packets is its own: test_deploy_lint.py holds the capability and the sockets."""
     full, headers = ([line for line in unit_lines(u) if SANDBOX.match(line)] for u in (FULL, HEADERS))
     assert full == headers and "ReadWritePaths=/var/lib/tvgw/pcap" in full
     for unit in (FULL, HEADERS):

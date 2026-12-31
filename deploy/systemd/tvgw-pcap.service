@@ -10,27 +10,46 @@ Wants=tvgw.service
 Wants=tvgw-pcap-headers.service
 
 [Service]
-# the capture runs as the system user tvgw-pcap from the start, holding the two capabilities a packet
-# capture needs and nothing else: never root, a read-only system, only its own directory writable.
+# the capture runs as the system user tvgw-pcap from the start, holding the one capability a packet
+# socket needs and nothing else: never root, a read-only system, only its own directory writable.
 # dumpcap's -g and this umask make the pcaps 640 tvgw-pcap:nogroup (without -g dumpcap creates them
 # 600, which the extractor could not read): the extractor (nobody, in nogroup) can read them and
 # nothing running as nobody can alter them
 User=tvgw-pcap
 Group=nogroup
-AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+# (sandbox) That one is CAP_NET_RAW, not CAP_NET_ADMIN: dumpcap makes the same system calls with the same
+# answers without it, and with it a fault in dumpcap could rewrite the firewall (design decision 154). Before it
+# opens TV_IF it lists the interfaces, over netlink and with one IPv4 socket that sends nothing, so
+# every address is denied, which a packet socket does not feel
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
 NoNewPrivileges=yes
 UMask=0027
 ProtectSystem=strict
+# systemd 257 leaves /run writable under ProtectSystem=strict once ProtectProc= gives a unit its own /proc
+ReadOnlyPaths=/run
 ReadWritePaths=/var/lib/tvgw/pcap
+PrivateDevices=yes
 ProtectHome=yes
 PrivateTmp=yes
+ProtectProc=invisible
+ProcSubset=pid
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_PACKET AF_NETLINK AF_UNIX AF_INET
-SystemCallArchitectures=native
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
 RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_PACKET AF_NETLINK AF_INET
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 # file names are UTC: dumpcap stamps each ring file with the local time it opened it, and local-time
 # names would repeat an hour's time in the fall-back hour and sort out of time order
 Environment=TZ=UTC

@@ -27,11 +27,34 @@ ExecStop=-/usr/local/bin/tvgw seal hold
 # start before that directory exists), and talks to the kernel's firewall over netlink only
 ReadWritePaths=-/run/tvgw
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectHome=yes
 ProtectSystem=strict
+# systemd 257 leaves /run writable under ProtectSystem=strict once ProtectProc= gives a unit its own /proc
+ReadOnlyPaths=/run
+# (sandbox) No ProcSubset=pid: whether the tunnel is up is whether /proc/sys/net/ipv4/conf names it, which
+# that line hides, and a start would then leave a hold behind a working tunnel (design decision 154)
+PrivateDevices=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
 CapabilityBoundingSet=CAP_NET_ADMIN
 RestrictAddressFamilies=AF_NETLINK AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# only root's own next hold reads the period file
+UMask=0027
 
 [Install]
 # started with the VPN client too, so a client started after boot still has this unit's stop ahead of its own

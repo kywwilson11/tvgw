@@ -7,24 +7,40 @@ Wants=tvgw.service
 PartOf=tvgw-pcap.service
 
 [Service]
-# the same user, capabilities and sandbox as tvgw-pcap: binding an NFLOG group takes CAP_NET_ADMIN,
-# and the files are 640 tvgw-pcap:nogroup in the same directory, for the same extractor
+# the same user and sandbox as tvgw-pcap, and the files are 640 tvgw-pcap:nogroup in the same directory,
+# for the same extractor. (sandbox) Two lines differ: binding an NFLOG group takes CAP_NET_ADMIN and no
+# CAP_NET_RAW, and the packets come over netlink, so no packet socket (design decision 154)
 User=tvgw-pcap
 Group=nogroup
-AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=yes
 UMask=0027
 ProtectSystem=strict
+# systemd 257 leaves /run writable under ProtectSystem=strict once ProtectProc= gives a unit its own /proc
+ReadOnlyPaths=/run
 ReadWritePaths=/var/lib/tvgw/pcap
+PrivateDevices=yes
 ProtectHome=yes
 PrivateTmp=yes
+ProtectProc=invisible
+ProcSubset=pid
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_PACKET AF_NETLINK AF_UNIX AF_INET
-SystemCallArchitectures=native
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
 RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_NETLINK AF_INET
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 Environment=TZ=UTC
 # Runs only with CAPTURE_MODE=headers: the mirror of tvgw-pcap's condition (exit 0 runs, 1 skips,
 # 255 fails), so whatever the setting says exactly one of the two captures runs

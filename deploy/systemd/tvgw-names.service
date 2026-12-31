@@ -22,19 +22,36 @@ CapabilityBoundingSet=CAP_NET_ADMIN
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=strict
+# systemd 257 leaves /run writable under ProtectSystem=strict once ProtectProc= gives a unit its own /proc
+ReadOnlyPaths=/run
+# (sandbox) it starts no program, opens no device and reads nothing under /proc (design decision 154)
+PrivateDevices=yes
 ProtectHome=yes
 PrivateTmp=yes
+ProtectProc=invisible
+ProcSubset=pid
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
 # (byname) one UDP socket at a time, to the gateway's own resolver on 127.0.0.1:53, for the name in a
 # hello to an address the TV never looked up (design decision 116): every address but loopback denied
 RestrictAddressFamilies=AF_INET AF_NETLINK AF_UNIX
 IPAddressDeny=any
 IPAddressAllow=localhost
 SystemCallArchitectures=native
-RestrictRealtime=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 MemoryMax=128M
+# its one file gets its mode from the code (nametap.write_status), whatever this says
+UMask=0027
 # when memory runs out this goes first: without it nothing is counted, and nothing else changes
 OOMScoreAdjust=500
 # status.json, which `tvgw verify` reads (mode 0640: its counts and samples say what the TV reached, and

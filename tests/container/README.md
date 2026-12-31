@@ -19,6 +19,7 @@ This folder holds a whole gateway in one privileged Docker container: Debian 13 
 | `test_container_first_run.py` | A first install on a new computer, stage by stage. | pytest, `-m container` |
 | `test_container_no_pass.py` | A first install with no setup pass, as the package's postinst and `sudo ./install.sh` run it, on a container of its own. | pytest, `-m container` |
 | `test_container_confined_jobs.py` | The six root jobs over the record, each run without its sandbox and under it, on a container of its own. | pytest, `-m container` |
+| `test_container_confined_daemons.py` | The five daemons on the packet path, each run without its sandbox and under it and shown at work, on a container of its own. | pytest, `-m container` |
 | `test_container_unit_exposure.py` | Every unit's exposure against its ceiling, in a container with no gateway in it. | pytest, `-m container` |
 
 ## The gateway and the TV
@@ -77,6 +78,16 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | `tvgw-backup` | A copy that passed its check. |
 | `tvgw-pause-fallback` | A pause past its end, ended: AdGuard Home's config checked by its own binary, written and AdGuard Home restarted. |
 | `tvgw-doh-update` | The list loaded and the apply confirmed by the probe before and after; and, on a second run, the TV's table, route and switches made again after they were taken away. |
+
+`test_container_confined_daemons.py` holds that the sandboxes of [design decision 154](../../docs/design-decisions.md#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work) change nothing the five daemons do. It installs the gateway as above, with `NAME_BINDING=count`, stops every timer, and runs each daemon twice, first under its unit less every line that confines it (a unit with an account of its own keeps its ambient capabilities), then under the unit as it ships. Each must reach its ready state, do its work and never restart; what it left, its result and its journal less its times and counts must be equal, and no line of the confined run may name a refusal. A second test starts each unit with its sandbox and a command that lists its mounts, and fails when a path but the daemon's own is writable.
+
+| Daemon | What it must leave, both times |
+|---|---|
+| `tvgw-pcap` | A capture, `640 tvgw-pcap:nogroup`, that holds the TLS hello the TV sent. |
+| `tvgw-pcap-headers` | The same, with `CAPTURE_MODE=headers` set and the firewall applied again. |
+| `tvgw-dnsgate` | Every address the TV was given, in the gate's set for a day. |
+| `tvgw-names` | One connection counted as bound, and one to an address no answer named, whose name it asked the gateway's resolver for. The guest sets the 15-minute start-up grace (`nametap.STARTUP_GRACE`) to nothing. |
+| `tvgw-vpnseal` | With `VPN_DNS_SEAL=on` and an interface in the tunnel's place: no hold while it stands, port 53 held once it is gone and the unit stopped, and the hold released once it is back. |
 
 `test_container_unit_exposure.py` needs no gateway: it runs `systemd-analyze security --offline=yes` in the image over every unit file, and fails when a unit's exposure is above the ceiling `CEILINGS` gives it, when a unit has no row, or when a row has no unit.
 

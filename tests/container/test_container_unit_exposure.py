@@ -16,7 +16,6 @@ pytestmark = pytest.mark.container
 # Each unit's class, and the most its exposure may be: what systemd 257 gives it, to the 0.1 it prints
 CONFINED = "confined: it holds only what its work needs"
 RECORD = "a root job over the record: it reads what the TV sent"
-PACKET_PATH = "a root daemon on the packet path"
 FIREWALL = "the firewall's apply and the check: they load rules and use network namespaces"
 UPDATER = "the updater, open by design: apt runs other packages' scripts as root"
 CEILINGS: dict[str, tuple[str, float]] = {
@@ -28,17 +27,17 @@ CEILINGS: dict[str, tuple[str, float]] = {
     "tvgw-tvlive.service": (CONFINED, 4.8),
     "tvgw-web.service": (CONFINED, 1.3),
     "tvgw-act@.service": (CONFINED, 2.4),
+    "tvgw-dnsgate.service": (CONFINED, 2.0),
+    "tvgw-names.service": (CONFINED, 2.0),
+    "tvgw-pcap.service": (CONFINED, 1.7),
+    "tvgw-pcap-headers.service": (CONFINED, 1.6),
+    "tvgw-vpnseal.service": (CONFINED, 1.6),
     "tvgw-analyze.service": (RECORD, 2.8),
     "tvgw-analyst.service": (RECORD, 2.2),
     "tvgw-analyst-weekly.service": (RECORD, 2.2),
     "tvgw-backup.service": (RECORD, 1.3),
     "tvgw-doh-update.service": (RECORD, 4.2),
     "tvgw-pause-fallback.service": (RECORD, 2.4),
-    "tvgw-dnsgate.service": (PACKET_PATH, 5.5),
-    "tvgw-names.service": (PACKET_PATH, 5.1),
-    "tvgw-pcap.service": (PACKET_PATH, 5.2),
-    "tvgw-pcap-headers.service": (PACKET_PATH, 5.2),
-    "tvgw-vpnseal.service": (PACKET_PATH, 5.7),
     "tvgw.service": (FIREWALL, 8.2),
     "tvgw-verify.service": (FIREWALL, 8.4),
     "tvgw-update.service": (UPDATER, 9.4),

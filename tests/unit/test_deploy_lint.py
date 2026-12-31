@@ -142,7 +142,7 @@ def test_the_oneshot_list_is_what_the_tree_holds():
 # the memory and file modes they get (StateDirectory= and RuntimeDirectory= are a unit's own directories)
 SANDBOX_LINE = re.compile(
     r"^(User|Group|DynamicUser|AmbientCapabilities|CapabilityBoundingSet|NoNewPrivileges|Private\w+|"
-    r"Protect\w+|Restrict\w+|LockPersonality|MemoryDenyWriteExecute|SystemCall\w+|IPAddress\w+|"
+    r"ProcSubset|Protect\w+|Restrict\w+|LockPersonality|MemoryDenyWriteExecute|SystemCall\w+|IPAddress\w+|"
     r"SocketBind\w+|Device\w+|ReadWritePaths|ReadOnlyPaths|InaccessiblePaths|MemoryMax|UMask)=(.*)$"
 )
 
@@ -193,6 +193,34 @@ RECORD = {
 ANALYST: dict[str, tuple[str | None, str]] = {
     "CapabilityBoundingSet": ("CAP_DAC_READ_SEARCH", "the owner's rules file may be another account's"),
 }
+# the sandbox the five daemons on the packet path start from (design decision 154): MODEL's, which sees no
+# more of /proc than processes, may map no memory both writable and executable, and reaches no address.
+# With a /proc of its own a unit finds /run writable under ProtectSystem=strict (systemd 257), so /run is named
+PACKET_PATH = {
+    **MODEL,
+    "ReadOnlyPaths": "/run",
+    "ProcSubset": "pid",
+    "MemoryDenyWriteExecute": "yes",
+    "IPAddressDeny": "any",
+}
+
+NO_CAP = "it never had one, and the reference gateway's kernel would not show what one does"
+
+
+def capture_departs(capability: str, takes: str, families: str) -> dict[str, tuple[str | None, str]]:
+    """The two captures depart from PACKET_PATH alike, but for the source each reads its packets from."""
+    given = (capability, f"{takes}, and dumpcap's account has only what the unit gives it")
+    return {
+        "User": ("tvgw-pcap", "dumpcap parses what the TV sent, and never as root"),
+        "Group": ("nogroup", "the extractor, nobody, reads the files through it"),
+        "CapabilityBoundingSet": given,
+        "AmbientCapabilities": given,
+        "ReadWritePaths": (config.Settings().pcap_dir, "the capture's ring"),
+        "RestrictAddressFamilies": (families, f"{takes}; it lists the interfaces with the other two"),
+        "MemoryMax": (None, NO_CAP),
+    }
+
+
 # the lines that restrict nothing the firewall apply, its probe or the 10-minute check does
 BOUNDED = {
     "NoNewPrivileges": "yes",
@@ -366,6 +394,48 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
             "ProtectKernelTunables": (None, "the apply sets the TV port's switches under /proc/sys"),
             "ProtectKernelModules": (None, "it hides the modules from modprobe, which ends the apply"),
             "UMask": (None, "the apply's records under /run/tvgw keep the mode every apply gives them"),
+        },
+    ),
+    # (sandbox) the five daemons on the packet path (design decision 154)
+    "tvgw-dnsgate.service": (
+        PACKET_PATH,
+        {
+            "CapabilityBoundingSet": ("CAP_NET_RAW CAP_NET_ADMIN", "tcpdump's packet socket, and nft"),
+            "AmbientCapabilities": ("CAP_NET_RAW CAP_NET_ADMIN", "tcpdump's packet socket, and nft"),
+            "RestrictAddressFamilies": (
+                "AF_PACKET AF_NETLINK AF_UNIX",
+                "tcpdump's packets, nft's netlink, and glibc's user lookup",
+            ),
+        },
+    ),
+    "tvgw-names.service": (
+        PACKET_PATH,
+        {
+            "CapabilityBoundingSet": ("CAP_NET_ADMIN", "it binds an NFLOG group"),
+            "AmbientCapabilities": ("CAP_NET_ADMIN", "it binds an NFLOG group"),
+            "RestrictAddressFamilies": (
+                "AF_INET AF_NETLINK AF_UNIX",
+                "a question to the gateway's resolver, the log group, and systemd's notify socket",
+            ),
+            "IPAddressAllow": ("localhost", "the gateway's resolver is on 127.0.0.1"),
+        },
+    ),
+    "tvgw-pcap.service": (
+        PACKET_PATH,
+        capture_departs("CAP_NET_RAW", "a packet socket", "AF_PACKET AF_NETLINK AF_INET"),
+    ),
+    "tvgw-pcap-headers.service": (
+        PACKET_PATH,
+        capture_departs("CAP_NET_ADMIN", "an NFLOG group", "AF_NETLINK AF_INET"),
+    ),
+    "tvgw-vpnseal.service": (
+        PACKET_PATH,
+        {
+            "CapabilityBoundingSet": ("CAP_NET_ADMIN", "nft loads the table"),
+            "ReadWritePaths": ("-/run/tvgw", "the hold's period file"),
+            "RestrictAddressFamilies": ("AF_NETLINK AF_UNIX", "nft's netlink, and glibc's user lookups"),
+            "ProcSubset": (None, "the tunnel is up when /proc/sys/net/ipv4/conf names it"),
+            "MemoryMax": (None, NO_CAP),
         },
     ),
     "tvgw-update.service": ({}, {}),

@@ -31,10 +31,6 @@ UNITS = ctr.ROOT / "deploy" / "systemd"
 STATE = "/var/lib/tvgw"
 KEPT = "/root/state-before"  # the state directory as every run finds it, all but the captures
 API_PORT = 8765
-# what a refused capability, path, socket or system call says, in a program's words or systemd's
-REFUSED = re.compile(
-    "Operation not permitted|Permission denied|Read-only file system|not supported by protocol|SIGSYS|Bad system call"
-)
 
 # the TV's evidence: a TLS hello and a plain request to the outside, and one to the URL filter
 TV_TRAFFIC = """
@@ -252,5 +248,5 @@ def test_a_job_does_under_its_sandbox_what_it_does_without_one(gw, job):
     unsaid = [words for words in job.says if not any(re.search(words, line) for line in bare.said)]
     assert not unsaid, explained(gw, job, unsaid, bare)
     confined = run(gw, job, shipped)
-    assert not [line for line in confined.said if REFUSED.search(line)]
+    assert not [line for line in confined.said if ctr.REFUSED.search(line)]
     assert confined == bare
