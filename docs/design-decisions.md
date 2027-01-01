@@ -736,6 +736,7 @@ One line may never be crossed, and it is the one the page holds for a person: on
 **Measured** in the container tier, with AdGuard Home v1.0.1 on systemd 257:
 
 - The unit's exposure went from 9.6 to 1.9. The four units with `CAP_CHOWN` went from 2.4 to 2.5.
+- `tvgw-names` went from 2.0 to 2.2: it reads the query log once at its start, and that log is AdGuard Home's user's now, so the unit holds `CAP_DAC_READ_SEARCH` as `tvgw-analyze` does. Found when this package met the daemons' own test: under its sandbox the daemon started with nothing remembered, and said nothing.
 - AdGuard Home did the same work from the same state as root and as its user: answers, refusals and rewrites, the query log and its reading by the hourly job, the statistics, the lists fetched again, a changed setting, a pause from the page, an owner's allow, a block of the gateway's own, another binary and back, and the log emptied. Its journal named no refusal.
 - Five failed moves, each of which fell on the user alone, ended in the same run with root answering and the reason on record.
 - A move killed between the restart and its proof was found by the next check, and the gateway's own fix ended it: as its user where the proof passed, as root where it did not.

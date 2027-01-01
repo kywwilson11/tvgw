@@ -28,7 +28,7 @@ CEILINGS: dict[str, tuple[str, float]] = {
     "tvgw-web.service": (CONFINED, 1.3),
     "tvgw-act@.service": (CONFINED, 2.4),
     "tvgw-dnsgate.service": (CONFINED, 2.0),
-    "tvgw-names.service": (CONFINED, 2.0),
+    "tvgw-names.service": (CONFINED, 2.2),
     "tvgw-pcap.service": (CONFINED, 1.7),
     "tvgw-pcap-headers.service": (CONFINED, 1.6),
     "tvgw-vpnseal.service": (CONFINED, 1.6),

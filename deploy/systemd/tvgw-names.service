@@ -15,10 +15,11 @@ Type=notify
 NotifyAccess=main
 TimeoutStartSec=30
 TimeoutStopSec=10
-# root for one capability: netlink to the log group and a receive buffer above the default. No packet
-# socket, nothing writable but its own status file in /run/tvgw-names; it reads AdGuard Home's query log
-# once at start
-CapabilityBoundingSet=CAP_NET_ADMIN
+# root for two capabilities: netlink to the log group and a receive buffer above the default, and the right
+# to read another account's file. No packet socket, nothing writable but its own status file in
+# /run/tvgw-names; it reads AdGuard Home's query log once at start, and that log is AdGuard Home's own
+# user's since design decision 165: without CAP_DAC_READ_SEARCH it would start with nothing remembered
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=strict

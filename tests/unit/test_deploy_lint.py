@@ -494,7 +494,10 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
     "tvgw-names.service": (
         PACKET_PATH,
         {
-            "CapabilityBoundingSet": ("CAP_NET_ADMIN", "it binds an NFLOG group"),
+            "CapabilityBoundingSet": (
+                "CAP_NET_ADMIN CAP_DAC_READ_SEARCH",
+                "it binds an NFLOG group, and reads the query log of AdGuard Home's own user",
+            ),
             "AmbientCapabilities": ("CAP_NET_ADMIN", "it binds an NFLOG group"),
             "RestrictAddressFamilies": (
                 "AF_INET AF_NETLINK AF_UNIX",
