@@ -47,8 +47,8 @@ def shared(name):
 # ---------- Generated blocks ----------
 
 # Each .timer in deploy/systemd: its lane in the day figure, (what the job does, a note after its time),
-# in plain words, or None for housekeeping the figure leaves out. A timer missing here stops the build,
-# so a new one is placed.
+# in plain words, or None for what the figure leaves out. A timer missing here stops the build, so a new
+# one is placed.
 TIMER_LANES = {
     "tvgw-verify": ("Checks itself", ""),
     "tvgw-analyze": ("Files the hour's record", ""),
@@ -57,21 +57,22 @@ TIMER_LANES = {
     "tvgw-backup": ("Backs up its record", ""),
     "tvgw-analyst": ("Asks the analyst", "if it has a key"),
     "tvgw-analyst-weekly": ("Asks about the week", "if it has a key"),
-    "tvgw-prune": None,  # trims the packet capture to its limits: housekeeping
-    # (updates) off unless a setting asks, and then inside the deploy window only (design decision 77); the
-    # figure has no room for a ninth lane without moving its axis
-    "tvgw-update": None,
+    # (updates) a new gateway has it on, and it installs only while the TV is quiet (design decision 77)
+    "tvgw-update": ("Updates itself", "if the TV is quiet"),
     # (ports) it looks each night and acts once or twice in a gateway's life (design decisions 160 and 161)
-    "tvgw-walls": None,
+    "tvgw-walls": ("Looks for ports to close", ""),
+    "tvgw-prune": None,  # trims the packet capture to its limits: housekeeping
     # (home) once after a start or an install, so at no time of the day (design decision 163)
     "tvgw-home-refresh": None,
-    # (cast) enabled only with CAST=airplay (design decision 126), and off the axis's room as tvgw-update is
-    "tvgw-cast": None,
+    "tvgw-cast": None,  # (cast) enabled only with CAST=airplay (design decision 126)
 }
 DAY_REPORT = ("Writes yesterday's report", "once the day has settled")  # tvgw-analyze, after SETTLE
-LANE_LEFT, LANE_TOP, LANE_PITCH = 32, 80, 48  # the first generated lane, under the static one at 32
-LANES_END = 464  # fig-20-day's clock axis is at 480, so no lane may start at or below this
-AXIS_X, PX_PER_HOUR = 320, 24  # 00:00 at x 320, 24:00 at x 896
+ALL_THE_TIME = ("Records what the TV does", "all the time, as it happens")  # services, so no timer says it
+# The day figure is two sheets of 912 px: the whole day, and under it the night, where every daily job is.
+LANE_LEFT, AXIS_X, AXIS_W = 24, 280, 600
+DAY_TOP, DAY_PITCH, DAY_ROOM = 16, 42, 4  # the first lane of the day, and how many fit above its clock
+NIGHT_TOP, NIGHT_PITCH, NIGHT_ROOM = 48, 32, 7  # the same under the night's clock
+NIGHT_HOURS = 5
 WEEKDAYS = {
     "Mon": "Mondays",
     "Tue": "Tuesdays",
@@ -121,12 +122,15 @@ def schedule(keys):
     if m and not delay:
         return "hourly", int(m.group(1)), f"every hour at :{m.group(1)}"
     m = re.fullmatch(r"(?:(\w{3}) )?\*-\*-\* (\d\d):(\d\d):00", cal)
-    if m and not delay:
+    if m:
         day, hh, mm = m.groups()
         minute = int(hh) * 60 + int(mm)
-        if day is None:
+        if day is None and not delay:
             return "daily", minute, f"daily at {hh}:{mm}"
-        if day in WEEKDAYS:
+        if day is None and delay >= 3600:  # a shorter window would be drawn narrower than its own mark
+            end = minute + delay // 60
+            return "daily", minute, f"daily, between {hh}:{mm} and {end // 60:02d}:{end % 60:02d}"
+        if day in WEEKDAYS and not delay:
             return "weekly", minute, f"{WEEKDAYS[day]} at {hh}:{mm}"
     raise ValueError(f"timer schedule {keys!r} is not one this generator reads")
 
@@ -139,32 +143,55 @@ def day_report_minute(root, analyze_minute):
     return analyze_minute + 60 * math.ceil((settle / 60 - analyze_minute) / 60)
 
 
-def x_at(minute):
-    return AXIS_X + PX_PER_HOUR * minute / 60
-
-
 def mark(cls, left, top, extra="", text=""):
     return f'<div class="{cls}" style="left:{left:g}px;top:{top:g}px{extra}">{text}</div>'
 
 
-def lane_marks(kind, minute, y, span):
-    """The marks of one lane, centred on y; span is the width of a job that runs at a random time."""
+def clock(hours, step, top, tick_top, tick="tl-tick"):
+    """A sheet's axis over its hours, with a tick every step hours."""
+    out = [mark("tl-axis", AXIS_X, top, f";width:{AXIS_W}px")]
+    for h in range(0, hours + 1, step):
+        out.append(mark(tick, AXIS_X + AXIS_W * h / hours, tick_top, text=f"{h:02d}:00"))
+    return out
+
+
+def day_lane(i, title, words, marks):
+    """One lane of the whole day: its name, its plain words, and its marks, centred on the name's middle."""
+    top = DAY_TOP + i * DAY_PITCH
+    name = f'<div class="title">{title}</div><div class="sub">{words}</div>'
+    return [mark("art-caption left", LANE_LEFT, top, ";width:240px", name), *marks(top + 20)]
+
+
+def day_marks(kind, minute):
+    """What draws the marks of a job that runs all day, every few minutes or once an hour."""
     if kind == "every":
-        every = PX_PER_HOUR * minute / 60
-        return [mark("tl-comb", AXIS_X, y, f";width:{24 * PX_PER_HOUR}px;--every:{every:g}px")]
-    if kind == "hourly":
-        return [mark("tl-mark", x_at(h * 60 + minute), y) for h in range(24)]
+        every = AXIS_W / 24 * minute / 60
+        return lambda y: [mark("tl-comb", AXIS_X, y, f";width:{AXIS_W}px;--every:{every:g}px")]
+    return lambda y: [mark("tl-mark", AXIS_X + AXIS_W / 24 * (h + minute / 60), y) for h in range(24)]
+
+
+def night_lane(i, kind, minute, title, words, span):
+    """One lane of the night: its name, its dot or the window it runs in, and when, on the side with room."""
+    y = NIGHT_TOP + i * NIGHT_PITCH + NIGHT_PITCH // 2
+    x = AXIS_X + AXIS_W / NIGHT_HOURS * minute / 60
+    width = AXIS_W / NIGHT_HOURS * span / 60
+    out = [mark("art-caption left", LANE_LEFT, y - 11, ";width:240px", f'<div class="title">{title}</div>')]
     if span:
-        return [mark("tl-span", x_at(minute), y, f";width:{span}px")]
-    dot = "tl-dot muted" if kind == "weekly" else "tl-dot"
-    time = f"{minute // 60:02d}:{minute % 60:02d}"
-    return [mark(dot, x_at(minute), y), mark("tl-time", x_at(minute) + 12, y, text=time)]
+        out.append(mark("tl-span", x, y, f";width:{width:g}px"))
+    else:
+        out.append(mark("tl-dot muted" if kind == "weekly" else "tl-dot", x, y))
+    if minute < NIGHT_HOURS * 30:
+        out.append(mark("tl-time", x + width + 14, y, text=words))
+    else:
+        out.append(mark("tl-time before", x - (10 if span else 20), y, text=words))
+    return out
 
 
 def gen_timers(root):
-    """The day figure's lanes, one per timer in deploy/systemd and one for the day's report, ordered by
-    how often each runs, then by time."""
-    lanes = []
+    """The day figure's two sheets: the lanes of the whole day, ordered by how often each runs, and the
+    lanes of the night, one per daily or weekly timer in deploy/systemd and one for the day's report,
+    ordered by time."""
+    day, night = [], []
     analyze = None
     for path in sorted((root / "deploy" / "systemd").glob("*.timer")):
         unit = path.stem
@@ -172,37 +199,58 @@ def gen_timers(root):
             raise ValueError(f"{path.name} has no lane in build.py's TIMER_LANES")
         if TIMER_LANES[unit] is None:  # no lane, so its schedule is not drawn and need not be read
             continue
-        kind, minute, words = schedule(timer_keys(path))
+        keys = timer_keys(path)
+        kind, minute, words = schedule(keys)
         if unit == "tvgw-analyze":
             analyze = minute
         title, note = TIMER_LANES[unit]
-        span = PX_PER_HOUR if "random" in words else None
-        lanes.append((kind, minute, title, f"{words}, {note}" if note else words, span))
+        if kind in ("every", "hourly"):
+            day.append((kind, minute, title, words))
+            continue
+        span = seconds(keys["RandomizedDelaySec"]) // 60 if "RandomizedDelaySec" in keys else 0
+        if minute + span > NIGHT_HOURS * 60:
+            raise ValueError(f"{path.name} runs after {NIGHT_HOURS:02d}:00, off the day figure's night")
+        words = re.sub(r"^daily(, | at )", "", words).replace("its first hour", "the first hour")
+        night.append((minute, kind, title, f"{words}, {note}" if note else words, span))
     if analyze is None:
         raise ValueError("deploy/systemd has no tvgw-analyze.timer, which writes the day's report")
     report = day_report_minute(root, analyze)
     title, note = DAY_REPORT
-    lanes.append(("daily", report, title, f"at {report // 60:02d}:{report % 60:02d}, {note}", None))
-    rank = {"every": 0, "hourly": 1, "daily": 2, "weekly": 3}
-    lanes.sort(key=lambda lane: (rank[lane[0]], lane[1]))
-    if LANE_TOP + len(lanes) * LANE_PITCH > LANES_END:
-        room = (LANES_END - LANE_TOP) // LANE_PITCH
-        raise ValueError(
-            f"the day figure has room for {room} lanes and the timers need {len(lanes)}: move the axis "
-            "and the stage of fig-20-day.html down, and LANES_END with them"
-        )
-    out = []
-    for i, (kind, minute, title, words, span) in enumerate(lanes):
-        top = LANE_TOP + i * LANE_PITCH
-        out.append(
-            f'<div class="art-caption left" style="left:{LANE_LEFT}px;top:{top}px;width:264px">'
-            f'<div class="title">{title}</div><div class="sub">{words}</div></div>'
-        )
-        out.extend(lane_marks(kind, minute, top + 20, span))
-    return "\n".join(out)
+    night.append((report, "daily", title, f"{report // 60:02d}:{report % 60:02d}, {note}", 0))
+    day.sort(key=lambda lane: (lane[0] != "every", lane[1]))
+    night.sort(key=lambda lane: lane[0])
+    for name, lanes, room in (("day", len(day) + 1, DAY_ROOM), ("night", len(night), NIGHT_ROOM)):
+        if lanes > room:
+            raise ValueError(
+                f"the {name} of the day figure has room for {room} lanes and the timers need {lanes}: make "
+                "its sheet and the stage of fig-20-day.html higher, and its room in build.py with them"
+            )
+
+    always = [mark("tl-line", AXIS_X, DAY_TOP + 20, f";width:{AXIS_W}px")]
+    out = ['<div class="card sheet" style="left:24px;top:216px;width:912px;height:228px">']
+    out.append(mark("zoom", AXIS_X, 8, f";width:{AXIS_W / 24 * NIGHT_HOURS:g}px;height:220px"))
+    out += day_lane(0, *ALL_THE_TIME, lambda y: always)
+    for i, (kind, minute, title, words) in enumerate(day, 1):
+        out += day_lane(i, title, words, day_marks(kind, minute))
+    axis = DAY_TOP + DAY_ROOM * DAY_PITCH + 8
+    out += [*clock(24, 3, axis, axis + 12), "</div>"]
+    out.append('<div class="card sheet night" style="left:24px;top:484px;width:912px;height:288px">')
+    out.append(mark("list-title", LANE_LEFT, 14, text="At night"))
+    out += clock(NIGHT_HOURS, 1, 40, 14, "tl-tick over")
+    for i, (minute, kind, title, words, span) in enumerate(night):
+        out += night_lane(i, kind, minute, title, words, span)
+    return "\n".join([*out, "</div>"])
 
 
-GENERATORS = {"timers": gen_timers}
+def gen_checks(root):
+    """How often the gateway checks itself in a day, from tvgw-verify.timer."""
+    kind, minute, _ = schedule(timer_keys(root / "deploy" / "systemd" / "tvgw-verify.timer"))
+    if kind != "every":
+        raise ValueError("tvgw-verify.timer no longer runs every few minutes")
+    return f"{24 * 60 // minute}"
+
+
+GENERATORS = {"timers": gen_timers, "checks": gen_checks}
 
 
 def generated(name, root=ROOT):

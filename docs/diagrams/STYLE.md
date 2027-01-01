@@ -31,20 +31,107 @@ Every figure is one lit panel, a scene with round corners that are transparent i
 - **Light falls from above.** A surface has a bright top edge, a face lit on its upper part and one long soft
   shadow (`--shadow`); a groove or a well is the same light inverted (`--sunk`). Never add a second shadow.
 - **The path the figure is about is a light**, one thick line: `.wire.accent` draws a halo, a body and a hot core;
-  one per figure, and `trunk` makes it the hero's cable. Side routes are thin and grey.
+  one per figure, and `trunk` makes it the hero's cable. Where the path splits into several strands side by
+  side, each is `.wire.accent.branch`, thinner and without a light. Side routes are thin and grey.
 - **What is refused turns aside from that line and ends in a round cap** (`.wire.stop`). In a flow it is gathered
-  in one `.band` at the foot, each `.sink` under the stage that refuses it. Brick is used for nothing else.
+  in one `.band` at the foot, each `.sink` under the stage that refuses it. Brick is used for nothing
+  else; a change the gateway takes back is a refusal too.
 - **A stage is as wide as the paths it covers**: a `.card.wall` runs across every path that goes through it.
 - **One thing is set very large**: a `.stat` number, or the `.headline`; a second number is `.stat.minor`. The
   pay-off of a figure is one solid block that holds the number and its sentence, `.card.pay`.
-- **A figure opens with its title**: an `.eyebrow` and a `.headline`, or the `.head` of its `.stat`. The hero and the
-  four steps have none, because the page they sit on supplies it.
-- **Type**: number 112, second number 56, headline 34, title 20, label 16, sub 14, mono and legend 13, nothing
-  smaller. A figure shown near half size takes `.stage.hero`, where nothing is under 20.
-- **Both themes are one token table**: each colour is `light-dark(studio, night)`.
-- **Weight: a PNG stays under about 450 KB** (`ls -l`); only the hero is a little over. Chrome dithers every gradient, and a PNG cannot pack that
+- **Every engineer figure carries an eyebrow and a headline inside it, and every chart one very large number**
+  (a `.stat`, whose `.head` is then its title). A user figure has one of the two as well, except the hero and the
+  four steps, because the page they sit on supplies it. The eyebrow names the subject, the headline says what
+  the figure shows, in at most seven words.
+- **Type**: number 112 (hero 106), second number 56, headline 34, title 20 (hero 24), label 16, sub 14, mono and
+  legend 13, nothing smaller. A figure shown near half size, or with few words on it, takes `.stage.hero`,
+  where nothing is under 20.
+- **Lines**: the hero's cable 10 px, a loop 11, the path 5.5, a strand of it 3.5, refused 3, side routes 2.75, a
+  join of tables 2.25.
+- **Both themes are one token table**: each colour is `light-dark(studio, night)`, and a figure names a token,
+  never a hex value:
+
+  | Token | Light | Dark | For |
+  |---|---|---|---|
+  | `--scene-hi`, `--scene`, `--scene-lo` | `#ffffff` `#edf1f7` `#dbe3ee` | `#1d2b4b` `#0e1526` `#090d19` | The panel, from its lit top down |
+  | `--surface`, `--surface-lo` | `#ffffff` `#f6f9fd` | `#1a243b` `#141c30` | A card, from its lit top down |
+  | `--ink`, `--ink-2`, `--ink-3` | `#0e1a30` `#45526a` `#5b6881` | `#eef3fb` `#abb8ce` `#8796b0` | Titles; secondary lines; identifiers |
+  | `--accent`, `--accent-ink`, `--accent-wash` | `#0b66e4` `#0850bd` `#e3eefd` | `#5aaeff` `#9fd0ff` `#152c4f` | The path; its words; a row or a tag on it |
+  | `--bar-hi`, `--bar-lo` | `#1a70ea` `#0a53bf` | `#2f78d8` `#1d55a6` | A solid bar or row with white words on it |
+  | `--stop`, `--stop-ink`, `--stop-wash` | `#c8412c` `#b43623` `#fbe6e1` | `#f4705a` `#ff9a86` `#3a1c1f` | What is refused; its words; a tag of it |
+  | `--pay-hi`, `--pay-lo`, `--pay-ink` | `#fff3ef` `#f8d8cf` `#8c2716` | `#5b2a28` `#37191d` `#ffe9e3` | The pay-off block and the band of refusals |
+  | `--thru-hi`, `--thru-lo`, `--thru-ink` | `#f0f6ff` `#cfe1fb` `#0a478f` | `#1f467d` `#14294b` `#eaf4ff` | What got through; the night sheet |
+- **Weight: a PNG stays under about 450 KB** (`ls -l`); only the hero is over, and under 500. Chrome dithers every gradient, and a PNG cannot pack that
   noise: on fig-1 it was more than half of the file. A large area takes its fall-off from a blurred shape or an
   inset shadow, which are not dithered, and best in one direction only; a `gradient()` is for small things.
+
+## Converting a figure to the look
+
+What a builder does to bring an old figure over, without touching a shared file (`diagram.css`, `wires.js`,
+`art.svg`, `icons.svg`, `build.py`). Ten figures are finished and are the pattern; take the nearest one's markup:
+
+| The figure is | Start from | What it shows you |
+|---|---|---|
+| A flow through stages | `fig-3-packet-path` | Stations on one lit line, a wall across two paths, refusals in a band |
+| Tables and joins | `fig-6-store-naming` | The one join that matters in a straight lit row, the others thin |
+| States | `fig-10-fail-closed` | One lit state among dark ones, a region round them all |
+| Durations | `fig-11-retention` | A sheet of bars, a `.stat` and a `.card.pay.through` over it |
+| Counts | `fig-18-tv-record` | `.card.bars` with the numbers in columns and no axis |
+| A clock | `fig-20-day` | Two sheets, the second a closer look, generated |
+| Output, annotated | `fig-21-what-you-see` | `.term.read` with marked lines and numbered notes |
+| Objects side by side | `fig-22-four-steps` | `.tile`s with a lit `.scene` |
+| A few steps, and things | `fig-25-by-itself`, `fig-1-gateway` | `.stage.hero`, few words, one thick line |
+
+1. **List the facts first**: every box, label, number and arrow, from the markup and from the PNG. Tick them off
+   at the end. The picture may change; what it claims may not.
+2. **Say what the figure is about in one headline.** That names the lit path. Everything else is grey or quiet.
+   Two lit things of equal weight mean two figures, or that one of them is not the point.
+3. **Lay it out again from the headline, do not restyle it in place.** Put the lit path on one straight line across
+   the figure, and hang the rest over and under it. Moving old cards down by 100 px and adding a title gives the
+   old figure with a title.
+4. **The frame**: eyebrow at `left:32px;top:28px`, headline at `left:32px;top:54px`, content from y 112 to 124.
+   Margins 32 px for free text, 24 for a full-width card. A `.stat` title stands at `left:40px;top:28px`, and the
+   sheet under it starts at y 216.
+5. **Write the markup** between the `<!-- figure -->` markers, run `python3 docs/diagrams/build.py NAME`, and open
+   both PNGs. Render one figure at a time. Look for: a label on a line it does not belong to, a word alone on a
+   last line, text within 20 px of the panel's edge, a card with half of it empty, two greys that should be one.
+6. **Check the weight** with `ls -l docs/diagrams/NAME.*.png`: each under 450 KB. The dark one is the heavier.
+
+**What changed in size.** Every old fixed size is too small now.
+
+| | Was | Is | So |
+|---|---|---|---|
+| Card title | 16 on 22 | 20 on 26 | About 10.5 px a letter: "AdGuard Home" needs 130 px |
+| Second line | 13 on 18 | 14 on 20 | About 6.8 px a letter |
+| Wire label | 15 on 20 | 16 on 22 | A gap between cards must be the label's width and 16 px |
+| Mono | 12 | 13 | 7.8 px a letter, and 8.4 in `.term.read` |
+| Card, its padding in | 70 px | 76 px | With a title and one line; each further line 20 more, and an `.id` 20 |
+| Table row | 24 | 24 | Unchanged: height 41 + 10 + 24 for each row. Row n's centre is 57 + 24n from the top |
+| Arrowhead | 9 | 10 to 12, and 4 clear of the edge | A wire shorter than 32 px is all head |
+
+**Which component for what**
+
+- Several strands of one path (one source, six targets): `.wire.accent.branch`, all with the same `data-mid`, so
+  they share a trunk. Only a single path takes the full `.wire.accent`: three halos side by side are a fog.
+- A list of refused things: `.chip`s in a `.sink`, or the `.band`, not `.tag.stop`s in a row.
+- A card only shown for where it stands: no box, a `.station` by a `.node`, or `.card.flat`.
+- Names of files or modules: `.tag.mono` in a `.region`. Two sizes of box inside each other is one too many.
+- A row of bars: `.card.bars` when each has a count, `.card.sheet` with `.tl-bar`s when each is a length of time.
+
+**Mistakes made on the way, so that you need not**
+
+- Two lit wires and a grey one that share an end: the last in the markup is on top, so write the lit ones last.
+- `data-label-at="on"` sets a plate on the line. Use it where there is no room beside the line, not by habit.
+- The overlap check does not see a label that runs over its own wire's other leg, or a wire over another wire.
+  Look for both.
+- An `.art-caption` or a `.legend` laid over a card is an overlap. Put it inside the card: `.card.sheet` places its
+  children, and every other card lays them out.
+- A wide `blur()` or a glow on a curve is what weighs most: the loop figure lost 90 KB when its halo went from
+  24 px to 16 and its four stations lost theirs. A glow on five small marks cost 20 KB. Text costs more than any of it and cannot be helped, so
+  a figure with many words has no room for a second light.
+- Ends up to 4 px off one line are joined by a straight wire; past that there is a kink, so give cards that face
+  each other fixed heights.
+- Do not use `.stage.hero` to make an engineer figure larger: its labels no longer fit their gaps.
 
 ## Components
 
@@ -53,17 +140,20 @@ Every figure is one lit panel, a scene with round corners that are transparent i
 | Card | `.card` with `.glyph`, `.title`, `.sub`, `.id`; role classes `gate`, `obs`, `judge`, `world`; `focus` for the one the figure is about | A program, a file, a service |
 | Stage card | `.card.stage-card` with a `.step` number, `.drop` (brick) and `.pass` lines | One step of a pipeline and what it drops |
 | Region | `.region` (`gate`, `judge`, `world`) and `.region-title` | A boundary: the gateway, a layer, a group |
-| State | `.card.state` with `.sdot` (`accent`, `obs`, `stop`), and `.start-dot` | A state machine's states |
-| Timeline | `.tl-axis`, `.tl-tick`, `.tl-bar` (`accent`, `judge`, `ink`, `dashed`), `.tl-note` | Durations on one time axis |
+| State | `.card.state` with `.sdot` (`accent`, `obs`, `stop`), or `.screen` (`.tall`) with a small `art-tv`, `tv-off` where the TV is dark; and `.start-dot` | A state machine's states |
+| Sheet | `.card.sheet` (`night` for the part looked at closely), its children placed in its own px; `.zoom` for what a second sheet spreads out | The one surface a timeline's or a clock's rows lie on |
+| Timeline | On a `.card.sheet`: `.tl-bar` (`accent` for what a setting decides, `ink`, `judge`; `runs-on` followed by a `dashed` one; `key` in a legend), `.tl-grid`, `.tl-axis`, `.tl-tick` (`over` when the axis is above its rows), `.tl-note` | Durations on one time axis |
 | Hour strip | `.hour` (`clean`, `confounded`, `no-demand`, `off`), `.marker` (`b` for a class-B change) with a `.marker-label`, `.count` | Clock hours as `ledger.classify_hour()` classes them, the changes pinned to them, and a running count |
-| Table | `.tbl` with `.th` and `.col` rows (`k` key, `join` joined); `.ref` for a table shown only for its join | The store's tables and their joins; give each `.col` a `data-id` of `table.column` and land the wire on it with `data-end="dot"` |
+| Table | `.tbl` with `.th` and `.col` rows (`k` key, `join` read by a join, `path` where the lit join lands); `.ref`, sunk, for a table shown only for its join | The store's tables and their joins; give each `.col` a `data-id` of `table.column` and land a `.wire.join` (or the one lit `.wire.accent`) on it with `data-start="dot" data-end="dot"`. The label's comparison is a `.join` span |
 | Ordered list | `.genlist` rows with a `.step` | An order the code fixes |
 | Brief | `.brief` with mono `.row`s and `.bar`s | A printout of `tvgw brief` |
 | Tag, legend, caption | `.tag`, `.legend` / `.legend-row`, `.fig-caption` | Small markers, a key when an encoding repeats, the caption in the HTML |
 | Headline, stat | `.eyebrow`, `.headline`, `.lede`; `.stat` with a `.head`, a `.num` (`stop`), an `.of` and a `.sub` | The figure's own title, and the number it is about |
 | Sink | `.sink` (`one` for a single thing) with a `.sink-label` and `.chips` of `.chip` | What a stage drops: at the foot of its card, or on a `.band` |
 | Band | `.band` with a height | The one place at a flow's foot where everything it refuses is gathered |
-| Station | `.station` with `.title`, `.id` and `.sub`, beside a `.node` on the line | A stage named on the line, with no box of its own |
+| Station | `.station` (`center`) with `.title` (`stop`), `.id` and `.sub`, beside a `.node` on the line (`big` with an icon in it, `stop`) | A stage named on the line, with no box of its own |
+| Loop | One path drawn three times in an `<svg class="art">`: `.loop-halo`, `.cable.loop`, `.loop-core`; then `.loop-head` arrowheads | A line that closes on itself, with its stations on it |
+| Thing | `.thing` with a `.glyph` and two or three words | One of a few like things in a row |
 | Pay-off | `.card.pay` (`through` for what got out) holding a `.stat` | The number a figure is about, and its sentence |
 | Exit | `.exits` with `.exit` (`accent`) rows, each with a `data-id` | A decision's ways out: the wire leaves from its own words |
 | Wall, slot | `.card.wall`, and a `.slot` (`accent`) across it at each wire | What every path runs through |
@@ -72,10 +162,10 @@ Every figure is one lit panel, a scene with round corners that are transparent i
 | Home | `.region.home` (`bleed` to run off the panel) with a `.region-title` | The household's side of the gateway, with the internet outside it |
 | Tile | `.tile` behind its art, and a `.tile-text` with a `.head` (a `.step` for a journey), a `.sub` and an optional `.tag` | One of a row of alternatives, or one step of a numbered journey |
 | Cable | a `path.cable` (`accent`, `ghost`) and a `rect.plug` in an `<svg class="art">` the size of the stage | A physical cable between objects: curved, plugged in, never labelled |
-| Terminal | `.term` with a `.bar` of three `i`, a `.body` of `.ln` lines (`.p` prompt, `b` typed, `.ask`, `.ok`); `data-source="FILE"` | What the reader types and what tvgw prints; with `data-source`, its `.ask` lines must appear in that file. `.term.read` is larger, for output that is read line by line: a `span` in its `.bar` says when it is run, and a `.step` in a line repeats beside the terminal, with what the line answers |
+| Terminal | `.term` with a `.bar` of three `i`, a `.body` of `.ln` lines (`.p` prompt, `b` typed, `.ask`, `.ok`); `data-source="FILE"` | What the reader types and what tvgw prints; with `data-source`, its `.ask` lines must appear in that file. `.term.read` is larger, for output that is read line by line: a `span` in its `.bar` says when it is run, a `.step` in a `.ln.mark` line repeats beside the terminal, with what the line answers, and a `span.ok` is the good answer in a line |
 | Badge | `.badge.ok` (`i-circle-check`) or `.badge.off` (`i-wifi-off`), `.on-tile` on a tile | A state pinned to an object: done, or a radio off |
 | Bar of counts | `.hbar` with a `.refused` and a `.through` span, widths from the numbers | Counts on a linear scale from 0, the refused part in brick |
-| Clock marks | `.tl-dot` (`muted`), `.tl-mark`, `.tl-comb` (`--every`), `.tl-span`, `.tl-line`, `.tl-time` on a `.tl-axis` | Jobs at their clock times: once, every hour, every few minutes, at a random time in a window, all the time |
+| Clock marks | `.tl-dot` (`muted`), `.tl-mark`, `.tl-comb` (`--every`), `.tl-span`, `.tl-line`, `.tl-time` (`before` its mark) on a `.tl-axis` | Jobs at their clock times: once, every hour, every few minutes, at a random time in a window, all the time |
 
 ## Figures and where they are used
 
@@ -103,6 +193,7 @@ Every figure is one lit panel, a scene with round corners that are transparent i
 | `fig-22-four-steps` | The four steps from a small computer to the first brief | user | `README.md` |
 | `fig-23-way-back` | Where the TV's cable goes every day, and where to move it when the TV has no internet | user | `docs/use/troubleshooting.md` |
 | `fig-24-tv-weeks` | The LG CX's lookups in nine measured weeks, the refused part of each | user | `docs/tv/lg-cx-measured.md` |
+| `fig-25-by-itself` | The loop every change the gateway makes by itself goes round: checked before, done, watched after, taken back | user | `docs/use/by-itself.md` |
 
 A new figure takes the next number. Copy the wrapper of an existing `fig-*.html`, keep the
 `<!-- figure -->` markers, set the stage's `data-size` and the `<figure>`'s `data-audience` (`user` for a
@@ -180,7 +271,8 @@ anything else, so a figure is never drawn from a value it misread.
 
 | Generator | Reads | Draws |
 |---|---|---|
-| `timers` | `deploy/systemd/*.timer` (`OnCalendar`, `OnUnitActiveSec`, `RandomizedDelaySec`) and `SETTLE` in `deploy/bin/tvgw-analyze` | One lane per timer of the day figure, its plain words in `TIMER_LANES`, and the day's report at the first hourly run after the day settles; the build stops when the lanes would not fit above the clock |
+| `timers` | `deploy/systemd/*.timer` (`OnCalendar`, `OnUnitActiveSec`, `RandomizedDelaySec`) and `SETTLE` in `deploy/bin/tvgw-analyze` | The day figure's two sheets: a lane per timer, its plain words in `TIMER_LANES`, what runs all day on the first and the daily and weekly jobs on the night's; and the day's report at the first hourly run after the day settles. The build stops when a sheet has no room for its lanes, or a job runs after the night's clock ends |
+| `checks` | `deploy/systemd/tvgw-verify.timer` | How often the gateway checks itself in a day, the day figure's number |
 
 Marks of a generated clock sit at their clock time, off the 8 px grid, as an hour strip's do.
 
