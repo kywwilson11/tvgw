@@ -103,7 +103,7 @@ sudo tvgw unallow ads.example      # take your own allow out again
 sudo tvgw unblock ads.example      # take your own block out again
 ```
 
-Your rules come after the profile's rules and before any block the gateway added by itself. An allow beats every blocklist's block. An allow replaces your own block of the same name. A block replaces your own allow of it.
+Your rules come after the profile's rules and before any rule the gateway added by itself. An allow beats every blocklist's block. An allow replaces your own block of the same name. A block replaces your own allow of it, and the gateway's.
 
 When the filter's servers on the internet cannot be reached, the command prints `deferred: upstream down` and changes nothing. Run it again once lookups work.
 
@@ -200,6 +200,23 @@ sudo tvgw machine take-back <name>      # take the block out, and nothing else
 ```
 
 After either of the last two, the gateway does not add that block again. The name's own page on your phone has a button that does the same as `sudo tvgw allow`.
+
+## Names the gateway allowed by itself
+
+Sometimes a shared blocklist refuses a name an app needs to start. When an app you have used before fails to start that way, the gateway allows that one name by itself. Then it watches the app's next start. If the app works, the allow stays for as long as a shared list refuses the name. If the app still fails, the name is refused again. The same happens if nobody opens the app for two weeks.
+
+It never allows a name your TV's profile or your own rules block, and never a whole site. The brief names each one on the day. On the gateway:
+
+```sh
+sudo tvgw machine            # the names it allowed, and whether each is still on trial
+sudo tvgw block <name>       # refuse the name for good
+```
+
+A new gateway does this. One set up before 0.10.0 does it after `sudo tvgw setup --automatic`. To switch it off, write this line in the settings file, `/etc/tvgw/tvgw.conf`:
+
+```text
+AUTO_ALLOW=off
+```
 
 <a id="strict_ports"></a>
 

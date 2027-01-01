@@ -169,6 +169,11 @@ DUTIES = (
         "blocking a tracker Claude finds, and taking the block back when an app fails behind it",
         {"ANALYST_APPLY": ("auto", "off")},
     ),
+    Duty(
+        "allowing a name a shared list refused when an app fails to start behind it, and taking that back if"
+        " it did not help",
+        {"AUTO_ALLOW": ("on", "off")},
+    ),
 )
 AUTOMATIC_DONE = "This gateway already does everything by itself that it can."
 

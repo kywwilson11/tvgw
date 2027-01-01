@@ -1,5 +1,6 @@
 """The watch over the gateway's own blocks (design decision 158): the moment an app fails to start while one
-of them was refusing something, that block is taken back, for good.
+of them was refusing something, that block is taken back, for good. And the repair (design decision 159): when
+it was a shared list that refused something, that one name is allowed, and the allow stays only if it helped.
 
 `machine.py` puts a block in force with nobody asked. What breaks an app is a name it needed, so there is one
 question, asked for as long as the block stands: did an app fail to start while it was refusing something? How
@@ -24,58 +25,74 @@ did not fail because it was left within a minute.
 An app that failed for another reason in the same minutes takes a good block back too. That costs one block;
 the other way round costs the owner's evening.
 
+With AUTO_ALLOW=on a failed start with none of the gateway's blocks behind it is repaired (`Watch.repair`).
+What was refused in its minutes is ranked as `didit` ranks causes, and the first name `machine.may_allow`
+passes is allowed: one for each failed start, never one the profile or the owner blocks. A strong cause
+(`didit.Cause.strong`) is allowed at once, and a name only refused for the first time when the app has failed
+`didit.REPEAT` times within minutes. The allow is then on trial, and the same two looks end it: the app's next
+start works, and it is kept; the app fails again, and it is taken back and the next name tried; or
+`machine.UNPROVEN_DAYS` pass. A kept one goes when no list refuses the name any more.
+
 `tvgw-watch.path` starts `tvgw watch` when the live reading writes a line, and when the hourly job leaves
-REQUEST.
+REQUEST. Most runs find an app that worked, so what only a failed start needs is read at its first use.
 """
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import asdict, dataclass, replace
 
-from tvgw import (
-    adguard,
-    adguardcfg,
-    aghinstall,
-    appfront,
-    db,
-    didit,
-    durable,
-    ledger,
-    localrules,
-    machine,
-    queries,
-    receipt,
-    refused,
-    tvlive,
-    verify,
-)
+from tvgw import appfront, db, durable, later, localrules, names, queries, tvlive
 from tvgw.config import Settings
 from tvgw.profile import Profile
 
-WHY = ledger.FAILED_BEHIND  # follows "The gateway took back its own block of NAME:" in the brief
+# this runs at every change of the app in front, and only a failed start needs these (later.py)
+adguard = later.module("tvgw.adguard")
+adguardcfg = later.module("tvgw.adguardcfg")
+aghinstall = later.module("tvgw.aghinstall")
+didit = later.module("tvgw.didit")
+ledger = later.module("tvgw.ledger")
+machine = later.module("tvgw.machine")
+receipt = later.module("tvgw.receipt")
+refused = later.module("tvgw.refused")
+
 # no name: the journal dates the line to the second, which the brief and the page never do
 TOOK_BACK = (
     "tvgw watch: an app failed to start behind a block of the gateway's own, so the block is out; sudo tvgw"
     " machine names it"
 )
-REQUEST = "watch.request"  # beside verify.STATUS, in /run/tvgw: the hourly job asks for `settled`
-PLACE = "watch.place"  # beside it: how far the live reading's lines were read
+ALLOWED = (
+    "tvgw watch: an app failed to start behind a shared list's refusal, so the gateway allowed that one name;"
+    " sudo tvgw machine names it"
+)
+NO_ALLOW = "tvgw watch: an app failed to start, and the name it may need was not allowed"  # with the refusal
+ALLOW_OUT = "tvgw watch: an allow of the gateway's own is out; sudo tvgw machine names it"
+RUN = "/run/tvgw"  # where verify.STATUS lies, whose module a run has no other use for
+REQUEST = "watch.request"  # in RUN: the hourly job asks for `settled`
+PLACE = "watch.place"  # in RUN: how far the live reading's lines were read
 ASKED = "watch.asked"  # in STATE_DIR: when `settled` last ran, which must outlive a restart
-# seconds `settled` looks back beyond the run before it: a start that had not settled then, and the two
-# readings and the ingest it may still have been waiting for
-OVERLAP = receipt.SETTLE + 2 * queries.STANDBY_GAP
 LONGEST = 7 * 86400.0  # seconds `settled` looks back at most, however long the gateway was away
 # The filter holds the last few lookups in memory, and only its page shows them (`querylog.size_memory`).
 # Where tvgw has no password for the page, the file is read again this often, and this many seconds apart
 LOG_TRIES, LOG_PAUSE = 13, 10.0
 # seconds after which a quick exit no longer waits for the file: the hourly question has been asked by then
 LOG_WAIT = 3600.0
+
+
+def overlap() -> float:
+    """Seconds `settled` looks back beyond the run before it: a start that had not settled then, and the two
+    readings and the ingest it may still have been waiting for."""
+    return receipt.SETTLE + 2 * queries.STANDBY_GAP
+
+
+def beside(name: str) -> str:
+    return os.path.join(RUN, name)
 
 
 # ---- the live reading's lines as stays --------------------------------------------------------------------
@@ -131,14 +148,41 @@ def quick_exit(stay: Stay) -> bool:
     return (
         stay.heard
         and appfront.app_kind(stay.app) == appfront.APP
-        and stay.app not in didit.SYSTEM_APPS
         and stay.end is not None
         and stay.then is not None
         and appfront.app_kind(stay.then) == appfront.HOME
-        and stay.end - stay.start < didit.SHORT
+        and stay.end - stay.start < appfront.SHORT
         and stay.down is not None
-        and stay.down < didit.LITTLE_DOWN
+        and stay.down < appfront.LITTLE_DOWN
+        and stay.app not in didit.SYSTEM_APPS  # last: it reads didit
     )
+
+
+def started(stay: Stay) -> bool:
+    """(decision 159) The TV brought the app to the front and it stayed there past didit.SHORT. One that went
+    back to the home screen with little down, or with bytes not known, may have stalled: the record says."""
+    if not stay.heard or stay.end is None or stay.end - stay.start < appfront.SHORT:
+        return False
+    back = stay.then is not None and appfront.app_kind(stay.then) == appfront.HOME
+    little = stay.down is None or stay.down < appfront.LITTLE_DOWN
+    return not (back and little and stay.end - stay.start < didit.STALL_MAX)
+
+
+def episode(stay: Stay, every: Iterable[Stay]) -> tuple[float, int]:
+    """(decision 159) When the run of quick exits that `stay` ends began, and how many it holds, as
+    `didit.episodes` counts them: the same app's, each within didit.CLUSTER of the one before, with no start
+    that worked between them."""
+    first, times, end = stay.start, 0, stay.start
+    for x in every:
+        if x.app != stay.app or x.start > stay.start:
+            continue
+        if quick_exit(x) and x.end is not None:
+            if not times or x.start - end > didit.CLUSTER:
+                first, times = x.start, 0
+            times, end = times + 1, x.end
+        elif started(x):
+            times = 0
+    return (first, times) if times else (stay.start, 1)
 
 
 def behind(stay: Stay, refusals: Iterable[adguard.DnsRecord], rules: Iterable[str]) -> list[str]:
@@ -160,17 +204,26 @@ class Place:
     end: int = 0
 
 
+def read_text(path: str) -> str:
+    """The file's text, "" without one or when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
 def read_place() -> Place | None:
     """None without one: after a restart, and at the first look."""
     try:
-        doc = json.loads(verify.read_file(verify.beside(PLACE)))
+        doc = json.loads(read_text(beside(PLACE)))
         return Place(int(doc["at"]), bool(doc["heard"]), int(doc["end"]))
     except (ValueError, TypeError, KeyError):
         return None
 
 
 def write_place(place: Place) -> None:
-    durable.replace(verify.beside(PLACE), json.dumps(asdict(place)) + "\n", mode=0o600)
+    durable.replace(beside(PLACE), json.dumps(asdict(place)) + "\n", mode=0o600)
 
 
 def read_lines(path: str, at: int) -> list[bytes]:
@@ -195,10 +248,11 @@ def size(path: str) -> int:
 # -------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class System:
-    """Every call that leaves this module, each replaceable. `refusals` gives the filter's records of the TV
-    from a moment on, and the moment they reach; `store` opens the record, which is only read."""
+    """Every call that leaves this module, each replaceable. `machine` gives what writes the filter's rules,
+    asked for only when they change; `refusals` the filter's records of the TV from a moment on, and the
+    moment they reach; `store` opens the record, which is only read."""
 
-    machine: machine.System
+    machine: Callable[[], machine.System]
     refusals: Callable[[float], tuple[list[adguard.DnsRecord], float]]
     store: Callable[[], sqlite3.Connection]
     now: Callable[[], float] = time.time
@@ -227,7 +281,7 @@ def live(s: Settings, prof: Profile) -> System:
     def store() -> sqlite3.Connection:
         return db.connect(s.db_path, readonly=True, timeout=machine.STORE_WAIT)
 
-    return System(machine.live(s, prof), refusals, store)
+    return System(functools.cache(lambda: machine.live(s, prof)), refusals, store)
 
 
 @dataclass(frozen=True)
@@ -264,68 +318,180 @@ class Watch:
             read = length
 
     def judged(self, stay: Stay) -> bool:
-        """The stay needs no second look: it was no quick exit, nothing of the gateway's own was behind it, or
-        what was is taken back. False while the filter has not written its minutes down, for LOG_WAIT at most,
+        """The stay needs no second look: it was no quick exit and ended no trial, or what was behind it is
+        taken back or allowed. False while the filter has not written its minutes down, for LOG_WAIT at most,
         and while something else holds the filter's rules."""
-        standing = localrules.machine_rules(self.s.auto_rules)
-        if not standing or not quick_exit(stay):
+        standing = localrules.machine_entries(self.s.auto_rules)
+        blocks = [e.rule for e in standing if not localrules.is_allow(e.rule)]
+        trial = next((e for e in standing if e.trial == stay.app and e.made <= stay.start), None)
+        if trial is not None and started(stay):
+            return machine.keep(self.s, trial.rule, self.system.machine())
+        if not (blocks or trial or self.repairs()) or not quick_exit(stay):
             return True
+        path = os.path.join(self.s.state_dir, tvlive.EVENTS_FILE)
+        first, times = episode(stay, stays(ln.decode("utf-8", "replace") for ln in read_lines(path, 0)))
         for left in reversed(range(LOG_TRIES)):
-            refusals, until = self.system.refusals(stay.start - didit.SLACK)
-            rules = behind(stay, refusals, standing)
+            refusals, until = self.system.refusals(first - didit.SLACK)
+            rules = behind(stay, refusals, blocks)
             over = until >= stay.end or self.system.now() - stay.end > LOG_WAIT
             if rules or over or not left:
                 break
-            self.system.machine.sleep(LOG_PAUSE)
-        if not rules:
-            return over
+            self.system.machine().sleep(LOG_PAUSE)
+        if not rules and not over:
+            return False
+        lo, hi = first - didit.SLACK, stay.end + didit.SLACK
         with contextlib.closing(self.system.store()) as conn:
             pictures = didit.evidence(conn, self.prof, stay.start, stay.end)
-        return not didit.eligible(stay.app, pictures, stay.start) or self.take_back(rules)
+            if not didit.eligible(stay.app, pictures, stay.start):
+                return True
+            # the whole episode's refusals, as the record judges them: a name first refused at its first exit
+            found = didit.of_records(refusals, lo, hi)
+            causes = [] if rules else didit.judge(conn, self.prof, found, lo, stay.app, pictures)
+        if rules:
+            return self.take_back(rules)
+        then = {r.name for r in found if r.t >= stay.start - didit.SLACK}
+        seen = [
+            (names.normalize(r.qname), r.filter_id)
+            for r in refusals
+            if r.blocked and r.filter_id and lo <= r.t <= hi
+        ]
+        return self.repair(stay.app, stay.start, causes, times, then, seen)
+
+    def repair(
+        self,
+        app: str,
+        start: float,
+        causes: list[didit.Cause],
+        times: int,
+        then: Collection[str],
+        seen: Iterable[tuple[str, int]] = (),
+    ) -> bool:
+        """(decision 159) One failed start with no block of the gateway's own behind it: the allow on trial
+        for the app did not help and goes, and the first of the causes the gateway may allow is allowed.
+        `times` is how often the app failed in the episode, `then` the names refused in this start's own
+        minutes, `seen` the lists' refusals the store may not hold yet. False when something else holds the
+        filter's rules."""
+        allows = localrules.machine_allows(self.s.auto_rules)
+        trial = next((e for e in allows if e.trial == app), None)
+        if trial is not None:
+            if start < trial.made or trial.name in then:  # it was not in force yet
+                return True
+            if not self.take_back([trial.rule], ledger.STILL_FAILED):
+                return False
+        elif self.answered(app, start, allows):
+            return True
+        likely = [c.name for c in causes if c.strong or (c.likely and times >= didit.REPEAT)]
+        if not self.repairs() or not likely:
+            return True
+        self.settle()
+        now = self.system.now()
+        with contextlib.closing(self.system.store()) as conn:
+            if not machine.allows_left(conn, self.s, now):
+                return True
+            may = (n for n in likely if not machine.may_allow(conn, self.s, self.prof, n, app, now, seen))
+            name = next(may, None)
+        if name is None:
+            return True
+        why = machine.allow(self.s, name, app, self.system.machine())
+        self.system.say(f"{NO_ALLOW} ({why})" if why else ALLOWED)
+        return why != machine.RULES_BUSY
+
+    def repairs(self) -> bool:
+        """A failed start is repaired: the setting says so, and there is a record to judge it by."""
+        return self.s.auto_allow == "on" and os.path.exists(self.s.db_path)
+
+    def answered(self, app: str, start: float, allows: list[localrules.MachineRule]) -> bool:
+        """An allow was made, or taken back, for this start already: the record shows it again every hour
+        until it is old. A kept allow names no app, so it counts for any."""
+        dropped = localrules.dropped_allows(self.s.auto_rules, self.system.now())
+        done = [(e.trial, e.made) for e in allows] + [(d.app, d.t) for d in dropped]
+        return any(whose in ("", app) and t >= start for whose, t in done)
 
     def settled(self) -> None:
         """The same question to the record: every failed start since the last time, shown to the owner or not,
-        takes back each block that refused something in its minutes. The time is kept only once no block it
-        found stands, so the same minutes are asked about again until then."""
+        takes back each block that refused something in its minutes, and one with none behind it is repaired.
+        The time is kept only once no block it found stands, so the same minutes are asked about again until
+        then."""
         self.settle()
         now, standing = self.system.now(), localrules.machine_rules(self.s.auto_rules)
-        if not standing:
+        if not standing and not self.repairs():
             return
         kept = os.path.join(self.s.state_dir, ASKED)
         try:
-            last = min(float(verify.read_file(kept)), now)
+            last = min(float(read_text(kept)), now)
         except ValueError:  # the first time
             last = now
         with contextlib.closing(self.system.store()) as conn:
-            since = max(last - OVERLAP, now - LONGEST)
+            since = max(last - overlap(), now - LONGEST)
             found = didit.since(conn, self.prof, since, now, gw_ip=self.s.gw_ip)
-        refused_by = {c.rule for start in [*found.failed, *found.unshown] for c in start.causes}
-        if self.take_back([rule for rule in standing if rule in refused_by]):
+        failed = [*found.failed, *found.unshown]
+        refused_by = {c.rule for start in failed for c in start.causes}
+        blocks = [rule for rule in standing if not localrules.is_allow(rule)]
+        done = self.take_back([rule for rule in blocks if rule in refused_by])
+        if self.trials(failed, found.working, blocks) and self.expired(now) and done:
             durable.replace(kept, f"{now:.0f}\n", mode=0o640)
 
-    def take_back(self, rules: list[str]) -> bool:
-        """Whether none of `rules` stands any more. A filter that could not be written is made good by the
-        next `settle`; the rules lock held by something else leaves the block for the next look."""
-        if rules:
-            self.settle()
+    def trials(
+        self, failed: list[didit.FailedStart], working: list[tuple[str, float]], blocks: list[str]
+    ) -> bool:
+        """(decision 159) What the record says of each app's starts, in the order they came: the first after
+        an allow was made ends its trial. A block of the gateway's own, also one taken back on that day or
+        since, answers for the starts behind it, and an app that worked since needs no new allow."""
+        back = localrules.machine_taken_back(self.s.auto_rules)
+        done = True
+        for t, app, start in sorted(
+            [*((t, app, None) for app, t in working), *((f.start, f.app, f) for f in failed)],
+            key=lambda x: x[:2],
+        ):
+            if start is None:
+                for e in localrules.machine_allows(self.s.auto_rules):
+                    if e.trial == app and e.made <= t:
+                        done &= machine.keep(self.s, e.rule, self.system.machine())
+                continue
+            day = time.strftime("%Y-%m-%d", time.localtime(t))
+            own = {*blocks, *(f"||{name}^" for name, when in back.items() if when >= day)}
+            if not own & {c.rule for c in start.causes}:
+                then = {c.name for c in start.causes}
+                since = any(a == app and at > t for a, at in working)
+                done &= self.repair(app, t, [] if since else start.causes, start.times, then)
+        return done
+
+    def expired(self, now: float) -> bool:
+        """(decision 159) The allows nothing proved in machine.UNPROVEN_DAYS go, and so do the kept ones no
+        shared list refuses any more. Neither is remembered: the name may be tried again."""
+        allows = localrules.machine_allows(self.s.auto_rules)
+        old = [e.rule for e in allows if e.trial and now - e.made > machine.UNPROVEN_DAYS * machine.DAY]
+        unlisted = machine.unlisted(self.s, self.prof, [e.name for e in allows if not e.trial])
+        free = [e.rule for e in allows if not e.trial and e.name in unlisted]
+        return self.take_back(old, ledger.UNPROVEN, False) and self.take_back(free, ledger.UNLISTED, False)
+
+    def take_back(self, rules: list[str], why: str | None = None, remember: bool = True) -> bool:
+        """Whether none of `rules` stands any more; `why` is ledger.FAILED_BEHIND when not given. A filter
+        that could not be written is made good by the next `settle`; the rules lock held by something else
+        leaves the rule for the next look."""
+        if not rules:
+            return True
+        self.settle()
         for rule in rules:
-            done = machine.take_back(self.s, rule, WHY, self.system.machine)
-            for line in done.lines if done.code != localrules.OK else [TOOK_BACK]:
+            system = self.system.machine()
+            done = machine.take_back(self.s, rule, why or ledger.FAILED_BEHIND, system, remember=remember)
+            out = ALLOW_OUT if localrules.is_allow(rule) else TOOK_BACK
+            for line in done.lines if done.code != localrules.OK else [out]:
                 self.system.say(line)
         return not set(rules) & set(localrules.machine_rules(self.s.auto_rules))
 
     def settle(self) -> None:
         """What an earlier run took back and could not write to the filter goes first."""
-        for line in machine.settle(self.s, self.prof, self.system.machine).lines:
+        for line in machine.settle(self.s, self.prof, self.system.machine()).lines:
             self.system.say(line)
 
 
 def main(s: Settings, prof: Profile) -> int:
     """`tvgw watch`: 0 whatever it found, and when the filter's rules are held by something else. REQUEST goes
     first, so that a run that stops part way is not asked for the same at every line until the next hour."""
-    asked = os.path.exists(verify.beside(REQUEST))
+    asked = os.path.exists(beside(REQUEST))
     if asked:
-        os.unlink(verify.beside(REQUEST))
+        os.unlink(beside(REQUEST))
     watch = Watch(s, prof, live(s, prof))
     watch.look()
     if asked:

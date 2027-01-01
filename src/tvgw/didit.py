@@ -57,17 +57,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from tvgw import appfront, companies, names, plain, queries, receipt, refused
-from tvgw.appfront import APP, HOME, HOURLY, LIVE, Conn, Event, Session, Timeline
+from tvgw import adguard, appfront, companies, names, plain, queries, receipt, refused
+from tvgw.appfront import APP, HOME, HOURLY, LITTLE_DOWN, LIVE, SHORT, Conn, Event, Session, Timeline
 from tvgw.profile import HARMLESS_QTYPES, Profile
 
-SHORT = 60.0  # seconds: back to the home screen sooner than this after coming to the front is a quick exit
 CLUSTER = 600.0  # seconds: quick exits of one app this close one after another are one episode
 REPEAT = 2  # quick exits in one episode of a fresh start that make it a failed start on their timing alone
-# bytes down on the connections that started while the app was in front: less says almost nothing loaded.
-# A guess, like appfront.LEAD_SECONDS, until the live record has measured app starts that worked and ones
-# that did not; an app's own menu brings its artwork down, which is more than this in the starts seen
-LITTLE_DOWN = 1024 * 1024
 STALL_MAX = 600.0  # seconds: in front longer than this is not a start that stalled, whatever came down
 # bytes down between two hourly readings that both named the app: an hour of video is hundreds of MB
 HOURLY_LITTLE_DOWN = 10 * 1024 * 1024
@@ -256,6 +251,16 @@ def refusals(conn: sqlite3.Connection, a: float, b: float) -> list[Refusal]:
     return [Refusal(t, names.normalize(q), rule) for t, q, rule in rows if names.is_public_name(q)]
 
 
+def of_records(records: Iterable[adguard.DnsRecord], a: float, b: float) -> list[Refusal]:
+    """(decision 159) The same of the filter's own records in [a, b], for a caller that cannot wait for the
+    hourly ingest."""
+    return [
+        Refusal(r.t, names.normalize(r.qname), r.rule)
+        for r in records
+        if r.blocked and a <= r.t <= b and r.qtype not in HARMLESS_QTYPES and names.is_public_name(r.qname)
+    ]
+
+
 def evidence(conn: sqlite3.Connection, profile: Profile, a: float, b: float) -> appfront.Evidence:
     """Each app's picture as of [a, b): learned from the PICTURE_LOOKBACK before `a`, as the receipt
     learns it, so the receipt and the brief judge a start by the same rule."""
@@ -397,21 +402,23 @@ def episodes(
     return sorted(out, key=lambda e: (e.start, e.app)), waiting
 
 
-def worked(tl: Timeline, conns: Iterable[Conn], a: float, b: float, now: float) -> int:
-    """App starts in [a, b) whose settled bytes show them working: a start the TV reported that stayed in
-    front SHORT or longer and brought at least LITTLE_DOWN down; an hourly session awake and not idle that
-    brought at least HOURLY_LITTLE_DOWN down. Time in front alone proves nothing."""
+def worked(tl: Timeline, conns: Iterable[Conn], a: float, b: float, now: float) -> list[tuple[str, float]]:
+    """App starts in [a, b) whose settled bytes show them working, each as its app and its time: a start the
+    TV reported that stayed in front SHORT or longer and brought at least LITTLE_DOWN down; an hourly session
+    awake and not idle that brought at least HOURLY_LITTLE_DOWN down. Time in front alone proves nothing."""
     down = _downs(tl, conns)
-    n = 0
+    out = []
     for s in tl.sessions:
         if s.kind != APP or not a <= s.start < b or now - s.end < receipt.SETTLE:
             continue
         got = down.get(id(s), 0)
         if s.timed == LIVE and s.began == "app" and s.start_exact:
-            n += s.seconds >= SHORT and got >= LITTLE_DOWN
-        elif s.timed == HOURLY and not s.idle:
-            n += got >= HOURLY_LITTLE_DOWN
-    return n
+            good = s.seconds >= SHORT and got >= LITTLE_DOWN
+        else:
+            good = s.timed == HOURLY and not s.idle and got >= HOURLY_LITTLE_DOWN
+        if good:
+            out.append((s.app, s.start))
+    return out
 
 
 def find(
@@ -498,6 +505,7 @@ class Verdict:
     # the failed starts nothing shows (FailedStart.reported): one alone may be chance. `watch.py` reads them
     # too, since a block of the gateway's own goes at the first failed start behind it
     unshown: list[FailedStart] = field(default_factory=list)
+    working: list[tuple[str, float]] = field(default_factory=list)  # (decision 159) those of `worked`
 
     @property
     def causes(self) -> list[Cause]:
@@ -559,7 +567,8 @@ def since(
     every = judged(conn, profile, tl, conns, t, now, now, ev=ev, extra=extra) if candidates else []
     failed = [e for e in every if e.reported]
     pending = sum(1 for p in waiting if eligible(p.app, ev, p.start))
-    good = worked(tl, conns, t, now, now)
+    working = worked(tl, conns, t, now, now)
+    good = len(working)
     newest = conn.execute("SELECT MAX(t) FROM dns WHERE t < ?", (now,)).fetchone()[0]
     covered = max([x for x in (newest, *(r.t for r in extra if r.t < now)) if x is not None], default=None)
     stays = [s.end for s in tl.sessions if s.kind == APP and t <= s.start < now]
@@ -582,7 +591,7 @@ def since(
     else:
         state, why = UNKNOWN, f"no app start since {at} shows apps working"
     unshown = [e for e in every if not e.reported]
-    return Verdict(state, t, now, failed, good, pending, covered, why, unshown)
+    return Verdict(state, t, now, failed, good, pending, covered, why, unshown, working)
 
 
 # ---- the words ------------------------------------------------------------------------------------------

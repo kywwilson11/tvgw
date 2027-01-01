@@ -2294,11 +2294,13 @@ def _add_localrules_parser(sub) -> None:
 
 
 def _add_machine_parser(sub) -> None:
-    """(decision 157) `tvgw machine`: the blocks the gateway added by itself."""
-    mc = sub.add_parser("machine", help="the blocks the gateway added by itself, and the ones it took back")
+    """(decisions 157 and 159) `tvgw machine`: the blocks and the allows the gateway made by itself."""
+    mc = sub.add_parser(
+        "machine", help="the blocks and the allows the gateway made by itself, and the ones it took back"
+    )
     verbs = mc.add_subparsers(dest="verb", metavar="settle | take-back NAME")
-    verbs.add_parser("settle", help="make the filter hold exactly the blocks in the gateway's own file")
-    tb = verbs.add_parser("take-back", help="take one of the gateway's own blocks out, for good")
+    verbs.add_parser("settle", help="make the filter hold exactly the rules in the gateway's own file")
+    tb = verbs.add_parser("take-back", help="take one of the gateway's own rules out")
     tb.add_argument("name", help="the name, as tvgw machine lists it")
     mc.set_defaults(fn=cmd_machine)
 
@@ -2319,7 +2321,7 @@ def cmd_machine(a, s, prof) -> int:
             done = machine.settle(s, prof, machine.live(s, prof))
             code = done.code
             lines = done.lines or [
-                "tvgw machine: the filter already holds the gateway's own blocks; nothing changed"
+                "tvgw machine: the filter already holds the gateway's own rules; nothing changed"
             ]
         else:
             name = a.name.strip().lower().rstrip(".")
@@ -2336,7 +2338,9 @@ def cmd_machine(a, s, prof) -> int:
 def _add_watch_parser(sub) -> None:
     """(decision 158) `tvgw watch`: the watch over the gateway's own blocks."""
     wt = sub.add_parser(
-        "watch", help="take back a block of the gateway's own that an app failed to start behind (root)"
+        "watch",
+        help="take back a block of the gateway's own that an app failed to start behind, or allow the name a"
+        " shared list refused it (root)",
     )
     wt.set_defaults(fn=cmd_watch)
 

@@ -87,7 +87,7 @@ Only an app the gateway has seen working, by a start the TV reported:
 
 ### A failed start
 
-The constants are in src/tvgw/didit.py.
+The constants are in src/tvgw/didit.py; `SHORT` and `LITTLE_DOWN` come from src/tvgw/appfront.py.
 
 | Kind | What was seen | Shown |
 |---|---|---|
@@ -133,7 +133,7 @@ verdict = didit.since(conn, profile, t, now, gw_ip=gw_ip, events=lines, extra=re
 | `unknown` | Anything less: nobody started an app, a start is still settling, time in front without the bytes to show it, or a record of lookups that stops short. It is never read as `clean` |
 
 - It reads the store and the apps' pictures; the hourly ingest fills the store up to an hour late. A caller that must answer sooner passes the live reading's own lines (`events`, `appfront.read_events()` of `tvlive-events.log`, with `known_until`) and the refusals the store does not hold yet (`extra`: AdGuard's query log through `adguard.records_since()`, or a wall's own refusals, each with `seen_before`).
-- A wall's undo acts on `broke` only for causes it can tie to its own refusals. The watch over the gateway's own blocks asks it once an hour ([the watch](analyst-and-autonomy.md#the-watch)), and reads `verdict.unshown` too: the failed starts that are not shown, since one alone may be chance. tests/unit/test_didit.py holds its three answers.
+- A wall's undo acts on `broke` only for causes it can tie to its own refusals. The watch over the gateway's own blocks asks it once an hour ([the watch](analyst-and-autonomy.md#the-watch)), and reads `verdict.unshown` too: the failed starts that are not shown, since one alone may be chance. It also reads `verdict.working`, the starts that worked. At once, it ranks one start's refusals from the filter's own log (`didit.of_records`, `didit.judge`) and may allow one of them ([the repair](analyst-and-autonomy.md#the-repair)). tests/unit/test_didit.py holds its three answers.
 
 ## The live reading
 

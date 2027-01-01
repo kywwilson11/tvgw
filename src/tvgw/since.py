@@ -78,6 +78,8 @@ ROUTINE = frozenset(
 # (decision 158) the log's own kind for the `machine_rule_reverted` rows of the watch: what a person took out
 # is the other ones, and no app failed there
 BY_WATCH = "machine_rule_failed"
+# (decision 159) and its kind for an allow that did not help: one no longer needed is among the other ones
+NO_HELP = "machine_allow_failed"
 
 
 def _times(one: str) -> tuple[str, str]:
@@ -96,6 +98,22 @@ LEDGER_WORDS: dict[str, tuple[str, str]] = {
     BY_WATCH: (
         "the gateway took back a block of its own after an app failed to start",
         "the gateway took back {n} blocks of its own after an app failed to start",
+    ),
+    "machine_allow_add": (
+        "the gateway allowed a name a shared list refused, after an app failed to start",
+        "the gateway allowed {n} names a shared list refused, after an app failed to start",
+    ),
+    "machine_allow_kept": (
+        "the app started after that, so the gateway's allow stays",
+        "apps started after that, so {n} of the gateway's allows stay",
+    ),
+    "machine_allow_reverted": (
+        "an allow of the gateway's own was taken out",
+        "{n} allows of the gateway's own were taken out",
+    ),
+    NO_HELP: (
+        "the gateway took back an allow that did not help",
+        "the gateway took back {n} allows that did not help",
     ),
     "machine_rule_passed": (
         "a rule the gateway added passed its trial",
@@ -376,10 +394,11 @@ def _ledger(conn: sqlite3.Connection, r: verify.Result) -> list[Event]:
         return []
     at = "COALESCE(CASE WHEN kind = 'pia_down' THEN t_end END, t)"
     rows = conn.execute(
-        "SELECT CASE WHEN kind = 'machine_rule_reverted' AND detail = ? THEN ? ELSE kind END AS what,"
+        "SELECT CASE WHEN detail IS NOT ? THEN kind WHEN kind = 'machine_rule_reverted' THEN ?"
+        " WHEN kind = 'machine_allow_reverted' THEN ? ELSE kind END AS what,"
         f" COUNT(*) FROM changes WHERE t > ? AND {at} > ? AND {at} <= ?"
         " AND NOT (kind = 'owner_pause' AND subject = 'end') GROUP BY what ORDER BY what",
-        (json.dumps(ledger.BY_WATCH), BY_WATCH, b - WEEK, b, now),
+        (json.dumps(ledger.BY_WATCH), BY_WATCH, NO_HELP, b - WEEK, b, now),
     ).fetchall()
     return [
         Event(r.t, LEDGER, kind, ledger_words(kind, n))

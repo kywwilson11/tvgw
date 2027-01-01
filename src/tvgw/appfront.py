@@ -83,6 +83,13 @@ from tvgw.profile import Profile, covers
 LEAD_SECONDS = (
     3.0  # a connection this long before an app change is the new app's (a guess; evaluate measures it)
 )
+# what a start that failed looks like (didit.py), kept here because the watch asks it of every change of app
+# and reads nothing heavier for the ones that did not fail
+SHORT = 60.0  # seconds: back to the home screen sooner than this after coming to the front is a quick exit
+# bytes down on the connections that started while the app was in front: less says almost nothing loaded.
+# A guess, like LEAD_SECONDS, until the live record has measured app starts that worked and ones
+# that did not; an app's own menu brings its artwork down, which is more than this in the starts seen
+LITTLE_DOWN = 1024 * 1024
 PICTURE_MIN_DAYS = 1  # earlier viewing days a unit must be seen on under an app to be in its picture
 PICTURE_FIRM_DAYS = 2  # seen on this many: firm; on fewer: thin, and every report says so
 PICTURE_READY_DAYS = 3  # earlier viewing days an app needs before any name is called new under it

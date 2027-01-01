@@ -99,6 +99,10 @@ KINDS: dict[str, tuple[str, int, str]] = {
     "machine_rule_add": ("A", 1, "machine rule added"),
     "machine_rule_reverted": ("A", 1, "machine rule reverted"),
     "machine_rule_passed": ("B", 1, "machine rule passed"),
+    # (decision 159) an allow of the gateway's own of one name a shared list refused: made, kept, taken back
+    "machine_allow_add": ("A", 1, "machine allow added"),
+    "machine_allow_kept": ("B", 1, "machine allow kept"),
+    "machine_allow_reverted": ("A", 1, "machine allow reverted"),
     "code_deploy": ("A", 1, "deploy"),
     "apply": ("B", 1, "apply"),  # class A when it changed routing (see _spool_row)
     "adguard_restart": ("A", 0, "AdGuard restart"),
@@ -173,12 +177,17 @@ KINDS: dict[str, tuple[str, int, str]] = {
 # (decision 158) why the watch takes a block of the gateway's own back, as the brief says it after the name,
 # and the detail of that block's `machine_rule_reverted` row
 FAILED_BEHIND = "an app failed to start behind it"
+# (decision 159) why an allow of the gateway's own went: the app failed with it in force, or was not started
+# again, which is an allow that did not help, or it is not needed any more
+STILL_FAILED, UNPROVEN = "the app still failed", "never shown to help"
+UNLISTED = "the list no longer refuses it"
 BY_WATCH = {"by": "watch"}
 HEALED = ("held", "failed")  # (heal) whether the check held after the fix, the last word of its spool line
 HOME_WALL_EVENTS = ("confirmed", "off", "unconfirmed")  # (home) the words of `tvgw home`'s spool lines
 GROUPS = {  # the brief's rows, by where the change acts
     "Gateway": (
-        "machine_rule_add", "machine_rule_reverted", "machine_rule_passed", "code_deploy", "apply",
+        "machine_rule_add", "machine_rule_reverted", "machine_rule_passed", "machine_allow_add",
+        "machine_allow_kept", "machine_allow_reverted", "code_deploy", "apply",
         "adguard_restart", "reboot", "list_refresh", "list_removed", "dhcp_change", "dispatcher_event",
         "owner_rule_change", "owner_pause", "apply_confirm", "apply_would_revert", "apply_restored",
         "resolver_change", "apply_held", "update_installed",
@@ -1002,18 +1011,22 @@ def derive_all(conn: sqlite3.Connection, s: Settings) -> int:
 
 
 def from_auto_rules(conn: sqlite3.Connection) -> int:
-    """The gateway's own blocks, added and taken back, as ledger rows. `auto_rules` keeps one row per rule,
-    which a second add replaces; the ledger keeps both, because rows already copied stay. Nothing writes
+    """The gateway's own blocks and allows, added and taken back, as ledger rows. `auto_rules` keeps one row
+    per rule, which a second add replaces; the ledger keeps both, as rows already copied stay. Nothing writes
     `machine_rule_passed` any more (decision 157): a store an older version wrote may hold it. (decision 158)
-    A row of the watch's says so, since `tvgw status` has other words for what a person took out."""
+    A row of the watch's says so, since `tvgw status` has other words for what a person took out, and so does
+    the row of an allow that did not help (decision 159), as against one no longer needed."""
     out = []
     for rule, added, verdict, decided, reason in conn.execute(
         "SELECT rule, added_t, verdict, decided_t, reason FROM auto_rules"
     ).fetchall():
-        out.append(Change(added, "autoblock", "machine_rule_add", rule))
+        kind = "machine_allow" if rule.startswith("@@") else "machine_rule"
+        out.append(Change(added, "autoblock", f"{kind}_add", rule))
         if verdict == "reverted" and decided is not None:
-            by = BY_WATCH if reason == FAILED_BEHIND else None
-            out.append(Change(decided, "autoblock", "machine_rule_reverted", rule, by))
+            by = BY_WATCH if reason in (FAILED_BEHIND, STILL_FAILED, UNPROVEN) else None
+            out.append(Change(decided, "autoblock", f"{kind}_reverted", rule, by))
+        elif verdict == "kept" and decided is not None:
+            out.append(Change(decided, "autoblock", f"{kind}_kept", rule))
     return write(conn, out)
 
 
@@ -1371,11 +1384,14 @@ def _hm(t: float, long: bool) -> str:
 def own_blocks(conn: sqlite3.Connection, a: float, b: float) -> list[str]:
     """(decision 157) What the gateway did to its own blocks in [a, b), each in the one sentence both
     briefs print: the blocks it added that still stood at the window's end, with the way to undo them, and
-    the ones it took back."""
+    the ones it took back. (decision 159) Its allows are told with them (`_own_allow`)."""
     out = []
-    for name, added, verdict, decided, reason in conn.execute(
-        "SELECT name, added_t, verdict, decided_t, reason FROM auto_rules ORDER BY added_t"
+    for rule, name, added, verdict, decided, reason in conn.execute(
+        "SELECT rule, name, added_t, verdict, decided_t, reason FROM auto_rules ORDER BY added_t"
     ):
+        if rule.startswith("@@"):
+            out += _own_allow(name, a <= added < b, a <= (decided or math.inf) < b, verdict, reason)
+            continue
         ended = decided if verdict == "reverted" and decided is not None else math.inf
         if a <= added < b <= ended:
             if ended < math.inf:  # the row keeps why it was taken back since, no longer why it was added
@@ -1386,6 +1402,19 @@ def own_blocks(conn: sqlite3.Connection, a: float, b: float) -> list[str]:
         elif a <= ended < b:
             out.append(f"The gateway took back its own block of {name}: {_sentence(reason)}")
     return out
+
+
+def _own_allow(name: str, made: bool, decided: bool, verdict: str | None, reason: str | None) -> list[str]:
+    """(decision 159) What became of an allow in a window: whether it was `made` and `decided` in it. No app
+    is named."""
+    allowed = f"An app failed to start because a shared list refused {name}. The gateway allowed {name}"
+    if decided and verdict == "kept":
+        return [f"{allowed}, and the app started the next time: the allow stays."]
+    if decided and reason == STILL_FAILED:
+        return [f"{allowed}, and the app still failed, so {name} is refused again."]
+    if decided:
+        return [f"The gateway took back its allow of {name}: {_sentence(reason)}"]
+    return [f"{allowed}."] if made else []
 
 
 def _sentence(text: str | None) -> str:

@@ -1,5 +1,5 @@
 """The gateway's own blocks (design decision 157): the gate in code, the second asking, the add, the take-back
-and the settle that makes the filter and the record follow one file. The filter here is `adguardcfg.apply` over
+and the settle that makes the filter and the record follow one file. And its allows (159), which go the same way. The filter here is `adguardcfg.apply` over
 a real AdGuardHome.yaml with its system calls stood in for; every model is a fake."""
 
 import contextlib
@@ -22,6 +22,7 @@ from tvgw import (
     config,
     db,
     ledger,
+    listguard,
     localrules,
     machine,
     minimize,
@@ -32,6 +33,8 @@ from tvgw.config import Settings
 
 NAME = "beacon.tracker.example"
 RULE = f"||{NAME}^"
+LISTED, APP = "cdn.start.example", "com.example.app"  # a shared list refuses it, and the app needs it
+ALLOW = f"@@||{LISTED}^"
 DAY = 86400
 WINDOW = (NOW - DAY, NOW)
 SERVER = "203.0.113.9"
@@ -69,6 +72,13 @@ class Filter:
         return [r for r in self.held() if r not in self.prof.adguard_rules(self.s.gw_ip, self.s.tv_ip)]
 
     def ask(self, name: str) -> dict:
+        if not self.deaf and f"@@||{name}^" in self.held():
+            return {
+                "reason": "NotFilteredWhiteList",
+                "rules": [{"text": f"@@||{name}^", "filter_list_id": 0}],
+            }
+        if f"@@||{name}^" in self.held():
+            return {"reason": "FilteredBlackList", "rules": [{"text": f"||{name}^", "filter_list_id": 48}]}
         if not self.deaf and f"||{name}^" in self.held():
             return {"reason": "FilteredBlackList", "rules": [{"text": f"||{name}^", "filter_list_id": 0}]}
         return {"reason": "NotFilteredNotFound", "rules": []}
@@ -125,6 +135,29 @@ class World:
 
     def take_back(self, rule=RULE, why="an app failed behind it", **kw) -> localrules.Outcome:
         return machine.take_back(self.s, rule, why, self.filter.system, **kw)
+
+    def lists(self, *refused: str, bypass: tuple[str, ...] = ("||resolver.example^",)) -> int:
+        """The profile's lists as AdGuard keeps them, one of the trackers' holding the rules `refused`, and the
+        hourly scan's record of them: that list's id."""
+        folder = Path(listguard.filters_dir(self.s))
+        folder.mkdir(parents=True, exist_ok=True)
+        held = listguard.enabled(adguardcfg.load_yaml(self.s.adguard_yaml), str(folder))
+        tracking = {url for _, url in self.prof.tracking_filters()}
+        *_, last = (x for x in held if x.url in tracking)
+        for x in held:
+            rules = refused if x == last else () if x.url in tracking else bypass
+            Path(x.path).write_text("\n".join(["! a list", *rules]) + "\n", encoding="utf-8")
+        with closing(db.connect(self.s.db_path)) as conn, conn:
+            state = {"t": NOW, "lists": [{"id": x.id, "url": x.url} for x in held]}
+            db.set_meta(conn, listguard.META_KEY, json.dumps(state))
+        return last.id
+
+    def may_allow(self, name=LISTED, app=APP, now=NOW, **kw) -> str:
+        with closing(db.connect(self.s.db_path, readonly=True)) as conn:
+            return machine.may_allow(conn, self.s, self.prof, name, app, now, **kw)
+
+    def allow(self, name=LISTED, app=APP, **kw) -> str:
+        return machine.allow(self.s, name, app, self.filter.system, **kw)
 
     def settle(self, **kw) -> localrules.Outcome:
         return machine.settle(self.s, self.prof, self.filter.system, **kw)
@@ -737,6 +770,239 @@ def test_whatever_stops_the_filter_it_holds_the_files_rules_within_two_runs(w, s
     assert standing == w.file()
 
 
+# ---- the gateway's own allows (design decision 159) ------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "listed", "refusal"),
+    [
+        (LISTED, f"||{LISTED}^", ""),
+        (LISTED, "||start.example^", ""),  # the list refuses the whole site: the one name is let through
+        ("ads.wurl.dev", "||ads.wurl.dev^", "only a person"),  # the profile blocks wurl.dev
+        (
+            "a.mine.example",
+            "||a.mine.example^",
+            "only a person",
+        ),  # the owner's blocks: of it, over it, under it
+        ("x.a.mine.example", "||x.a.mine.example^", "only a person"),
+        ("up.mine.example", "||up.mine.example^", "only a person"),
+        ("start.example", "||start.example^", "only a person"),  # a whole domain
+        ("example", "||example^", "an ending"),
+        ("*.start.example", "||start.example^", "an ending"),
+        ("dns.resolver.example", "||dns.resolver.example^", "only a person"),  # an encrypted-lookup service
+        (f"x.{NAME}", f"||x.{NAME}^", "a rule of its own"),  # under a block of the gateway's own
+        ("tracker.example.net", "||tracker.example.net^", "a rule of its own"),  # over one
+        ("once.start.example", "||start.example^", "did not help"),
+        ("other.start.example", "||start.example^", ""),  # it did not help another app
+        (LISTED, "||start.example^$important", "would not let the name through"),
+        (LISTED, "||elsewhere.example^", "would not let the name through"),
+    ],
+)
+def test_the_gateway_allows_a_name_only_a_shared_list_refuses_and_no_other(w, name, listed, refusal):
+    """The line the page's helper holds for a person (design decision 149), and the gateway for itself."""
+    list_id = w.lists(listed)
+    localrules.add_machine_rule(w.s.auto_rules, RULE, "x", NOW)
+    localrules.add_machine_rule(w.s.auto_rules, "||b.tracker.example.net^", "x", NOW)
+    with open(w.s.auto_rules, "a", encoding="utf-8") as fh:
+        for dropped, app in (("once.start.example", APP), ("other.start.example", "com.example.other")):
+            fh.write(f"! 2026-10-20T20:00:00-05:00 allow taken back: {dropped} for {app}\n")
+    owners = "||a.mine.example^\n||b.up.mine.example^\n"
+    Path(w.s.local_rules).write_text(owners, encoding="utf-8")
+    w.filter.apply([])
+    why = w.may_allow(name, seen=[(name, list_id)])
+    assert (refusal in why and why.startswith("no: ")) if refusal else why == ""
+
+
+def test_a_name_no_shared_list_refused_to_the_tv_is_never_allowed(w):
+    """Nor one a list of the owner's choosing refused, nor while the check cannot run."""
+    list_id = w.lists(ALLOW[2:])
+    assert "only a person" in w.may_allow()
+    assert "only a person" in w.may_allow(seen=[(LISTED, 7)])
+    assert w.may_allow(seen=[(LISTED, list_id)]) == ""
+
+    def broken(*a):
+        raise RuntimeError("no model")
+
+    assert w.may_allow(seen=[(LISTED, list_id)], judge=broken) == machine.NO_EFFECTS
+    Path(w.s.adguard_yaml).write_text("filters: [", encoding="utf-8")
+    assert "only a person" in w.may_allow(seen=[(LISTED, list_id)])  # the encrypted-lookup list is not known
+
+
+@pytest.mark.parametrize("sub_rule", [None, f"||sub.{LISTED}^"])
+def test_an_allow_that_would_lift_a_block_that_is_not_a_shared_lists_is_not_written(w, sub_rule):
+    """A rule typed into AdGuard Home's page is in no file of tvgw's; the model of the filter reads it."""
+    w.lists(f"||{LISTED}^")
+    sql = "INSERT INTO hosts(name, category, first_seen, last_seen, dns_n) VALUES (?, 'Other', ?, ?, 1)"
+    w.sql(sql, f"sub.{LISTED}", machine.time.time(), machine.time.time())
+    cfg = adguardcfg.load_yaml(w.s.adguard_yaml)
+    cfg["user_rules"] += [sub_rule] if sub_rule else []
+    Path(w.s.adguard_yaml).write_text(adguardcfg.dump_yaml(cfg), encoding="utf-8")
+    assert ("more than the shared lists" in machine.lifts(w.s, w.prof, LISTED)) is (sub_rule is not None)
+
+
+def test_an_allow_goes_into_the_file_the_filter_and_the_record_on_trial_for_its_app(w):
+    assert w.allow() == ""
+    assert w.text() == (
+        f"{localrules.MACHINE_HEADER}\n"
+        "! 2026-10-26 allowed by the gateway: an app failed to start and a shared list had refused it\n"
+        f"! made {localrules._stamp(NOW)}, on trial for {APP}\n{ALLOW}\n"
+    )
+    assert w.filter.own() == [ALLOW] and w.filter.declared == [[ALLOW]]
+    assert w.sql("SELECT name, added_t, source, verdict FROM auto_rules") == [(LISTED, NOW, "repair", None)]
+    assert w.sql("SELECT kind, subject FROM changes") == [("machine_allow_add", ALLOW)]
+    assert w.sql("SELECT * FROM judgments") == []  # the analyst reads those as judgments of the name
+    (entry,) = localrules.machine_allows(w.s.auto_rules)
+    assert (entry.name, entry.trial, entry.since) == (LISTED, APP, "2026-10-26") and 0 <= NOW - entry.made < 1
+    assert w.settle() == localrules.Outcome(0)
+
+
+@pytest.mark.parametrize(
+    ("fails", "refusal", "remembered"),
+    [([RuntimeError("rejected")], machine.NOT_WRITTEN, []), ([], machine.NOT_TAKEN, [LISTED])],
+)
+def test_an_allow_the_filter_does_not_take_is_out_again_and_not_tried_at_every_start(
+    w, fails, refusal, remembered
+):
+    w.filter.fails, w.filter.deaf = list(fails), not fails
+    assert w.allow() == refusal and w.file() == w.filter.own() == [] and w.rows() == {}
+    assert [d.name for d in localrules.dropped_allows(w.s.auto_rules, NOW)] == remembered
+
+
+@pytest.mark.parametrize(("answers", "stands"), [([SERVER], True), (["0.0.0.0"], False), (None, False)])
+def test_without_the_filters_password_an_answer_to_one_lookup_is_the_proof_of_an_allow(w, answers, stands):
+    def no_password(name):
+        raise aghinstall.NoPassword("none is kept")
+
+    w.filter.system = dataclasses.replace(w.filter.system, ask=no_password, lookup=lambda name: answers)
+    assert (w.allow() == "") is stands and w.file() == ([ALLOW] if stands else [])
+
+
+@pytest.mark.parametrize("app", ["com.example\n||everything^", "com.example ||x^", "", "a" * 129])
+def test_an_app_id_can_write_no_line_of_the_gateways_file(w, app):
+    """The id is free text of the TV's."""
+    assert w.allow(app=app) == machine.NOT_WRITTEN and w.file() == [] and w.filter.declared == []
+
+
+@pytest.mark.parametrize("busy_store", [False, True])
+@pytest.mark.parametrize(
+    ("end", "verdict", "reason", "left", "kinds"),
+    [
+        ("keep", "kept", localrules.ALLOW_REASON, [ALLOW], ["add", "kept"]),
+        ("drop", "reverted", ledger.STILL_FAILED, [], ["add", "reverted"]),
+    ],
+)
+def test_the_end_of_a_trial_is_in_the_file_at_once_and_in_the_record_when_the_store_takes_it(
+    w, monkeypatch, busy_store, end, verdict, reason, left, kinds
+):
+    w.allow()
+
+    def decide():
+        if end == "keep":
+            assert machine.keep(w.s, ALLOW, w.filter.system)
+        else:
+            done = w.take_back(ALLOW, ledger.STILL_FAILED)
+            assert done.lines == [f"tvgw machine: the gateway's own allow of {LISTED} is out"]
+
+    if busy_store:
+        with w.busy(monkeypatch):
+            decide()
+        assert w.rows()[ALLOW][0] is None
+        reason = machine.UNRECORDED if end == "drop" else reason
+        w.settle()
+    else:
+        decide()
+    assert w.file() == w.filter.own() == left and w.rows() == {ALLOW: [verdict, "repair", reason]}
+    found = w.sql("SELECT kind FROM changes ORDER BY id")
+    assert [k for (k,) in found] == [f"machine_allow_{kind}" for kind in kinds]
+    assert w.sql("SELECT * FROM judgments") == [] and w.settle() == localrules.Outcome(0)
+    assert localrules.machine_taken_back(w.s.auto_rules) == {}  # no block was: the analyst may propose one
+    assert [e.trial for e in localrules.machine_allows(w.s.auto_rules)] == [""] * len(left)
+    assert (f"for {APP}" in w.text()) is (end == "drop")  # a kept allow names no app
+
+
+def test_a_name_that_did_not_help_is_remembered_for_thirty_days(w):
+    for name, t in (("old.start.example", NOW - 31 * DAY), (LISTED, NOW)):
+        localrules.add_machine_allow(w.s.auto_rules, name, APP, t)
+        localrules.remove_machine_rule(w.s.auto_rules, f"@@||{name}^", taken_back=t)
+    assert "old.start" not in w.text()  # the app is named no longer than it matters
+
+    def names(now: float) -> list[tuple[str, str]]:
+        return [(d.name, d.app) for d in localrules.dropped_allows(w.s.auto_rules, now)]
+
+    assert names(NOW + 29 * DAY) == [(LISTED, APP)] and names(NOW + 30 * DAY) == []
+
+
+@pytest.mark.parametrize("filed", [True, False])
+def test_settle_makes_the_filter_hold_the_allows_the_file_holds(w, filed):
+    w.allow()
+    if filed:
+        cfg = adguardcfg.load_yaml(w.s.adguard_yaml)
+        cfg["user_rules"].remove(ALLOW)
+        Path(w.s.adguard_yaml).write_text(adguardcfg.dump_yaml(cfg), encoding="utf-8")
+    else:
+        localrules.remove_machine_rule(w.s.auto_rules, ALLOW)
+    assert verify.machine_rules_check(w.s, w.prof).warn
+    assert w.settle().code == 0 and w.filter.own() == w.file() == ([ALLOW] if filed else [])
+    assert not verify.machine_rules_check(w.s, w.prof).warn
+
+
+@pytest.mark.parametrize("blocked", [LISTED, "start.example", f"deep.{LISTED}"])
+def test_the_owners_block_takes_out_every_allow_that_would_lift_part_of_it(w, blocked):
+    w.allow()
+    w.add()
+    done = localrules.block(w.s, w.prof, blocked, apply_fn=lambda: w.filter.apply([]), now=NOW)
+    assert done.code == 0 and w.file() == [RULE] and set(w.filter.own()) == {RULE, f"||{blocked}^"}
+    assert f"tvgw block: the gateway's own allow of {LISTED} is out too" in done.lines
+    assert w.rows()[ALLOW] == ["reverted", "repair", "by the owner"]
+
+
+def test_an_allow_never_reaches_the_filter_over_a_block_of_the_profiles_or_the_owners(w):
+    """The profile gained the block with an update, or the owner wrote it into the file by hand."""
+    for name in (LISTED, "ads.wurl.dev", "a.mine.example", "fine.example.net"):
+        localrules.add_machine_allow(w.s.auto_rules, name, APP, NOW)
+    Path(w.s.local_rules).write_text("||mine.example^\n||x.cdn.start.example^\n", encoding="utf-8")
+    assert adguardcfg.rule_groups(w.prof, w.s)["machine"] == ["@@||fine.example.net^"]
+
+
+def test_the_allows_count_against_no_limit_of_the_blocks_and_the_blocks_against_none_of_theirs(
+    ready, monkeypatch
+):
+    monkeypatch.setattr(machine, "STANDING", 1)
+
+    def left() -> bool:
+        with closing(db.connect(ready.s.db_path, readonly=True)) as conn:
+            return machine.allows_left(conn, ready.s, NOW)
+
+    for i in range(machine.ALLOWS_A_DAY):
+        assert left() and ready.allow(f"n{i}.start.example") == ""
+    assert not left() and ready.gate().refusal == "" and ready.add() == ""
+    ready.sql("UPDATE auto_rules SET added_t = ?", NOW - DAY - 1)
+    assert left()
+    for i in range(3, machine.ALLOWS_STANDING):
+        assert left()
+        localrules.add_machine_allow(ready.s.auto_rules, f"n{i}.start.example", APP, NOW)
+    assert not left()
+
+
+def test_a_name_is_free_again_only_when_every_shared_list_can_be_read_and_none_refuses_it(w):
+    names = [LISTED, "free.start.example"]
+    w.lists(f"||{LISTED}^")
+    for name in names:
+        w.allow(name)
+    assert (
+        machine.unlisted(w.s, w.prof, names) == ["free.start.example"]
+        and machine.unlisted(w.s, w.prof, []) == []
+    )
+    cfg = adguardcfg.load_yaml(w.s.adguard_yaml)
+    path = Path(listguard.enabled(cfg, listguard.filters_dir(w.s))[0].path)
+    text = path.read_text(encoding="utf-8")
+    path.unlink()  # not downloaded yet
+    assert machine.unlisted(w.s, w.prof, names) == []
+    path.write_text(text, encoding="utf-8")
+    for x in cfg["filters"]:
+        x["enabled"] = False  # the lists are paused
+    Path(w.s.adguard_yaml).write_text(adguardcfg.dump_yaml(cfg), encoding="utf-8")
+    assert machine.unlisted(w.s, w.prof, names) == []
+
+
 @pytest.mark.parametrize(
     ("fault", "code"), [(RuntimeError("no"), 1), (adguardcfg.Deferred("deferred: upstream down"), 3)]
 )
@@ -788,6 +1054,39 @@ def test_tvgw_machine_lists_takes_back_and_settles(w, tvgw, capsys):
     capsys.readouterr()
     assert tvgw() == 0
     assert capsys.readouterr().out.splitlines()[1:] == [f"  {NAME}, on 2026-10-26: by the owner"]
+
+
+def test_tvgw_machine_lists_the_allows_each_with_its_state(w):
+    for name in (LISTED, "kept.start.example", "gone.start.example"):
+        w.allow(name)
+    machine.keep(w.s, "@@||kept.start.example^", w.filter.system)
+    w.take_back("@@||gone.start.example^", ledger.STILL_FAILED)
+    assert machine.report(w.s, NOW) == [
+        "Names the gateway allowed after an app failed to start (sudo tvgw block NAME undoes one):",
+        f"  {LISTED}, since 2026-10-26: on trial until the app is started again",
+        "  kept.start.example, since 2026-10-26: it stays while a shared list refuses the name",
+        "Allows it took back, and does not try again for 30 days:",
+        "  gone.start.example, on 2026-10-26: the app still failed",
+    ]
+
+
+def test_the_brief_tells_of_an_allow_when_it_is_made_and_when_it_is_decided(w):
+    def said(back: int = 0) -> list[str]:
+        with closing(db.connect(w.s.db_path)) as conn:
+            return ledger.own_blocks(conn, NOW - (back + 1) * DAY + 1, NOW - back * DAY + 1)
+
+    made = f"An app failed to start because a shared list refused {LISTED}. The gateway allowed {LISTED}"
+    w.allow()
+    assert said() == [f"{made}."]
+    machine.keep(w.s, ALLOW, w.filter.system)
+    assert said() == [f"{made}, and the app started the next time: the allow stays."]
+    w.sql("UPDATE auto_rules SET added_t = added_t - ?", DAY)
+    assert said(1) == [f"{made}."] and said(-1) == []
+    w.take_back(ALLOW, ledger.STILL_FAILED)
+    assert said() == [f"{made}, and the app still failed, so {LISTED} is refused again."]
+    for why in (ledger.UNPROVEN, ledger.UNLISTED):
+        w.sql("UPDATE auto_rules SET reason = ?", why)
+        assert said() == [f"The gateway took back its allow of {LISTED}: {why}."]
 
 
 def test_only_root_changes_the_gateways_own_blocks(w, tvgw, monkeypatch, capsys):

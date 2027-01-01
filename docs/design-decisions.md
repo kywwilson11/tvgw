@@ -471,6 +471,40 @@ The record alone cannot answer at once. `didit.py` reads a failed start from it,
 - The journal says what the watch did and what went wrong, and no more: systemd's own lines for each start would have been a list of the minutes the app in front changed.
 - Not built, and not to be: any judgment by volume.
 
+## 159. An app that fails to start behind a shared list's refusal gets that one name allowed by the gateway, and the allow stays only if the app then starts
+
+*2026-12-31. Package AU3. It uses the watch of [decision 158](#158-a-block-of-the-gateways-own-is-watched-for-as-long-as-it-stands-and-taken-back-the-moment-an-app-fails-to-start-behind-it), the failed starts of [decision 72](history/design-decisions-1-95.md#72-did-it-work-a-failed-app-start-is-read-from-the-tvs-own-account-and-joined-with-what-was-refused-in-its-minutes-a-wall-on-probation-asks-one-question-what-is-counting-since-when-and-when-its-two-weeks-end) and the line the page's helper holds ([decision 149](#149-the-page-on-the-home-network-may-ask-for-two-things-and-a-root-helper-behind-a-socket-decides)).*
+
+**Context.** The owner, on 2026-12-31: "I can't expect everyone to throw claude at it when it acts up. It needs to work. ... It should just fix itself."
+
+The shared tracker lists change every day, and now and then one refuses a name an app needs to start. The gateway saw it, and a person had to fix it: the page's pause button and then its Allow button, or `sudo tvgw allow`. The typical owner sees only an app that will not open. The watch of decision 158 knows to the second that an app failed to start, and reads what was refused in those minutes. It took back a block of the gateway's own, and left a shared list's alone.
+
+One line may never be crossed, and it is the one the page holds for a person: only a name a shared tracker list refuses. Never one the TV's profile or the owner blocks, never a whole domain, never a name on the list of encrypted-lookup services.
+
+**Decision.**
+
+- **The setting.** `AUTO_ALLOW`, `on` or `off`. The template says `on`, a settings file without it means `off`, and `sudo tvgw setup --automatic` hands it over.
+- **When.** At a failed start of an app the gateway has seen working, in either of the watch's two looks, and only when no block of the gateway's own is behind it: that block goes, and nothing is allowed. What was refused in the start's minutes is ranked as `tvgw receipt` ranks it. A strong cause (`didit.Cause.strong`: a name the TV needs, or one of a site the app used on earlier days) is allowed at once. A name that is only refused for the first time waits until the app has failed twice (`didit.REPEAT`) with at most 10 minutes between (`didit.CLUSTER`). A tracker the profile knows is never a cause.
+- **Which name.** One for each failed start: the first in rank that passes `machine.may_allow`. That asks the page's own test (`act.only_a_person`, one implementation for both), that the gateway has no rule of its own for the name, that it was not tried for this app before, and the model of the filter, with 30 seconds (`machine.EFFECTS_BUDGET`): the allow must change the answer for the name, and for no name but those under it that the shared lists alone refuse. At most 3 allows are made in 24 hours (`ALLOWS_A_DAY`) and 10 stand at once (`ALLOWS_STANDING`).
+- **How.** The line `@@||NAME^` in the gateway's own file (`AUTO_RULES`), never the owner's: the file, the filter, the filter's own word that it answers for the name, the record. It carries no `$important`, so it can lift no block of the profile's that does, and the file's lint leaves it out of the filter when the profile or the owner blocks the name later.
+- **On trial.** The app's next start decides. It stays in front for 60 seconds (`didit.SHORT`) or the record shows it working: the allow is kept. It fails with the allow in force: the allow goes, the name is not tried for that app again for 30 days (`localrules.DROPPED_DAYS`), and the next name in rank may be tried at that same failure. It is not started within 14 days (`machine.UNPROVEN_DAYS`): the allow goes. A kept allow goes when no shared list refuses the name any more, which the watch asks once an hour.
+- **The trial's state is in the file**, in a line of its own under the rule's note: when the allow was made, and the app it is for. A store that is busy or lost changes nothing, as for the blocks. A kept allow names no app.
+- **What is told.** The brief, on the day, names the name and not the app. `tvgw status` and the page count, and name nothing. `tvgw machine` lists each allow with its state, and `sudo tvgw block NAME` takes one out.
+- **The watch reads less.** It now has work at every change of app, so the filter's installer, the model of the filter, the analyst and the failed starts' module are read only once a start has failed.
+
+**Measured.** One run of `tvgw watch` after an app that worked, on the Mac the project is built on, median of 14, on 2026-12-31: 0.19 s before, 0.10 s now. Not measured on the reference gateway.
+
+**Consequences.**
+
+- The gateway lowers its own protection by one name to keep an app working. The project puts protection first, and accepts this only because a shared list chose the name, the profile's own blocks are untouched, and the allow is proven or removed.
+- An app that refuses to start without a tracker gets that tracker allowed, when a shared list was all that refused it and the profile does not know it as a tracker.
+- A start counts as working once the app stays in front for a minute, so an app that shows only an error for that long keeps an allow that did not help. Back at the home screen with almost nothing downloaded, it is left to the record.
+- An app that failed for another reason may get a name allowed that it did not need. That allow goes at the next failure, and stays when the app then starts.
+- A name refused for the first time is tried only while that is new. When the first name tried did not help and the app is opened again only the next day, a second such name has been refused before, and is left to the owner.
+- A TV the gateway cannot read gets no repair, and one without a live reading gets it hours later, and only for a strong cause.
+- The file names the app an allow is on trial for, and one it did not help for 30 days at least, with the time. `tvgw forget` keeps that file.
+- Not built: an allow of anything the profile blocks, and the repair of any failure that is not a failed start.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

@@ -71,6 +71,9 @@ class Settings:
     # off | auto: with auto, a block the gateway's own checks and a second model pass takes effect on its own
     # (src/tvgw/machine.py, design decision 157)
     analyst_apply: str = "off"
+    # off | on: with on, an app that fails to start behind a shared list's refusal gets that one name allowed,
+    # and the allow stays only if the app then starts (src/tvgw/watch.py, design decision 159)
+    auto_allow: str = "off"
     auto_rules: str = (
         "/var/lib/tvgw/auto.rules"  # the machine-owned rules file; the profile's .rules is never touched
     )
@@ -244,6 +247,7 @@ CONF_KEYS = {
     "ANALYST_WEEKLY_EFFORT": "analyst_weekly_effort",
     "ANALYST_WEEKLY_SCHEDULE": "analyst_weekly_schedule",
     "ANALYST_APPLY": "analyst_apply",
+    "AUTO_ALLOW": "auto_allow",  # (decision 159) read by tvgw watch
     "AUTO_RULES": "auto_rules",
     "LEDGER": "ledger",  # (ledger)
     # checked by load() for their form, beyond the types of the fields
@@ -274,6 +278,7 @@ CONF_KEYS = {
 # the analyst's reasoning depth, checked here (tvgw-apply never reads it, so it is not in CHOICES)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 APPLY_MODES = ("off", "auto")  # ANALYST_APPLY's, checked here for the same reason
+ALLOW_MODES = ("off", "on")  # AUTO_ALLOW's
 LEDGER_MODES = ("on", "off")  # (ledger)
 # (record) checked here: tvgw-apply never reads them, so they are not in CHOICES
 URI_MODES = ("keep", "lengths")
@@ -429,6 +434,10 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
     if s.analyst_apply not in APPLY_MODES:
         raise ValueError(
             f"ANALYST_APPLY={s.analyst_apply!r} in tvgw.conf: expected one of {', '.join(APPLY_MODES)}"
+        )
+    if s.auto_allow not in ALLOW_MODES:
+        raise ValueError(
+            f"AUTO_ALLOW={s.auto_allow!r} in tvgw.conf: expected one of {', '.join(ALLOW_MODES)}"
         )
     w = s.analyst_window
     if w != "day" and not (re.fullmatch(r"\d{1,3}h", w) and 1 <= int(w[:-1]) <= 168):

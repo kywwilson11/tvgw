@@ -1728,6 +1728,7 @@ def test_the_template_is_what_was_proven_and_a_file_without_a_key_still_means_of
             "LIVE_READING": "on",
             "WEB_ACTIONS": "on",
             "ANALYST_APPLY": "auto",
+            "AUTO_ALLOW": "on",
         }
     )
     assert {k: getattr(config.Settings(), config.CONF_KEYS[k]) for k in OLD} == OLD

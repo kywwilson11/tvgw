@@ -161,11 +161,11 @@ def test_a_name_the_tv_needs_is_named_and_one_the_change_declared_is_not(lg):
     assert len(hurt.lines) == 1 and "category it needs" in hurt.lines[0]  # said once, as what it is
 
 
-def test_a_declaration_takes_in_the_names_its_rules_block_and_nothing_else():
+def test_a_declaration_takes_in_the_names_its_rules_block_or_allow_and_nothing_else():
     said = policy.of_rules(
         policy.DEPLOY, ["||a.test^", "||a.test^$important", "||*.b.test^", "/c/", "@@||d.test^"]
     )
-    assert said == Declared(policy.DEPLOY, ("a.test", "*.b.test"))
+    assert said == Declared(policy.DEPLOY, ("a.test", "*.b.test", "d.test"))
     assert said.covers("x.b.test", [policy.CUSTOM]) and not said.covers("b.test", [policy.CUSTOM])
     assert Declared(policy.PAUSE, lists=(TRACKING,)).covers("anything.test", [policy.CUSTOM, TRACKING])
     assert not Declared(policy.PAUSE, lists=(TRACKING,)).covers("anything.test", [policy.CUSTOM, OTHER])

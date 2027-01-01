@@ -29,7 +29,9 @@ file: it is policy, not a viewing record.
 The machine's file (`AUTO_RULES`, design decisions 20 and 157) is read and written here too: the blocks the
 gateway added on its own (`machine.py` decides which), each under a dated note, and one line for each it took
 back. A rule leaves it when the gateway takes it back, when the owner's allow covers it, or when the owner
-edits the file and runs `sudo tvgw machine settle`.
+edits the file and runs `sudo tvgw machine settle`. (decision 159) It holds the gateway's own allows as well,
+`@@||<host>^` without `$important`, so that none lifts a block of the profile's that carries it. Under the
+note of each stands when it was made and whether it is on trial, and for which app, or kept.
 """
 
 from __future__ import annotations
@@ -42,8 +44,9 @@ import re
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from fnmatch import fnmatchcase
 
 from tvgw import durable
@@ -450,16 +453,72 @@ MACHINE_HEADER = "! rules added by tvgw itself (design decision 20); delete this
 # (decision 157) the line that stays for good where a block was taken back: the gateway's memory of it, in the
 # file and not in the store, so a store lost or restored cannot bring the block back
 _TAKEN_BACK = re.compile(r"! (\d{4}-\d{2}-\d{2}) taken back: (\S+)")
-_NOTE = re.compile(r"! (\d{4}-\d{2}-\d{2}) (?:blocked by the gateway: )?(.*)")
+_NOTE = re.compile(r"! (\d{4}-\d{2}-\d{2}) (?:(?:blocked|allowed) by the gateway: )?(.*)")
+# (decision 159) an allow of the gateway's own: the rule, why it was made, the line between that note and the
+# rule, and the line left where one that did not help was taken back. The app is named only while it matters
+_MACHINE_ALLOW = re.compile(r"@@\|\|([a-z0-9_.-]+)\^")
+ALLOW_REASON = "an app failed to start and a shared list had refused it"
+_STATE = re.compile(r"! made (\S+), (?:on trial for (\S+)|kept)")
+_DROPPED = re.compile(r"! (\S+) allow taken back: (\S+)(?: for (\S+))?")
+_APP = re.compile(r"[\w.+-]{1,128}", re.ASCII)
+DROPPED_DAYS = 30  # days an allow that did not help its app is not tried again for it
 
 
 @dataclass(frozen=True)
 class MachineRule:
-    """One rule of the machine's file, with the date and the reason its note line gives ('' without one)."""
+    """One rule of the machine's file, with the date and the reason its note line gives ('' without one), and,
+    of an allow, when it was made and the app it is on trial for ('' once it is kept)."""
 
     rule: str
     since: str = ""
     reason: str = ""
+    made: float = 0.0
+    trial: str = ""
+
+    @property
+    def name(self) -> str:
+        return _host(self.rule)
+
+
+@dataclass(frozen=True)
+class Dropped:
+    """(decision 159) An allow taken back: the name, when, and the app it did not help ('' for any)."""
+
+    name: str
+    t: float
+    app: str = ""
+
+
+def machine_allow(name: str) -> str:
+    return f"@@||{name}^"
+
+
+def is_allow(rule: str) -> bool:
+    """Of the machine's rules: an allow, not a block."""
+    return rule.startswith("@@")
+
+
+def machine_form(rule: str) -> bool:
+    """The rule is in one of the two forms the gateway itself writes: `||name^` and `@@||name^`."""
+    form = parse(rule)
+    return _MACHINE_ALLOW.fullmatch(rule) is not None or (form is not None and form.kind == BLOCK)
+
+
+def _stamp(t: float) -> str:
+    return datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
+
+
+def _time(stamp: str) -> float:
+    """What `_stamp` wrote; the beginning of time for one a hand broke, which every limit then finds old."""
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _is_memory(line: str) -> bool:
+    """A line that says what was taken back, and belongs to no rule below it."""
+    return bool(_TAKEN_BACK.fullmatch(line) or _DROPPED.fullmatch(line))
 
 
 def _machine_lines(path: str) -> list[str]:
@@ -477,15 +536,31 @@ def _write_machine(path: str, lines: list[str]) -> None:
 
 
 def machine_entries(path: str) -> list[MachineRule]:
-    """The machine's rules in file order, each with what the note line directly above it says."""
-    out, above = [], None
+    """The machine's rules in file order, each with what the lines directly above it say."""
+    out, above, state = [], None, None
     for ln in _machine_lines(path):
-        if ln.startswith("!"):
-            above = None if _TAKEN_BACK.fullmatch(ln) else _NOTE.fullmatch(ln)
+        if (m := _STATE.fullmatch(ln)) is not None:
+            state = m
             continue
-        out.append(MachineRule(ln, *(above.groups() if above else ())))
-        above = None
+        if ln.startswith("!"):
+            above, state = None if _is_memory(ln) else _NOTE.fullmatch(ln), None
+            continue
+        since, reason = above.groups() if above else ("", "")
+        made, app = (_time(state[1]), state[2] or "") if state else (0.0, "")
+        out.append(MachineRule(ln, since, reason, made, app))
+        above = state = None
     return out
+
+
+def machine_allows(path: str) -> list[MachineRule]:
+    """(decision 159) The gateway's own allows that stand."""
+    return [e for e in machine_entries(path) if is_allow(e.rule)]
+
+
+def dropped_allows(path: str, now: float) -> list[Dropped]:
+    """(decision 159) The allows taken back in the last DROPPED_DAYS, as the machine's file keeps them."""
+    found = (m for m in map(_DROPPED.fullmatch, _machine_lines(path)) if m)
+    return [d for m in found if (d := Dropped(m[2], _time(m[1]), m[3] or "")).t > now - DROPPED_DAYS * 86400]
 
 
 def machine_taken_back(path: str) -> dict[str, str]:
@@ -500,6 +575,27 @@ def add_machine_rule(path: str, rule: str, reason: str, now: float) -> None:
     _write_machine(path, [*_machine_lines(path), f"! {day} blocked by the gateway: {reason}", rule])
 
 
+def add_machine_allow(path: str, name: str, app: str, now: float) -> None:
+    """(decision 159) Put an allow of `name`, on trial for `app`, into the machine's file, written whole."""
+    if not _APP.fullmatch(app):  # the TV's own text, which must not write a line of this file
+        raise ValueError("the TV names the app in a way the gateway's file cannot hold")
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    new = [
+        f"! {day} allowed by the gateway: {ALLOW_REASON}",
+        f"! made {_stamp(now)}, on trial for {app}",
+        machine_allow(name),
+    ]
+    _write_machine(path, [*_machine_lines(path), *new])
+
+
+def keep_machine_allow(path: str, rule: str) -> None:
+    """(decision 159) The trial of an allow is over and it stays: its app is no longer named."""
+    lines = _machine_lines(path)
+    at = lines.index(rule) - 1
+    lines[at] = _STATE.sub(lambda m: f"! made {m[1]}, kept", lines[at])
+    _write_machine(path, lines)
+
+
 def machine_rules(path: str) -> list[str]:
     """The machine's rules, one per line; comments (`!`) and blanks dropped."""
     try:
@@ -510,14 +606,20 @@ def machine_rules(path: str) -> list[str]:
     return [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("!")]
 
 
-def machine_admissible(path: str, prof: Profile) -> tuple[list[str], list[str]]:
+def machine_admissible(path: str, prof: Profile, owners: Iterable[str] = ()) -> tuple[list[str], list[str]]:
     """(rules that pass the profile's lint beside its own rules, rules refused with the reason). A
     machine rule that would cover a must-allow host is dropped here, whatever wrote it. (decision 102) The
     lint is the strict one, and only what the rule itself adds counts: a custom profile with a problem of
-    its own does not make every machine rule fall with it."""
+    its own does not make every machine rule fall with it. (decision 159) An allow that would lift a block
+    among `owners`, the owner's own rules, or one of the profile's is dropped as well: a block written after
+    the allow wins."""
     ok, refused = [], []
+    blocks = [rule.host for rule in map(parse, owners) if rule is not None and rule.kind == BLOCK]
     for rule in machine_rules(path):
         problems = prof.added_problems(rule)
+        if is_allow(rule):
+            problems += [f"your own rules block {b}" for b in blocks if _meets(rule, b)]
+            problems += [f"the profile blocks {b}" for b in held_blocks(_host(rule), prof, every=True)]
         if problems:
             refused.append(f"{rule}: {problems[0]}")
         else:
@@ -526,23 +628,29 @@ def machine_admissible(path: str, prof: Profile) -> tuple[list[str], list[str]]:
 
 
 def remove_machine_rule(path: str, rule: str, taken_back: float | None = None) -> bool:
-    """Take `rule` out of the machine's file, with the note line before it, and write the file whole:
+    """Take `rule` out of the machine's file, with the note lines before it, and write the file whole:
     written, fsynced and renamed over the old file, the directory fsynced (durable.replace), so a power
     cut cannot leave it empty or bring the rule back. (decision 157) Given `taken_back`, a time, the same
     write leaves the line that says the block was taken back that day, which no later removal takes out.
+    (decision 159) The line of an allow names the app it was on trial for, and goes after DROPPED_DAYS.
     True when the rule was there."""
-    from tvgw.profile import rule_target
-
-    out, removed = [], False
+    out, removed, app = [], False, ""
     for ln in _machine_lines(path):
         if ln == rule:
-            if out and out[-1].startswith("! ") and not _TAKEN_BACK.fullmatch(out[-1]):
+            if out and (state := _STATE.fullmatch(out[-1])):
+                app = state[2] or ""
+                out.pop()
+            if out and out[-1].startswith("! ") and not _is_memory(out[-1]):
                 out.pop()  # the note line before a rule belongs to it
             removed = True
             continue
         out.append(ln)
-    if removed and taken_back is not None:
-        name = rule_target(rule)[1]
+    name = _host(rule)
+    if removed and taken_back is not None and is_allow(rule):
+        old = taken_back - DROPPED_DAYS * 86400
+        out = [ln for ln in out if not ((m := _DROPPED.fullmatch(ln)) and _time(m[1]) <= old)]
+        out.append(f"! {_stamp(taken_back)} allow taken back: {name}" + (f" for {app}" if app else ""))
+    elif removed and taken_back is not None:
         out = [ln for ln in out if not ((m := _TAKEN_BACK.fullmatch(ln)) and m.group(2) == name)]
         day = time.strftime("%Y-%m-%d", time.localtime(taken_back))
         out.append(f"! {day} taken back: {name}")
@@ -677,6 +785,17 @@ def allow(
     return _locked(run, body)
 
 
+def _host(rule: str) -> str:
+    from tvgw.profile import rule_target
+
+    return rule_target(rule)[1]
+
+
+def _meets(rule: str, host: str) -> bool:
+    """A rule's name is `host`, one above it or one under it."""
+    return covers(_host(rule), host) or covers(host, _host(rule))
+
+
 def _machine_target(rule: str, host: str) -> bool:
     """A machine rule the owner's allow of `host` lifts: a block, or one that withholds record types
     (`$dnstype`, which an `$important` exception lifts as well), of the host or a name under it."""
@@ -697,7 +816,8 @@ def block(
     sleep: Callable[[float], None] | None = None,
 ) -> Outcome:
     """`tvgw block NAME`: block the name and every name under it. Refused for anything the TV needs
-    (`problems`). Replaces the owner's own allow of the same name."""
+    (`problems`). Replaces the owner's own allow of the same name, and takes out every allow of the gateway's
+    own (decision 159) that would lift part of the block."""
     try:
         host = host_of(name)
     except ValueError as e:
@@ -716,10 +836,16 @@ def block(
         refused = [why for text, why in problems([e.line for e in new], prof) if text == rule.text]
         if refused:
             return Outcome(REFUSED, [f"tvgw block: refused: {refused[0]}; nothing changed"])
-        done = _commit(run, before, render(new), host)
+        machine = [r for r in machine_rules(s.auto_rules) if is_allow(r) and _meets(r, host)]
+        done = _commit(run, before, render(new), host, machine)
         if done.code != OK:
             return done
+        if machine:
+            from tvgw.machine import record_taken_back
+
+            record_taken_back(s, machine, "by the owner", run.now)
         out = [f"tvgw block: your allow of {host} is gone"] if replaced else []
+        out += [f"tvgw block: the gateway's own allow of {_host(r)} is out too" for r in machine]
         out += [
             f"tvgw block: {host} is blocked for the TV (in {s.local_rules}); AdGuard Home re-applied",
             f"tvgw block: to undo it: sudo tvgw unblock {host}",

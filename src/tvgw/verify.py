@@ -1088,7 +1088,7 @@ def no_update_check(run: Runner, read: Callable[[str], str] = read_file) -> Chec
 
 
 def machine_rules_check(s: Settings, profile: Profile) -> Check:
-    """(decision 157) The filter's settings hold exactly the blocks of the gateway's own that its file
+    """(decision 157) The filter's settings hold exactly the rules of the gateway's own that its file
     admits: one the file has lost may still be refused, and one it holds may not be. Counts only, never a
     name. A WARN at most, for good (FAIL_AFTER): the watch settles it within the hour (decision 158)."""
     from tvgw import machine  # here, not at the top: it brings the analyst with it
@@ -1098,7 +1098,7 @@ def machine_rules_check(s: Settings, profile: Profile) -> Check:
     except Exception as e:  # no filter on this computer, or its settings or the rules cannot be read
         level, detail = WARN, f"could not be compared ({type(e).__name__})"
     else:
-        level, detail = OK, "the filter holds the gateway's own blocks as its file lists them"
+        level, detail = OK, "the filter holds the gateway's own rules as its file lists them"
         if missing or extra:
             level = WARN
             detail = (
@@ -3277,8 +3277,8 @@ PLAIN: dict[str, tuple[str, str, str]] = {
     ),
     # (decision 157) a warning at most (FAIL_AFTER)
     "machine_rules_live": (
-        "The blocks the gateway added by itself and the ones its filter holds are not the same.",
-        "A block the gateway took back may still be in force, or one it added may not be.",
+        "The blocks and allows the gateway made by itself and the ones its filter holds are not the same.",
+        "One the gateway took back may still be in force, or one it made may not be.",
         "The gateway mends this itself within the hour. To do it now: sudo tvgw machine settle.",
     ),
     "dnsgate": (

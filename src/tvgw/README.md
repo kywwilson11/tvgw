@@ -13,7 +13,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `appeval.py` | `tvgw receipt --evaluate`: how well the app in front explains the TV's traffic, in numbers. | `cli` (`tvgw receipt --evaluate`) |
 | `appfront.py` | The app in front: viewing sessions from the TV's own account of itself, every connection held against the session it started in, and each app's picture learned over days. | `receipt`, `appeval`, `tvlive`, `ingest` (the events' parser), `analyst` (the app in front for a traffic shape) |
 | `activity.py` | Passive TV activity: when the TV was on, from the TV port's own byte counters, for any TV. | `queries` (the standby line, once calibrated), `ledger` (the classifier, without readings), `cli` (the plain brief's estimate, `tvgw activity calibrate`) |
-| `act.py` | `tvgw act`: the root helper behind the page's two actions, and the page's side of its socket. | `cli`, `web`, `webpages` |
+| `act.py` | `tvgw act`: the root helper behind the page's two actions, and the page's side of its socket. | `cli`, `machine` (what only a person may allow), `web`, `webpages` |
 | `adbreaks.py` | Ad breaks read from the lookups an ad makes. | `experiments` |
 | `adguard.py` | AdGuard Home: its on-disk query log and its user rules. | `ingest`, `gfts`, `refused` |
 | `adguardcfg.py` | AdGuard Home as configuration: lists, rules and settings the gateway needs, applied to AdGuardHome.yaml. | `cli`, `analyst` |
@@ -58,8 +58,8 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `listpause.py` | `tvgw pause`: the shared tracker lists off for a few minutes, back on their own, then the names they were stopping. | `adguardcfg`, `cli` (`tvgw pause`, `tvgw adguard diff`), `verify` |
 | `listguard.py` | What a subscribed blocklist can do to the TV's own rules, and what each update of one changed. | `ingest`, `queries`, `cli`, `policy` |
 | `logtail.py` | Reads new complete lines from a growing log and survives `copytruncate` and rename rotation. | `ingest` |
-| `machine.py` | The gateway's own blocks: which it may add, how one goes in and how one comes out. | `analyst`, `cli`, `localrules` (the record of an allow), `verify`, `watch` |
-| `watch.py` | The watch over those blocks: the live reading's lines as stays, which is a quick exit, which block was behind it, and the two looks that take it back. | `cli` (`tvgw watch`), which `tvgw-watch.service` runs |
+| `machine.py` | The gateway's own blocks and allows: which it may add, how one goes in and how one comes out. | `analyst`, `cli`, `localrules` (the record of an allow), `verify`, `watch` |
+| `watch.py` | The watch over those blocks: the live reading's lines as stays, which is a quick exit, which block was behind it, and the two looks that take it back, or allow the name a shared list refused. | `cli` (`tvgw watch`), which `tvgw-watch.service` runs |
 | `minimize.py` | What ingest keeps of a row, and `IdMask`, which withholds identifier-shaped runs from what the analyst sends and puts them back in the answer. | `ingest` |
 | `msgtap.py` | The message tap's kernel: what the TV sends inside one connection, rebuilt from packet headers alone. | `msgtaprun` |
 | `msgtaprun.py` | `tvgw experiment-tap`: the message tap's shadow run. | `cli` |

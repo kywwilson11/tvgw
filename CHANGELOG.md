@@ -129,6 +129,13 @@
 - **What you must do.** Nothing. `sudo tvgw heal` still runs a fix at once, however often the gateway ran it.
 - For developers: `heal.HELD_A_DAY`, `heal.undone_until`, `heal.Kept` and `heal.own_units`; `verify.HEAL_UNDONE` in `heal.next`; `seed` in `tests/container/test_container_confined_jobs.py`, which now waits until the capture has written what the TV sent before it stops it; the note under [design decision 156](docs/design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help).
 
+### An app that a shared blocklist keeps from starting is repaired by the gateway (2026-12-31)
+
+- **What went wrong.** The shared blocklists change every day, and now and then one refuses a name an app needs to start. The gateway could tell which name it was, and did nothing. You saw an app that would not open, and had to find the name and allow it yourself.
+- **Now.** When an app the gateway has seen working fails to start, and a shared list refused a name it needs, the gateway allows that one name. If the app starts the next time, the allow stays for as long as a list refuses the name. If the app still fails, the name is refused again and the next likely one is tried. It never allows a name your TV's profile or your own rules block, and never a whole site. The brief names each one, and `sudo tvgw machine` lists them. The watch that does this also takes half the time at each change of app.
+- **What you must do.** Nothing. A gateway set up before this version allows nothing by itself until `sudo tvgw setup --automatic` hands it over. To switch it off, set `AUTO_ALLOW=off`. To refuse a name it allowed, run `sudo tvgw block <name>`.
+- For developers: `watch.Watch.repair`, `started`, `episode` and `overlap`; `machine.may_allow`, `lifts`, `allow`, `keep` and `unlisted`; `act.only_a_person`; `didit.of_records` and `Verdict.working`; the allow's form and its state in `localrules`; `AUTO_ALLOW`; the ledger's `machine_allow_add`, `machine_allow_kept` and `machine_allow_reverted`; [design decision 159](docs/design-decisions.md#159-an-app-that-fails-to-start-behind-a-shared-lists-refusal-gets-that-one-name-allowed-by-the-gateway-and-the-allow-stays-only-if-the-app-then-starts).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

@@ -17,6 +17,11 @@ locked all end the same way: with what the file says.
 - `take_back` writes the file first, so a filter or a store that fails cannot lose it.
 
 Nothing here judges a block once it stands: `watch.py` does, for as long as it stands (design decision 158).
+
+The gateway's own allows live in the same file and go in and out the same way (design decision 159), with no
+model asked: when an app fails to start behind a shared list's refusal, `watch.py` asks `may_allow` of the
+names refused then, and `allow` lets one of them through. Each is on trial until the app starts again: `keep`
+or `take_back` ends it.
 """
 
 from __future__ import annotations
@@ -32,12 +37,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from tvgw import (
+    act,
     adguardcfg,
     aghinstall,
     analyst,
     db,
     dnsq,
     ledger,
+    listguard,
     localrules,
     minimize,
     namecheck,
@@ -47,7 +54,7 @@ from tvgw import (
 from tvgw.config import Settings
 from tvgw.localrules import DEFERRED, LOCK_WAIT, OK, REFUSED, Outcome
 from tvgw.names import PUBLIC_SUFFIXES, is_public_name
-from tvgw.profile import Profile, rule_target
+from tvgw.profile import Profile, covers, rule_target
 
 DAY = 86400
 PER_DAY = 1  # blocks the gateway adds in any 24 hours: when one breaks something, which one is no question
@@ -64,6 +71,9 @@ STORE_WAIT = 30.0  # seconds to wait for a busy store
 # that gives up adds no block, so an apply's 2 s (policy.BUDGET) would keep a slow computer from ever adding
 # one
 EFFECTS_BUDGET = 30.0
+# (decision 159) the allows: as many a day and at once as the page may make (act.LIMIT, act.ALLOWS_IN_FORCE)
+ALLOWS_A_DAY, ALLOWS_STANDING = 3, 10
+UNPROVEN_DAYS = 14  # an allow whose app was not started again by then goes: nothing ever showed it helps
 ASK_TRIES, ASK_PAUSE = 3, 2.0  # the filter's page comes up a moment after the filter answers lookups
 LIMITS = {
     "min_days": MIN_DAYS,
@@ -114,6 +124,7 @@ NOT_TAKEN = "no: the filter did not take the rule, so it was taken out again"
 
 ADOPTED = "adopted"  # auto_rules.source of a line that stood in the file with no record
 REVERTED = "reverted"  # auto_rules.verdict, and judgments.kind, of a block taken back
+REPAIR, KEPT = "repair", "kept"  # (decision 159) auto_rules.source of an allow, and its verdict once it stays
 BY_HAND = "taken out of the file by hand"
 UNRECORDED = "taken back; the store was busy, so the reason was not kept"
 
@@ -222,8 +233,10 @@ def _watchable(conn: sqlite3.Connection, now: float) -> bool:
     return found.fetchone() is not None
 
 
-def _added_today(conn: sqlite3.Connection, now: float) -> int:
-    return conn.execute("SELECT COUNT(*) FROM auto_rules WHERE added_t >= ?", (now - DAY,)).fetchone()[0]
+def _added_today(conn: sqlite3.Connection, now: float, allows: bool = False) -> int:
+    """The blocks, or the allows, the gateway added in the last 24 hours."""
+    sql = "SELECT COUNT(*) FROM auto_rules WHERE added_t >= ? AND (rule LIKE '@@%') = ?"
+    return conn.execute(sql, (now - DAY, allows)).fetchone()[0]
 
 
 def effects(s: Settings, prof: Profile, rule: str) -> policy.Admission:
@@ -269,7 +282,7 @@ def gate(
         return no("this TV cannot be watched, so the gateway does not block on its own")
     if _added_today(conn, now) >= PER_DAY:
         return Gate(ONE_A_DAY, margins)
-    if len(localrules.machine_rules(s.auto_rules)) >= STANDING:
+    if sum(not localrules.is_allow(r) for r in localrules.machine_rules(s.auto_rules)) >= STANDING:
         return no(f"{STANDING} blocks of its own stand")
     margins["days"] = _days_looked_up(conn, name, now)
     if margins["days"] < MIN_DAYS:
@@ -304,6 +317,76 @@ def gate(
     if found.names:
         return no(f"it would change what the filter answers for {found.names[0]}")
     return Gate(NO_EFFECTS if found.unread else "", margins)
+
+
+# ---- the gate of an allow (design decision 159) -----------------------------------------------------------
+def lifts(s: Settings, prof: Profile, name: str) -> str:
+    """Why an allow of `name` is not written, by the model of the filter, or "": it must change the answer of
+    `name`, and of no name but those at or under it that the shared lists alone refuse."""
+    rule = localrules.machine_allow(name)
+    found = effects(s, prof, rule)
+    if found.names:
+        return f"no: it would change what the filter answers for {found.names[0]}"
+    current = adguardcfg.load_yaml(s.adguard_yaml)
+    planned = {**current, "user_rules": [*(current.get("user_rules") or []), rule]}
+    under = [name, *(n for n in policy.recent_names(s) if covers(name, n))]
+    tv = listguard.Client(s.tv_ip, s.tv_name)
+    before, after = policy.engines(current, planned, listguard.filters_dir(s), tv, under)
+    lifted = [n for n in under if before.decide(n).blocked and not after.decide(n).blocked]
+    if name not in lifted:
+        return "no: it would not let the name through"
+    lists = {url for _, url in prof.tracking_filters()}
+    more = [h for n in lifted for h in before.matching(n) if not h.rule.exception and h.source not in lists]
+    return "no: more than the shared lists refuses it" if more else ""
+
+
+def may_allow(
+    conn: sqlite3.Connection,
+    s: Settings,
+    prof: Profile,
+    name: str,
+    app: str,
+    now: float,
+    seen: Iterable[tuple[str, int]] = (),
+    judge: Callable[[Settings, Profile, str], str] = lifts,
+) -> str:
+    """Why the gateway does not allow `name` for `app` by itself, or "". What the page's helper refuses a
+    person (`act.only_a_person`) it refuses itself. `seen` is what the lists refused that the store does not
+    hold yet."""
+    if not _HOST.fullmatch(name) or not is_public_name(name) or name in PUBLIC_SUFFIXES:
+        return "no: the name is an ending, not a site"
+    if any(d.name == name and d.app in ("", app) for d in localrules.dropped_allows(s.auto_rules, now)):
+        return "no: it did not help before"
+    for e in localrules.machine_entries(s.auto_rules):
+        if covers(e.name, name) or (covers(name, e.name) and not localrules.is_allow(e.rule)):
+            return "no: the gateway has a rule of its own for it"
+    if act.only_a_person(conn, s, prof, name, now, seen) is not None:
+        return "no: only a person may allow it"
+    try:
+        return judge(s, prof, name)
+    except Exception:  # whatever stops the check, an allow it did not judge is not written
+        return NO_EFFECTS
+
+
+def allows_left(conn: sqlite3.Connection, s: Settings, now: float) -> bool:
+    standing = localrules.machine_allows(s.auto_rules)
+    return _added_today(conn, now, allows=True) < ALLOWS_A_DAY and len(standing) < ALLOWS_STANDING
+
+
+def unlisted(s: Settings, prof: Profile, names: Iterable[str]) -> list[str]:
+    """Which of `names` no shared list refuses any more, by the model of the filter. None of them while a list
+    of the profile's is off (a pause) or not downloaded, since it may refuse them again."""
+    names = list(names)
+    if not names:
+        return []
+    current = adguardcfg.load_yaml(s.adguard_yaml)
+    folder = listguard.filters_dir(s)
+    held = {lf.url for lf in listguard.enabled(current, folder) if os.path.exists(lf.path)}
+    if not {url for _, url in prof.tracking_filters()} <= held:
+        return []
+    lists = {**current, "user_rules": []}
+    engine, _ = policy.engines(lists, lists, folder, listguard.Client(s.tv_ip, s.tv_name), names)
+    return [n for n in names if not engine.decide(n).blocked]
 
 
 # ---- the second asking -----------------------------------------------------------------------------------
@@ -413,7 +496,7 @@ def _judged(conn: sqlite3.Connection, name: str, kind: str, source: str, reason:
 def _added(
     conn: sqlite3.Connection, rule: str, now: float, source: str, reason: str, by=("", "", "")
 ) -> None:
-    """The row of a block that stands; `by` is the proposer, the second model and its reason."""
+    """The row of a rule that stands; `by` is the proposer, the second model and its reason."""
     conn.execute(
         "INSERT OR REPLACE INTO auto_rules(rule, name, added_t, source, reason, proposer, verifier,"
         " verifier_reason) VALUES (?,?,?,?,?,?,?,?)",
@@ -422,7 +505,8 @@ def _added(
 
 
 def _reverted(conn: sqlite3.Connection, rule: str, why: str, now: float) -> None:
-    """The row of a block that no longer stands, made first when the block never had one."""
+    """The row of a rule that no longer stands, made first when the rule never had one. What became of an
+    allow is no judgment of the name, which the analyst would read as one."""
     name = rule_target(rule)[1]
     conn.execute(
         "INSERT OR IGNORE INTO auto_rules(rule, name, added_t, source) VALUES (?,?,?,?)",
@@ -432,11 +516,16 @@ def _reverted(conn: sqlite3.Connection, rule: str, why: str, now: float) -> None
         "UPDATE auto_rules SET verdict = ?, decided_t = ?, reason = ? WHERE rule = ?",
         (REVERTED, now, why, rule),
     )
-    _judged(conn, name, REVERTED, "machine", why, now)
+    if not localrules.is_allow(rule):
+        _judged(conn, name, REVERTED, "machine", why, now)
+
+
+def _kept(conn: sqlite3.Connection, rule: str, now: float) -> None:
+    conn.execute("UPDATE auto_rules SET verdict = ?, decided_t = ? WHERE rule = ?", (KEPT, now, rule))
 
 
 def record_taken_back(s: Settings, rules: Iterable[str], why: str, now: float) -> bool:
-    """The record of blocks the file already says were taken back. False when the store did not take it."""
+    """The record of rules the file already says were taken back. False when the store did not take it."""
 
     def write(conn: sqlite3.Connection) -> None:
         for rule in rules:
@@ -470,23 +559,46 @@ def _push(system: System, rules: list[str]) -> BaseException | None:
     return None
 
 
-def _refuses(system: System, name: str, rule: str) -> bool:
-    """The filter, asked as `tvgw check` asks it, refuses `name` by this very rule. Where tvgw holds no
-    password for its page (the owner installed AdGuard Home), it is asked as the TV asks it: its blocked
-    answer names no rule, and is the proof there is."""
+def _takes(system: System, name: str, rule: str) -> bool:
+    """The filter, asked as `tvgw check` asks it, refuses `name` by this very rule, or, when the rule is an
+    allow, answers for it. Where tvgw holds no password for its page (the owner installed AdGuard Home), it is
+    asked as the TV asks it: its blocked answer names no rule, and is the proof there is."""
+    allow = localrules.is_allow(rule)
     for left in reversed(range(ASK_TRIES)):
         with contextlib.suppress(Exception):  # the page is not up yet, or cannot be asked at all
             try:
                 answer = system.ask(name)
             except aghinstall.NoPassword:
-                if system.lookup(name) == REFUSED_ANSWER:
+                found = system.lookup(name)
+                if found is not None and (found == REFUSED_ANSWER) is not allow:
                     return True
                 raise
-            if answer["reason"] in namecheck.BLOCK_REASONS and namecheck.first_rule(answer)[0] == rule:
+            refused = answer["reason"] in namecheck.BLOCK_REASONS
+            if not refused if allow else refused and namecheck.first_rule(answer)[0] == rule:
                 return True
         if left:
             system.sleep(ASK_PAUSE)
     return False
+
+
+def _put(s: Settings, system: System, rule: str, write: Callable[[], None], now: float) -> str:
+    """Put a rule in force: `write` puts it into the file, then the filter is written and asked. "" when it
+    stands, else the refusal, with the rule out again. The lock is the caller's. An allow the filter took and
+    still refuses the name under is remembered, so that it is not tried at every failed start."""
+    try:
+        write()
+    except (OSError, ValueError):
+        return NOT_WRITTEN
+    written = _push(system, [rule]) is None
+    if written and _takes(system, rule_target(rule)[1], rule):
+        return ""
+    # a file that will not be written now still holds the rule: the next settle adopts it
+    with contextlib.suppress(OSError):
+        localrules.remove_machine_rule(
+            s.auto_rules, rule, taken_back=now if written and localrules.is_allow(rule) else None
+        )
+    _push(system, [rule])
+    return NOT_TAKEN if written else NOT_WRITTEN
 
 
 def add(
@@ -509,17 +621,9 @@ def add(
         # the second model took minutes: another run may have added the day's one block meanwhile
         if conn is not None and _added_today(conn, now) >= PER_DAY:
             return ONE_A_DAY
-        try:
-            localrules.add_machine_rule(s.auto_rules, rule, reason, now)
-        except OSError:
-            return NOT_WRITTEN
-        written = _push(system, [rule]) is None
-        if not written or not _refuses(system, name, rule):
-            # a file that will not be written now still holds the rule: the next settle adopts it
-            with contextlib.suppress(OSError):
-                localrules.remove_machine_rule(s.auto_rules, rule)
-            _push(system, [rule])
-            return NOT_TAKEN if written else NOT_WRITTEN
+        why = _put(s, system, rule, lambda: localrules.add_machine_rule(s.auto_rules, rule, reason, now), now)
+        if why:
+            return why
 
         def write(conn: sqlite3.Connection) -> None:
             _added(conn, rule, now, source, reason, (proposer, review.model, review.reason))
@@ -529,25 +633,60 @@ def add(
     return ""
 
 
-def take_back(s: Settings, rule: str, why: str, system: System, wait: float = LOCK_WAIT) -> Outcome:
-    """Take one of the gateway's own blocks out, for good: the file first, with the line that keeps the
-    gateway from adding it again, then the filter, then the record."""
+def allow(s: Settings, name: str, app: str, system: System, wait: float = LOCK_WAIT) -> str:
+    """(decision 159) Let a name `may_allow` passed through, on trial for `app`: the file, the filter, the
+    filter's own word that it answers for the name, the record. "" when it stands, else the refusal."""
+    rule = localrules.machine_allow(name)
+    with _rules_lock(s, system, wait) as free:
+        if not free:
+            return RULES_BUSY
+        now = system.now()
+        why = _put(s, system, rule, lambda: localrules.add_machine_allow(s.auto_rules, name, app, now), now)
+        if not why:
+            with _store(s) as conn:
+                _keep(s, conn, lambda c: _added(c, rule, now, REPAIR, localrules.ALLOW_REASON))
+    return why
+
+
+def keep(s: Settings, rule: str, system: System, wait: float = LOCK_WAIT) -> bool:
+    """(decision 159) The app of an allow on trial started: the allow stays. False when the file could not be
+    written now. The filter holds the rule already."""
+    with _rules_lock(s, system, wait) as free:
+        if not free:
+            return False
+        try:
+            localrules.keep_machine_allow(s.auto_rules, rule)
+        except OSError:
+            return False
+        with _store(s) as conn:
+            _keep(s, conn, lambda c: _kept(c, rule, system.now()))
+    return True
+
+
+def take_back(
+    s: Settings, rule: str, why: str, system: System, wait: float = LOCK_WAIT, remember: bool = True
+) -> Outcome:
+    """Take one of the gateway's own rules out: the file first, then the filter, then the record. The file
+    keeps a line that stops the gateway from adding the block again for good, or from trying the allow again
+    for `localrules.DROPPED_DAYS`; without `remember` it keeps none."""
     name = rule_target(rule)[1]
+    what = "allow" if localrules.is_allow(rule) else "block"
     with _rules_lock(s, system, wait) as free:
         if not free:
             return Outcome(REFUSED, [LOCKED])
         if rule not in localrules.machine_rules(s.auto_rules):
-            return Outcome(REFUSED, [f"tvgw machine: the gateway has no block of its own of {name}"])
+            return Outcome(REFUSED, [f"tvgw machine: the gateway has no {what} of its own of {name}"])
         now = system.now()
         try:
-            localrules.remove_machine_rule(s.auto_rules, rule, taken_back=now)
+            localrules.remove_machine_rule(s.auto_rules, rule, taken_back=now if remember else None)
         except OSError as e:
             return Outcome(REFUSED, [f"tvgw machine: cannot write {s.auto_rules} ({e}); nothing changed"])
         failed = _push(system, [rule])
         record_taken_back(s, [rule], why, now)
     if failed is not None:
         return _owed(failed)
-    return Outcome(OK, [f"tvgw machine: the gateway's own block of {name} is out; it will not add it again"])
+    again = "" if what == "allow" else "; it will not add it again"
+    return Outcome(OK, [f"tvgw machine: the gateway's own {what} of {name} is out{again}"])
 
 
 LOCKED = (
@@ -569,12 +708,11 @@ def _owed(failed: BaseException) -> Outcome:
 
 def drift(groups: dict[str, list[str]], held: list[str]) -> tuple[list[str], list[str]]:
     """(the machine's rules the filter does not hold, the ones it holds that are not the machine's now).
-    `groups` is `adguardcfg.rule_groups()`, `held` the filter's own custom rules. A rule in the one form the
-    gateway writes (`||name^`) that no file of tvgw's holds counts as one it took back."""
+    `groups` is `adguardcfg.rule_groups()`, `held` the filter's own custom rules. A rule in a form the gateway
+    writes (`||name^`, `@@||name^`) that no file of tvgw's holds counts as one it took back."""
     planned = {r for rules in groups.values() for r in rules}
     missing = [r for r in groups["machine"] if r not in held]
-    forms = {r: localrules.parse(r) for r in held if r not in planned}
-    return missing, [r for r, form in forms.items() if form is not None and form.kind == localrules.BLOCK]
+    return missing, [r for r in held if r not in planned and localrules.machine_form(r)]
 
 
 def filter_drift(s: Settings, prof: Profile) -> tuple[list[str], list[str]]:
@@ -584,20 +722,22 @@ def filter_drift(s: Settings, prof: Profile) -> tuple[list[str], list[str]]:
 
 
 def _stood_since(entry: localrules.MachineRule, now: float) -> float:
-    """When a line with no record went in: the day its note gives, or now."""
+    """When a line with no record went in: what an allow's own line says, the day the note gives, or now."""
+    if entry.made:
+        return min(entry.made, now)
     with contextlib.suppress(ValueError):
         return min(datetime.strptime(entry.since, "%Y-%m-%d").timestamp(), now)
     return now
 
 
-def _recorded(s: Settings) -> list[str] | None:
-    """The rules the store says stand; None when it cannot say."""
+def _recorded(s: Settings) -> dict[str, str | None] | None:
+    """The rules the store says stand, each with its verdict; None when it cannot say."""
     if not os.path.exists(s.db_path):
-        return []
+        return {}
     try:
         with contextlib.closing(db.connect(s.db_path, readonly=True, timeout=STORE_WAIT)) as conn:
-            sql = "SELECT rule FROM auto_rules WHERE verdict IS NOT ? ORDER BY added_t"
-            return [rule for (rule,) in conn.execute(sql, (REVERTED,))]
+            sql = "SELECT rule, verdict FROM auto_rules WHERE verdict IS NOT ? ORDER BY added_t"
+            return dict(conn.execute(sql, (REVERTED,)).fetchall())
     except sqlite3.Error:
         return None
 
@@ -623,24 +763,28 @@ def _settle_record(s: Settings, now: float) -> str:
     if recorded is None:
         return ""
     entries = {e.rule: e for e in localrules.machine_entries(s.auto_rules)}
-    back = localrules.machine_taken_back(s.auto_rules)
+    back = {f"||{name}^" for name in localrules.machine_taken_back(s.auto_rules)}
+    back |= {localrules.machine_allow(d.name) for d in localrules.dropped_allows(s.auto_rules, now)}
     adopted = [e for rule, e in entries.items() if rule not in recorded]
     closed = [rule for rule in recorded if rule not in entries]
+    kept = [rule for rule, e in entries.items() if e.made and not e.trial and recorded.get(rule) != KEPT]
 
     def write(conn: sqlite3.Connection) -> None:
         for e in adopted:
-            _added(conn, e.rule, _stood_since(e, now), ADOPTED, e.reason)
+            _added(conn, e.rule, _stood_since(e, now), REPAIR if e.made else ADOPTED, e.reason)
+        for rule in kept:
+            _kept(conn, rule, now)
         for rule in closed:
-            _reverted(conn, rule, UNRECORDED if rule_target(rule)[1] in back else BY_HAND, now)
+            _reverted(conn, rule, UNRECORDED if rule in back else BY_HAND, now)
 
-    if not adopted and not closed:
+    if not adopted and not closed and not kept:
         return ""
     with _store(s) as conn:
         if not _keep(s, conn, write):
             return ""
     return (
-        f"tvgw machine: the record follows {s.auto_rules}: {len(adopted)} block(s) added to it,"
-        f" {len(closed)} closed"
+        f"tvgw machine: the record follows {s.auto_rules}: {len(adopted)} rule(s) added to it,"
+        f" {len(kept)} kept, {len(closed)} closed"
     )
 
 
@@ -654,7 +798,7 @@ def _settle_filter(s: Settings, prof: Profile, system: System) -> Outcome:
     failed = _push(system, [*missing, *extra])
     if failed is not None:
         return _owed(failed)
-    said = f"tvgw machine: the filter holds the gateway's own blocks as {s.auto_rules} lists them again"
+    said = f"tvgw machine: the filter holds the gateway's own rules as {s.auto_rules} lists them again"
     return Outcome(OK, [said])
 
 
@@ -717,22 +861,26 @@ def ask_again(p: dict) -> bool:
 
 # ---- tvgw machine ------------------------------------------------------------------------------------------
 NOTHING = "The gateway has added no block of its own."
+ON_TRIAL, STAYS = "on trial until the app is started again", "it stays while a shared list refuses the name"
 
 
-def report(s: Settings) -> list[str]:
-    """What stands and what was taken back, from the machine's file; why a block was taken back is the
-    store's, and is left out where the store does not say."""
-    standing = localrules.machine_entries(s.auto_rules)
+def report(s: Settings, now: float | None = None) -> list[str]:
+    """What stands and what was taken back, from the machine's file; why one was taken back is the store's,
+    and is left out where the store does not say."""
+    found = localrules.machine_entries(s.auto_rules)
+    standing = [e for e in found if not localrules.is_allow(e.rule)]
+    allows = [e for e in found if localrules.is_allow(e.rule)]
     back = localrules.machine_taken_back(s.auto_rules)
-    if not standing and not back:
+    dropped = {d.name: d for d in localrules.dropped_allows(s.auto_rules, now or time.time())}
+    if not found and not back and not dropped:
         return [NOTHING]
     why: dict[str, str] = {}
-    if back and os.path.exists(s.db_path):
+    if (back or dropped) and os.path.exists(s.db_path):
         with (
             contextlib.suppress(sqlite3.Error),
             contextlib.closing(db.connect(s.db_path, readonly=True, timeout=STORE_WAIT)) as conn,
         ):
-            sql = "SELECT name, reason FROM auto_rules WHERE verdict = ? AND reason IS NOT NULL"
+            sql = "SELECT rule, reason FROM auto_rules WHERE verdict = ? AND reason IS NOT NULL"
             why = dict(conn.execute(sql, (REVERTED,)))
 
     def line(name: str, when: str, reason: str) -> str:
@@ -746,7 +894,25 @@ def report(s: Settings) -> list[str]:
         ]
     if back:
         out.append("Blocks it took back, and will not add again:")
-        out += [line(name, f"on {day}", why.get(name, "")) for name, day in back.items()]
+        out += [line(name, f"on {day}", why.get(f"||{name}^", "")) for name, day in back.items()]
+    if allows:
+        out.append(
+            "Names the gateway allowed after an app failed to start (sudo tvgw block NAME undoes one):"
+        )
+        out += [
+            line(e.name, f"since {e.since}" if e.since else "", ON_TRIAL if e.trial else STAYS)
+            for e in allows
+        ]
+    if dropped:
+        out.append(f"Allows it took back, and does not try again for {localrules.DROPPED_DAYS} days:")
+        out += [
+            line(
+                d.name,
+                f"on {datetime.fromtimestamp(d.t):%Y-%m-%d}",
+                why.get(localrules.machine_allow(d.name), ""),
+            )
+            for d in dropped.values()
+        ]
     return out
 
 

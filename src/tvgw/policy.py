@@ -43,7 +43,7 @@ from tvgw.profile import Profile, covers, rule_target
 REPORT = "report"  # ADMIT's one value that runs the check; `off`, the default, runs nothing
 # what a change declares, by the path it came from
 DEPLOY, OWNER, PAUSE, RESOLVER = "deploy", "owner", "pause", "resolver"
-MACHINE = "machine"  # a block the gateway adds or takes back on its own (src/tvgw/machine.py)
+MACHINE = "machine"  # a block or an allow the gateway adds or takes back on its own (src/tvgw/machine.py)
 CUSTOM = "custom rules"  # the source of AdGuard's `user_rules` in the two engines
 STORE_WAIT = 5.0  # seconds the check waits for a busy store before it says it could not judge
 # seconds one check may take, the store's read included: the apply waits for it with AdGuard's lock held, and
@@ -80,9 +80,9 @@ class Declared:
 
 
 def of_rules(kind: str, rules: Iterable[str]) -> Declared:
-    """A declaration of the names some machine rules block, each once. A rule of another shape, which the
-    machine's lint keeps out, declares nothing, so what it changes is judged as undeclared."""
-    names = (target for k, target in map(rule_target, rules) if k == "block")
+    """A declaration of the names some machine rules block or allow, each once. A rule of another shape, which
+    the machine's lint keeps out, declares nothing, so what it changes is judged as undeclared."""
+    names = (target for k, target in map(rule_target, rules) if k in ("block", "allow"))
     return Declared(kind, tuple(dict.fromkeys(names)))
 
 

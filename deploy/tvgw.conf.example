@@ -58,6 +58,10 @@ WEB_ACTIONS=on
 # gateway takes it back the moment an app fails to start behind it. Without a key nothing is asked.
 # auto | off (Claude only proposes).
 ANALYST_APPLY=auto
+# When an app fails to start because a shared list refused a name it needs, the gateway allows that one name,
+# and takes the allow back if the app still fails. Never a name your TV's profile or your own rules block.
+# on | off.
+AUTO_ALLOW=on
 
 # ======== Everything else: nothing here needs changing ========
 # (guard) The Pi's other services, which never talk to the TV: each one installed gets a systemd drop-in
@@ -165,8 +169,9 @@ ANALYST_WEEKLY_MODEL=claude-fable-5-1
 ANALYST_WEEKLY_EFFORT=high
 ANALYST_WEEKLY_SCHEDULE="Mon 04:10"
 # The analyst is not even asked on a day with nothing new (TV off, or only names already judged). What it
-# may do by itself is ANALYST_APPLY, above. AUTO_RULES is the file of the gateway's own blocks (design
-# decision 157): `sudo tvgw machine` lists them, and `sudo tvgw allow NAME` takes one out for good.
+# may do by itself is ANALYST_APPLY, above. AUTO_RULES is the file of the gateway's own blocks and allows
+# (design decisions 157 and 159): `sudo tvgw machine` lists them, `sudo tvgw allow NAME` takes a block out for
+# good, and `sudo tvgw block NAME` an allow.
 AUTO_RULES=/var/lib/tvgw/auto.rules
 
 # (ledger) The change ledger (design decision 48). on: `tvgw verify --record` also samples the

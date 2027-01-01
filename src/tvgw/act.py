@@ -12,7 +12,8 @@ reads itself:
 - what is asked: the whole grammar is `pause` or `allow <name>` and a newline (`GRAMMAR`);
 - whether the name may be allowed from the page: it must be one the store offers (`offers()`), no rule of
   the profile's or the owner's own may block it, the list of encrypted-DNS servers may hold no name at,
-  above or under it (`_on_bypass_list()`), and it may not be a whole domain;
+  above or under it (`_on_bypass_list()`), and it may not be a whole domain (`only_a_person()`, which the
+  gateway's own allow of a name an app needed asks too, design decision 159);
 - how often: `LIMIT` of each in 24 hours, counted in the store, and `ALLOWS_IN_FORCE` names at one time,
   counted in the owner's rules file.
 
@@ -37,6 +38,7 @@ import struct
 import sys
 import time
 import traceback
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -121,7 +123,9 @@ def _blocked_by(name: str, prof: Profile, own: list[Entry]) -> str | None:
     return "your own rules" if any(covers(b, name) or covers(name, b) for b in blocks) else None
 
 
-def offers(conn: sqlite3.Connection, now: float, s: Settings, prof: Profile) -> tuple[Offer, ...]:
+def offers(
+    conn: sqlite3.Connection, now: float, s: Settings, prof: Profile, seen: Iterable[tuple[str, int]] = ()
+) -> tuple[Offer, ...]:
     """The names the page may allow: those the gateway blocks on its own (design decision 158), then those the
     last pause that is over named in its report, in its order, then those a tracker list refused the TV in the
     last OFFER_DAYS, the newest first. A refusal by a list
@@ -131,7 +135,7 @@ def offers(conn: sqlite3.Connection, now: float, s: Settings, prof: Profile) -> 
     rules cannot be read. A name the store holds only as a tag (NAME_HMAC) stands for no name a rule could
     hold. The helper asks the list of encrypted-DNS servers itself as well (`_on_bypass_list()`), which the
     page's user cannot read. An allow of a name the gateway blocks takes that block out for good, as `sudo
-    tvgw allow` does."""
+    tvgw allow` does. `seen` is refusals the store does not hold yet, each a name and the list's id."""
     from tvgw import listpause, localrules, minimize, names  # here: the page's client needs none of them
     from tvgw.profile import covers, rule_target
 
@@ -154,6 +158,7 @@ def offers(conn: sqlite3.Connection, now: float, s: Settings, prof: Profile) -> 
         " GROUP BY qname, filter_id ORDER BY MAX(t) DESC, qname",
         (now - OFFER_DAYS * DAY,),
     ).fetchall()
+    rows = [*seen, *rows]
     for name, list_id in rows:
         if list_id in tracking:
             found.setdefault(name, BY_LIST)
@@ -274,9 +279,18 @@ def _on_bypass_list(name: str, s: Settings, prof: Profile) -> bool | None:
     return None if None in near or not wanted <= {x.url for x in held} else False
 
 
-def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: str, now: float) -> str | None:
-    """Why the page may not allow this name, with the command that does it, or None. The owner's rules file is
-    read here too, and one that cannot be read fails the request before anything is done."""
+def only_a_person(
+    conn: sqlite3.Connection,
+    s: Settings,
+    prof: Profile,
+    name: str,
+    now: float,
+    seen: Iterable[tuple[str, int]] = (),
+) -> str | None:
+    """Why only a person at the gateway may allow this name, with the command that does it, or None: the line
+    neither the page nor the gateway's own repair (design decision 159) crosses. The owner's rules file is
+    read here too, and one that cannot be read fails the request before anything is done. `seen` is as in
+    `offers`."""
     from tvgw import localrules
 
     own = localrules.entries(s.local_rules)
@@ -285,7 +299,7 @@ def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: st
     whose = _blocked_by(name, prof, own)
     if whose is not None:
         return f"{name}, or a name under it, is blocked by {whose}, which the page never lifts. {command}"
-    if name not in {offer.name for offer in offers(conn, now, s, prof)}:
+    if name not in {offer.name for offer in offers(conn, now, s, prof, seen)}:
         return (
             f"{name} is not a name the page may allow: the gateway does not block it on its own, the last"
             " pause did not name it, and no shared list of trackers refused it to the TV in the last"
@@ -304,6 +318,16 @@ def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: st
             f"{name}, or a name above or under it, is on the shared list of encrypted lookup services, which"
             f" the page never lifts. {command}"
         )
+    return None
+
+
+def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: str, now: float) -> str | None:
+    """Why the page may not allow this name now, or None: `only_a_person`, then how many it holds allowed."""
+    from tvgw import localrules
+
+    if (why := only_a_person(conn, s, prof, name, now)) is not None:
+        return why
+    own = localrules.entries(s.local_rules)
     ours = f" tvgw {ALLOW}: {REASON}"  # how localrules.note() ends for an allow of the page's
     held = sum(e.rule is not None and e.rule.kind == ALLOW and e.note.endswith(ours) for e in own)
     if held >= ALLOWS_IN_FORCE:

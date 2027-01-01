@@ -877,7 +877,7 @@ def test_every_run_but_a_dry_one_first_puts_the_filter_back_in_step_whatever_the
     assert auto.filter.own() == []
     assert analyst.run(auto.s, lg, DAY, **kw) == 0
     assert auto.filter.own() == ["||owed.example^"]
-    assert "the filter holds the gateway's own blocks as" in capsys.readouterr().out
+    assert "the filter holds the gateway's own rules as" in capsys.readouterr().out
 
 
 def test_show_picks_the_newest_file_written_not_the_last_name(settings):

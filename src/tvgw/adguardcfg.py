@@ -159,9 +159,10 @@ def rule_groups(profile: Profile, s: Settings, warn: bool = False) -> dict[str, 
 
     groups: dict[str, list[str]] = {"profile": profile.adguard_rules(s.gw_ip, s.tv_ip)}
     planned = list(groups["profile"])
+    local = localrules.admissible(s.local_rules, profile)
     for name, (ok, refused) in (
-        ("local", localrules.admissible(s.local_rules, profile)),
-        ("machine", localrules.machine_admissible(s.auto_rules, profile)),
+        ("local", local),
+        ("machine", localrules.machine_admissible(s.auto_rules, profile, local[0])),
     ):
         if warn:
             for line in refused:

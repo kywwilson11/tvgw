@@ -1,10 +1,14 @@
 """The watch over the gateway's own blocks (design decision 158): the live reading's lines as stays, which of
-them is a quick exit, which block was behind it, and the two looks that take such a block back. The filter and
-the store are test_machine.py's, the apps' pictures test_didit.py's."""
+them is a quick exit, which block was behind it, and the two looks that take such a block back. And the repair
+(159): the name a shared list refused, allowed on trial, kept or taken back. The filter and the store are
+test_machine.py's, the apps' pictures test_didit.py's."""
 
+import dataclasses
 import json
+import os
 import re
 import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -138,12 +142,12 @@ def test_a_block_is_behind_a_stay_when_it_refused_something_in_its_minutes(recor
 class Bench:
     """A gateway with two blocks of its own in force, an app it has seen working, and the watch over them."""
 
-    def __init__(self, w: World):
+    def __init__(self, w: World, blocks: tuple[str, ...] = (RULE, OTHER)):
         self.w, self.now = w, T + 60
         self.events = Path(w.s.state_dir) / tvlive.EVENTS_FILE
         self.record = Store(w.s.db_path)
         worked_before(self.record, NF, "nflxvideo.net", 21.0)
-        for rule in (RULE, OTHER):
+        for rule in blocks:
             localrules.add_machine_rule(w.s.auto_rules, rule, "It reports viewing.", T - 86400)
         w.filter.apply([])
         w.settle()  # the record of both
@@ -165,7 +169,7 @@ class Bench:
     @property
     def watch(self) -> watch.Watch:
         system = watch.System(
-            self.w.filter.system, self.refusals, self.store, lambda: self.now, self.said.append
+            lambda: self.w.filter.system, self.refusals, self.store, lambda: self.now, self.said.append
         )
         return watch.Watch(self.w.s, self.w.prof, system)
 
@@ -192,7 +196,7 @@ def w(machine_gateway) -> World:  # noqa: F811
 @pytest.fixture
 def b(w, tmp_path, monkeypatch) -> Bench:
     (tmp_path / "run").mkdir()
-    monkeypatch.setattr(verify, "STATUS", str(tmp_path / "run" / "status.txt"))
+    monkeypatch.setattr(watch, "RUN", str(tmp_path / "run"))
     return Bench(w)
 
 
@@ -328,7 +332,7 @@ def test_the_hourly_question_takes_back_what_the_live_look_could_not_see(b, seco
     refused_then(b, T - 86400, RULE)
     b.now = T + 4 * 3600
     b.watch.settled()
-    assert b.standing() == [OTHER] and b.w.rows()[RULE][2] == watch.WHY
+    assert b.standing() == [OTHER] and b.w.rows()[RULE][2] == ledger.FAILED_BEHIND
     assert asked(b).read_text() == f"{b.now:.0f}\n"
 
 
@@ -353,10 +357,10 @@ def test_a_start_that_had_not_settled_at_the_last_question_is_asked_about_again(
 @pytest.mark.parametrize(
     ("last", "since"),
     [
-        (None, T - watch.OVERLAP),
-        ("not a time", T - watch.OVERLAP),
-        (T - 3600, T - 3600 - watch.OVERLAP),
-        (T + 86400, T - watch.OVERLAP),  # the clock went back
+        (None, T - watch.overlap()),
+        ("not a time", T - watch.overlap()),
+        (T - 3600, T - 3600 - watch.overlap()),
+        (T + 86400, T - watch.overlap()),  # the clock went back
         (T - 40 * 86400, T - watch.LONGEST),
     ],
 )
@@ -392,10 +396,292 @@ def test_the_hourly_question_first_mends_a_filter_that_missed_a_take_back(b):
     assert b.standing() == [OTHER]
 
 
+# ---- the repair (design decision 159) --------------------------------------------------------------------
+STRONG, STRONG2 = "cdn9.nflxvideo.net", "x.nflxvideo.net"  # under a site the app reached on earlier evenings
+NEW, NEW2 = "a.start.example", "b.start.example"  # nothing is known of them but that they were refused
+DAY = 86400
+
+
+def allow(name: str) -> str:
+    return f"@@||{name}^"
+
+
+class Repair(Bench):
+    """The same gateway with no block of its own, AUTO_ALLOW=on, and shared lists that refuse three names."""
+
+    def __init__(self, w: World, auto_allow: str = "on"):
+        w.s = w.filter.s = dataclasses.replace(w.s, auto_allow=auto_allow)
+        w.filter.system = dataclasses.replace(w.filter.system, now=lambda: self.now)
+        super().__init__(w, ())
+        self.list = w.lists(*(f"||{name}^" for name in (STRONG, STRONG2, NEW, NEW2)))
+
+    def fails(self, *names: str, at: float = T, app: str = NF, known: bool = True) -> list[str]:
+        """The app failed at `at` while `names` were refused to the TV, and the watch looked a minute later.
+        Without `known` the live reading could not say what came down."""
+        self.log += [refused(at + 2, f"||{name}^", self.list) for name in names]
+        self.now = at + 60
+        lines = quick(at, app)
+        return self.look(*(lines if known else [re.sub(r', "tx": \d+', "", ln) for ln in lines]))
+
+    def works(self, at: float, seconds: float = 90, down: int = 2 * MB) -> list[str]:
+        self.now = at + seconds
+        return self.look(*quick(at, seconds=seconds, down=down))
+
+    def recorded(self, at: float, seconds: float, *names: str, down: int = 0, own: str | None = None) -> None:
+        """The same in the store alone, which the hourly question reads."""
+        stored(self.record, opened(at - 600, (NF, at, seconds)))
+        if down:
+            self.record.talk(at + 2, "nflxvideo.net", down_=down)
+        for name in names:
+            self.w.sql(
+                "INSERT INTO dns(t, qname, qtype, blocked, rule, filter_id) VALUES (?, ?, 'A', 1, ?, ?)",
+                at + 2, name, own or f"||{name}^", 0 if own else self.list,
+            )  # fmt: skip
+
+    def asked_at(self, t: float) -> list[str]:
+        self.now = t
+        self.watch.settled()
+        return self.standing()
+
+    def state(self) -> list[tuple[str, str]]:
+        return [(e.name, e.trial) for e in localrules.machine_allows(self.w.s.auto_rules)]
+
+    def dropped(self) -> list[tuple[str, str]]:
+        found = localrules.dropped_allows(self.w.s.auto_rules, self.now)
+        return [(d.name, d.app) for d in found]
+
+
+@pytest.fixture
+def r(w, tmp_path, monkeypatch) -> Repair:
+    (tmp_path / "run").mkdir()
+    monkeypatch.setattr(watch, "RUN", str(tmp_path / "run"))
+    bench = Repair(w)
+    bench.look(line(T - 600, "session.up"), front(T - 600, HOME, 1))
+    return bench
+
+
+def test_a_name_of_a_site_the_app_uses_is_allowed_at_its_first_failed_start(r):
+    assert r.fails(NEW, STRONG) == [allow(STRONG)]
+    assert r.state() == [(STRONG, NF)] and r.said == [watch.ALLOWED]
+    assert (
+        STRONG not in watch.ALLOWED + watch.NO_ALLOW + watch.ALLOW_OUT
+    )  # the journal dates it to the second
+
+
+@pytest.mark.parametrize(
+    ("before", "gap", "allowed"),
+    [
+        (None, 60, [NEW]),
+        (None, 15 + didit.CLUSTER, [NEW]),
+        (None, 16 + didit.CLUSTER, []),  # two evenings' chances, not one app that will not start
+        ("refused", 60, []),  # the list refused it while the app worked
+        ("worked", 60, []),  # the app started between the two
+    ],
+)
+def test_a_name_never_refused_before_is_allowed_once_the_app_has_failed_twice_in_ten_minutes(
+    r, before, gap, allowed
+):
+    if before == "refused":
+        refused_then(r, T - DAY, f"||{NEW}^")
+    assert r.fails(NEW) == []
+    if before == "worked":
+        r.works(T + 20, 70)
+        gap += 60
+    assert r.fails(NEW, at=T + gap) == [allow(name) for name in allowed]
+
+
+def test_one_name_is_allowed_for_each_failed_start_and_the_next_one_when_it_did_not_help(r):
+    assert r.fails(NEW, NEW2) == []
+    assert r.fails(NEW, NEW2, at=T + 100) == [allow(NEW)]
+    assert r.look() == [allow(NEW)]
+    assert r.fails(NEW2, at=T + 200) == [allow(NEW2)] and r.dropped() == [(NEW, NF)]
+    assert r.w.rows()[allow(NEW)] == ["reverted", "repair", "the app still failed"]
+    assert r.works(T + 300) == [allow(NEW2)] and r.state() == [(NEW2, "")]
+    assert r.said == [watch.ALLOWED, watch.ALLOW_OUT, watch.ALLOWED]
+
+
+@pytest.mark.parametrize(
+    ("at", "then", "state"),
+    [
+        (T + 40, (), [(STRONG, NF)]),  # it began before the allow was made, at T + 60
+        (T + 90, (STRONG,), [(STRONG, NF)]),  # the filter still refused the name: the allow was not in force
+        (T + 90, (), []),
+    ],
+)
+def test_only_a_start_with_the_allow_in_force_says_that_it_did_not_help(r, at, then, state):
+    r.fails(STRONG)
+    r.fails(*then, at=at)
+    assert r.state() == state
+
+
+@pytest.mark.parametrize(
+    ("seconds", "down", "state"),
+    [
+        (60, 2 * MB, ""),
+        (59, 2 * MB, NF),  # left within a minute, with something down: it says nothing
+        (200, 9000, NF),  # back at the home screen with almost nothing down: it may have stalled
+        (didit.STALL_MAX, 9000, ""),
+    ],
+)
+def test_the_allow_is_kept_once_the_app_stays_in_front(r, seconds, down, state):
+    r.fails(STRONG)
+    assert r.works(T + 100, seconds, down) == [allow(STRONG)]
+    assert r.state() == [(STRONG, state)]
+    assert r.w.rows()[allow(STRONG)][0] == (None if state else "kept")
+
+
+def test_a_start_that_failed_is_answered_once_though_the_record_shows_it_for_hours(r):
+    """The live look allowed the name, and the app started: the hourly question meets the same failed start."""
+    r.recorded(T, 15, STRONG, STRONG2)
+    r.fails(STRONG, STRONG2)
+    r.works(T + 100)
+    for hours in (4, 5, 6):
+        assert r.asked_at(T + hours * 3600) == [allow(STRONG)]
+    assert r.state() == [(STRONG, "")] and r.said == [watch.ALLOWED]
+
+
+def test_the_hourly_question_repairs_what_the_live_look_could_not_see_and_ends_its_trial(r):
+    r.recorded(T, 200, STRONG)  # it stalled
+    assert r.fails(STRONG, known=False) == [] and r.asked_at(T + 3600) == []
+    assert r.asked_at(T + 4 * 3600) == [allow(STRONG)] and r.state() == [(STRONG, NF)]
+    r.recorded(T + 5 * 3600, 300, down=3 * MB)
+    r.asked_at(T + 6 * 3600)
+    assert r.state() == [(STRONG, NF)]  # its bytes have not settled
+    r.asked_at(T + 9 * 3600)
+    assert r.state() == [(STRONG, "")]
+
+
+def test_the_record_ends_a_trial_that_did_not_help(r):
+    r.fails(STRONG)
+    r.recorded(T + 3600, 200)
+    assert r.asked_at(T + 5 * 3600) == [] and r.dropped() == [(STRONG, NF)]
+
+
+def test_an_app_that_worked_since_needs_no_allow(r):
+    r.recorded(T, 15, STRONG)
+    r.recorded(T + 1200, 900, down=3 * MB)
+    assert r.asked_at(T + 6 * 3600) == []
+
+
+@pytest.mark.parametrize(("days", "state"), [(14, [(STRONG, NF)]), (14.1, [])])
+def test_an_allow_nothing_proved_in_two_weeks_goes_and_may_be_tried_again(r, days, state):
+    r.fails(STRONG)
+    r.asked_at(T + 60 + days * DAY)
+    assert r.state() == state and r.dropped() == []
+    assert r.w.rows()[allow(STRONG)][2] == ("never shown to help" if not state else localrules.ALLOW_REASON)
+
+
+def test_a_kept_allow_goes_when_no_shared_list_refuses_the_name_any_more(r):
+    r.fails(STRONG)
+    r.works(T + 100)
+    assert r.asked_at(T + DAY) == [allow(STRONG)]
+    r.w.lists(f"||{NEW}^")
+    assert r.asked_at(T + 2 * DAY) == [] and r.dropped() == []
+    assert r.w.rows()[allow(STRONG)] == ["reverted", "repair", "the list no longer refuses it"]
+
+
+@pytest.mark.parametrize(("days", "again"), [(29, []), (31, [allow(STRONG)])])
+def test_a_name_that_did_not_help_is_not_tried_again_for_thirty_days(r, days, again):
+    r.fails(STRONG)
+    assert r.fails(at=T + 100) == []
+    worked_before(r.record, NF, "nflxvideo.net", days * 24 - 48 + 21.0)  # its picture is of the last 28 days
+    assert r.fails(STRONG, at=T + days * DAY) == again
+
+
+@pytest.mark.parametrize("hourly", [False, True])
+def test_a_block_of_the_gateways_own_behind_the_same_start_goes_and_nothing_is_allowed(r, hourly):
+    localrules.add_machine_rule(r.w.s.auto_rules, RULE, "x", T - DAY)
+    r.w.settle()
+    r.recorded(T, 15, STRONG)
+    r.recorded(T, 15, NAME, own=RULE)
+    if not hourly:
+        r.log = [refused(T + 2)]
+        assert r.fails(STRONG) == []
+    assert r.asked_at(T + 4 * 3600) == r.asked_at(T + 5 * 3600) == []
+    assert list(localrules.machine_taken_back(r.w.s.auto_rules)) == [NAME] and r.said == [watch.TOOK_BACK]
+
+
+@pytest.mark.parametrize("auto_allow", ["off", "on"])
+def test_off_allows_nothing_and_still_ends_the_trial_of_what_stands(r, auto_allow):
+    r.fails(STRONG)
+    r.w.s = r.w.filter.s = dataclasses.replace(r.w.s, auto_allow=auto_allow)
+    stands = [allow(NEW)] if auto_allow == "on" else []
+    assert r.fails(NEW, at=T + 100) == stands
+    assert r.dropped() == [(STRONG, NF)]
+
+
+def test_off_reads_neither_the_log_nor_the_store_for_a_failed_start(w, tmp_path, monkeypatch):
+    (tmp_path / "run").mkdir()
+    monkeypatch.setattr(watch, "RUN", str(tmp_path / "run"))
+    off = Repair(w, "off")
+    off.look(line(T - 600, "session.up"), front(T - 600, HOME, 1))
+    assert off.fails(STRONG) == off.asked_at(T + 4 * 3600) == []
+    assert not off.read_from and not off.opened
+
+
+def test_a_gateway_with_no_record_yet_has_nothing_to_repair(r):
+    os.unlink(r.w.s.db_path)
+    r.store = None
+    assert r.fails(STRONG) == r.asked_at(T + 4 * 3600) == []
+
+
+def test_an_app_never_seen_working_and_a_day_with_no_allow_left_get_none(r, monkeypatch):
+    assert r.fails(STRONG, app=NEW_APP) == []
+    monkeypatch.setattr(machine, "ALLOWS_A_DAY", 0)
+    assert r.fails(STRONG, at=T + 100) == []
+
+
+def test_while_something_else_changes_the_rules_the_repair_waits_for_the_next_look(r, monkeypatch):
+    with localrules.exclusive(r.w.s.state_dir):
+        assert r.fails(STRONG) == []
+    assert r.look() == [allow(STRONG)]
+    with localrules.exclusive(r.w.s.state_dir):
+        r.works(T + 100)
+        assert r.state() == [(STRONG, NF)]
+    r.look()
+    assert r.state() == [(STRONG, "")]
+
+
+def test_an_app_that_worked_is_judged_without_reading_what_only_a_failed_start_needs(tmp_path):
+    """The path unit starts this at every change of the app in front."""
+    conf, run = tmp_path / "tvgw.conf", tmp_path / "run"
+    conf.write_text(f"AUTO_ALLOW=on\nAUTO_RULES={tmp_path}/auto.rules\n", encoding="utf-8")
+    run.mkdir()
+    lines = [front(T - 9, HOME, 1), *quick(T, seconds=1200, down=50 * MB)]
+    (tmp_path / tvlive.EVENTS_FILE).write_text("".join(lines), encoding="utf-8")
+    (run / watch.PLACE).write_text('{"at": 0, "heard": true, "end": 1}', encoding="utf-8")
+    code = (
+        "import sys; from tvgw import config, profile, watch;"
+        f" watch.RUN = {str(run)!r}; s = config.load({str(conf)!r});"
+        " import dataclasses; s = dataclasses.replace(s, state_dir=sys.argv[1]);"
+        " assert watch.main(s, profile.load('lg-webos')) == 0;"
+        " print(*sorted(m[5:] for m in sys.modules if m.startswith('tvgw.')))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=os.environ,
+    )
+    heavy = {"machine", "analyst", "policy", "listguard", "adguardcfg", "aghinstall", "didit", "verify"}
+    assert not heavy & set(done.stdout.split()) and "watch" in done.stdout.split()
+    assert json.loads((run / watch.PLACE).read_text())["at"] == len("".join(lines[:2]).encode())
+
+
+def test_the_watchs_folder_is_the_recorded_runs():
+    source = (ROOT / "src/tvgw/verify.py").read_text(encoding="utf-8")
+    assert f'STATUS = "{watch.RUN}/status.txt"' in source  # the constant itself is a test's own folder here
+
+
 # ---- what is told ----------------------------------------------------------------------------------------
 def test_tvgw_status_says_what_the_watch_took_back_and_has_other_words_for_what_a_person_did(w):
     """`tvgw machine take-back` and a line deleted by hand are no failed app."""
-    for name, why in ((NAME, watch.WHY), ("b.example.net", watch.WHY), ("c.example.net", "by the owner")):
+    for name, why in (
+        (NAME, ledger.FAILED_BEHIND),
+        ("b.example.net", ledger.FAILED_BEHIND),
+        ("c.example.net", "by the owner"),
+    ):
         w.sql("UPDATE auto_rules SET added_t = added_t - 86401")  # one a day
         assert w.add(name) == ""
         w.take_back(f"||{name}^", why)
@@ -417,6 +703,33 @@ def test_tvgw_status_says_what_the_watch_took_back_and_has_other_words_for_what_
         assert f"The gateway took back its own block of {NAME}: an app failed to start behind it." in (
             ledger.own_blocks(conn, NOW - 10, NOW + 10)
         )
+
+
+def test_tvgw_status_counts_the_allows_by_what_became_of_them(w):
+    names = [f"n{i}.start.example" for i in range(5)]
+    for name in names:
+        assert w.allow(name) == ""
+    machine.keep(w.s, allow(names[0]), w.filter.system)
+    for name, why in zip(
+        names[1:], (ledger.STILL_FAILED, ledger.UNPROVEN, ledger.UNLISTED, "by the owner"), strict=True
+    ):
+        w.take_back(allow(name), why)
+    for t in (NOW - 100, NOW + 100):
+        w.sql("INSERT INTO ingest_runs(t, seconds, warnings) VALUES (?, 1, '[]')", t)
+    w.sql("INSERT INTO verify(t, ok) VALUES (?, 1)", NOW - 50)
+    with closing(db.connect(w.s.db_path)) as conn:
+        found = since._ledger(conn, verify.Result(t=NOW + 200))
+    assert {e.words for e in found} == {
+        "the gateway allowed 5 names a shared list refused, after an app failed to start",
+        "the app started after that, so the gateway's allow stays",
+        "the gateway took back 2 allows that did not help",
+        "2 allows of the gateway's own were taken out",
+    }
+    assert since.ledger_words("machine_allow_add", 1) == (
+        "the gateway allowed a name a shared list refused, after an app failed to start"
+    )
+    assert since.ledger_words(since.NO_HELP, 1) == "the gateway took back an allow that did not help"
+    assert all(since.parse(since.line_of(e)) == e for e in found)
 
 
 # ---- the filter's log --------------------------------------------------------------------------------------
@@ -457,7 +770,7 @@ def test_the_command_looks_and_asks_the_record_only_when_the_hourly_job_left_its
     pin_paths(monkeypatch, state_dir=str(tmp_path))
     conf = tmp_path / "tvgw.conf"
     conf.write_text("", encoding="utf-8")
-    request = Path(verify.beside(watch.REQUEST))
+    request = Path(watch.beside(watch.REQUEST))
     if requested:
         request.touch()
     assert cli.main(["--conf", str(conf), "watch"]) == 0
@@ -468,7 +781,7 @@ def test_the_command_looks_and_asks_the_record_only_when_the_hourly_job_left_its
 
 def test_a_request_is_gone_before_the_watch_begins(b, monkeypatch):
     """A run that stops asks the record again at the next hour, and not at every line until then."""
-    request = Path(verify.beside(watch.REQUEST))
+    request = Path(watch.beside(watch.REQUEST))
     request.touch()
 
     def broken(self):
