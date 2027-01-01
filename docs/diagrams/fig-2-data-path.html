@@ -1152,63 +1152,49 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-data-path" data-audience="engineer">
-  <div class="stage" data-size="960x704" style="width:960px;height:704px">
+  <div class="stage" data-size="960x768" style="width:960px;height:768px">
+    <div class="eyebrow" style="left:32px;top:28px">The data path</div>
+    <div class="headline" style="left:32px;top:54px">Every packet meets the firewall first</div>
 
-    <!-- The TV, above everything: its one road runs down into the firewall at x = 480. -->
-    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:408px;top:24px;width:144px;height:96px"><use href="#art-tv"/></svg>
-    <div class="art-caption left" style="left:576px;top:48px;width:200px">
-      <div class="title">The TV</div><div class="sub">one cable, to the gateway</div>
-    </div>
+    <!-- The line: from the TV straight down x = 792, through the firewall, to the home router -->
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:708px;top:24px;width:168px;height:112px"><use href="#art-tv"/></svg>
+    <div class="art-caption" style="left:504px;top:108px;width:188px;text-align:right"><div class="title">The TV</div><div class="sub" style="margin-top:0">one cable, to the gateway</div></div>
 
-    <!-- The gateway -->
-    <div class="region gate" style="left:32px;top:152px;width:896px;height:368px"></div>
-    <svg class="art" viewBox="0 0 200 112" style="left:56px;top:176px;width:72px;height:40px"><use href="#art-gateway"/></svg>
-    <div class="art-caption left" style="left:144px;top:174px;width:240px">
-      <div class="title">The gateway</div><div class="sub">the TV's only way out</div>
-    </div>
+    <div class="region gate" style="left:24px;top:176px;width:912px;height:392px"></div>
+    <svg class="art" viewBox="0 0 200 112" style="left:48px;top:192px;width:86px;height:48px"><use href="#art-gateway"/></svg>
+    <div class="art-caption left" style="left:152px;top:190px;width:240px"><div class="title">The gateway</div><div class="sub" style="margin-top:0">the TV's only way out</div></div>
 
-    <div class="card gate focus center" data-id="fw" style="left:56px;top:240px;width:848px;height:88px">
-      <div class="glyph"><svg class="i"><use href="#i-shield"/></svg></div>
-      <div class="body" style="width:248px"><div class="title">Firewall <span class="id" style="display:inline;margin-left:6px">nftables</span></div><div class="sub">every packet meets it first</div></div>
-      <div class="drops">
-        <span class="drops-label">drops</span>
-        <span class="tag stop">IPv6</span><span class="tag stop">the home LAN</span><span class="tag stop">DoT</span><span class="tag stop">DoQ</span><span class="tag stop">QUIC</span><span class="tag stop">known DoH</span>
-      </div>
+    <!-- The firewall: one slab across every path. What it drops turns aside from the line, into the well beside it -->
+    <div class="card wall" data-id="fw" style="left:48px;top:256px;width:864px;height:96px">
+      <svg class="i" style="width:40px;height:40px;color:var(--accent);margin:28px 0 0 -2px;stroke-width:1.5"><use href="#i-shield"/></svg>
+      <div style="position:absolute;left:68px;top:25px"><div class="title">Firewall</div><div class="id" style="margin-top:0">nftables</div></div>
     </div>
+    <div class="sink one" style="left:232px;top:280px;width:472px;height:48px"><div class="sink-label">drops</div><div class="chips" style="flex-wrap:nowrap"><span class="chip">IPv6</span><span class="chip">the home LAN</span><span class="chip">DoT</span><span class="chip">DoQ</span><span class="chip">QUIC</span><span class="chip">known DoH</span></div></div>
+    <svg class="art" viewBox="0 0 64 32" style="z-index:2;left:728px;top:288px;width:64px;height:32px" fill="none" stroke="var(--stop)" stroke-linecap="round"><path d="M62 16 H4" stroke-width="3"/><path d="M4 7 V25" stroke-width="7"/></svg>
+    <div style="left:789.25px;top:256px;width:5.5px;height:96px;background:linear-gradient(90deg, var(--accent) 1.9px, var(--accent-core) 1.9px 3.6px, var(--accent) 3.6px);box-shadow:0 0 16px 2px var(--glow)"></div>
 
-    <div class="card plain" data-id="dhcp" style="left:56px;top:424px;width:184px;height:72px">
-      <div class="body"><div class="title">dnsmasq</div><div class="sub">gives the TV its address</div></div>
-    </div>
-    <div class="card plain" data-id="dns" style="left:288px;top:424px;width:184px;height:72px">
-      <div class="body"><div class="title">AdGuard Home</div><div class="sub">answers or refuses</div></div>
-    </div>
-    <div class="card plain" data-id="url" style="left:520px;top:424px;width:184px;height:72px">
-      <div class="body"><div class="title">nginx URL filter</div><div class="sub">LG's file service</div></div>
-    </div>
+    <div class="card plain" data-id="dhcp" style="left:48px;top:464px;width:192px;height:76px"><div class="body"><div class="title">dnsmasq</div><div class="sub">gives the TV its address</div></div></div>
+    <div class="card plain" data-id="dns" style="left:280px;top:464px;width:192px;height:76px"><div class="body"><div class="title">AdGuard Home</div><div class="sub">answers or refuses</div></div></div>
+    <div class="card plain" data-id="url" style="left:512px;top:464px;width:192px;height:76px"><div class="body"><div class="title">nginx URL filter</div><div class="sub">LG's file service</div></div></div>
 
     <!-- Outside the gateway -->
-    <div class="card world plain" data-id="doh" style="left:288px;top:600px;width:184px;height:72px">
-      <div class="body"><div class="title">DNS upstreams</div><div class="sub">encrypted, over HTTPS</div></div>
-    </div>
-    <div class="card world plain" data-id="lg" style="left:520px;top:600px;width:184px;height:72px">
-      <div class="body"><div class="title">LG's servers</div><div class="sub">apps, icons, updates</div></div>
-    </div>
-    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:720px;top:584px;width:128px;height:83px"><use href="#art-router"/></svg>
-    <div class="art-caption" style="left:704px;top:672px;width:160px"><div class="title">Home router</div></div>
+    <div class="card plain" data-id="doh" style="left:280px;top:656px;width:192px;height:76px"><div class="body"><div class="title">DNS upstreams</div><div class="sub">encrypted, over HTTPS</div></div></div>
+    <div class="card plain" data-id="lg" style="left:512px;top:656px;width:192px;height:76px"><div class="body"><div class="title">LG's servers</div><div class="sub">apps, icons, updates</div></div></div>
+    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:732px;top:640px;width:120px;height:78px"><use href="#art-router"/></svg>
+    <div class="art-caption" style="left:712px;top:718px;width:160px"><div class="title">Home router</div></div>
 
-    <div class="legend" style="left:56px;top:608px">
-      <div class="legend-row"><svg viewBox="0 0 40 12"><path class="k accent" d="M0 6 H40"/></svg>the TV's traffic</div>
-      <div class="legend-row"><svg viewBox="0 0 40 12"><path class="k" style="stroke:var(--wire-strong)" d="M0 6 H40"/></svg>the gateway's own traffic</div>
+    <div class="legend" style="left:48px;top:666px">
+      <div class="legend-row"><svg viewBox="0 0 40 12"><path class="k accent" d="M2 6 H38"/></svg>the TV's traffic</div>
+      <div class="legend-row"><svg viewBox="0 0 40 12"><path class="k" d="M2 6 H38"/></svg>the gateway's own traffic</div>
     </div>
 
-    <!-- Wires: x = 96, 328, 560, 784 down from the firewall -->
-    <div class="wire accent" data-from="tv@b" data-to="fw@t" data-align="from" data-label-at="right">every packet</div>
-    <div class="wire accent" data-from="fw@b:-384" data-to="dhcp@t" data-align="from" data-label-at="right">DHCP<span class="sub">the TV's lease</span></div>
-    <div class="wire accent" data-from="fw@b:-152" data-to="dns@t" data-align="from" data-label-at="right">DNS<span class="sub">sent to any resolver,<br>redirected here</span></div>
-    <div class="wire accent" data-from="fw@b:80" data-to="url@t" data-align="from" data-label-at="right">LG files <span class="tag">LG profile</span><span class="sub">names answered with<br>the gateway's address</span></div>
-    <div class="wire accent" data-from="fw@b:304" data-to="router@t" data-align="from" data-label-at="right" data-label-t="0.36">allowed traffic<span class="sub">policy-routed<br>out the uplink</span></div>
-    <div class="wire strong" data-from="dns@b:-52" data-to="doh@t" data-align="from" data-label-at="right">lookups<span class="sub">on the gateway's own route</span></div>
-    <div class="wire strong" data-from="url@b:-52" data-to="lg@t" data-align="from" data-label-at="right">allowed files<span class="sub">proxied</span></div>
+    <div class="wire strong" data-from="dns@b:-64" data-to="doh@t" data-align="from" data-label-at="right" data-label-t="0.56">lookups<span class="sub">on the gateway's own route</span></div>
+    <div class="wire strong" data-from="url@b:-64" data-to="lg@t" data-align="from" data-label-at="right" data-label-t="0.56">allowed files<span class="sub">proxied</span></div>
+    <div class="wire accent branch" data-from="fw@b:-400" data-to="dhcp@t" data-label-dy="-10" data-align="from" data-label-at="right" data-label-t="0.46">DHCP<span class="sub">the TV's lease</span></div>
+    <div class="wire accent branch" data-from="fw@b:-168" data-to="dns@t" data-align="from" data-label-at="right" data-label-t="0.46">DNS<span class="sub">sent to any resolver,<br>redirected here</span></div>
+    <div class="wire accent branch" data-from="fw@b:64" data-to="url@t" data-align="from" data-label-at="right" data-label-t="0.46">LG files <span class="tag" style="margin-left:4px">LG profile</span><span class="sub">names answered with<br>the gateway's address</span></div>
+    <div class="wire accent" data-from="@792,124" data-to="@792,256" data-end="none" data-label-at="right" data-label-t="0.7">every packet</div>
+    <div class="wire accent" data-from="@792,352" data-to="router@t" data-label-at="right" data-label-t="0.18">allowed traffic<span class="sub">policy-routed<br>out the uplink</span></div>
   </div>
   <figcaption class="fig-caption"><b>The data path: what enforces.</b> Every packet from the TV meets the firewall first. DNS aimed at any resolver is redirected to AdGuard Home; with the LG profile, LG's file-service names are answered with the gateway's own address, so those requests reach the nginx URL filter; the allowed rest is policy-routed out the uplink to the home router. The resolver's own encrypted lookups take the gateway's route.</figcaption>
 </figure>

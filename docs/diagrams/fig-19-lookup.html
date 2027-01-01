@@ -1152,35 +1152,48 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-19-lookup" data-audience="engineer">
-  <div class="stage" data-size="960x592" style="width:960px;height:592px">
-    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:40px;top:24px;width:120px;height:80px"><use href="#art-tv"/></svg>
-    <div class="art-caption left" style="left:184px;top:40px;width:200px"><div class="title">The TV</div><div class="sub">looks up a name</div></div>
+  <div class="stage" data-size="960x712" style="width:960px;height:712px">
+    <div class="eyebrow" style="left:32px;top:28px">A DNS lookup</div>
+    <div class="headline" style="left:32px;top:54px">Every lookup gets one of three answers</div>
 
-    <div class="card stage-card gate" data-id="fw" style="left:32px;top:152px;width:296px;height:112px">
-      <div class="title">The firewall</div><div class="id">pre_nat, tv_out</div><div class="pass">DNS sent to any server goes to the filter</div><div class="drop" style="margin-top:2px">DoT, DoQ and known DoH refused</div>
+    <!-- The line: a lookup that is allowed, straight across at y = 224, from the TV to the name's real server -->
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:32px;top:180px;width:128px;height:85px"><use href="#art-tv"/></svg>
+    <div class="art-caption left" style="left:32px;top:276px;width:160px"><div class="title">The TV</div><div class="sub" style="margin-top:0">looks up a name</div></div>
+
+    <div class="card wall" data-id="fw" style="left:256px;top:128px;width:168px;height:272px">
+      <svg class="i" style="width:40px;height:40px;color:var(--accent);margin:26px 0 0 -5px;stroke-width:1.5"><use href="#i-shield"/></svg>
+      <div class="title" style="margin-top:58px">The firewall</div><div class="id">pre_nat, tv_out</div>
+      <div class="sub" style="margin-top:8px;text-wrap:balance">DNS sent to any server goes to the filter</div>
     </div>
-    <div class="card gate focus" data-id="filter" style="left:32px;top:336px;width:296px;height:96px">
+    <div class="slot accent" style="left:256px;top:221px;width:168px"></div>
+
+    <div class="card stack gate focus" data-id="filter" style="left:552px;top:152px;width:184px;height:144px;padding:16px">
       <div class="glyph"><svg class="i"><use href="#i-filter"/></svg></div>
-      <div class="body"><div class="title">The filter</div><div class="id">AdGuard Home, on the gateway</div></div>
+      <div class="title" style="margin-top:12px">The filter</div><div class="id">AdGuard Home,<br>on the gateway</div>
     </div>
 
-    <svg class="art" data-id="net" viewBox="0 0 112 112" style="left:640px;top:104px;width:96px;height:96px"><use href="#art-globe"/></svg>
-    <div class="art-caption left" style="left:760px;top:128px;width:168px"><div class="title">The internet</div><div class="sub">the name's real server</div></div>
+    <svg class="art" data-id="net" viewBox="0 0 112 112" style="left:832px;top:168px;width:112px;height:112px"><use href="#art-globe"/></svg>
+    <div class="art-caption" style="left:760px;top:284px;width:168px;text-align:right"><div class="title">The internet</div><div class="sub" style="margin-top:0">the name's real server</div></div>
 
-    <div class="card world" data-id="none" style="left:624px;top:336px;width:304px;height:96px">
-      <div class="glyph" style="background:var(--stop-wash);color:var(--stop)"><svg class="i"><use href="#i-ban"/></svg></div>
-      <div class="body"><div class="title">Nowhere</div><div class="sub">an answer kept 60 s; the TV keeps asking</div></div>
-    </div>
-    <div class="card gate" data-id="url" style="left:624px;top:464px;width:304px">
+    <!-- LG's own answer: a strand of the path, to the second filter -->
+    <div class="card gate" data-id="url" style="left:664px;top:424px;width:264px;height:96px">
       <div class="glyph"><svg class="i"><use href="#i-scroll-text"/></svg></div>
-      <div class="body"><div class="title">The URL filter</div><div class="id">nginx, on the gateway</div><div class="sub">app files pass; ACR, telemetry, shopping and promo files are refused</div></div>
+      <div class="body"><div class="title">The URL filter</div><div class="id">nginx, on the gateway</div><div class="sub">app files pass</div></div>
     </div>
 
-    <div class="wire accent" data-from="tv@b" data-to="fw@t" data-align="from" data-label-at="right">a lookup</div>
-    <div class="wire accent" data-from="fw@b" data-to="filter@t" data-align="from" data-label-at="right">every lookup, to one resolver</div>
-    <div class="wire accent" data-from="filter@r" data-to="net@l" data-mid="408" data-label-seg="2" data-label-at="above">allowed<span class="sub">its real address</span></div>
-    <div class="wire stop" data-from="filter@r" data-to="none@l" data-label-t="0.62" data-label-at="above">blocked<span class="sub">answered <span class="mono">0.0.0.0</span></span></div>
-    <div class="wire accent" data-from="filter@r" data-to="url@l" data-mid="408" data-label-seg="2" data-label-at="above">LG's file service <span class="tag">LG profile</span><span class="sub">the gateway's address</span></div>
+    <!-- Everything refused, in one band, each under the one that refuses it -->
+    <div class="band" style="height:160px"></div>
+    <div class="sink" data-id="d-fw" style="left:160px;top:584px;width:264px;height:104px"><div class="sink-label">refuses</div><div class="chips"><span class="chip">DoT</span><span class="chip">DoQ</span><span class="chip">known DoH</span></div><div class="sub" style="margin-top:9px">the encrypted ways around the filter</div></div>
+    <div class="sink" data-id="d-filter" style="left:440px;top:584px;width:208px;height:104px"><div class="sink-label">leads nowhere</div><div class="stat minor" style="margin-top:2px"><div class="num stop" style="font-size:40px;margin-left:-2px">0.0.0.0</div></div><div class="sub" style="margin-top:2px">the TV keeps asking</div></div>
+    <div class="sink" data-id="d-url" style="left:664px;top:584px;width:264px;height:104px"><div class="sink-label">refuses</div><div class="chips"><span class="chip">ACR files</span><span class="chip">telemetry files</span><span class="chip">shopping files</span><span class="chip">promo files</span></div></div>
+
+    <div class="wire stop" data-from="@340,400" data-to="@340,584"></div>
+    <div class="wire stop" data-from="@592,296" data-to="@592,584" data-label-at="left" data-label-t="0.34">blocked<span class="sub">an answer<br>kept 60 s</span></div>
+    <div class="wire stop" data-from="@796,520" data-to="@796,584"></div>
+    <div class="wire accent branch" data-from="@704,296" data-to="@704,424" data-label-at="right" data-label-t="0.62">LG's file service <span class="tag" style="margin-left:4px">LG profile</span><span class="sub">the gateway's address</span></div>
+    <div class="wire accent" data-from="@152,224" data-to="@256,224" data-end="none" data-label-at="above" data-label-t="0.56">a lookup</div>
+    <div class="wire accent" data-from="@424,224" data-to="filter@l" data-label-at="above">every lookup<span class="sub">to one resolver</span></div>
+    <div class="wire accent" data-from="filter@r" data-to="@838,224" data-label-at="above">allowed<span class="sub">real address</span></div>
   </div>
   <figcaption class="fig-caption"><b>What a lookup goes through.</b> The firewall sends every DNS lookup of the TV to the filter and refuses the encrypted ways around it; the filter answers an allowed name with its address, a blocked one with <code>0.0.0.0</code>, kept for 60 s, which the TV keeps asking for, and, with the LG profile, LG's file-service names with the gateway's own address, so those downloads reach the URL filter.</figcaption>
 </figure>
