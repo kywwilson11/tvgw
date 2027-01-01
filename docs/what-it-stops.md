@@ -4,7 +4,7 @@ tvgw controls only the traffic that passes through the gateway. It may not stop 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/fig-16-what-it-stops.dark.png">
-  <img alt="The TV's cable runs through the gateway, where known trackers are stopped. Two things stay outside the gateway's reach: the TV's own Wi-Fi radio, which must be off, and Bluetooth, which the gateway cannot see." src="diagrams/fig-16-what-it-stops.light.png" width="960">
+  <img alt="The TV's one cable runs through the gateway, which filters all of it, and on to your router. Two ways stay outside: the TV's Wi-Fi and Wi-Fi Direct, which go around the gateway and must be off, checked every hour on an LG with webOS 5 once paired and on a Samsung; and Bluetooth, which reaches phones nearby. Nothing is installed on the TV." src="diagrams/fig-16-what-it-stops.light.png" width="960">
 </picture>
 
 *Only the cable is filtered: Wi-Fi must be off, and Bluetooth stays outside the gateway's reach.*

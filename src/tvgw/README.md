@@ -113,10 +113,10 @@ The figure groups the modules by layer, and each arrow points from a layer to th
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/fig-14-modules.dark.png">
-  <img alt="The package's modules in layers that data moves down: Parse (logtail, conntrack, adguard, dnsmsg, gfts, clienthello, tshark, pcaps) gives records to Load (ingest, minimize, names, profile), which writes rows to the Store (db); the Read side (queries, ledger) turns them into reports and packs for Use (cli, analyst). Beside them, the modules that act on the system (verify with its sampler, guard, flowlog, adguardcfg, dnsq, dnsgate, discover, lgwebos, setup, backup, forget) serve the commands, and verify, with its sampler, and forget also write to the store. config gives every command its settings through cli.main()." src="../../docs/diagrams/fig-14-modules.light.png" width="960">
+  <img alt="The package's main modules on one line that data moves along: Parse (logtail, conntrack, adguard, dnsmsg, gfts, clienthello, tshark, pcaps) gives records to Load (ingest, minimize, names, profile), which writes rows to the Store (db); Read (queries, ledger, receipt, appfront) turns them into reports and packs for Use (cli, analyst, plain, web). Below, the modules that act on the system, in six groups: check and repair, the filter, the gateway's own blocks, the walls, the TV, and its own upkeep. They serve the commands; verify, listguard, listpause, machine, updates, backup, forget and act, and the analyst above, also write the store. config gives every command its settings in cli.main()." src="../../docs/diagrams/fig-14-modules.light.png" width="960">
 </picture>
 
-*The package's modules by layer: data moves one way, from the parsers through ingest into the store and out through queries to the CLI.*
+*The package's main modules by layer: data moves one way, from the parsers through ingest into the store and out through queries to the commands; those in solid blue also write the store.*
 
 - **The parsers** turn lines into dataclasses. `logtail` reads new lines from the growing logs; `conntrack`, `adguard` and `gfts` parse them; `dnsmsg` decodes the DNS answers inside AdGuard's records; `pcaps` says which captures are finished and `tshark` reads them, with `clienthello` for the hellos tshark leaves undissected and for JA4. `names` and `profile` judge the names those records carry.
 - **The store.** `ingest` writes all of it into the SQLite file `db` defines. `verify` writes its verdicts and the firewall counters there too.

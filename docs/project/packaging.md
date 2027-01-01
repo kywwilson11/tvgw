@@ -18,7 +18,7 @@ The package depends on `python3 (>= 3.11)`, `python3-venv`, `nftables`, `iproute
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-9-install-paths.dark.png">
-  <img alt="Two routes into the gateway: make deploy runs sync-install.sh under the install lock, and the .deb's postinst runs after the preinst check; both run the same install.sh, where only step 5, the source of the Python package, differs, and end with tvgw verify." src="../diagrams/fig-9-install-paths.light.png" width="960">
+  <img alt="Two ways into the gateway. The one-line installer, get.sh, brings the pinned AdGuard Home, installs the .deb with apt, sets up the filter and starts tvgw setup; the .deb's postinst runs install.sh, and setup runs it again once the TV is found. From the workstation, make deploy copies the tree with rsync over ssh and runs sync-install.sh, which takes the install lock, copies the tree into /opt/tvgw/src and runs the same install.sh. Only step 5 of its 20 differs, and every way ends with tvgw verify, whose verdict is the exit status." src="../diagrams/fig-9-install-paths.light.png" width="960">
 </picture>
 
 *Every route ends in the same installer, and only step 5, where the Python package comes from, differs.*

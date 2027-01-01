@@ -239,6 +239,10 @@ def test_generated_blocks_are_current(fig):
             {"OnCalendar": "daily", "RandomizedDelaySec": "1h"},
             ("daily", 0, "daily, at a random time in its first hour"),
         ),
+        (  # the update run and the walls' night run: a time the gateway picks in a window
+            {"OnCalendar": "*-*-* 03:30:00", "RandomizedDelaySec": "75min"},
+            ("daily", 210, "daily, between 03:30 and 04:45"),
+        ),
     ],
 )
 def test_the_timer_generator_reads_the_forms_the_gateway_uses(keys, want):
@@ -289,7 +293,9 @@ def test_a_timer_the_day_figure_has_no_room_for_stops_the_build(tmp_path, monkey
         "[Timer]\nOnCalendar=*-*-* 05:00:00\n", encoding="utf-8"
     )
     monkeypatch.setitem(build.TIMER_LANES, "tvgw-new", ("Does something new", ""))
-    with pytest.raises(ValueError, match="has room for 8 lanes"):
+    with pytest.raises(
+        ValueError, match="the night of the day figure has room for 7 lanes and the timers need 8"
+    ):
         build.gen_timers(tmp_path)
 
 
@@ -370,14 +376,14 @@ def test_no_figure_overlaps(fig):
 
 @pytest.mark.skipif(not os.environ.get("TVGW_CHROME"), reason="needs a browser: set TVGW_CHROME")
 def test_the_overlap_check_finds_a_card_drawn_over_another(tmp_path):
-    """The check above is only worth its green if it can go red: a card placed on the phones card of
-    fig-1, and a wire run through it, are both reported."""
+    """The check above is only worth its green if it can go red: a card placed on the block that holds
+    fig-1's number, and a wire run through it, are both reported."""
     fig = DIAGRAMS / "fig-1-gateway.html"
     planted = fig.read_text(encoding="utf-8").replace(
         "    <!-- Wires -->",
-        '    <div class="card" data-id="planted" style="left:96px;top:352px;width:160px">'
+        '    <div class="card" data-id="planted" style="left:400px;top:440px;width:160px">'
         '<div class="body"><div class="title">Planted</div></div></div>\n'
-        '    <div class="wire" data-from="@40,376" data-to="@320,376">through it</div>\n'
+        '    <div class="wire" data-from="@360,464" data-to="@640,464">through it</div>\n'
         "    <!-- Wires -->",
         1,
     )
@@ -387,5 +393,5 @@ def test_the_overlap_check_finds_a_card_drawn_over_another(tmp_path):
         problems = _build().check(path, profile)
     assert len(problems) == 2, problems  # once per theme
     for problem in problems:
-        assert "card 'Phones and laptops" in problem and "card 'Planted'" in problem
-        assert "wire @40,376|@320,376 x card 'Planted'" in problem
+        assert "card 'Every morning: what the TV tried' x card 'Planted'" in problem
+        assert "wire @360,464|@640,464 x card 'Planted'" in problem

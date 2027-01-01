@@ -29,10 +29,10 @@ A change reaches a gateway only when its owner runs `make deploy` from a worksta
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/fig-9-install-paths.dark.png">
-  <img alt="Two routes into the gateway: make deploy from the workstation, copied with rsync over ssh, runs sync-install.sh, which takes the install lock and copies the tree into /opt/tvgw/src; apt install of the .deb runs its postinst after the preinst check. Both run the same install.sh, which ends with exec tvgw verify, so verify's verdict is the exit status." src="../docs/diagrams/fig-9-install-paths.light.png" width="960">
+  <img alt="Two ways into the gateway. The one-line installer, get.sh, brings the pinned AdGuard Home, installs the .deb with apt, sets up the filter and starts tvgw setup; the .deb's postinst runs install.sh, and setup runs it again once the TV is found. From the workstation, make deploy copies the tree with rsync over ssh and runs sync-install.sh, which takes the install lock, copies the tree into /opt/tvgw/src and runs the same install.sh. Only step 5 of its 20 differs, and every way ends with tvgw verify, whose verdict is the exit status." src="../docs/diagrams/fig-9-install-paths.light.png" width="960">
 </picture>
 
-*Both routes go through the same installer under the same lock, and verify's verdict is the exit status of each.*
+*Every way in goes through the same installer under the same lock, and verify's verdict is the installer's exit status.*
 
 `.github/workflows/ci.yml` runs on GitHub's own runners, on these events:
 

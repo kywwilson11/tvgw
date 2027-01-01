@@ -238,10 +238,10 @@ On its own behalf, the gateway sends three kinds of traffic: the resolver's, the
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-12-what-leaves.dark.png">
-  <img alt="The store, the pcaps, the logs, the backups and the reports stay on the gateway. On its own behalf it sends AdGuard Home's lookups to its DNS upstreams over HTTPS, where the provider sees the names; the blocklist downloads; a once-a-day download of the DoH resolver list from DOH_LIST_URL; and, only with a key and only when something is new, scrubbed packs to the Anthropic API, which carry no TV or LAN addresses, MACs, names or ZIP code. Your own computer pulls backups over ssh with make backup." src="../diagrams/fig-12-what-leaves.light.png" width="960">
+  <img alt="The store, the pcaps, the logs, the backups and the reports stay on the gateway. Five things go out on its own behalf: lookups to the DNS upstreams over HTTPS, where the provider sees the names; downloads of the profile's blocklists and, once a day, of DOH_LIST_URL; the probe's handshakes with a neutral server, four a day with no request sent; a weekly update check and the installs at night, from GitHub and apt's mirrors; and, only with a key and only when something is new, scrubbed packs to the Anthropic API for the analyst and a second model, which carry no TV or LAN addresses, MACs, names or ZIP code. Your own computer pulls backups over ssh with make backup." src="../diagrams/fig-12-what-leaves.light.png" width="960">
 </picture>
 
-*Three kinds of traffic leave every gateway on its own behalf, the analyst's scrubbed and readable before it is sent, and copies leave only when the owner pulls them.*
+*Five kinds of traffic leave a new gateway on its own behalf, the analyst's scrubbed and readable before it is sent, and copies leave only when the owner pulls them.*
 
 ### The resolver
 

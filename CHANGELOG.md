@@ -6,6 +6,26 @@
 
 ### Status
 
+### Every figure is drawn again, in one look (2027-01-01)
+
+- **What went wrong.** The figures were clear and flat: every label the same size, one faint shadow, cards half empty, thin lines with small arrowheads. They read as sketches of a figure, and five of them no longer showed what 0.10.0 added.
+- **Now.** All twenty-four are drawn again and one is new. Each is a lit panel, and all but the front page's two carry their own headline. One thing in each is set large: the number that matters, or the path the figure is about, drawn as one thick line. What is refused is gathered in one place. The front page's figure shows the gateway opened: the TV's one line goes in, the refused strands turn aside and stop, and the rest goes on. Five figures are also brought up to 0.10.0: the policy files (the gateway's own two), the recorders (the live reading), what leaves the gateway (the probe, the updates, the second model), the modules, and the day (the nightly update and the run that looks for ports to close). The new one shows the loop a change of the gateway's own goes round.
+- **What you must do.** Nothing.
+- For developers: `docs/diagrams/STYLE.md` has the look, its type scale and palette, and the steps for bringing a figure into it. `build.py` renders on a transparent page, tries Chrome three times, and draws the day's night as a second sheet. Each image is under about 450 KB; the set is 18 MB, where it was 8.
+
+### The site wears the figures' look, and its page index is cards (2027-01-01)
+
+- **What went wrong.** The site's pages were flat beside the new figures, and the index of all the pages was seven plain tables of links.
+- **Now.** The site's surfaces, commands, callouts and tables have the figures' colours and depth, in light and dark. The front page's three facts stand on one line, and on a wide screen the figure tells the four steps once. The index shows each page as a card, with four to start from set apart: what it stops, install, the daily brief, fix a problem. On GitHub the same pages are still plain tables.
+- **What you must do.** Nothing.
+- For developers: `docs/site/theme/assets/tvgw.css`; `docs/site/README.md` names the wrappers the two front pages use.
+
+### One page says what the gateway does by itself (2027-01-01)
+
+- **What went wrong.** What the gateway does without you was told in six places: updates on one page, its own blocks on another, the ports, the home side, its fixes. Nowhere said it once.
+- **Now.** [What the gateway does by itself](docs/use/by-itself.md) has one table of the seven things, with what each checks first, how it is taken back and where it tells you. It says which of them need a TV that tells the gateway which app is in front, and how to switch each one off.
+- **What you must do.** Nothing.
+
 ### On a TV that does not say which app is in front, the gateway closes and blocks nothing by itself (2027-01-01)
 
 - **What went wrong.** The gateway closes a port or blocks a name by itself only where it can take that back: it watches for an app that fails to start. Before it acted, it asked whether it could read the TV, and any reading of the TV's power counted. A Samsung says whether it is on and never which app is in front. So on a Samsung, 0.10.0 could block a tracker the analyst found, or close the TV's unusual ports after two weeks, and nothing would have taken either back when an app stopped opening. No gateway is known to have done so: a wall needs two weeks of counting, and 0.10.0 was one day old.

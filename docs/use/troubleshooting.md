@@ -53,7 +53,7 @@ Move the TV's cable from the gateway to your router. The TV then works, without 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-23-way-back.dark.png">
-  <img alt="Two arrangements of the same three devices. Every day, the TV's cable runs to the gateway, and a second cable runs from the gateway to the router. When the TV has no internet, the TV's cable runs straight to the router and the gateway is left out." src="../diagrams/fig-23-way-back.light.png" width="960">
+  <img alt="Two arrangements of the same three devices. Every day, the TV's cable runs to the gateway, and a second cable runs from the gateway to the router. When the TV has no internet, the TV's cable runs straight to the router and the gateway is left out, a dotted line showing where the cable was." src="../diagrams/fig-23-way-back.light.png" width="960">
 </picture>
 
 *Moving one cable gives the TV its internet back, without the protection, until you move it back.*

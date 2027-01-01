@@ -12,10 +12,10 @@ The TOML is data: `from_dict` builds a `Profile` from it, and `Profile.adguard_r
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-13-profile.dark.png">
-  <img alt="lg-webos.toml holds data only: its policy tables (profile, categories, must_allow, adguard, url_filter) generate AdGuard Home's custom rules through adguard_rules(), in order: @@ exceptions from must_allow, $dnsrewrite rules to the gateway for the url_filter hosts, a $dnstype rule for the TV only from strip_qtypes, and the rules file lg-webos.rules appended last. Its reference tables (generations, hardware, checklist, lan_api, privacy_setting) are only printed by tvgw profile." src="../diagrams/fig-13-profile.light.png" width="960">
+  <img alt="lg-webos.toml holds data only. Three of its policy tables (must_allow, url_filter, adguard) generate AdGuard Home's custom rules through adguard_rules(), in order: @@ exceptions from must_allow, $dnsrewrite rules to the gateway for the url_filter hosts, a $dnstype rule for the TV only from strip_qtypes, and the rules file lg-webos.rules appended last. The rest of the policy is profile, categories, regions and firewall. The reference tables (generations, hardware, checklist, lan_api, privacy_setting, support) are printed by tvgw profile." src="../diagrams/fig-13-profile.light.png" width="960">
 </picture>
 
-*The anatomy of a profile: the TOML is data, the rules AdGuard receives are generated from it plus the rules file, and the reference records feed only tvgw profile.*
+*The anatomy of a profile: the TOML is data, the rules AdGuard receives are generated from it plus the rules file, and the reference records never become a rule.*
 
 ## `[profile]`
 

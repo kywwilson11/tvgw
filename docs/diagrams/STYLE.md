@@ -61,6 +61,7 @@ Every figure is one lit panel, a scene with round corners that are transparent i
   | `--stop`, `--stop-ink`, `--stop-wash` | `#c8412c` `#b43623` `#fbe6e1` | `#f4705a` `#ff9a86` `#3a1c1f` | What is refused; its words; a tag of it |
   | `--pay-hi`, `--pay-lo`, `--pay-ink` | `#fff3ef` `#f8d8cf` `#8c2716` | `#5b2a28` `#37191d` `#ffe9e3` | The pay-off block and the band of refusals |
   | `--thru-hi`, `--thru-lo`, `--thru-ink` | `#f0f6ff` `#cfe1fb` `#0a478f` | `#1f467d` `#14294b` `#eaf4ff` | What got through; the night sheet |
+
 - **Weight: a PNG stays under about 450 KB** (`ls -l`); only the hero is over, and under 500. Chrome dithers every gradient, and a PNG cannot pack that
   noise: on fig-1 it was more than half of the file. A large area takes its fall-off from a blurred shape or an
   inset shadow, which are not dithered, and best in one direction only; a `gradient()` is for small things.
@@ -174,8 +175,8 @@ What a builder does to bring an old figure over, without touching a shared file 
 | `fig-1-gateway` | What the gateway is | user | `README.md`, `docs/how-it-works/README.md` |
 | `fig-2-data-path` | What enforces, on the TV side | engineer | `docs/how-it-works/architecture.md` |
 | `fig-3-packet-path` | Where a TV packet can end: the gateway's services, out to the router, or a drop; the guard after both | engineer | `docs/how-it-works/architecture.md` |
-| `fig-4-policy-files` | Policy files to running configuration | engineer | `docs/how-it-works/architecture.md` |
-| `fig-5-capture-to-store` | Six recorders and the change spool into the store, the verifier and its sampler beside | engineer | `docs/how-it-works/architecture.md` |
+| `fig-4-policy-files` | Policy files to running configuration, two of them written by the gateway itself | engineer | `docs/how-it-works/architecture.md` |
+| `fig-5-capture-to-store` | Seven recorders and the change spool into the store, the verifier and its sampler beside | engineer | `docs/how-it-works/architecture.md` |
 | `fig-6-store-naming`, `fig-7-store-context`, `fig-8-store-records` | The store's joins, as a series | engineer | `docs/reference/data-model.md` |
 | `fig-9-install-paths` | Two ways in, one installer | engineer | `deploy/README.md`, `docs/project/packaging.md` |
 | `fig-10-fail-closed` | The firewall's states, all inside the guard | engineer | `deploy/nftables/README.md` |

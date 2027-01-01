@@ -60,7 +60,7 @@ The nine whole weeks of the record, Monday to Sunday:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-24-tv-weeks.dark.png">
-  <img alt="One bar per week for nine weeks of the LG CX's lookups, from the week of 2026-10-26 to the week of 2026-12-21, on one scale from 0, the refused part in brick and the part let through in grey. In order: 34,941 lookups and 30,674 refused; 19,283 and 16,249; 22,201 and 17,486; 25,968 and 21,967; 37,531 and 27,377; 34,353 and 27,116; 30,206 and 22,898; 36,093 and 26,799; 14,716 and 11,872. A card gives the nine weeks together: 255,292 lookups, 202,438 refused, 79 in 100, and never under 72 in 100 in a week." src="../diagrams/fig-24-tv-weeks.light.png" width="960">
+  <img alt="One bar per week for nine weeks of the LG CX's lookups, from the week of 2026-10-26 to the week of 2026-12-21, on one scale from 0, the refused part in brick and the part let through in blue. In order: 34,941 lookups and 30,674 refused; 19,283 and 16,249; 22,201 and 17,486; 25,968 and 21,967; 37,531 and 27,377; 34,353 and 27,116; 30,206 and 22,898; 36,093 and 26,799; 14,716 and 11,872. Over the nine weeks 202,438 of 255,292 lookups were refused, 79 in 100, and never under 72 in 100 in a week." src="../diagrams/fig-24-tv-weeks.light.png" width="960">
 </picture>
 
 *The refused services keep asking at the same pace, week after week, whether the TV is used much or little.*
