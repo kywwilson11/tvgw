@@ -6,6 +6,21 @@
 
 ### Status
 
+## 0.10.0 (2027-01-01)
+
+### Highlights
+
+- The gateway runs itself. It installs its own updates, fixes a failed check where it may, and takes back a change of its own that broke something. `sudo tvgw setup --automatic` gives an older gateway the same.
+- It blocks a tracker the analyst found, and takes the block back the moment an app fails to start behind it. It also repairs an app that a shared blocklist kept from starting.
+- After two weeks in which nothing used them, it closes the TV's unusual ports and its own home-network side, keeps ssh open, and opens a port again when an app fails behind it.
+- Installing is one line and one page of 1,200 words. `tvgw setup` finishes with Enter at every question, and a test types the page's commands on an empty computer on every change.
+- The page on your phone says what changed and what needs you, with two buttons: pause for 15 minutes, and allow a name.
+- Every unit but the updater holds only what its work needs, and the filter no longer runs as root. Where that does not work on a computer, the gateway takes it back in the same run and says so.
+
+### Status
+
+tvgw is in daily use on one LG CX behind one Raspberry Pi 5, and no other TV or computer is tested on hardware. That gateway was handed to itself on 31 December 2026 (`sudo tvgw setup --automatic`): in its first night it installed seven system updates and its checks held, and every change of this release was installed there as it landed. Some of what the gateway now does by itself has been seen in tests and not yet on hardware: an apply the gateway undid, an update it put back, a block of its own that it took back, and a wall it opened again. The port walls and the home-side wall put themselves up only after two weeks of counting, so no gateway has one that it put up itself yet; the reference gateway's port walls are the ones its owner set, and its home-side wall is off. Keeping a program open by name rather than by port is proven on three Linux 7.0 kernels in CI and has not run on the Raspberry Pi's kernel, where the wall falls back to ports. The one-line install is tested from a package built on each change; the published line installs this release once it is tagged. The analyst is off until you give it a key.
+
 ### The brief files the ad-break trackers it refuses under tracking, not under Other (2026-12-31)
 
 - **What went wrong.** In 66 days the reference TV asked 8,827 times for names the lists refuse that the LG profile filed under `Other`: one app's second telemetry host, and the ad-verification and audience-measurement companies its apps' ad breaks ask for. So the brief counted them as unclassified, not as tracking.
