@@ -212,7 +212,7 @@ sudo tvgw machine            # the names it allowed, and whether each is still o
 sudo tvgw block <name>       # refuse the name for good
 ```
 
-A new gateway does this. One set up before 0.10.0 does it after `sudo tvgw setup --automatic`. To switch it off, write this line in the settings file, `/etc/tvgw/tvgw.conf`:
+A new gateway does this, as one part of [what the gateway does by itself](by-itself.md). One set up before 0.10.0 does it after `sudo tvgw setup --automatic`. To switch it off, write this line in the settings file, `/etc/tvgw/tvgw.conf`:
 
 ```text
 AUTO_ALLOW=off

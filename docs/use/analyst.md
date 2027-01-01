@@ -6,7 +6,7 @@ You can add the optional analyst here: a Claude model that reads a scrubbed summ
 
 The analyst is optional, and it needs an Anthropic API key. Without a key, nothing is asked. Once a day, and once a week, it sends a scrubbed summary of what the TV did to a Claude model, which proposes names to block.
 
-On a new gateway, a proposed block that passes every check takes effect by itself. The gateway watches it, and takes it back when an app fails to start behind it. [What the gateway does by itself](#let-the-gateway-block-by-itself) has the steps. Everything else the analyst proposes is a file you read, and you decide.
+On a new gateway, a proposed block that passes every check takes effect by itself. The gateway watches it, and takes it back when an app fails to start behind it. [Let the gateway block by itself](#let-the-gateway-block-by-itself) has the steps. Everything else the analyst proposes is a file you read, and you decide.
 
 Every step and every check it passes is in [the analyst](../how-it-works/analyst-and-autonomy.md).
 
@@ -105,7 +105,7 @@ A new gateway does this from the day you add the key. A gateway set up before 0.
 sudo tvgw setup --automatic
 ```
 
-That command also hands over the other things a new gateway does by itself, and names each one. For this one alone, write this line in the settings file, `/etc/tvgw/tvgw.conf`:
+That command also hands over the rest of [what the gateway does by itself](by-itself.md), and names each part. For this one alone, write this line in the settings file, `/etc/tvgw/tvgw.conf`:
 
 ```sh
 ANALYST_APPLY=auto

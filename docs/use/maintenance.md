@@ -4,7 +4,7 @@ You can look after a gateway that is already running here: see what it updates b
 
 ## Updates
 
-A new gateway installs its own updates. It does so at night, in the hours set aside for changes, while nobody is watching the TV. It may restart its services, and itself, in those hours. It installs:
+A new gateway installs its own updates, as one part of [what the gateway does by itself](by-itself.md). It does so at night, in the hours set aside for changes, while nobody is watching the TV. It may restart its services, and itself, in those hours. It installs:
 
 - the updates of its own system, and of the Raspberry Pi's own software where it runs on one;
 - newer fixes of AdGuard Home, the filter, for the version it runs;

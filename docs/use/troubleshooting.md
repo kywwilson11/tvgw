@@ -4,7 +4,7 @@ You can go from a symptom, such as "the TV has no internet", to its fix here. St
 
 ## Start here
 
-The gateway checks itself every 10 minutes and fixes by itself what it can: a firewall rule that went missing, a service that stopped, a setting of the filter that changed. That includes the filter and the TV's address service. You need to do nothing for those. `tvgw status` names each check it fixed. What is left for you is a check that `tvgw status` names with `it needs you`, or one it sends you to the doctor for.
+The gateway checks itself every 10 minutes and fixes by itself what it can: a firewall rule that went missing, a service that stopped, a setting of the filter that changed. That includes the filter and the TV's address service. You do nothing for those ([what the gateway does by itself](by-itself.md)). `tvgw status` names each check it fixed. What is left for you is a check that `tvgw status` names with `it needs you`, or one it sends you to the doctor for.
 
 An app that stops opening is also the gateway's to fix, when it can tell why. If one of its own blocks was behind it, it takes that block out. If a shared blocklist refused a name the app needs, it allows that one name, and takes the allow back if the app still fails. If a port it closed by itself refused something the app sent, it opens that port again.
 

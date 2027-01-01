@@ -128,6 +128,7 @@ nav:
       - Other ways to install: install/advanced.md
   - Everyday use:
       - Read your daily brief: use/daily-brief.md
+      - What the gateway does by itself: use/by-itself.md
       - Block or unblock something: use/blocking.md
       - Fix a problem: use/troubleshooting.md
       - Turn on the analyst: use/analyst.md

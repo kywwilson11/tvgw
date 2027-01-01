@@ -6,7 +6,7 @@ This page shows how to close the gateway computer to the rest of your home netwo
 
 Without this wall, every device on your home network can reach every program on the gateway computer. A device there that someone else controls, such as a cheap camera, could try each of them. The home-side wall lets your home network reach only ssh and what you list, and refuses the rest.
 
-There are two ways to put it up. A new gateway does it by itself after two weeks. You can also do it yourself.
+There are two ways to put it up. A new gateway does it after two weeks, as one part of [what the gateway does by itself](by-itself.md). You can also do it yourself.
 
 ## What stays reachable
 

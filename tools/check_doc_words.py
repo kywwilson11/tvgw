@@ -42,6 +42,7 @@ CEILINGS: Mapping[str, int] = {
     "docs/install/choosing-a-gateway.md": 800,
     "docs/use/analyst.md": 1600,
     "docs/use/blocking.md": 3100,
+    "docs/use/by-itself.md": 1200,
     "docs/use/casting.md": 500,
     "docs/use/daily-brief.md": 5400,
     "docs/use/home-side-wall.md": 1200,
