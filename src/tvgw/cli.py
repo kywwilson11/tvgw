@@ -1697,7 +1697,7 @@ def cmd_forget(a, s, prof) -> int:
             print("tvgw forget: nothing done")
             return 1
     r = forget.run(s, dry_run=a.dry_run, querylog=a.querylog)
-    verb = {"delete-rows": "rows", "empty": "empty", "delete": "delete", "backup": "backup"}
+    verb = {"delete-rows": "rows", "empty": "empty", "delete": "delete", "cut": "lines", "backup": "backup"}
     head = "would go" if a.dry_run else "gone"
     rows = [
         (verb[st.action], st.what, st.count, hb(st.size) if st.size else "")
@@ -1705,7 +1705,7 @@ def cmd_forget(a, s, prof) -> int:
         if st.action in verb and (st.count or st.action == "empty")
     ]
     print(f"tvgw forget: {head}:")
-    table(rows, ["what", "table or path", "rows or files", "size"])
+    table(rows, ["what", "table or path", "rows, files or lines", "size"])
     kept = [(st.what, st.why) for st in r.steps if st.action == "keep"]
     if kept:
         print("\nkept:")

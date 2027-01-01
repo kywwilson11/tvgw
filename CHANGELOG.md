@@ -136,6 +136,13 @@
 - **What you must do.** Nothing. A gateway set up before this version allows nothing by itself until `sudo tvgw setup --automatic` hands it over. To switch it off, set `AUTO_ALLOW=off`. To refuse a name it allowed, run `sudo tvgw block <name>`.
 - For developers: `watch.Watch.repair`, `started`, `episode` and `overlap`; `machine.may_allow`, `lifts`, `allow`, `keep` and `unlisted`; `act.only_a_person`; `didit.of_records` and `Verdict.working`; the allow's form and its state in `localrules`; `AUTO_ALLOW`; the ledger's `machine_allow_add`, `machine_allow_kept` and `machine_allow_reverted`; [design decision 159](docs/design-decisions.md#159-an-app-that-fails-to-start-behind-a-shared-lists-refusal-gets-that-one-name-allowed-by-the-gateway-and-the-allow-stays-only-if-the-app-then-starts).
 
+### Forgetting the viewing record also takes the apps out of the gateway's own rules (2026-12-31)
+
+- **What went wrong.** When the gateway allows a name because an app failed to start, it notes which app that was, and the time. `sudo tvgw forget` deletes the record of what you watched, and it left those notes as they were.
+- **Now.** It takes every app out of them and keeps only the day. The gateway's own blocks and allows all stay, and so does its memory of what not to try again. An allow that was still waiting for its app to start goes 14 days after it was made, since nothing can show any more that it helped.
+- **What you must do.** Nothing.
+- For developers: `localrules.forget_viewing`, `viewing_lines` and `MachineRule.on_trial`; the `cut` step in `forget`; the watch's two jobs in `tests/container/test_container_watch.py`; the description of `tvgw-watch.service`; the notes under [design decision 158](docs/design-decisions.md#158-a-block-of-the-gateways-own-is-watched-for-as-long-as-it-stands-and-taken-back-the-moment-an-app-fails-to-start-behind-it) and [design decision 159](docs/design-decisions.md#159-an-app-that-fails-to-start-behind-a-shared-lists-refusal-gets-that-one-name-allowed-by-the-gateway-and-the-allow-stays-only-if-the-app-then-starts).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

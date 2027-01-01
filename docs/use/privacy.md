@@ -100,11 +100,13 @@ The list is short on purpose. A switch is in it only when it was read on the ser
 
 **What goes:** the detailed record, every capture, every report and proposal, the copies kept for recovery, and the gateway's logs of the TV. With `--querylog`, the filter's own log of lookups goes too.
 
-**What stays:** the settings, the rules with your own allows and blocks, the results of the gateway's own checks, the TV's settings history and the pairing key. Three things stay for a while, or in part:
+**What stays:** the settings, the rules with your own allows and blocks and those the gateway made on its own, the results of the gateway's own checks, the TV's settings history and the pairing key. Three things stay for a while, or in part:
 
 - Each of the firewall's counters keeps one total, dated the time of the delete, and no timeline. The counters grow only while the TV is on, so a timeline would show which hours it was.
 - One number stays for two weeks: how many requests for the time the TV made in that span. The firewall needs it to know whether the TV uses the clock port.
 - The capture being written right now cannot be deleted while it is open. The gateway notes its name, and the hourly clean-up deletes it within about two hours, once the capture has moved on and the gateway has read it.
+
+When an app failed to start and the gateway allowed a name for it, it noted which app that was, and the time. The app goes and only the day stays. An allow that was still waiting to be proved then goes 14 days after that day, since nothing can show any more that it helped. The time each of its rules was made stays in one place, the gateway's history of its own rules, which names no app.
 
 The exact lists are in [forgetting](../how-it-works/privacy-and-retention.md#forgetting).
 

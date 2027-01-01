@@ -1,6 +1,7 @@
 """Site rules (design decision 59): the owner's own allow and block rules, their lint, the commands that
 write them, and where they sit in AdGuard's plan."""
 
+import contextlib
 import dataclasses
 import os
 import stat
@@ -520,6 +521,54 @@ def test_forget_keeps_the_site_rules_wherever_they_live(site):
     steps = forget.plan_files(inside, live=set())
     assert [x.action for x in steps if x.what == inside.local_rules] == ["keep"]
     assert not [x for x in steps if x.action == "unclassified"]
+
+
+AT = localrules._stamp(NOW)
+
+
+@pytest.mark.parametrize(
+    ("line", "left"),
+    [
+        ("||beacon.example^", None),
+        ("@@||start.example^", None),
+        ("! 2026-10-26 blocked by the gateway: It waits for nobody.", None),
+        ("! 2026-10-26 taken back: beacon.example", None),
+        (f"! made {AT}, on trial for com.example.player", "! made 2026-10-26, on trial"),
+        (f"! made {AT}, kept", "! made 2026-10-26, kept"),
+        (f"! {AT} allow taken back: a.example for player", "! 2026-10-26 allow taken back: a.example"),
+        (f"! {AT} allow taken back: a.example", "! 2026-10-26 allow taken back: a.example"),
+        ("! made 2026-10-26T20:15:03Z, on trial for for", "! made 2026-10-26, on trial"),
+        # as an older version wrote its notes
+        ("! 2026-10-26 03:50 2026-10-25: a.example", "! 2026-10-26 2026-10-25: a.example"),
+    ],
+)
+def test_forget_takes_the_app_and_the_time_of_day_out_of_a_line_of_the_machines_file(site, line, left):
+    localrules._write_machine(site.auto_rules, [line])
+    changes = left is not None
+    assert localrules.viewing_lines(site.auto_rules) == changes
+    for _ in range(2):  # the second finds nothing left to do
+        assert localrules.forget_viewing(site.auto_rules, site.state_dir)
+        assert localrules._machine_lines(site.auto_rules) == [left or line]
+    assert localrules.viewing_lines(site.auto_rules) == 0
+
+
+@pytest.mark.parametrize(("held_for", "done"), [(0, True), (2, True), (9, False)])
+def test_forget_waits_for_the_rules_lock_and_writes_nothing_without_it(site, monkeypatch, held_for, done):
+    line = f"! made {AT}, on trial for com.example.player"
+    localrules._write_machine(site.auto_rules, [line])
+    clock = [0.0]
+    monkeypatch.setattr(localrules.time, "monotonic", lambda: clock[0])
+
+    @contextlib.contextmanager
+    def exclusive(state_dir):
+        yield clock[0] >= held_for
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(localrules, "exclusive", exclusive)
+    assert localrules.forget_viewing(site.auto_rules, site.state_dir, wait=5, sleep=sleep) is done
+    assert (line in localrules._machine_lines(site.auto_rules)) is not done
 
 
 def test_an_allow_says_when_it_lifts_a_block_no_list_can_lift(lg, site):

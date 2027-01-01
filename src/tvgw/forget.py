@@ -5,7 +5,8 @@ The store and the files beside it are, together, an hour-by-hour record of what 
 keeps: the store's rows that hold names, addresses or times of use, the pcaps, the reports and
 proposals, the flow, URL-filter and TV-reading logs with their rotations, the copies in `backup/` and
 the name keys. It keeps what makes the gateway work and what proves it held: the settings, the rules
-and their history, the machine's rules, the owner's site rules (`LOCAL_RULES`, wherever it points), the
+and their history, the machine's rules (less the apps and the times of day beside them:
+`localrules.forget_viewing`), the owner's site rules (`LOCAL_RULES`, wherever it points), the
 verify history, one total of each firewall counter (and no timeline: design decision 90), the TV's
 settings history and the owner's on-screen confirmations, the schema and the ingest cursors of the
 sources it did not empty, the journal's moved up to the time of the forget.
@@ -38,7 +39,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from tvgw import db, pcaps, queries
+from tvgw import db, localrules, pcaps, queries
 
 FORGET, KEEP = "forget", "keep"
 
@@ -233,7 +234,7 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
         "(listguard) a copy of each subscribed blocklist, public text, for the next update's preview",
     ),
     ("lgtv-keys.sqlite", KEEP, "the LAN-API pairing key"),
-    ("auto.rules", KEEP, "the machine's rules"),
+    ("auto.rules", KEEP, "the machine's rules, with no app named and each time cut to its day"),
     ("auto.rules.tmp", KEEP, "the machine's rules being written"),
     (".unit-stamps", KEEP, "what each long-running unit started with"),
     (".ingest.lock", KEEP, "the ingest lock"),
@@ -303,9 +304,9 @@ def classify(name: str, entries: tuple[tuple[str, str, str], ...]) -> tuple[str,
 
 @dataclass
 class Step:
-    """One thing forget does or would do: what (a table or a path), how many rows or files, bytes."""
+    """One thing forget does or would do: what (a table or a path), how many rows, files or lines, bytes."""
 
-    action: str  # delete-rows | empty | delete | keep | unclassified | backup
+    action: str  # delete-rows | empty | delete | cut | keep | unclassified | backup
     what: str
     count: int = 0
     size: int = 0
@@ -510,6 +511,7 @@ def run(
                     named = True
                     _compact(conn, s, out)
                 _forget_files(s, out)
+            _machine_rules(s, dry_run, out)
         finally:
             if conn is not None:
                 conn.close()
@@ -656,6 +658,21 @@ def _forget_files(s, out: Result) -> None:
                 _unlink(step.what)
         except OSError as e:
             out.warnings.append(f"{step.what}: {e.strerror or e}")
+
+
+def _machine_rules(s, dry_run: bool, out: Result) -> None:
+    """The machine's file, wherever AUTO_RULES puts it: the rules stay, and which app one was made for, and at
+    what time, goes (decision 159). A file that cannot be read or written stops nothing else."""
+    path = s.auto_rules
+    if not os.path.isfile(path):
+        return
+    try:
+        why = "which app each allow was for, and the time: the rules stay"
+        out.steps.append(Step("cut", path, localrules.viewing_lines(path), why=why))
+        if not dry_run and not localrules.forget_viewing(path, s.state_dir):
+            out.warnings.append(f"{path}: the rules were being changed, so the apps in it stay; run it again")
+    except (OSError, ValueError) as e:  # ValueError: not UTF-8
+        out.warnings.append(f"{path}: {e}")
 
 
 def _empty(path: str) -> None:

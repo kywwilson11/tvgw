@@ -767,7 +767,7 @@ def _settle_record(s: Settings, now: float) -> str:
     back |= {localrules.machine_allow(d.name) for d in localrules.dropped_allows(s.auto_rules, now)}
     adopted = [e for rule, e in entries.items() if rule not in recorded]
     closed = [rule for rule in recorded if rule not in entries]
-    kept = [rule for rule, e in entries.items() if e.made and not e.trial and recorded.get(rule) != KEPT]
+    kept = [rule for rule, e in entries.items() if e.made and not e.on_trial and recorded.get(rule) != KEPT]
 
     def write(conn: sqlite3.Connection) -> None:
         for e in adopted:
@@ -862,6 +862,7 @@ def ask_again(p: dict) -> bool:
 # ---- tvgw machine ------------------------------------------------------------------------------------------
 NOTHING = "The gateway has added no block of its own."
 ON_TRIAL, STAYS = "on trial until the app is started again", "it stays while a shared list refuses the name"
+NO_APP = f"on trial, for no app since tvgw forget, so it goes after {UNPROVEN_DAYS} days"
 
 
 def report(s: Settings, now: float | None = None) -> list[str]:
@@ -900,7 +901,11 @@ def report(s: Settings, now: float | None = None) -> list[str]:
             "Names the gateway allowed after an app failed to start (sudo tvgw block NAME undoes one):"
         )
         out += [
-            line(e.name, f"since {e.since}" if e.since else "", ON_TRIAL if e.trial else STAYS)
+            line(
+                e.name,
+                f"since {e.since}" if e.since else "",
+                ON_TRIAL if e.trial else NO_APP if e.on_trial else STAYS,
+            )
             for e in allows
         ]
     if dropped:

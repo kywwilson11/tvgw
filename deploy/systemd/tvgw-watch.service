@@ -1,5 +1,5 @@
 [Unit]
-Description=LG TV gateway: take back a block of the gateway's own that an app failed to start behind
+Description=LG TV gateway: take back a block of the gateway's own, or allow a name a shared list refused, when an app fails to start
 # a person who tries one app after another writes many lines in a few seconds. Past systemd's own limit, five
 # starts in ten seconds, it would give up the service and the path unit with it
 StartLimitIntervalSec=0

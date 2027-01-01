@@ -255,6 +255,7 @@ def gateway(tmp_path):
         tvcheck_history=str(tmp_path / "state" / "tvcheck-history.log"),
         tvcheck_txt=str(tmp_path / "state" / "tvcheck.txt"),
         reports_dir=str(tmp_path / "state" / "reports"),
+        auto_rules=str(tmp_path / "state" / "auto.rules"),
     )
 
 
