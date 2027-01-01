@@ -25,7 +25,7 @@ This folder holds a copy of the gateway built from Linux network namespaces: a n
 | `test_virtual_seal.py` | VPN_DNS_SEAL on a kernel: the gateway's own plain lookups held off the uplink while the tunnel is down, and nothing of the TV's ever held. |
 | `test_virtual_uplink.py` | A router swap: the router moves to another address of the uplink's subnet and the dispatcher's apply runs. |
 | `test_virtual_drills.py` | The fail-closed drills of design decision 75. |
-
+| `test_virtual_cast.py` | (cast) The cast door with `CAST=airplay`, and the guard with its cast lines: a home device reaches the TV through the gateway's port 7000, the TV's UDP reaches that device only while it casts and its TCP never, and with `CAST=off` the door is not there. |
 | `test_virtual_adguard.py` | The real AdGuard Home, configured by `adguardcfg.plan`, asked from a namespace TV. |
 | `test_virtual_adguard_seed.py` | The wizard-free first run against the real AdGuard Home, started directly in a namespace (design decision 52; review E-F12: `install()` itself needs systemd, the container tier runs it). |
 | `test_virtual_adguard_listen.py` | ADGUARD_LISTEN=gateway beside systemd-resolved: AdGuard Home on GW_IP and 127.0.0.1 while resolved's stub holds 127.0.0.53. |
@@ -119,7 +119,7 @@ Use `debian:trixie` in place of `ubuntu:24.04` for the nftables release the refe
 
 | Path | What it is |
 |---|---|
-| `rulesets/<variant>.nft` | What `tvgw-apply --check` printed for one variant: the rulesets it would load (four, five with `CAPTURE_MODE=headers`; one fewer with `DNSGATE=off`). `nft -c -f` reads each on its own. |
+| `rulesets/<variant>.nft` | What `tvgw-apply --check` printed for one variant: the rulesets it would load (three, one more with `CAPTURE_MODE=headers` and one more with `NAME_BINDING=count`; one fewer with `DNSGATE=off`). `nft -c -f` reads each on its own. |
 | `scenarios/<name>/` | `apply.log`, the files the apply wrote under `/run/tvgw` (`ruleset.applied`, `settings.applied`, the counter listings) and `ruleset.nft`, the gateway namespace's whole ruleset after the apply. |
 | `services/<namespace>.log` | Each stand-in service's stderr. |
 | `adguard/` | (lists) The YAML the plan wrote (`AdGuardHome.planned.yaml`), the binary's `--check-config` output and the YAML as AdGuard left it (`AdGuardHome.after.yaml`); AdGuard's own log is `services/adguard.log`. |
@@ -146,7 +146,7 @@ A killed run can also leave the empty mount points it created; `sudo rmdir /etc/
 | `matrix.txt` | The reachability matrix. |
 | `conftest.py` | The skip-or-fail rule and the session-wide topology. |
 | `__init__.py` | Makes the folder a package, so its `conftest.py` and the unit suite's do not shadow each other when both are collected. |
-| `test_virtual_rulesets.py`, `test_virtual_gate.py`, `test_virtual_clock.py`, `test_virtual_gateway.py`, `test_virtual_discover.py`, `test_virtual_uplink.py`, `test_virtual_tvport.py`, `test_virtual_names.py`, `test_virtual_inplace.py` | The nine test files above. |
+| `test_virtual_rulesets.py`, `test_virtual_gate.py`, `test_virtual_clock.py`, `test_virtual_gateway.py`, `test_virtual_discover.py`, `test_virtual_uplink.py`, `test_virtual_tvport.py`, `test_virtual_names.py`, `test_virtual_inplace.py`, `test_virtual_guard.py`, `test_virtual_home.py`, `test_virtual_homeauto.py`, `test_virtual_cast.py`, `test_virtual_checks.py`, `test_virtual_web.py`, `test_virtual_powercut.py`, `test_virtual_seal.py`, `test_virtual_pause.py` | The eighteen test files above. |
 | `test_virtual_drills.py` | The drills above; the pure parts it uses are unit-tested in `tests/unit/test_drills.py`. |
 | `test_virtual_probe.py`, `tlspeer.py` | The probe's test file above, and its TLS stand-in, run with `python -I` inside the internet namespace. |
 | `test_virtual_path.py`, `pathbench.py` | The path's test file above, and the two ends of its connection, run with `python -I` inside the internet and TV namespaces. |

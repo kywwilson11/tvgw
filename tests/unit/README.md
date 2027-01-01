@@ -9,7 +9,7 @@ On your workstation:
 ```sh
 make dev                                         # once: the package, editable, with the dev extras
 make test                                        # python3 -m pytest over tests/unit
-make gate                                        # ruff check, ruff format --check, then pytest -q -n auto
+make gate                                        # the lint, the repository's checks and types, then pytest -q -n auto
 python3 -m pytest tests/unit/test_profile.py -k lint    # one file, a subset of its tests
 ```
 
@@ -35,10 +35,10 @@ The whole suite is heavy, and a list of test files picked by hand misses some. `
 python3 -I tools/pick_tests.py                    # the files changed since origin/main, and in the working tree
 python3 -I tools/pick_tests.py --base HEAD~1      # since another revision
 python3 -I tools/pick_tests.py --files src/tvgw/quiet.py docs/x.md --explain
-python3 -I tools/pick_tests.py --stats mutmut-stats.json   # adds what the weekly mutation job saw
+python3 -I tools/pick_tests.py --stats mutmut-stats.json   # adds what the last mutation job saw
 ```
 
-It prints one test file per line. A changed `src/tvgw` module chooses the tests that import it and the tests that import a module that imports it at module level (one step, no more); a changed test file chooses itself; a changed helper in this folder chooses the tests that import it; any other changed file, a deployed file, a tool, a page, a profile, chooses the tests whose text holds its path or its name. `--explain` says under each test file which changed file chose it and why, and ends with the changed files that chose no test. `--stats` takes `mutants/mutmut-stats.json` from the weekly `mutation` job's artifact `mutmut-stats` (30 days): it maps each mutated function to the tests that called it, and every test that called a function of a changed module is added. A file that cannot be read is ignored, with one line on stderr.
+It prints one test file per line. A changed `src/tvgw` module chooses the tests that import it and the tests that import a module that imports it at module level (one step, no more); a changed test file chooses itself; a changed helper in this folder chooses the tests that import it; any other changed file, a deployed file, a tool, a page, a profile, chooses the tests whose text holds its path or its name. `--explain` says under each test file which changed file chose it and why, and ends with the changed files that chose no test. `--stats` takes `mutants/mutmut-stats.json` from the `mutation` job's artifact `mutmut-stats` (30 days): it maps each mutated function to the tests that called it, and every test that called a function of a changed module is added. A file that cannot be read is ignored, with one line on stderr.
 
 The word `ALL`, alone, means the change is to `conftest.py`, which every test uses: it needs the whole suite, which CI runs. A list from the tool is a floor, not a proof: a test that reads a file by a path it builds, or a module through a name it computes, is not found.
 
@@ -54,9 +54,14 @@ The word `ALL`, alone, means the change is to `conftest.py`, which every test us
 | `gateway` | fixture | A fake gateway tree under `tmp_path` with one hour of data, and a `Settings` that points at it. |
 | `quiet_adport` | autouse fixture | (acr) `ingest.journal_adport_lines` reports no adtech port wall samples; `JOURNAL_ADPORT_LINES` keeps the real reader for the test of its arguments. A test that wants samples passes `adport_lines=` to `ingest.run`. |
 | `quiet_flowlog` | autouse fixture | `ingest.journal_flowlog_lines` reports that conntrack lost no events. The test box has no `tvgw-flowlog` journal, and may have no `journalctl`; a test that wants losses passes `flowlog_lines=` to `ingest.run`. |
+| `quiet_firewall` | autouse fixture | (ports) `walls.read_live` finds no firewall to read; `READ_LIVE` keeps the real reader for its own test. A test of `tvgw refused` that wants a reading passes `firewall=`. |
+| `since_log` | autouse fixture | (decision 130) `since.LOG` and `since.LOOKED` point into a directory of the test session's own, emptied before each test, so no test writes a real gateway's log of what changed. A test that reads the log asks for it by name. |
+| `no_retry_pause` | autouse fixture | (depth) `verify.pause` returns at once, so a must-allow name that fails is asked again without the wait. |
 | `uncapped` | autouse fixture | (decision 106) `lgwebos.cap_memory` does nothing, so `tvgw tvcheck` or `tvgw tvlive` run in-process never caps the test worker's address space; `CAP_MEMORY` keeps the real function for its own tests. |
 | `status_file` | autouse fixture | (plain) `verify.STATUS` points at `status.txt` in a directory of the test session's own, removed before each test, so a unit test run as root on a gateway never replaces its status. A test that reads the file asks for it by name. |
 | `lg` | fixture | `profile.load("lg-webos")`, the bundled profile. |
+| `pin_paths(monkeypatch, **paths)` | helper | Points `state_dir`, `db_path` or `reports_dir` of every `config.load` of a test at a temporary tree, since no settings key moves them (design decision 145). |
+| `within(seconds, fn)` | helper | `fn()`, or a `TimeoutError` once the seconds have passed, so that a test of a hang fails instead of hanging. |
 | `load_tool(name)` | helper | A script of `tools/` as a module, loaded once: `load_tool("docgen")` is `tools/docgen.py`. |
 | `capture_argv()` | helper | The arguments of one `Exec` line of a capture unit (`tvgw-pcap.service`'s dumpcap by default), with the drop-ins' `${TV_IF}`, `${TV_NET}`, `${GW_IP}` and (edges) the ring's `${PCAP_RING_FILES}` and `${PCAP_RING_KB}` filled in (`CAPTURE_ENV`, the shipped defaults; `RING`, `pcaps.ring()` of them), `%%` and `$$` unescaped, a `+` prefix dropped and words split as systemd splits them. |
 | `exec_lines(unit)` | helper | Every `Exec*` line of a unit in `deploy/systemd/`, with continued lines joined the way systemd joins them. |
@@ -65,6 +70,7 @@ The word `ALL`, alone, means the change is to `conftest.py`, which every test us
 | `plan(conn, sql)` | helper | SQLite's `EXPLAIN QUERY PLAN` for a statement. |
 | `statements(conn, fn)` | helper | The SQL a function ran, read back through SQLite's trace callback with its parameters bound, so the index tests explain the statements the code really runs. |
 | `fake_lgtv(monkeypatch, client, keys, key_file)` | helper | (pairing) Replaces the optional `bscpylgtv`: `client` becomes its `WebOsClient`, and its key storage, which unpickles what it reads, cannot be imported. With `keys` (`{TV address: key}`) the key file holds them first, in the library's table (`write_lgtv_keys`: the pinned library's format byte for byte), so the gateway is paired with those TVs. |
+| `fake_handshake(release, os_version, registered)` | helper | An `lgwebos.handshake` that reaches no TV: the CX's answer and a key the TV takes. `fake_lgtv` puts it in place. |
 | `counting_lgtv(accept)` | helper | (pairing) A `WebOsClient` and its counters: every `connect()` sends `register`, a connection without a key is a prompt on the TV (`prompts`), which the TV's owner accepts unless `accept` is false, `keys` is the key tvgw handed each `create()`, and `born` is the mode of a key file a pairing created. Without a key it asks the storage it was given, as the library does. |
 | `ROOT`, `UNITS` | constants | The checkout and its `deploy/systemd/` folder. `ROOT` is the nearest folder above `conftest.py` that holds `deploy/nftables/tvgw-apply` and `pyproject.toml` (`find_root`), so the copy of `tests/` that mutmut runs from `mutants/` still reads the checkout's files; every test file takes it from here. |
 | `TV`, `NOW`, `EMPTY_PCAP` | constants | The TV's address `10.10.10.17`, the frozen time `1793026800.0`, and the 24-byte pcap header of a capture with no frames. |
@@ -102,6 +108,10 @@ ingest.run(
 | `adbreak_synth.py` | A stand-in evening of streaming with ad breaks, as the refused lookups it leaves. |
 | `appfront_store.py` | A synthetic store and live record for the session, picture and evaluation tests: readings, connections with their hellos, lookups, and events. |
 | `corpus.py` | Not a test file: loads the corpus builder, `tests/corpora/build.py`, for `test_corpora.py`, `test_clienthello.py` and `test_tshark.py`. |
+| `absence_baseline.txt` | Not a test file: the sentences of absence that `test_coverage.py` lets stand without a coverage gate. |
+| `schema8.sql` | Not a test file: the store's layout at schema 8, from which `test_schema9.py` builds an old store. |
+| `tvgw-apply-before-probe` | Not a test file: `tvgw-apply` as it was before the probe, which `test_apply_confirm.py` runs beside today's. |
+| `tvgw-apply-v0.2.0` | Not a test file: the `tvgw-apply` of 0.2.0, which `test_wan_gw_mode.py` runs beside today's. |
 | `tvdouble.py` | A stand-in that plays the TV's part for the screen test, on a clock of its own: no socket, no sleep, nothing that can run late. |
 | `test_acr.py` | The ACR red line: the upload test, daily and hourly, on synthetic flows built from published statistics (acr_synth), and the adtech port wall's counter and samples. |
 | `test_acr_profile.py` | The rule-set edits: the Nevo hub regex, rules of our own for `rdl.`, `wiseconfig.` and `ads.lgtvcommon.com`, `lgchhomeapp` as ads, the FAST category allowed and never blocked. |
@@ -120,6 +130,7 @@ ingest.run(
 | `test_aghuser.py` | AdGuard Home runs as a user of its own, or as root again in the same run with the reason kept. |
 | `test_aghinstall.py` | AdGuard Home without the wizard: the pinned release, its archive, the wizard's API, whose AdGuard a computer runs, and the install with its run-scoped rollback. |
 | `test_analyst.py` | The daily analyst: what leaves the Pi, how the answer is vetted, and the files it writes. |
+| `test_apparmor.py` | tvgw's read lines in the system's AppArmor profile for tshark: install.sh's block and postrm's removal on fixtures, the workflow's rendering of the same file, and the doctor's warning. |
 | `test_apply.py` | `tvgw-apply` run for real against stub commands (`nft`, `sysctl`, `ip`, `modprobe`, `flock`) with its paths under `tmp_path`: the shell logic and the rules it hands nft. |
 | `test_apply_fail_closed.py` | An apply that ends with no filter loaded leaves the TV dark, never unfiltered, against the stubs of test_apply.py. |
 | `test_apply_inplace.py` | tvgw-apply changes a table that stands in place, so an apply removes no hook, and every table ends as a fresh load leaves it, object for object; (ledger) an apply says `load: unchanged` only when it changed nothing (decision 136). |
@@ -186,6 +197,7 @@ ingest.run(
 | `test_health.py` | The gateway's own health (src/tvgw/health.py, design decision 73). |
 | `test_help_strings.py` | Every command's `--help` can be printed. |
 | `test_homeauto.py` | The home-side wall on `auto` (design decision 162): its two renderings, the two checks before a load, what the count keeps, the decision, and the night, the start and `tvgw home off`. What the 10-minute check finds of a loaded wall, `tvgw home refresh`'s ends, and the programs it refused (design decision 163). |
+| `test_homewall.py` | The home-side wall with `HOME_WALL=on` (design decision 140): the table `install.sh` renders for each setting, the two settings refused alike by the shell and Python, and `tvgw home`'s `try`, `confirm`, `off` and `boot` against fakes, with what the wall would refuse. |
 | `test_imports.py` | Every module of the package imports first, in an interpreter that has read nothing of tvgw: a cycle between modules shows only for the module read first. |
 | `test_ingest.py` | End-to-end ingest on the fake gateway: counts, idempotency, rotation, hosts, rules, pruning, broken sources. |
 | `test_ingest_gaps.py` | Ingest behaviours the first suite never pinned: persisted keys, cursors, limits, boundaries, locking. |
@@ -258,10 +270,13 @@ ingest.run(
 | `test_tshark.py` | tshark rows into TLS hellos (named, nameless, partial, QUIC, with JA4 from the fields), HTTP requests and SYNs; the sandbox's properties; repeats dropped; and `extract` against a scripted tshark. |
 | `test_tv_quiet.py` | `tvgw tv quiet` on a fake store, reading history and port counters. |
 | `test_tv_side.py` | The TV side templated (packaging, R&D §8.4.1): TV_IF, TV_NET and GW_IP come from the settings file everywhere, with the shipped values as defaults. |
+| `test_typecheck_list.py` | The list of modules mypy does not hold to their types yet, and `tools/check_types.py`, which judges mypy's output and keeps the list getting shorter. |
 | `test_update_guard.py` | Design decision 120: the update guard. |
 | `test_updates.py` | What the gateway installs on its own, what it asks GitHub and what it tells the owner. |
+| `test_updates_blame.py` | Design decision 137: an update answers only for a check it broke, since the checks are read right before an install and after it. |
 | `test_updates_owner.py` | What the owner reads about updates: the brief's New and Updates lines, verify's `updates` check and the doctor's words, `tvgw updates` and its refusals, and install.sh's timer block. |
 | `test_updates_safe.py` | Design decision 109: a restart only on proof, a new tvgw judged or put back whatever ends its check, and a store that goes back with the package. |
+| `test_upgrade_check.py` | The Python steps of the upgrade check (packaging/upgrade_check.py) and the script's loop over the releases it starts from, with the upgrade itself stubbed out. |
 | `test_uplink.py` | Is the gateway why the TV buffered? |
 | `test_uplink_router.py` | Does the home router answer the gateway? |
 | `test_user_pages.py` | The user pages read as plain words: the front page, the landing page, what it stops, and the pages under docs/install/, docs/use/ and docs/tv/ (A13 of docs/project/writing-docs.md). |
@@ -285,6 +300,7 @@ ingest.run(
 | `test_walls.py` | What the firewall refused, in `tvgw refused`. |
 | `test_web.py` | The page on the home network: its server, its pages against a store built from the fake gateway, its headers, its limits, and its refusals. |
 | `test_web_front.py` | (web) The front page's cards, each there only while it is true; the page's two actions: who may ask, for which names, and the two lines the page can send the helper; the privacy and receipt pages; the manifest and the icon. |
+| `test_web_on.py` | `tvgw web on` and `tvgw web off` (design decision 153), with stand-ins for the password prompt, openssl, qrencode and systemctl. |
 | `test_webauth.py` | The page's sign-in, without a server: the password's hash, the sessions in memory, the limit on failed sign-ins and the sign-in form's token. |
 | `test_web_verify.py` | `tvgw verify`'s `web` check at each finding and level, the parser of `/proc/net/tcp` and `tcp6`, `cotenants_denied` reading `tvgw-web`'s filter and `IPAddressAllow`, and the doctor's notes. |
 | `test_writes.py` | `tvgw writes`: the `io.stat`, block-stat and journal parsers, the report on a made-up /sys tree, and the line every tvgw service carries, said only by a service's own process. |
@@ -317,7 +333,7 @@ For a subcommand, edit its entry in `GOLDEN` by hand.
 
 ## Mutation testing
 
-`make mutmut` runs `mutmut run` and then `mutmut results`, with the settings in `pyproject.toml`: mutate `src/tvgw/`, test with `tests/unit/`, leave out `src/tvgw/lgwebos.py`, and run the stats and clean runs before the mutants on every core and to their end, so that a test failing there is listed with every other one that does. It is slow; CI runs it weekly and on a manual run ([how a change reaches the gateway](../../deploy/README.md#how-a-change-reaches-the-gateway)). For each surviving mutant, add a test that kills it or decide the mutation is equivalent. `make clean` removes `mutants/` and the mutmut cache.
+`make mutmut` runs `mutmut run` and then `mutmut results`, with the settings in `pyproject.toml`: mutate `src/tvgw/`, test with `tests/unit/`, leave out `src/tvgw/lgwebos.py`, and run the stats and clean runs before the mutants on every core and to their end, so that a test failing there is listed with every other one that does. It is slow; CI runs it twice a week and on a manual run ([how a change reaches the gateway](../../deploy/README.md#how-a-change-reaches-the-gateway)). For each surviving mutant, add a test that kills it or decide the mutation is equivalent. `make clean` removes `mutants/` and the mutmut cache.
 
 mutmut runs the suite from `mutants/`, where it puts the mutated `src/` beside copies of `tests/` and `pyproject.toml`, and nothing else of the checkout. A test reads the repository's other files (`deploy/`, `docs/`, `.github/`, `packaging/`) through `conftest.py`'s `ROOT`, which walks up to the checkout; one that works it out from its own path, as the folder two above the file, finds `mutants/` there and fails at collection, as the weekly run of 2026-11-02 did. Two more things follow from the copy. `mutants/` sits inside the checkout, so a test that walks the whole tree leaves it out, as `.gitignore` and the link check do (`test_figures.py`'s list of pages). And the code under test runs from `mutants/src`, so a function that looks for a file beside itself, as `setup.find_installer()` looks for `deploy/install.sh`, finds none there; its tests make it run from `ROOT` (`run_from_the_checkout` in `test_setup.py`). mutmut also runs the suite more than once in one process, a stats run and then a clean run before the mutants, and a test module is imported once: anything a test spends, such as an iterator in a `parametrize` list, is made inside the test, or the second run finds it spent. A test that reads a module's own text, such as `test_the_module_can_send_no_other_request` in `test_tizen.py`, the guard against sentences of absence in `test_coverage.py` and the walk of the package in `test_receipt.py`'s `test_an_inferred_label_never_reaches_the_picture_learner`, reads it with `mutated.read_source()`: in `mutants/src` every module holds all of its mutants beside its code, and the test skips there, saying so, as the clean run of 2026-11-16 needed. A test that also checks behaviour keeps that half in a test of its own, which runs there and kills mutants. Before the mutants mutmut also checks that the suite can fail at all, with every function of the package raising, also those a module runs while it is imported: `conftest.py` imports the package inside `mutated.importable()`, which holds that off while it imports, and computes nothing of the package while it loads (`capture_env()` makes `RING` and `CAPTURE_ENV` at first use), so the check fails in the tests, as it must, and not in the conftest, which pytest reports as a usage error that stops the job ([design decision 113](../../docs/history/design-decisions-96-125.md#113-nothing-after-the-last-ingest-is-judged-a-reading-inside-a-session-the-live-reading-held-is-stored-as-it-had-it-every-refused-lookup-counts-on-the-tv-line-and-an-address-change-that-cut-nothing-is-news)).
 
