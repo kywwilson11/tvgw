@@ -1152,28 +1152,40 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-23-way-back" data-audience="user">
-  <div class="stage" data-size="960x328" style="width:960px;height:328px">
-    <div class="tile" style="left:32px;top:24px;width:440px;height:280px"></div>
-    <div class="tile" style="left:488px;top:24px;width:440px;height:280px"></div>
+  <div class="stage" data-size="960x520" style="width:960px;height:520px">
+    <div class="eyebrow" style="left:32px;top:28px">The quick way back</div>
+    <div class="headline" style="left:32px;top:54px">One cable gets the TV online again</div>
 
-    <svg class="art" viewBox="0 0 240 160" style="left:56px;top:56px;width:132px;height:88px"><use href="#art-tv"/></svg>
-    <svg class="art" viewBox="0 0 200 112" style="left:212px;top:116px;width:104px;height:58px"><use href="#art-gateway"/></svg>
-    <svg class="art" viewBox="0 0 160 104" style="left:356px;top:84px;width:92px;height:60px"><use href="#art-router"/></svg>
+    <!-- The same three things stand in both windows; the blue cable is the one that moves, the dotted line
+         is where it was. It runs behind the TV and the router, whose sockets are at the back. -->
+    <div class="tile" style="left:24px;top:120px;width:448px;height:376px;--scene-h:232px">
+      <div class="scene">
+        <svg class="art" viewBox="0 0 200 112" style="left:200px;top:86px;width:124px;height:69px"><use href="#art-gateway"/></svg>
+        <svg class="art" viewBox="0 0 432 232" style="left:0;top:0;width:432px;height:232px">
+          <path class="cable" d="M299 128 C 301 214, 372 214, 372 132"/>
+          <path class="cable accent" d="M108 120 C 108 238, 272 238, 275.6 128"/><path class="cable-sheen" d="M108 120 C 108 238, 272 238, 275.6 128"/>
+          <rect class="plug accent" x="270.1" y="118" width="11" height="11" rx="2"/>
+          <rect class="plug" x="293.7" y="118" width="11" height="11" rx="2"/>
+        </svg>
+        <svg class="art" viewBox="0 0 240 160" style="left:20px;top:36px;width:176px;height:117px"><use href="#art-tv"/></svg>
+        <svg class="art" viewBox="0 0 160 104" style="left:324px;top:88px;width:100px;height:65px"><use href="#art-router"/></svg>
+        <div class="badge ok" style="left:248px;top:58px"><svg class="i"><use href="#i-shield-check"/></svg></div>
+      </div>
+      <div class="tile-text" style="--fs-sub:16px;--lh-sub:23px;right:20px"><div class="head">Every day</div><div class="sub">The TV's cable runs to the gateway, which filters it and passes the rest to your router.</div></div>
+    </div>
 
-    <svg class="art" viewBox="0 0 240 160" style="left:512px;top:56px;width:132px;height:88px"><use href="#art-tv"/></svg>
-    <svg class="art" viewBox="0 0 200 112" style="left:668px;top:116px;width:104px;height:58px;opacity:.45"><use href="#art-gateway"/></svg>
-    <svg class="art" viewBox="0 0 160 104" style="left:812px;top:84px;width:92px;height:60px"><use href="#art-router"/></svg>
-
-    <div class="tile-text" style="left:56px;top:216px;width:392px"><div class="head">Every day</div><div class="sub">The TV's cable runs to the gateway, which filters it and passes the rest to your router.</div></div>
-    <div class="tile-text" style="left:512px;top:216px;width:392px"><div class="head">When the TV has no internet</div><div class="sub">Move the cable to your router. The TV works, without protection, and tvgw keeps its settings for when you move it back.</div></div>
-
-    <svg class="art" viewBox="0 0 960 328" style="left:0;top:0;width:960px;height:328px">
-      <path class="cable accent" d="M122 136 C 122 206, 272 214, 275.4 150"/>
-      <rect class="plug accent" x="271.4" y="143" width="8" height="8" rx="1.5"/>
-      <path class="cable" d="M295.2 150 C 298 210, 402 200, 402 143"/>
-      <rect class="plug" x="291.2" y="143" width="8" height="8" rx="1.5"/>
-      <path class="cable accent" d="M578 136 C 578 222, 858 222, 858 143"/>
-    </svg>
+    <div class="tile" style="left:488px;top:120px;width:448px;height:376px;--scene-h:232px">
+      <div class="scene">
+        <svg class="art" viewBox="0 0 432 232" style="left:0;top:0;width:432px;height:232px">
+          <path class="cable ghost" style="stroke:var(--wire-strong)" d="M108 120 C 108 204, 272 204, 275.6 128"/>
+          <path class="cable accent" d="M108 120 C 108 244, 372 244, 372 132"/><path class="cable-sheen" d="M108 120 C 108 244, 372 244, 372 132"/>
+        </svg>
+        <svg class="art" viewBox="0 0 240 160" style="left:20px;top:36px;width:176px;height:117px"><use href="#art-tv"/></svg>
+        <svg class="art" viewBox="0 0 200 112" style="left:200px;top:86px;width:124px;height:69px;opacity:.42"><use href="#art-gateway"/></svg>
+        <svg class="art" viewBox="0 0 160 104" style="left:324px;top:88px;width:100px;height:65px"><use href="#art-router"/></svg>
+      </div>
+      <div class="tile-text" style="--fs-sub:16px;--lh-sub:23px;right:20px"><div class="head">When the TV has no internet</div><div class="sub">Move the cable to your router. The TV works, without protection, and tvgw keeps its settings for when you move it back.</div></div>
+    </div>
   </div>
   <figcaption class="fig-caption"><b>The quick way back.</b> When the TV has no internet, move its cable from the gateway to your router: the TV then works without the gateway's protection.</figcaption>
 </figure>

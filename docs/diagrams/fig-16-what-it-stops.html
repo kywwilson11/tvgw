@@ -1152,40 +1152,43 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-16-what-it-stops" data-audience="user">
-  <div class="stage" data-size="960x472" style="width:960px;height:472px">
+  <div class="stage hero" data-size="960x680" style="width:960px;height:680px">
+    <div class="eyebrow" style="left:32px;top:28px">What it stops, and what it cannot</div>
+    <div class="headline" style="left:32px;top:56px">The gateway filters only the cable</div>
 
-    <!-- The one road, y = 256: the TV's cable into the gateway, the gateway's cable out to the router. -->
-    <div class="art-caption" style="left:40px;top:136px;width:160px">
-      <div class="title">Your smart TV</div><div class="sub">one cable, to the gateway</div>
+    <!-- Three ways out of the TV. Over the top, in amber and never capped: the way round the gateway, open while the
+         TV's Wi-Fi is on. It is not a refusal, so it is not brick. -->
+    <svg class="art" viewBox="0 0 960 680" style="--way:color-mix(in srgb, var(--judge-ink) 62%, var(--gold));left:0;top:0;width:960px;height:680px">
+      <path d="M208 320 V226 H832 Q856 226 856 250 V296" fill="none" style="stroke:var(--way)" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 10"/>
+      <path d="M845 298 L856 316 L867 298 Z" style="fill:var(--way);stroke:var(--way)" stroke-width="3" stroke-linejoin="round"/>
+    </svg>
+    <div class="art-caption left" style="left:256px;top:140px;width:672px">
+      <div class="title" style="color:var(--judge-ink)">Wi-Fi and Wi-Fi Direct: must be off</div><div class="sub">and saved networks forgotten, or the TV can go around the gateway</div>
     </div>
-    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:32px;top:192px;width:192px;height:128px"><use href="#art-tv"/></svg>
+    <div class="node big" style="left:208px;top:226px;width:56px;height:56px;margin:-28px 0 0 -28px;border-width:4px;border-color:color-mix(in srgb, var(--judge-ink) 62%, var(--gold));color:var(--judge-ink)"><svg class="i"><use href="#i-wifi"/></svg></div>
+    <div class="tag obs" style="left:256px;top:244px;height:36px;padding:0 14px;font-size:18px;border-radius:10px">Checked every hour: LG webOS 5 once paired, Samsung</div>
 
-    <div class="art-caption" style="left:360px;top:136px;width:240px">
-      <div class="title">The gateway</div><div class="sub">sees only the cable</div>
-    </div>
-    <svg class="art" data-id="gw" viewBox="0 0 200 112" style="left:392px;top:200px;width:176px;height:99px"><use href="#art-gateway"/></svg>
+    <!-- The one road, y = 386: the TV's cable into the gateway, the gateway's cable out to the router -->
+    <svg class="art" data-id="tv" viewBox="0 0 240 160" style="left:32px;top:322px;width:216px;height:144px"><use href="#art-tv"/></svg>
+    <svg class="art" data-id="gw" viewBox="0 0 200 112" style="left:424px;top:324px;width:200px;height:112px"><use href="#art-gateway"/></svg>
+    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:786px;top:318px;width:140px;height:91px"><use href="#art-router"/></svg>
+    <div class="art-caption left" style="left:32px;top:258px;width:166px"><div class="title">Your smart TV</div><div class="sub" style="margin-top:0">one cable</div></div>
+    <div class="art-caption" style="left:404px;top:444px;width:240px"><div class="title">The gateway</div><div class="sub">sees only the cable</div></div>
+    <div class="art-caption" style="left:776px;top:418px;width:160px"><div class="title">Your router</div><div class="sub">to the internet</div></div>
 
-    <svg class="art" data-id="router" viewBox="0 0 160 104" style="left:776px;top:208px;width:128px;height:83px"><use href="#art-router"/></svg>
-    <div class="art-caption" style="left:760px;top:304px;width:160px">
-      <div class="title">Your router</div><div class="sub">to the internet</div>
-    </div>
-
-    <svg class="art" data-id="phone" viewBox="0 0 64 112" style="left:116px;top:384px;width:40px;height:70px"><use href="#art-phone"/></svg>
-
-    <div class="tag obs" style="left:408px;top:84px">LG webOS 5, once paired: checked every hour</div>
-
-    <div class="card world" style="left:448px;top:368px;width:288px">
+    <!-- Under it: what no gateway can see, and what it never does to the TV -->
+    <svg class="art" data-id="phone" viewBox="0 0 64 112" style="left:112px;top:548px;width:56px;height:98px"><use href="#art-phone"/></svg>
+    <div class="art-caption left" style="left:184px;top:566px;width:336px"><div class="title">Bluetooth: outside its reach</div><div class="sub">the TV's presence, to phones nearby</div></div>
+    <div class="card world center" style="left:544px;top:556px;width:392px;height:92px">
       <div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div>
-      <div class="body"><div class="title">Nothing installed on the TV</div><div class="sub">no rooting, its software unchanged</div></div>
+      <div class="body"><div class="title" style="font-size:22px">Nothing installed on the TV</div><div class="sub">no rooting, its software unchanged</div></div>
     </div>
 
-    <!-- Wires -->
-    <div class="wire accent" data-from="@224,256" data-to="@400,256" data-label-at="above">the cable<span class="sub">all of it filtered</span></div>
-    <div class="wire accent" data-from="@560,256" data-to="@784,256" data-label-at="above">what it lets out</div>
-    <div class="wire stop" data-from="@216,192" data-to="router@t" data-via="216,72 840,72" data-end="arrow" data-label-at="above" data-label-seg="1">Wi-Fi and Wi-Fi Direct: must be off<span class="sub">and saved networks forgotten, or the TV can go around the gateway</span></div>
-    <div class="wire dashed" data-from="@136,320" data-to="@136,384" data-label-at="right">Bluetooth: outside its reach<span class="sub">the TV's presence, to phones nearby</span></div>
+    <div class="wire strong dashed" data-from="@140,468" data-to="@140,548"></div>
+    <div class="wire accent trunk" data-from="@246,386" data-to="@432,386" data-label-at="above" data-label-dx="-10" data-label-dy="-6">the cable<span class="sub">all of it filtered</span></div>
+    <div class="wire accent trunk" data-from="@618,386" data-to="@794,386" data-label-at="above" data-label-dx="-8" data-label-dy="-8">what it lets out</div>
   </div>
-  <figcaption class="fig-caption"><b>What it stops, and what it cannot.</b> The gateway filters only the cable, so the TV's Wi-Fi and Wi-Fi Direct must be off with its saved networks forgotten (an LG TV on webOS 5, once paired, is checked every hour), and Bluetooth stays outside its reach; nothing is installed on the TV.</figcaption>
+  <figcaption class="fig-caption"><b>What it stops, and what it cannot.</b> The gateway filters only the cable, so the TV's Wi-Fi and Wi-Fi Direct must be off with its saved networks forgotten (an LG TV on webOS 5, once paired, and a Samsung TV are checked every hour), and Bluetooth stays outside its reach; nothing is installed on the TV.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

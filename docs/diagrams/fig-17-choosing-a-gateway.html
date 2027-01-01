@@ -1152,37 +1152,60 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-17-choosing-a-gateway" data-audience="user">
-  <div class="stage" data-size="960x416" style="width:960px;height:416px">
-    <div class="tile" style="left:32px;top:24px;width:288px;height:368px"></div>
-    <div class="card world plain center" style="left:48px;top:48px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
-    <div class="card world plain center" style="left:48px;top:200px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
-    <svg class="art" viewBox="0 0 276 180" style="left:176px;top:110px;width:128px;height:83.5px"><use href="#art-pi5"/></svg>
-    <div class="badge on-tile" style="left:204px;top:54px"><svg class="i"><use href="#i-wifi"/></svg></div>
-    <div class="tile" style="left:336px;top:24px;width:288px;height:368px"></div>
-    <div class="card world plain center" style="left:352px;top:48px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
-    <div class="card world plain center" style="left:352px;top:200px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
-    <svg class="art" viewBox="0 0 276 180" style="left:480px;top:110px;width:128px;height:83.5px"><use href="#art-pi5"/></svg>
-    <svg class="art" viewBox="0 0 160 48" style="left:418.7px;top:148.0px;width:64px;height:19.2px"><use href="#art-usb-eth"/></svg>
-    <div class="tile" style="left:640px;top:24px;width:288px;height:368px"></div>
-    <div class="card world plain center" style="left:656px;top:48px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-router"/></svg></div><div class="body"><div class="title">Router</div></div></div>
-    <div class="card world plain center" style="left:656px;top:200px;width:120px;height:56px;padding:12px"><div class="glyph"><svg class="i"><use href="#i-tv"/></svg></div><div class="body"><div class="title">TV</div></div></div>
-    <svg class="art" viewBox="0 0 200 112" style="left:780px;top:114px;width:136px;height:76.2px;transform:scaleX(-1)"><use href="#art-gateway"/></svg>
-    <div class="tile-text" style="left:48px;top:280px;width:256px"><div class="head" data-names-hardware>Raspberry Pi 5</div><div class="sub">its network port for the TV, Wi-Fi to your router</div><span class="tag accent">In daily use</span></div>
-    <div class="tile-text" style="left:352px;top:280px;width:256px"><div class="head" data-names-hardware>Raspberry Pi 5 and a USB adapter</div><div class="sub">the adapter for the TV, the network port to your router</div><span class="tag">Not yet tested</span></div>
-    <div class="tile-text" style="left:656px;top:280px;width:256px"><div class="head">A mini PC with two network ports</div><div class="sub">one port for the TV, the other to your router</div><span class="tag">Not yet tested</span></div>
-    <svg class="art" viewBox="0 0 960 416" style="left:0;top:0;width:960px;height:416px">
-      <path class="cable accent" d="M171.9 126.7 C 131.9 126.7, 108.0 147.0, 108.0 197.0"/>
-      <rect class="plug accent" x="168.9" y="122.7" width="9" height="8" rx="1.5"/>
-      <path class="cable ghost" d="M240.0 112.0 C 240.0 115.0, 148.0 76.0, 171.0 76.0"/>
-      <path class="cable" d="M475.9 126.7 C 435.9 126.7, 412.0 137.0, 412.0 107.0"/>
-      <rect class="plug" x="472.9" y="122.7" width="9" height="8" rx="1.5"/>
-      <path class="cable accent" d="M416.3 157.6 C 390.3 157.6, 412.0 167.0, 412.0 197.0"/>
-      <rect class="plug accent" x="413.3" y="153.6" width="9" height="8" rx="1.5"/>
-      <path class="cable" d="M807.2 154.8 C 807.2 127.0, 746.0 137.0, 716.0 107.0"/>
-      <rect class="plug" x="802.2" y="150.8" width="10" height="9" rx="1.5"/>
-      <path class="cable accent" d="M833.0 154.8 C 833.0 237.0, 746.0 157.0, 716.0 197.0"/>
-      <rect class="plug accent" x="828.0" y="150.8" width="10" height="9" rx="1.5"/>
-    </svg>
+  <div class="stage" data-size="960x600" style="width:960px;height:600px">
+    <div class="eyebrow" style="left:32px;top:28px">Choosing a gateway</div>
+    <div class="headline" style="left:32px;top:54px">Two connections make a computer a gateway</div>
+
+    <!-- In each window the router is at the upper left, the TV at the lower left and the computer at the right, so the
+         three differ only in what their two connections are. Cable ends are at the art's own ports. -->
+    <div class="tile" style="left:24px;top:120px;width:296px;height:456px;--scene-h:296px;box-shadow:var(--shadow), 0 0 0 1.5px var(--accent), 0 0 12px var(--glow), inset 0 264px 64px -200px var(--face)">
+      <div class="scene">
+        <svg class="art" viewBox="0 0 276 180" style="left:120px;top:100px;width:152px;height:99px"><use href="#art-pi5"/></svg>
+        <svg class="art" viewBox="0 0 280 296" style="left:0;top:0;width:280px;height:296px">
+          <path class="cable ghost" style="stroke:var(--wire-strong);stroke-width:4px;stroke-dasharray:1 9" d="M108 62 C 168 40, 220 50, 234 98"/>
+          <path class="cable accent" d="M116 120 C 60 120, 76 180, 76 230"/><path class="cable-sheen" d="M116 120 C 60 120, 76 180, 76 230"/>
+          <rect class="plug accent" x="112" y="115" width="11" height="10" rx="2"/>
+        </svg>
+        <svg class="art" viewBox="0 0 160 104" style="left:12px;top:20px;width:104px;height:68px"><use href="#art-router"/></svg>
+        <svg class="art" viewBox="0 0 240 160" style="left:12px;top:198px;width:126px;height:84px"><use href="#art-tv"/></svg>
+        <div class="badge" style="left:180px;top:36px"><svg class="i"><use href="#i-wifi"/></svg></div>
+      </div>
+      <div class="tile-text"><div class="head" data-names-hardware>Raspberry Pi 5</div><div class="sub">its network port for the TV, Wi-Fi to your router</div></div>
+      <span class="tag accent" style="position:absolute;left:20px;bottom:20px">In daily use</span>
+    </div>
+
+    <div class="tile" style="left:332px;top:120px;width:296px;height:456px;--scene-h:296px">
+      <div class="scene">
+        <svg class="art" viewBox="0 0 276 180" style="left:120px;top:100px;width:152px;height:99px"><use href="#art-pi5"/></svg>
+        <svg class="art" viewBox="0 0 160 48" style="left:48px;top:143.5px;width:76px;height:23px"><use href="#art-usb-eth"/></svg>
+        <svg class="art" viewBox="0 0 280 296" style="left:0;top:0;width:280px;height:296px">
+          <path class="cable" d="M116 120 C 76 122, 64 112, 64 78"/>
+          <rect class="plug" x="112" y="115" width="11" height="10" rx="2"/>
+          <path class="cable accent" d="M50 155 C 20 155, 36 184, 36 226"/><path class="cable-sheen" d="M50 155 C 20 155, 36 184, 36 226"/>
+          <rect class="plug accent" x="47" y="150" width="11" height="10" rx="2"/>
+        </svg>
+        <svg class="art" viewBox="0 0 160 104" style="left:12px;top:20px;width:104px;height:68px"><use href="#art-router"/></svg>
+        <svg class="art" viewBox="0 0 240 160" style="left:12px;top:198px;width:126px;height:84px"><use href="#art-tv"/></svg>
+      </div>
+      <div class="tile-text"><div class="head" data-names-hardware>Pi 5 with a USB adapter</div><div class="sub">the adapter for the TV, its network port to your router</div></div>
+      <span class="tag" style="position:absolute;left:20px;bottom:20px">Not yet tested</span>
+    </div>
+
+    <div class="tile" style="left:640px;top:120px;width:296px;height:456px;--scene-h:296px">
+      <div class="scene">
+        <svg class="art" viewBox="0 0 200 112" style="left:112px;top:104px;width:156px;height:87px;transform:scaleX(-1)"><use href="#art-gateway"/></svg>
+        <svg class="art" viewBox="0 0 280 296" style="left:0;top:0;width:280px;height:296px">
+          <path class="cable" d="M64 78 C 64 196, 143 212, 143.2 156"/>
+          <rect class="plug" x="137.7" y="145" width="11" height="11" rx="2"/>
+          <path class="cable accent" d="M172.8 156 C 172 214, 106 172, 106 226"/><path class="cable-sheen" d="M172.8 156 C 172 214, 106 172, 106 226"/>
+          <rect class="plug accent" x="167.3" y="145" width="11" height="11" rx="2"/>
+        </svg>
+        <svg class="art" viewBox="0 0 160 104" style="left:12px;top:20px;width:104px;height:68px"><use href="#art-router"/></svg>
+        <svg class="art" viewBox="0 0 240 160" style="left:12px;top:198px;width:126px;height:84px"><use href="#art-tv"/></svg>
+      </div>
+      <div class="tile-text"><div class="head">A mini PC with two ports</div><div class="sub">one network port for the TV, the other to your router</div></div>
+      <span class="tag" style="position:absolute;left:20px;bottom:20px">Not yet tested</span>
+    </div>
   </div>
   <figcaption class="fig-caption"><b>Choosing a gateway.</b> Any computer with a network port for the TV and a second way to your router, a port or Wi-Fi, can be the gateway; only the Raspberry Pi 5 with Wi-Fi is in daily use.</figcaption>
 </figure>
