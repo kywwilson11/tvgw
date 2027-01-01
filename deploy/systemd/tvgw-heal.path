@@ -1,0 +1,11 @@
+[Unit]
+Description=LG TV gateway: start the gateway's own fixes when its check asks for them
+
+[Path]
+# the 10-minute check replaces this file when a check it can fix itself fails (design decision 156), and
+# writes nothing while every check holds. Changed and not Exists: a request left where it is, because an
+# install holds the lock, must not start the service again until the next check writes it again
+PathChanged=/run/tvgw/heal.request
+
+[Install]
+WantedBy=paths.target

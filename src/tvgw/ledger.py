@@ -165,7 +165,12 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # (home) the home-side wall confirmed, taken down by the owner, or taken down by its timer because the
     # owner did not confirm it (design decision 140): class B, since it filters nothing of the TV's
     "home_wall": ("B", 1, "home-side wall"),
+    # (heal) a command the gateway ran by itself for a failed check (design decision 156): subject the check,
+    # detail the command, its exit code and whether the check held after it. Class B, as the apply's own line
+    # says whether the routing changed
+    "heal": ("B", 1, "fix the gateway ran itself"),
 }
+HEALED = ("held", "failed")  # (heal) whether the check held after the fix, the last word of its spool line
 HOME_WALL_EVENTS = ("confirmed", "off", "unconfirmed")  # (home) the words of `tvgw home`'s spool lines
 GROUPS = {  # the brief's rows, by where the change acts
     "Gateway": (
@@ -174,6 +179,7 @@ GROUPS = {  # the brief's rows, by where the change acts
         "owner_rule_change", "owner_pause", "apply_confirm", "apply_would_revert", "apply_restored",
         "resolver_change", "apply_held", "update_installed",
         "update_rolled_back", "update_reboot", "update_verified", "admit", "check_recheck", "home_wall",
+        "heal",
     ),
     "Uplink": ("wan_flap", "wan_link_up", "wan_link_down", "wan_addr_change", "wan_gw_change", "vpn_flap",
                "vpn_gone", "vpn_back", "vpn_up", "vpn_down", "pia_down",
@@ -367,6 +373,9 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
         return _verify_row(t, rest)
     if source == "home" and len(rest) >= 2 and rest[0] == "wall" and rest[1] in HOME_WALL_EVENTS:  # (home)
         return Change(t, "home", "home_wall", rest[1], t_precision=1.0)
+    if source == "heal" and len(rest) == 4 and rest[2].lstrip("-").isdigit() and rest[3] in HEALED:  # (heal)
+        detail = {"command": rest[1], "exit": int(rest[2]), "held": rest[3] == HEALED[0]}
+        return Change(t, "heal", "heal", rest[0], detail, t_precision=1.0)
     if source == "deploy" and len(rest) >= 3:
         version, code, metric = rest[0], rest[1], rest[2]
         changed = last_deploy is None or last_deploy.get("code") != code

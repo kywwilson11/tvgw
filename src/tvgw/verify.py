@@ -103,6 +103,7 @@ KEY_RULES = {
 }
 QUIC_RULE = {"udp dport 443": "QUIC rejected"}  # present only with BLOCK_QUIC=yes
 IPV6_GUARD = "no IPv6 from the TV"  # the comment of netdev tvgw_l2's drop of every IPv6 frame on eth0
+HEAL_PATH = "tvgw-heal.path"  # (heal) starts the gateway's own fixes when a recorded run asks (decision 156)
 # tvgw.service is oneshot with RemainAfterExit, so `is-active` says active; install.sh enables the timers
 SERVICES = (
     "AdGuardHome",
@@ -119,9 +120,11 @@ SERVICES = (
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
     "tvgw-pause-fallback.timer",  # (pause) the pause's second way back
+    HEAL_PATH,
 )
-# (decision 92) the services those timers run. `services` asks whether a timer is active, and a timer stays
-# active whatever its service's last run did. tvgw-verify is not here: it exits 1 whenever a check fails
+# (decision 92) the services those timers run, and (heal) the one tvgw-heal.path starts. `services` asks
+# whether a timer is active, and a timer stays active whatever its service's last run did. tvgw-verify is not
+# here: it exits 1 whenever a check fails
 JOBS = (
     "tvgw-pause-fallback",
     "tvgw-analyze",
@@ -131,6 +134,7 @@ JOBS = (
     "tvgw-update",
     "tvgw-analyst",
     "tvgw-analyst-weekly",
+    "tvgw-heal",
 )
 # exits 1 for as long as it holds a refresh back (decision 68); `doh4_held` reports that and says what to do
 DOH_JOB = "tvgw-doh-update"
@@ -674,6 +678,9 @@ def _resolver(c: _Run) -> Iterator[Check]:
     down = [u for u, st in zip(services, states, strict=False) if st != "active"]
     if len(states) < len(services):
         down += list(services[len(states) :])
+    # (heal) an owner who wants no fix made for them disables it, and the installer leaves it so: no finding
+    if HEAL_PATH in down and c.run(["systemctl", "is-enabled", HEAL_PATH]).strip() == "disabled":
+        down.remove(HEAL_PATH)
     yield Check("services", not down, "down: " + ", ".join(down) if down else "")
 
 
@@ -2789,6 +2796,12 @@ def main(
             since.keep(s, r)
         except Exception as e:
             print(f"tvgw verify: could not keep what changed for tvgw status: {e}", file=sys.stderr)
+        try:  # (decision 156) last: a failed check the gateway may fix itself is asked of tvgw-heal.service
+            from tvgw import heal
+
+            heal.after_run(s, r, run_cmd, read_file, file_mtime)
+        except Exception as e:
+            print(f"tvgw verify: could not ask for the gateway's own fix: {e}", file=sys.stderr)
     return 0 if ok else 1
 
 
@@ -2808,6 +2821,7 @@ def note_recheck(s: Settings, first: Result) -> None:
 # ---- (decision 114) what a recorded run carries to the next one -------------------------------------------
 LEVELS_FILE = "check-levels.json"  # in STATE_DIR: the last recorded run's time and each check's level
 NOTES = "notes.txt"  # beside STATUS: `<key> <epoch>` for each note that holds, for `tvgw status`
+HEAL_NEXT = "heal.next"  # (heal) beside STATUS: `<check> <epoch>`, when the gateway next tries to fix it
 REJOIN_LAST = "rejoin.last"  # beside STATUS: when the gateway last tried to rejoin its Wi-Fi
 REJOIN_EVERY = 3600  # seconds: one try an hour at most
 REJOIN_WAIT = 60  # seconds: a try that has not ended by then is killed (nmcli itself waits 45)

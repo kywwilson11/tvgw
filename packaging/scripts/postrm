@@ -19,6 +19,7 @@ remove | purge)
 	rm -f /usr/local/bin/tvgw
 	rm -f /etc/systemd/system/tvgw.service /etc/systemd/system/tvgw-*.service /etc/systemd/system/tvgw-*.timer
 	rm -f /etc/systemd/system/tvgw-*.socket # (web)
+	rm -f /etc/systemd/system/tvgw-*.path /var/lib/tvgw/.unit-stamps/tvgw-heal # (heal) with its mark of an install
 	rm -rf /etc/systemd/system/tvgw-analyst.timer.d /etc/systemd/system/tvgw-analyst-weekly.timer.d
 	rm -rf /etc/systemd/system/tvgw-pcap.service.d /etc/systemd/system/tvgw-tvlive.service.d
 	rm -rf /etc/systemd/system/tvgw-pcap-headers.service.d # (edges) the capture's ring

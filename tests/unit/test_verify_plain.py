@@ -13,7 +13,7 @@ import pytest
 from conftest import NOW, ROOT, exec_lines, load_tool
 from test_verify import S, gateway, patch_gateway, resolver
 
-from tvgw import cli, guard, probe, verify
+from tvgw import cli, guard, heal, probe, verify
 from tvgw.verify import Check, Result
 
 SOURCE = (ROOT / "src" / "tvgw" / "verify.py").read_text(encoding="utf-8")
@@ -160,15 +160,18 @@ def test_the_fixes_never_restart_tvgw_service():
 def test_the_verify_checks_page_shows_the_plain_words_as_the_code_has_them():
     """docs/reference/verify-checks.md carries GROUPS, SETTLING and PLAIN under "In plain words" as
     tools/docgen.py writes them from the code, one row per check in run order, each command in a code
-    span; `make docgen` writes it again after a change."""
+    span, and last whether the gateway has a fix of its own for it (decision 156); `make docgen` writes it again after a change."""
     page = (ROOT / "docs" / "reference" / "verify-checks.md").read_text(encoding="utf-8")
     plain_part = page.split("## In plain words\n", 1)[1].split("\n## ", 1)[0]
     (region,) = [r for r in docgen.regions("verify-checks.md", plain_part) if r.name == "verify-checks"]
     assert region.body == docgen.render("verify-checks"), "the plain table differs from the code: make docgen"
     rows = [line for line in region.body.split("\n") if line.startswith("| `")]
     assert [row.split("`")[1] for row in rows] == list(verify.PLAIN)
-    for row, parts in zip(rows, verify.PLAIN.values(), strict=True):
-        assert row.endswith(" | ".join(COMMAND.sub(lambda m: f"`{m[0]}`", p) for p in parts) + " |")
+    for row, (name, parts) in zip(rows, verify.PLAIN.items(), strict=True):
+        itself = "yes" if name in heal.REMEDIES else "no"
+        assert row.endswith(
+            " | ".join(COMMAND.sub(lambda m: f"`{m[0]}`", p) for p in parts) + f" | {itself} |"
+        )
     for sentence, names in verify.GROUPS.items():
         assert f"- {sentence}: " + ", ".join(f"`{n}`" for n in names) + "\n" in region.body
     assert all(

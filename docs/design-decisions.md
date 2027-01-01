@@ -327,6 +327,33 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - The units confined earlier that hold both `ProtectSystem=strict` and `ProtectProc=` do not name `/run`. That is a change of its own.
 - Not built: tighter sandboxes for the firewall's apply and the 10-minute check, and AdGuard Home without root. The updater stays open by design.
 
+## 156. A failed check whose fix is a command the gateway may run is fixed by the gateway, and the owner hears when that did not help
+
+*2026-12-31. Package AU1.*
+
+**Context.**
+
+- The gateway checks itself every 10 minutes. When a check failed, `tvgw status` named it, and the third sentence of its plain words (`verify.PLAIN`) was, for about twenty of the 52 checks, one command to type: `sudo tvgw-apply`, `sudo tvgw adguard apply`, `sudo systemctl restart tvgw-pcap`.
+- The owner's words (2026-12-31): "It needs to work. It needs to work well without very much user interaction at all. ... Anything in doubt needs a watchdog, and it needs to be corrected immediately if it fails. But automatically. It should just fix itself."
+- Most owners never open a terminal on the gateway. A firewall that was not in force, or a capture that had stopped, stayed so until someone read `tvgw status`, while the gateway knew the fix.
+
+**Decision.**
+
+- **The rule.** The gateway runs a check's fix itself when the fix is a command of tvgw's own, or a start or restart of a unit of its own, that a person was told to run; when it is safe with nothing wrong, and twice does what once does; when it can only put protection back (it allows no name, stops no wall, ends no check, changes no setting and no rule of the owner's); and when it needs nothing only a person has, installs no package, restarts no computer and is not an update. `REMEDIES` in src/tvgw/heal.py holds the checks that pass, and `PERSON` every other check with its reason. A new check must go in one of them. The commands are listed in [what the gateway fixes itself](reference/verify-checks.md#what-the-gateway-fixes-itself).
+- **When it runs.** A recorded run that ends with such a check at `FAIL` writes the check's name to `/run/tvgw/heal.request`. `tvgw-heal.path` starts `tvgw-heal.service`, which runs `tvgw heal`. While every check holds, nothing is written and nothing wakes. A warning starts nothing. A check that may only be starting waits 5 minutes after the boot or the last apply.
+- **What it does.** It takes the install lock, and leaves the request for the next run when an install holds it. It asks the checks again, and acts only on one that still fails: the firewall first, then the filter, then the rest, with the checks asked again between them. One `tvgw-apply` serves every check that asks for it. The filter's fixes run under the rules lock, and not while the shared lists are paused. Then it asks once more.
+- **Three tries.** The second try comes an hour after the first, and the third 6 hours after the second. Then the check waits for a person until it has held once. A try is kept before it starts, so one that is killed counts.
+- **What is told.** Each try is a `heal` line in the change ledger (the check, the command, its exit code, whether the check held) and a line in `tvgw status`, which says "it needs you" only after the third try failed.
+
+**Consequences.**
+
+- The gateway may set its firewall again or restart one of its services at any hour, with the TV in use: a fix that puts protection back does not wait for a quiet TV. An apply changes the rules in place and the TV notices nothing, unless the rules were gone, when its internet comes back. `tvgw adguard apply` restarts the filter only when its settings had changed, and lookups wait a few seconds. The capture, the flow log, the page, the copy and the ingest are not in the TV's path.
+- An apply also puts in force a settings file the owner edited and did not apply (`applied_current`), as the next boot would have.
+- A check that fails for a reason its fix does not touch costs three runs of the fix and then stands as before. One that the fix mends and something else breaks again is mended every 10 minutes, a line in `tvgw status` each time.
+- Stopping `tvgw.service` by hand, or deleting one of its tables, no longer lasts: the gateway puts it back within about 10 minutes. To switch the fixes off, run `sudo systemctl disable --now tvgw-heal.path`; the installer leaves it so. Masking it is not possible, since tvgw's units are files in `/etc/systemd/system`.
+- No setting was added.
+- Not built: a fix that needs a person; any fix for the uplink, whose rejoin is [decision 114](history/design-decisions-96-125.md#114-every-10-minutes-the-gateway-asks-whether-the-home-router-answers-a-silence-has-a-start-and-an-end-and-every-change-of-a-checks-level-is-kept)'s own; an update or a restart of the computer. Three fixes that looked right fail the rule. A new certificate for the page has a new fingerprint, which a person compares on the phone, and its finding is only a warning. `vpn_dnat_idle` reads a count that no command of tvgw's resets, so the check would fail after its own fix. `list_sentinels` names no command for a list that did not load, and AdGuard Home fetches its lists again itself.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

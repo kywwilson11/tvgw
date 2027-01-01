@@ -20,6 +20,7 @@ This folder holds a whole gateway in one privileged Docker container: Debian 13 
 | `test_container_no_pass.py` | A first install with no setup pass, as the package's postinst and `sudo ./install.sh` run it, on a container of its own. | pytest, `-m container` |
 | `test_container_confined_jobs.py` | The six root jobs over the record, each run without its sandbox and under it, on a container of its own. | pytest, `-m container` |
 | `test_container_confined_daemons.py` | The five daemons on the packet path, each run without its sandbox and under it and shown at work, on a container of its own. | pytest, `-m container` |
+| `test_container_heal.py` | (heal) The gateway's own fix for a check that failed, started by the path unit, on a container of its own. | pytest, `-m container` |
 | `test_container_unit_exposure.py` | Every unit's exposure against its ceiling, in a container with no gateway in it. | pytest, `-m container` |
 
 ## The gateway and the TV
@@ -88,6 +89,15 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | `tvgw-dnsgate` | Every address the TV was given, in the gate's set for a day. |
 | `tvgw-names` | One connection counted as bound, and one to an address no answer named, whose name it asked the gateway's resolver for. The guest sets the 15-minute start-up grace (`nametap.STARTUP_GRACE`) to nothing. |
 | `tvgw-vpnseal` | With `VPN_DNS_SEAL=on` and an interface in the tunnel's place: no hold while it stands, port 53 held once it is gone and the unit stopped, and the hold released once it is back. |
+
+(heal) `test_container_heal.py` holds that the gateway fixes itself ([design decision 156](../../docs/design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)). It installs the gateway as above and gives the check's timer a date that never comes, so each recorded check is the test's own, run under its unit.
+
+| Stage | What must hold |
+|---|---|
+| The firewall's table deleted and the capture stopped | After one recorded check, `tvgw-heal.path` has started `tvgw-heal.service`, the table is loaded, the capture runs, the change ledger's spool has one `heal` line for `ruleset` and one for `services`, each `held`, and `tvgw status` says so. |
+| Every check holds | A recorded check starts nothing. |
+| An install holds the lock | The service runs once, does nothing and leaves the request, which does not start it again; the next recorded check replaces the request, and with the lock free the capture is back. |
+| The path unit disabled | `services` does not count it as down, and a stopped capture stays stopped. |
 
 `test_container_unit_exposure.py` needs no gateway: it runs `systemd-analyze security --offline=yes` in the image over every unit file, and fails when a unit's exposure is above the ceiling `CEILINGS` gives it, when a unit has no row, or when a row has no unit.
 

@@ -4,6 +4,8 @@ You can go from a symptom, such as "the TV has no internet", to its fix here. St
 
 ## Start here
 
+The gateway checks itself every 10 minutes and fixes by itself what it can: a firewall rule that went missing, a service of its own that stopped, a setting of the filter that changed. You need to do nothing for those. `tvgw status` names each check it fixed. What is left for you is a check that `tvgw status` names with `it needs you`, or one it sends you to the doctor for.
+
 Run the doctor first. It runs every check the gateway has, says what each problem means in plain words, and offers to fix it. To see only whether the gateway is working, run `tvgw status`. Its first three lines answer that, and it needs no `sudo`. Then it says what changed since you last looked, such as a check that failed and held again.
 
 On the gateway:
@@ -327,6 +329,7 @@ The gateway keeps its own services closed to the TV at all times, even while its
 On the gateway:
 
 ```sh
+sudo systemctl disable --now tvgw-heal.path  # or the gateway puts the wall back within 10 minutes
 sudo systemctl disable tvgw-guard.service    # the next start of the gateway does not load it again
 sudo nft delete table inet tvgw_guard        # the only thing that removes it now
 sudo tvgw verify                             # guard_present fails until it is back
@@ -336,6 +339,7 @@ The next deploy loads it again, so hold deploys while it is off. To bring it bac
 
 ```sh
 sudo systemctl enable tvgw-guard.service && sudo systemctl reload-or-restart tvgw-guard.service
+sudo systemctl enable --now tvgw-heal.path   # the gateway's own fixes are on again
 sudo tvgw verify                             # guard_present is OK again
 ```
 

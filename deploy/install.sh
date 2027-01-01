@@ -714,7 +714,7 @@ RING=$(tvgw pcap-ring)
 # an installed gateway; tvgw-pause-fallback.timer runs the pause's hourly check it also ran
 systemctl disable --now tvgw-autoblock.timer tvgw-autoblock.service >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/tvgw-autoblock.timer /etc/systemd/system/tvgw-autoblock.service
-install -m 644 systemd/*.service systemd/*.timer systemd/*.socket /etc/systemd/system/
+install -m 644 systemd/*.service systemd/*.timer systemd/*.socket systemd/*.path /etc/systemd/system/
 # (decision 144) retired: the holder of the TV's state, tvgw-attention, is gone with the count it fed. A
 # gateway that 0.8.0 or an older version installed it on stops and disables it here, and loses its unit
 # file, its restart stamp and its runtime directory. The live reading's runtime directory held only the
@@ -1006,6 +1006,16 @@ restart_changed() {
 	done
 }
 restart_changed tvgw-pcap tvgw-flowlog tvgw-dnsgate tvgw-tvlive
+# (heal) The gateway's own fixes (design decision 156): the 10-minute check leaves a request that
+# tvgw-heal.path watches for. An owner who disabled it after an install had enabled it (the stamp) keeps it
+# so; without the stamp it is a first install whose earlier pass stopped before this line. Never fails the install
+if [ -e "$STAMPS/tvgw-heal" ] && [ "$(systemctl is-enabled tvgw-heal.path 2>/dev/null)" = disabled ]; then
+	echo "tvgw: tvgw-heal.path is switched off and stays off: a check that fails waits for you"
+elif systemctl enable tvgw-heal.path && systemctl restart tvgw-heal.path; then
+	: >"$STAMPS/tvgw-heal"
+else
+	echo "tvgw: WARNING: tvgw-heal.path did not start (journalctl -u tvgw-heal.path); a check that fails waits for you" >&2
+fi
 # (reliability) With VPN_DNS_SEAL=on, tvgw-vpnseal holds this computer's own plain lookups off the uplink
 # when the VPN client stops (design decision 73); with it off, its start and its stop remove that table.
 # Restarted on every install, so a changed setting takes effect now; it never stops the install

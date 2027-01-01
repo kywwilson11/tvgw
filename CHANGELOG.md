@@ -97,6 +97,13 @@
 - **What you must do.** Nothing. The update restarts the capture and the other services that changed, a moment each, and the TV notices nothing.
 - For developers: `tests/container/test_container_confined_daemons.py`, `ctr.REFUSED`, `PACKET_PATH` in `tests/unit/test_deploy_lint.py`, `CEILINGS`; `test_capture_runs_as_the_capture_user_with_one_capability` in the hardware suite; [design decision 154](docs/design-decisions.md#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work).
 
+### The gateway fixes by itself what it can, and tells you when it could not (2026-12-31)
+
+- **What went wrong.** The gateway checks itself every 10 minutes, and for many checks it knew the fix: one command, which it printed for you to type. Until someone did, a firewall rule that had gone missing stayed missing, and a recording that had stopped stayed stopped.
+- **Now.** When such a check fails, the gateway runs the fix itself, checks again, and says so in `tvgw status`. It sets its firewall again, restarts a service of its own, writes the filter's settings again, and the like. It only ever puts protection back: it never allows a name, changes a setting, installs an update or restarts the computer. If the fix does not help, it tries twice more, an hour later and 6 hours after that, and then `tvgw status` says that the check needs you.
+- **What you must do.** Nothing. `sudo tvgw heal` runs the same fixes at once, and `sudo tvgw heal --dry-run` prints them. To switch this off, run `sudo systemctl disable --now tvgw-heal.path`.
+- For developers: `src/tvgw/heal.py` (`REMEDIES`, `PERSON`, `WAITS`), `tvgw-heal.path` and `tvgw-heal.service`, the `heal` kind of the change ledger, `tests/container/test_container_heal.py`; [design decision 156](docs/design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

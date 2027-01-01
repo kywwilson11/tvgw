@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:  # this checkout's code, whatever tvgw is installed
     sys.path.insert(0, str(ROOT / "src"))
 
-from tvgw import plain, profile, setup, verify  # noqa: E402
+from tvgw import heal, plain, profile, setup, verify  # noqa: E402
 
 # the folders the page walk leaves out, besides every folder whose name starts with a dot (.git, and
 # .claude with its worktrees): what a checkout's .gitignore leaves out, the site's copy of the pages
@@ -544,8 +544,17 @@ def verify_checks() -> str:
         f"The settling checks, which may fail for a few minutes after an install or a restart: {settling}.",
         "",
     ]
-    rows = [[f"`{name}`", *(_code(part, COMMAND) for part in parts)] for name, parts in verify.PLAIN.items()]
-    return "\n".join(lines) + "\n" + table(["Check", "What it means", "What you notice", "The fix"], rows)
+    rows = [
+        [f"`{name}`", *(_code(part, COMMAND) for part in parts), "yes" if name in heal.REMEDIES else "no"]
+        for name, parts in verify.PLAIN.items()
+    ]
+    return (
+        "\n".join(lines)
+        + "\n"
+        + table(
+            ["Check", "What it means", "What you notice", "The fix", "The gateway fixes this itself"], rows
+        )
+    )
 
 
 def verify_new_checks() -> str:
