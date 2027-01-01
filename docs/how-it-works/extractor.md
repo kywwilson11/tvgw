@@ -2,7 +2,7 @@
 
 This page owns what the ingest reads out of each pcap about TLS: the ClientHello fields it keeps, how a hello split over segments and a hello inside a QUIC Initial are read, the JA4 fingerprint and what it is for, the ECH canary, the sandbox the dissectors run in, the limits, and how to check a new extractor on the gateway. It is for developers changing `src/tvgw/tshark.py` or `src/tvgw/clienthello.py`, and for the owner validating a deploy. The columns themselves are in [the data model](../reference/data-model.md#tls); the capture that produces the pcaps is in [privacy and retention](privacy-and-retention.md#what-the-capture-keeps).
 
-It implements, from the [R&D survey of 2026-10](../research/state-of-the-art-2026-10.md): in section 1.2, JA4 computed by our extractor, QUIC Initial server-name extraction, and the ECH canary with its outer name (all ADOPT NOW), and the split-ClientHello finding of section 1.1; in section 10, the `systemd-run` sandbox and "parsing less"; in section 11, golden corpora keyed by tool version and property tests. The decisions are 23 to 27 in [the design decisions](../design-decisions.md).
+It implements, from the [R&D survey of 2026-10](../research/state-of-the-art-2026-10.md): in section 1.2, JA4 computed by our extractor, QUIC Initial server-name extraction, and the ECH canary with its outer name (all ADOPT NOW), and the split-ClientHello finding of section 1.1; in section 10, the `systemd-run` sandbox and "parsing less"; in section 11, golden corpora keyed by tool version and property tests. The decisions are design decisions [33](../history/design-decisions-1-95.md#33-parse-the-held-back-first-segment-of-a-split-hello) to [37](../history/design-decisions-1-95.md#37-the-tshark-sandbox-has-no-weaker-fallback).
 
 ## What is extracted
 
@@ -55,9 +55,11 @@ When ingest runs as root, tshark runs in a transient unit made by `systemd-run -
 
 As root without `systemd-run`, ingest refuses to run tshark at all; as an ordinary user it runs tshark directly. There is no weaker fallback: the dissectors parse packets from the TV and the internet ([state of the art, section 10](../research/state-of-the-art-2026-10.md#10-security-and-sandboxing), [design decision 37](../history/design-decisions-1-95.md#37-the-tshark-sandbox-has-no-weaker-fallback)).
 
+**AppArmor.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the pcaps are. Where that profile is installed, `install.sh` adds the two lines that let tshark read the capture directory, and `tvgw doctor` warns when the profile is enforced and they are missing ([AppArmor](../../deploy/apparmor/README.md), [design decision 152](../design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures)).
+
 ## Limits
 
-- **A name in a lost segment stays lost.** The parser reads only the bytes captured. When the BPF filter keeps the first segment of a split hello and the name is in the second, the hello is a partial row in `tls_noname`. The position-based capture of the R&D survey (section 1.2) keeps whole handshakes; until then the partial count shows how often this happens.
+- **A name in a lost segment stays lost.** The parser reads only the bytes captured. When the BPF filter keeps the first segment of a split hello and the name is in the second, the hello is a partial row in `tls_noname`. [The headers mode](capture.md#the-headers-mode) of the capture keeps whole handshakes; with the full capture, the default, the partial count shows how often this happens.
 - **No JA4 for a partial hello.** The cipher and extension lists are incomplete, so any fingerprint would be wrong.
 - **ECH on a partial hello.** The `ech` flag is set only when the extension lies in the captured first segment. Chromium permutes the extension order, and `encrypted_client_hello` is often over 200 bytes, so it can fall in the segment that was not kept: a partial hello with `ech = 0` may still have carried it, and the ECH canary can undercount on split hellos.
 - **ALPN names that are not ASCII.** The fields path reads the ALPN value as tshark prints it, decoded as UTF-8. A protocol name with bytes outside ASCII may give different ALPN characters than tshark's native JA4. No stack seen on the gateway sends one.
@@ -79,11 +81,11 @@ After a deploy (`make deploy` runs `deploy/sync-install.sh`), check each of thes
 2. **The sandbox runs tshark.** The next hourly ingest must not warn `pcap(s) could not be read`. To try one file at once, as root:
 
     ```sh
-    f=$(ls /var/lib/tvgw/pcap/tv-*.pcap | head -1)
+    f=$(sudo sh -c 'ls /var/lib/tvgw/pcap/tv_*.pcap | head -1')
     sudo /opt/tvgw-venv/bin/python -c "import sys; from tvgw import tshark; print(len(tshark.extract(sys.argv[1])))" "$f"
     ```
 
-    A `tshark rc=` error naming a signal or `Bad system call` means a hardening property blocks something tshark needs; the property list is `HARDENING` in `src/tvgw/tshark.py`. The hardware suite checks this at every deploy: `test_the_sandboxed_tshark_reads_the_newest_finished_pcap` runs the sandbox on the newest finished pcap, and `test_finished_pcaps_yield_rows_while_the_tv_is_on` fails when every pcap read in the last 4 hours failed.
+    A `tshark rc=` error naming a signal or `Bad system call` means a hardening property blocks something tshark needs; the property list is `HARDENING` in `src/tvgw/tshark.py`. The hardware suite checks this (`make hardware`, after a deploy): `test_the_sandboxed_tshark_reads_the_newest_finished_pcap` runs the sandbox on the newest finished pcap, and `test_finished_pcaps_yield_rows_while_the_tv_is_on` fails when every pcap read in the last 4 hours failed.
 
 3. **The corpus agrees with the installed tshark.** As an ordinary user, in a copy of the deployed tree (it belongs to root):
 
@@ -105,7 +107,7 @@ After a deploy (`make deploy` runs `deploy/sync-install.sh`), check each of thes
     conn = sqlite3.connect(f"file:{s.db_path}?mode=ro", uri=True)
     old = dict(conn.execute("SELECT name, tls_rows FROM pcaps_done WHERE error IS NULL"))
     print("file old named nameless partial quic ja4 ech raw_named")
-    for path in sorted(glob.glob(os.path.join(s.pcap_dir, f"tv-{sys.argv[1]}T*.pcap"))):
+    for path in sorted(glob.glob(os.path.join(s.pcap_dir, f"tv_{sys.argv[1]}*.pcap"))):
         name = os.path.basename(path)
         if name in old:
             new = tshark.summary(tshark.extract(path), s.tv_ip)

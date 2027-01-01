@@ -1,6 +1,6 @@
 # Security policy
 
-tvgw sits between a smart TV and a home network, runs as root on the gateway and changes its own firewall and resolver, so a flaw in it can expose the home rather than protect it. This page says what to report privately, how to report it, what happens next and what is out of scope. It is for anyone who finds a weakness in the code, the deploy files, the workflows or the repository.
+tvgw sits between a smart TV and a home network, runs in part as root on the gateway, and changes its own firewall and resolver by itself, so a flaw in it can expose the home rather than protect it. This page says what to report privately, how to report it, what happens next and what is out of scope. It is for anyone who finds a weakness in the code, the deploy files, the workflows or the repository.
 
 ## What to report
 
@@ -10,7 +10,8 @@ Report privately anything that does one of these:
 - gets the TV around the DNS filter or the firewall: a resolver, port, protocol or address family the rules miss, or a way to make the URL filter or the TLS passthrough forward what it should refuse;
 - blocks something on the profile's must-allow list, or otherwise breaks the TV's clock, firmware updates or store, in a way the brief does not show;
 - puts a site identifier or a secret in the repository: a real MAC address, a home-LAN address, a host name, an API key, a pairing key, or any line copied from a real gateway that was not scrubbed;
-- weakens the autonomy so that it could apply an unsafe block, or lift one: a way past the code's gates or the second model, text from the TV's traffic that steers the analyst, or a canary or judge that passes what it should refuse;
+- turns what the gateway does by itself against the home: a way past the code's gates or the second model to a block or an allow it should refuse, text from the TV's traffic that steers the analyst, a wall it opens when it should not, or a fix or an update that does more than it should;
+- lets a device on the home network read the page for your phone without its password, or ask the page's helper for more than its two actions, a pause and one allowed name;
 - lets a pull request, a fork, a dependency or a workflow change run code on the gateway ([the supply chain](docs/project/supply-chain.md)).
 
 What the gateway is meant to stop, and how, is in [what it stops, and what it cannot](README.md#what-it-stops-and-what-it-cannot) and [the trust boundaries](docs/how-it-works/architecture.md#trust-boundaries).
