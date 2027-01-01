@@ -274,7 +274,7 @@ The analyst prints one line for each outcome, to the terminal or to its service'
 
 ## AdGuard apply failures
 
-`sudo tvgw adguard apply` writes the profile's rules and settings into the filter. The installer runs it, and `tvgw allow`, `block`, `unallow`, `unblock`, `pause` and `resolver set` apply the filter the same way. The analyst only proposes and never applies it.
+`sudo tvgw adguard apply` writes the profile's rules and settings into the filter. The installer runs it, and `tvgw allow`, `block`, `unallow`, `unblock`, `pause` and `resolver set` apply the filter the same way. So does a block the gateway adds or takes back by itself, where you let it ([the analyst](analyst.md#let-the-gateway-block-by-itself)).
 
 The command checks the new settings first, keeps a copy of the old ones, and puts that copy back if the filter does not answer within 30 seconds. How it works is in [the architecture](../how-it-works/architecture.md#how-tvgw-adguard-apply-works). Rows follow the order in which the command can fail.
 

@@ -98,7 +98,6 @@ RETIRED = {
     "MINT": "the made-up-address count was removed (design decision 123)",
     "THREAT_LISTS": "the threat lists were removed (design decision 141)",
     "THREAT_LIST_URLS": "the threat lists were removed (design decision 141)",
-    "ANALYST_APPLY": "the analyst no longer applies a rule on its own (design decision 142)",
     "ANALYST_VERIFIER_MODEL": "the analyst's second model for a block was removed (design decision 142)",
     "ANALYST_VERIFIER_EFFORT": "the analyst's second model for a block was removed (design decision 142)",
     "DECISIONS_DAYS": "the decisions record was removed with the autonomy (design decision 142)",
@@ -127,8 +126,8 @@ RETIRED |= {
     for key, (_, what) in FIXED_PATHS.items()
 }
 # (retired) a retired key whose default was not off, with that default: a file that keeps it asked for
-# nothing, so the owner is not told. Not listed, and so told, are ATTENTION_WALL=count (design decision 144)
-# and ANALYST_APPLY=auto: the first was a count that ran by default, the second an opt-in
+# nothing, so the owner is not told. Not listed, and so told, is ATTENTION_WALL=count (design decision 144), a
+# count that ran by default
 RETIRED_DEFAULTS = {
     "DNSGATE_FILL": "passive",
     "UPLOAD_CEILING": "auto",

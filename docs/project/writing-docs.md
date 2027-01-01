@@ -103,7 +103,7 @@ User pages do not cite design decisions: where a reason is needed, give it in on
 
 - Write "design decision N", in lowercase, and link it to its heading on first mention in a section. A decision made since the last release is in docs/design-decisions.md, an older one on its history page in docs/history/, and the log's table lists every older one with a link to its heading: `[design decision 20](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches)`. For several, write `design decisions [19](...) and [20](...)`. Never write "DD20", "ADR 20" or "decision #20".
 - Give the consequence the reader needs in one clause and link for the reasoning. Do not restate the context or quote the record.
-- Where the code and a decision differ, describe the code and cite the decision that matches it. For example, decision 20 says the gateway blocks on its own, while the code, since decision 142, only proposes: describe what it proposes and cite decision 142.
+- Where the code and a decision differ, describe the code and cite the decision that matches it. For example, decision 142 says the analyst only proposes, while the code, since decision 157, can block on its own: describe what it does and cite decision 157.
 - The anchors:
   - `#1-the-tv-uses-the-direct-uplink-not-the-vpn`
   - `#2-isolate-first-then-filter`

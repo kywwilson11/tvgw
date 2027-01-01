@@ -143,7 +143,7 @@ These decisions were made up to release 0.9.0 and moved, unchanged, to four page
 | 139 | [The 10-minute check writes less: one index goes, and the timed run prints only what did not pass](history/design-decisions-137-148.md#139-the-10-minute-check-writes-less-one-index-goes-and-the-timed-run-prints-only-what-did-not-pass) | in force |
 | 140 | [A firewall for the home side, off until the owner tries it and confirms it from a new ssh connection](history/design-decisions-137-148.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection) | in force |
 | 141 | [The threat lists are removed](history/design-decisions-137-148.md#141-the-threat-lists-are-removed) | changed by 147 |
-| 142 | [The analyst only proposes: the gateway no longer blocks on its own](history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own) | changed by 147 |
+| 142 | [The analyst only proposes: the gateway no longer blocks on its own](history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own) | changed by 147, 157 |
 | 143 | [The upload budget and the trial record are removed: two counts that refuse nothing and have run their time](history/design-decisions-137-148.md#143-the-upload-budget-and-the-trial-record-are-removed-two-counts-that-refuse-nothing-and-have-run-their-time) | changed by 147 |
 | 144 | [The attention count is removed](history/design-decisions-137-148.md#144-the-attention-count-is-removed) | changed by 147 |
 | 145 | [Five settings nothing reads are removed, and three paths stop being settings](history/design-decisions-137-148.md#145-five-settings-nothing-reads-are-removed-and-three-paths-stop-being-settings) | in force |
@@ -326,6 +326,44 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - The guest's tunnel is a stand-in, an interface with no VPN client behind it.
 - The units confined earlier that hold both `ProtectSystem=strict` and `ProtectProc=` do not name `/run`. That is a change of its own.
 - Not built: tighter sandboxes for the firewall's apply and the 10-minute check, and AdGuard Home without root. The updater stays open by design.
+
+## 157. The gateway blocks on its own again: one name, checked by the gateway and by a second model, and made to match one file
+
+*2026-12-31. Package AU2a. It changes [decision 142](history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own), and takes up [decision 20](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches) and [decision 41](history/design-decisions-1-95.md#41-the-autonomy-refuses-what-it-cannot-see-and-keeps-what-it-decided) in a smaller form.*
+
+**Context.** The owner, on 2026-10-28, refused a loop of proposals: "Either I never read proposals and nothing happens, or I am constantly bombarded." Decision 20 let the gateway block on its own, and decision 142 took that out. The owner, on 2026-12-31: "one thing we did was turn off auto updates by the claude api, meaning everything has to go through a person. NO! ... Changes should be tested, verified, and researched by claude. Anything in doubt needs a watchdog, and it needs to be corrected immediately if it fails. But automatically. It should just fix itself."
+
+What was removed was about 2,450 lines: trials of a day to fourteen, a queue, a second judge and a live canary on download rates. The review of November 2026 found it unsafe in five ways. Each is designed out here, not patched:
+
+| What was wrong | Here |
+|---|---|
+| A rule could reach far beyond the name the gates judged (`\|\|net^`, a regex) | The rule is exactly `\|\|NAME^`, and everything seen under the name is judged with it |
+| The trial judged streaming volume, not what the rule did: it passed rules that never fired and rules that broke one app | No trial and no verdict: a block the gateway added is never declared good |
+| On a TV the gateway cannot read, every watch was blind | Such a TV gets no block of the gateway's own |
+| A take-back whose push to the filter failed once was never pushed again | The machine's file is the one truth, and the filter is made to match it at every run until it does |
+| A rule could be in force with no record and no way to undo it | A rule in the file with no record is adopted |
+
+On the reference gateway the analyst looked at 586 names in two months and proposed one block, because the shared lists and the profile already refuse what is known. So this is rare by design: it has to be right when it happens, and cost nothing when it does not.
+
+**Decision.**
+
+- **The setting.** `ANALYST_APPLY` is read again: `off` or `auto`, and a settings file without it means `off`. No other setting comes back.
+- **The gate.** `machine.gate` is code alone, and a block that passed the vetting takes effect only when all eleven of its checks hold, asked in order: the rule is exactly `||NAME^`; the name is a site and no public suffix; the proposer rated the risk low; the name does not read like an instruction; the gateway never took this block back; the TV's state was read in the last 14 days (`RECENT_DAYS`); fewer than one block was added in 24 hours (`PER_DAY`) and fewer than 50 stand (`STANDING`); the name was looked up on two distinct days of the last 14 (`MIN_DAYS`); no name seen at or under it in 30 days (`REACH_DAYS`) is in an expected category; the connections of all those names carried no content, under 16 KB down at the median and 2 MB in the window (`analyst.MAX_MEDIAN_DOWN`, `MAX_TOTAL_DOWN`), the median being the largest of the names' own; and the model of the filter ([decision 104](history/design-decisions-96-125.md#104-every-apply-asks-what-adguard-would-answer-before-and-after-it-for-the-names-the-tv-needs-and-against-what-the-change-declared-and-only-reports-a-lists-line-cannot-stall-the-models)) finds that no other answer changes. The first that fails is the refusal, in the proposal's own record with the numbers behind it.
+- **The second asking.** Only for a block the gate passed, a second model, never the proposer, is asked to refute it. It sees the block, the gate's numbers and the apps in front, and nothing the proposer wrote. Anything but a clear yes leaves the block out.
+- **The add, in this order:** the file, the filter, the filter's own answer that the name is refused by this rule, the record. A filter that does not take the rule gets it taken out again.
+- **The take-back, in this order:** the file, the filter, the record. The file keeps the line `! <day> taken back: NAME` for good, and the gateway never adds that block again. The memory is in the file, so a store lost or restored cannot bring the block back. The owner's `sudo tvgw allow NAME` leaves the same line.
+- **The settle.** At the start of every analyst run, whatever the setting says, and by `sudo tvgw machine settle`, the filter and the record are made to match the file.
+- **The check.** `machine_rules_live` in `tvgw verify` warns while the filter and the file differ, and never fails.
+- **What the owner reads.** `tvgw machine` lists what stands and what was taken back. Both briefs say it on the day it happened. The "On trial" line and its red line are gone.
+
+**Consequences.**
+
+- It is off unless the settings file says `auto`, the template does not say it, and no release carries it before the watch of the next package: a block the gateway added is to stay watched for as long as it stands, and to be taken back when an app fails to start behind it. Until then the prompt's sentence that the gateway watches such a block is ahead of the code, and is sent only with `auto`.
+- A settings file kept from 0.8.0 that still says `ANALYST_APPLY=auto` switches it on again, and `tvgw doctor` no longer says that the key is not read.
+- On the rare day a block passes the gate, one more request is made, and its cost is in the day's record.
+- A TV the gateway cannot read gets no block of the gateway's own. Nor does a gateway whose AdGuard Home was set up through its own page and keeps no password for tvgw: the filter cannot be asked, so the rule is taken out again.
+- The two analyst units may write AdGuard Home's directory and restart it, as the pause's hourly check may, with `CAP_DAC_OVERRIDE` in place of `CAP_DAC_READ_SEARCH`: their exposure goes from 2.2 to 2.4.
+- Not built, and not to be: a trial that ends, a queue, a canary on download rates, a second judge, and a setting for any limit.
 
 ## Owner decisions pending (2026-11-01)
 

@@ -40,7 +40,7 @@ This is the only column reference for the store. The tables are listed in the or
 | `oddport` | One kernel log line of the unexpected-port rule | `tvgw ingest` | Yes |
 | `gate` | One kernel log line of the DNS gate | `tvgw ingest` | Yes |
 | `adport` | One kernel log line of the adtech port wall (acr) | `tvgw ingest` | Yes |
-| `auto_rules` | One block rule an older version applied on its own | none since design decision 142 | No |
+| `auto_rules` | One block rule the gateway applied on its own | `tvgw analyst`, `tvgw machine`, `tvgw allow` | No |
 | `judgments` | The latest verdict on one proposed name | `tvgw analyst` | No |
 | `hosts` | One public name seen in `dns`, `tls` or `http` | `tvgw ingest` | No |
 | `rules` | One policy rule, with when it appeared and left | `tvgw ingest` | No |
@@ -309,37 +309,37 @@ The same six columns as `oddport`, with index `gate_t` on `t` and natural key `(
 
 ### `auto_rules`
 
-Nothing writes this table since [design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own): an older version wrote it as it applied and judged the blocks it added on its own.
+One row for each block the gateway added on its own, written by `src/tvgw/machine.py` ([design decision 157](../design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)). Older versions wrote it too, with the columns of their trials, which nothing writes now: they stay NULL.
 
 | Column | Type | What it holds |
 |---|---|---|
 | `rule` | `text`, primary key | The AdGuard rule, as written in the machine's rules file |
 | `name` | `text` | The name it blocks |
 | `added_t` | `real`, not null | When the rule was applied |
-| `source` | `text` | The stem of the proposals file it came from: a day, an ISO week or an hours window |
+| `source` | `text` | The stem of the proposals file it came from: a day, an ISO week or an hours window; or `adopted`, a rule found in the machine's rules file with no row |
 | `proposer` | `text` | The model that proposed it |
 | `verifier` | `text` | The model that cleared it |
 | `verifier_reason` | `text` | The verifier's reason, cut at 1,000 characters |
-| `trial_until` | `real` | `added_t` plus `TRIAL`; a NODATA verdict moves it a `TRIAL` later, up to `TRIAL_CEILING` after `added_t` |
-| `verdict` | `text` | NULL while on trial; then `passed`, `reverted`, or `untested` (in place, still watched for harm, holding no trial slot) |
-| `decided_t` | `real` | When the verdict was reached |
-| `reason` | `text` | Why, cut at 500 characters |
-| `canary` | `text` | The live canary: `passed`, `reverted`, `armed` (waiting for the TV to be watched) or `unobserved` (the trial ended unwatched); NULL on rows from before schema 9 |
+| `trial_until` | `real` | An older version's: when the block's trial ended |
+| `verdict` | `text` | NULL while the block stands; `reverted` once it was taken out. An older version also wrote `passed` and `untested`, both of blocks that stand |
+| `decided_t` | `real` | When it was taken out |
+| `reason` | `text` | Why it was added, at most 200 characters; once it was taken out, why it was |
+| `canary` | `text` | An older version's live canary: `passed`, `reverted`, `armed` (waiting for the TV to be watched) or `unobserved` (the trial ended unwatched); NULL on rows from before schema 9 |
 | `trial_id` | `integer` | The number of this trial's apply in the step record an older version kept, which layout 19 drops |
 
-An older version wrote these rows as it applied and judged the blocks it added on its own; nothing writes them since [design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own). The ledger copies them into `changes`, and `tvgw forget` empties the table. The machine's rules file, not this table, decides what AdGuard gets ([the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file)).
+The ledger copies the rows into `changes`, and `tvgw forget` keeps the table. The machine's rules file, not this table, decides what AdGuard gets, and the table is made to follow it ([settling](../how-it-works/analyst-and-autonomy.md#settling)).
 
 ### `judgments`
 
 | Column | Type | What it holds |
 |---|---|---|
 | `name` | `text`, primary key | The name a proposal was about |
-| `kind` | `text`, not null | The proposal's kind: `block`, `allow`, `unblock`, `watch` or `question`; or `quiet`, a pass that looked at the name and proposed nothing (`analyst.QUIET`); or `held`, the same for an instruction-shaped name, whose reason records its evidence (`analyst.HELD`) |
+| `kind` | `text`, not null | The proposal's kind: `block`, `allow`, `unblock`, `watch` or `question`; or `quiet`, a pass that looked at the name and proposed nothing (`analyst.QUIET`); or `held`, the same for an instruction-shaped name, whose reason records its evidence (`analyst.HELD`); or `applied` and `reverted`, a block the gateway put in force and one it took out (`src/tvgw/machine.py`) |
 | `t` | `real`, not null | When the verdict was recorded |
 | `source` | `text` | The stem of the proposals file |
 | `reason` | `text` | The proposal's reason, cut at 300 characters |
 
-`analyst.remember` writes one row per proposal after each analyst run that made a request, replacing the name's earlier row. `analyst.remember_quiet` then writes a `quiet` row for each name that bought the request and drew no proposal (`analyst.asked_about`), with the reason `nothing proposed by the <stem> pass`; its upsert leaves a row of another kind alone while it is younger than 7 days. For an instruction-shaped name it writes `held` instead, with the reason `held for another look, the name reads like an instruction; evidence: <analyst.evidence>`; the daily novelty check counts that row only while the pack gives the same evidence, and the weekly review never counts it. `analyst.judged_recently` reads the verdicts of the last 7 days for the analyst's pack and its novelty check ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)).
+`analyst.remember` writes one row per proposal after each analyst run that made a request, replacing the name's earlier row; a block in force keeps its `applied` row, and one kept out by no verdict on the name gets none. `analyst.remember_quiet` then writes a `quiet` row for each name that bought the request and drew no proposal (`analyst.asked_about`), with the reason `nothing proposed by the <stem> pass`; its upsert leaves a row of another kind alone while it is younger than 7 days. For an instruction-shaped name it writes `held` instead, with the reason `held for another look, the name reads like an instruction; evidence: <analyst.evidence>`; the daily novelty check counts that row only while the pack gives the same evidence, and the weekly review never counts it. `analyst.judged_recently` reads the verdicts of the last 7 days for the analyst's pack and its novelty check ([design decision 22](../history/design-decisions-1-95.md#22-a-pass-that-proposes-nothing-is-remembered)).
 
 ### `hosts`
 
@@ -402,7 +402,7 @@ Index: `fw_counters_t` on `t`. (writes) Schema 17 and before also had `fw_counte
 | `t` | `real`, not null | When it took effect, or the sample that first saw it |
 | `t_end` | `real` | The end of an interval (a PIA outage; (pause) a pause's start line, its planned end); NULL for a point event |
 | `t_precision` | `real`, not null | Seconds of uncertainty before `t`: 0 for a machine rule, 1 for a spool line, 600 (or the gap between samples) for an event derived from two samples |
-| `source` | `text`, not null | `autoblock` (an older version's, which nothing writes since [design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)), `deploy`, `apply`, `dispatcher`, `sampler`, `owner`, `confirm` or (resolver) `resolver`; (updates) `update`; (quiet) `verify` |
+| `source` | `text`, not null | `autoblock` (the gateway's own blocks), `deploy`, `apply`, `dispatcher`, `sampler`, `owner`, `confirm` or (resolver) `resolver`; (updates) `update`; (quiet) `verify` |
 | `kind` | `text`, not null | What changed, from `ledger.KINDS`: `machine_rule_add`, `machine_rule_reverted`, `machine_rule_passed`, `code_deploy`, `apply`, `adguard_restart`, `reboot`, `tv_flap`, `wan_flap`, `vpn_flap`, `vpn_gone`, `vpn_back`, `pia_down`, `ct_drop`, `ct_pressure`, `list_refresh`, `list_removed`, `tv_link_up` and `_down`, `wan_link_up` and `_down`, `vpn_up` and `_down`, `dhcp_change`, `dispatcher_event`, (plain) `wan_addr_change` and `wan_gw_change`, (resolver) `resolver_change`, (updates) `update_installed`, `update_rolled_back`, `update_reboot` and `update_verified`, (site rules) `owner_rule_change`, (pause) `owner_pause` (subject `start`, detail `minutes` and `until`, or `end`, detail `minutes` it lasted and `ended`: `timer`, `early` or `fallback`), (admit) `admit` (subject what the change declared: `deploy`, `machine`, `revert`, `undo`, `owner`, `pause` or `resolver`; detail `outcome`, `refuse` or `unjudged`, `count`, and `lines`, the first 10), (quiet) `check_recheck` (subject the failed check names of a recorded `tvgw verify` run's first look that passed when it looked again, joined by `,`), (decision 114) `uplink_dead` (at the time the home router was first found silent, or the uplink first found with its link and no address; subject and detail `why`, the cause: `silent` or `no address`), `uplink_back` (detail `minutes`, how long it lasted, and `why`; subject the cause), `uplink_rejoin` (detail `outcome`, `ok` or `failed`) and `check_level` (subject the check, detail `from` and `to`, its two levels), (home) `home_wall` (subject `confirmed`, `off` or `unconfirmed`: the owner confirmed the home-side wall, took it down, or did not confirm it and its timer took it down) |
 | `subject` | `text`, not null, default `''` | The machine rule, the version, the calling process, the interface, the filter list's id, the first PIA state of an outage, (resolver) the preset's name or `custom`, or (quiet) check names, (decision 114) one check's name, or a silence's cause |
 | `detail` | `text` | JSON: counter deltas, the trigger, fingerprints, states. Never an address or a MAC, and no host name but (admit) in an `admit` row's `lines`, which name rules and the names they change, any address in a rule written `<address>` |

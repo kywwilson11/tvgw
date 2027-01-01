@@ -8,13 +8,15 @@ import socket
 import sqlite3
 import stat
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 from conftest import pin_paths
+from test_machine import SAFE, Client, Filter
 
-from tvgw import analyst, cli, db, lgwebos, minimize, queries
+from tvgw import adguardcfg, analyst, cli, db, lgwebos, localrules, machine, minimize, queries
 from tvgw.config import Settings
 
 DAY = "2026-10-26"
@@ -777,6 +779,107 @@ def test_run_with_a_key_writes_vetted_proposals(settings, lg, tmp_path, capsys):
     assert analyst.latest(settings).endswith(f"{DAY}.md")
 
 
+BLOCK = {
+    "summary": "One new tracker.",
+    "nothing_to_do": False,
+    "proposals": [
+        {"kind": "block", "name": "newtracker.example", "rule": "||newtracker.example^", "reason": "telemetry",
+         "evidence": [], "risk": "low", "rollback": ""},
+    ],
+}  # fmt: skip
+
+
+@pytest.fixture
+def auto(settings, lg, tmp_path):
+    """The seeded store with a tracker the gate passes, a filter, and a run with the models' answers given:
+    (the exit code, the client, the day's record, the day's .md)."""
+    s = replace(
+        settings,
+        adguard_yaml=str(tmp_path / "AdGuardHome.yaml"),
+        adguard_querylog=str(tmp_path / "data" / "querylog.json"),
+        local_rules=str(tmp_path / "local.rules"),
+    )
+    cfg = adguardcfg.plan({"schema_version": 34}, adguardcfg.desired(lg, s, ()))
+    (tmp_path / "AdGuardHome.yaml").write_text(adguardcfg.dump_yaml(cfg), encoding="utf-8")
+    t = midday(DAY)
+    conn = db.connect(s.db_path)
+    conn.execute("INSERT INTO dns(t,qname,qtype,answers,blocked) VALUES (?,'newtracker.example','A','',0)", (t - 86400,))  # fmt: skip
+    conn.execute("INSERT INTO tls(t,dst,dport,sport,sni) VALUES (?,'203.0.113.9',443,40000,'newtracker.example')", (t,))  # fmt: skip
+    conn.commit()
+    conn.close()
+    key = tmp_path / "k"
+    key.write_text("sk-ant-test\n")
+    key.chmod(0o600)
+    held = Filter(s, lg)
+
+    def run(apply, *answers):
+        client = Client(*answers)
+        system = replace(held.system, now=lambda: t + 3600)
+        conf = replace(s, analyst_apply=apply)
+        rc = analyst.run(conf, lg, DAY, make_client=lambda k: client, key_path=str(key), system=system)
+        base = tmp_path / "reports" / "proposals"
+        return rc, client, json.loads((base / f"{DAY}.json").read_text()), (base / f"{DAY}.md").read_text()
+
+    return SimpleNamespace(run=run, filter=held, s=s)
+
+
+def verdicts(s) -> dict:
+    conn = sqlite3.connect(s.db_path)
+    found = dict(conn.execute("SELECT name, kind FROM judgments"))
+    conn.close()
+    return found
+
+
+def test_with_off_nothing_is_gated_or_asked_and_no_line_says_it_was(auto, capsys):
+    rc, client, record, md = auto.run("off", BLOCK)
+    assert rc == 0 and len(client.calls) == 1 and auto.filter.declared == []
+    assert "1 proposal(s), 1 vetted ok, 0 applied on its own, $0.01 (" in capsys.readouterr().out
+    assert "reviews" not in record and not {"applied", "margins"} & record["proposals"][0].keys()
+    assert "Applied:" not in md and "Nothing here is applied" in md
+    assert verdicts(auto.s)["newtracker.example"] == "block" and auto.filter.own() == []
+
+
+def test_with_auto_a_vetted_block_two_models_agree_on_is_in_force_when_the_run_ends(auto, capsys):
+    rc, client, record, md = auto.run("auto", BLOCK, SAFE)
+    assert rc == 0 and [c["model"] for c in client.calls] == [analyst.MODEL, "claude-fable-5-1"]
+    assert auto.filter.own() == ["||newtracker.example^"]
+    # the first request's $0.006 and the second's $0.015
+    assert "1 proposal(s), 1 vetted ok, 1 applied on its own, $0.02 (" in capsys.readouterr().out
+    said = "yes, on its own (checked by the gateway, reviewed by claude-fable-5-1)"
+    assert record["proposals"][0]["applied"] == said and f"- Applied: {said}\n" in md
+    assert "newtracker.example is blocked now. To undo it: sudo tvgw allow newtracker.example" in md
+    assert "Nothing else here is applied" in md
+    (review,) = record["reviews"]
+    assert review["cost_usd"] == 0.015 and record["cost_usd"] == 0.006
+    assert verdicts(auto.s)["newtracker.example"] == "applied"
+
+
+@pytest.mark.parametrize(
+    ("second", "refusal", "kept"),
+    [
+        ({**SAFE, "safe": False}, "no: a second model judged it unsafe: It only counts.", "block"),
+        ("refusal", machine.NO_SECOND, None),
+    ],
+)
+def test_a_refused_block_is_a_verdict_for_a_week_and_one_nobody_judged_is_asked_about_again(
+    auto, second, refusal, kept
+):
+    _, _, record, md = auto.run("auto", BLOCK, second)
+    assert record["proposals"][0]["applied"] == refusal and f"- Applied: {refusal}\n" in md
+    assert verdicts(auto.s).get("newtracker.example") == kept and auto.filter.own() == []
+
+
+def test_every_run_but_a_dry_one_first_puts_the_filter_back_in_step_whatever_the_setting(auto, lg, capsys):
+    """(finding L5-8) A take-back the filter did not get is pushed by the next run, asked or not."""
+    localrules.add_machine_rule(auto.s.auto_rules, "||owed.example^", "x", midday(DAY))
+    kw = {"system": auto.filter.system, "key_path": "/nowhere"}
+    analyst.run(auto.s, lg, DAY, dry_run=True, **kw)
+    assert auto.filter.own() == []
+    assert analyst.run(auto.s, lg, DAY, **kw) == 0
+    assert auto.filter.own() == ["||owed.example^"]
+    assert "the filter holds the gateway's own blocks as" in capsys.readouterr().out
+
+
 def test_show_picks_the_newest_file_written_not_the_last_name(settings):
     """`YYYY-Www` sorts after every `YYYY-MM-DD` of its year ('W' after the digits), so by name the
     first weekly file would be "the newest" until January."""
@@ -1047,11 +1150,20 @@ def test_what_leaves_is_the_pack_without_its_private_keys_and_with_identifiers_a
 
 
 def test_the_system_prompt_tells_the_truth_about_what_is_applied():
-    """(decision 142) Nothing the model proposes is applied, and the prompt says so: no sentence of it
-    promises an apply on probation, or a rule form that could be applied without the owner."""
-    text = " ".join(analyst.SYSTEM.split())
-    assert "Nothing you propose takes effect on its own: the owner reads your proposals once a day" in text
-    assert "applied at once" not in text and "without the owner" not in text and "undo" not in text
+    """(decisions 142 and 157) With `off` nothing the model proposes is applied, and the prompt says so; with
+    `auto` it says what takes effect and when to propose it, and the rest of the prompt is the same."""
+    off, auto = (" ".join(analyst.system_prompt(Settings(analyst_apply=x)).split()) for x in ("off", "auto"))
+    decides = (
+        "Nothing you propose takes effect on its own: the owner reads your proposals once a day and decides."
+    )
+    applies = (
+        "A block that passes the gateway's own checks and a second model's review takes effect at once, on its"
+        " own. The gateway watches it and takes it back the moment an app fails behind it. Propose a block only"
+        " of one name, as `||name^`, and only when you would stand behind it unread. Everything else you propose"
+        " is read by the owner."
+    )
+    assert decides in off and applies not in off
+    assert auto == off.replace(decides, applies)
 
 
 def test_screen_off_is_awake_for_the_pack_and_the_brief(settings, lg):

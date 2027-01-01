@@ -22,7 +22,7 @@ The firewall rule that resets the TV's TCP connections to the ports LG's ad tech
 
 ### auto.rules
 
-The machine's rules file: the file the `AUTO_RULES` setting names, where an older version put the blocks it added on its own. Nothing adds to it now, and `tvgw adguard apply` still adds its rules to the profile's after the same lint. `sudo tvgw allow` takes out a rule it covers. See [the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file).
+The machine's rules file: the file the `AUTO_RULES` setting names, where the gateway keeps the blocks it added on its own and a line for each it took back. `tvgw adguard apply` adds its rules to the profile's after the same lint. `sudo tvgw allow` takes out a rule it covers. See [the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file).
 
 ## B
 
@@ -222,7 +222,7 @@ The owner's site rules: the file the `LOCAL_RULES` setting names, `/etc/tvgw/loc
 
 ### machine rule
 
-A block rule in the machine's rules file, put there by an older version on its own and recorded in the `auto_rules` table. `sudo tvgw allow` takes out the ones it covers. See [the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file).
+A block rule in the machine's rules file, put there by the gateway on its own and recorded in the `auto_rules` table. `sudo tvgw allow` takes out the ones it covers, and `tvgw machine` lists them. See [the machine's rules file](../how-it-works/analyst-and-autonomy.md#the-machines-rules-file).
 
 ### must-allow
 

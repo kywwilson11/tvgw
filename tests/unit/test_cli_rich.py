@@ -360,15 +360,7 @@ def full_brief():
         # (fin-release) the ledger's section, in the shape ledger.section() hands the brief
         "changes_in_effect": {
             "window": [parse_time("2026-10-26T00:00:00-05:00"), parse_time("2026-10-27T00:00:00-05:00")],
-            "on_trial": [
-                {
-                    "rule": "||beat.example^",
-                    "added_t": parse_time("2026-10-25T03:50:00-05:00"),
-                    "clean_hours": 2,
-                    "k": 6,
-                    "v1": "watching",
-                }
-            ],
+            "own_blocks": ["The gateway took back its own block of beat.example: by the owner."],
             "groups": {
                 "Gateway": {
                     "events": [
@@ -495,7 +487,7 @@ While off/asleep (2 h): 3 lookups, 1 connections, up 2.0K
 Private reverse lookups (LAN inventory): 6 for 5 names
 
 Changes in effect (10-26 00:00 .. 10-27 00:00; ~ marks a time known to 10 minutes):
-  On trial   ||beat.example^   added 10-25 03:50; clean TV hours 2 of 6 needed; judge: watching
+  The gateway took back its own block of beat.example: by the owner.
   Gateway    ~09:30 AdGuard restart   apply (nm-dispatcher) x3
   Uplink     ~09:30-10:00 PIA not connected
   TV path    TV link flaps: 0   conntrack: max 262144, peak 1% full

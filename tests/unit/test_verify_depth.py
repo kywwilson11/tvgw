@@ -42,6 +42,7 @@ NEW = (
     "uplink_router",  # (decision 114) its own tests are in test_uplink_router.py
     "listeners",  # (decision 129) a WARN for good; its own tests are in test_guard.py
     "home_wall",  # (decision 140) a WARN for good; its own tests are in test_homewall.py
+    "machine_rules_live",  # (decision 157) a WARN for good; its own tests are in test_machine.py
 )
 # (decision 137) the checks promoted to FAIL
 PROMOTED = frozenset(
@@ -127,6 +128,9 @@ def broken_host():
     and a host name planted in everything those checks read."""
     ufw = ruleset(UFW_PLAIN)
     return {
+        "mtimes": {
+            S.auto_rules: NOW
+        },  # (decision 157) a file of the gateway's own blocks, and no filter to read
         "overrides": {
             ("timedatectl", "show", "-p", "NTPSynchronized", "--value"): "no\n",
             verify.JOBS_SHOW: last_runs(tvgw_pause_fallback="exit-code"),  # (decision 92)

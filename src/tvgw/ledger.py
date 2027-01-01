@@ -989,15 +989,16 @@ def derive_all(conn: sqlite3.Connection, s: Settings) -> int:
 
 
 def from_auto_rules(conn: sqlite3.Connection) -> int:
-    """The machine rules' adds and verdicts as ledger rows. `auto_rules` keeps one row per rule, which a
-    second trial replaces; the ledger keeps both trials, because rows already copied stay."""
+    """The gateway's own blocks, added and taken back, as ledger rows. `auto_rules` keeps one row per rule,
+    which a second add replaces; the ledger keeps both, because rows already copied stay. Nothing writes
+    `machine_rule_passed` any more (decision 157): a store an older version wrote may hold it."""
     out = []
     for rule, added, verdict, decided in conn.execute(
         "SELECT rule, added_t, verdict, decided_t FROM auto_rules"
     ).fetchall():
         out.append(Change(added, "autoblock", "machine_rule_add", rule))
-        if verdict in ("reverted", "passed") and decided is not None:
-            out.append(Change(decided, "autoblock", f"machine_rule_{verdict}", rule))
+        if verdict == "reverted" and decided is not None:
+            out.append(Change(decided, "autoblock", "machine_rule_reverted", rule))
     return write(conn, out)
 
 
@@ -1352,11 +1353,34 @@ def _hm(t: float, long: bool) -> str:
     return datetime.fromtimestamp(t).strftime("%m-%d %H:%M" if long else "%H:%M")
 
 
-def section(
-    conn: sqlite3.Connection, prof: Profile, a: float, b: float, now: float, k: int = 6
-) -> dict | None:
+def own_blocks(conn: sqlite3.Connection, a: float, b: float) -> list[str]:
+    """(decision 157) What the gateway did to its own blocks in [a, b), each in the one sentence both
+    briefs print: the blocks it added that still stood at the window's end, with the way to undo them, and
+    the ones it took back."""
+    out = []
+    for name, added, verdict, decided, reason in conn.execute(
+        "SELECT name, added_t, verdict, decided_t, reason FROM auto_rules ORDER BY added_t"
+    ):
+        ended = decided if verdict == "reverted" and decided is not None else math.inf
+        if a <= added < b <= ended:
+            if ended < math.inf:  # the row keeps why it was taken back since, no longer why it was added
+                out.append(f"The gateway blocked {name} by itself.")
+                continue
+            undo = f"To undo it: sudo tvgw allow {name}"
+            out.append(f"The gateway blocked {name} by itself: {_sentence(reason)} {undo}")
+        elif a <= ended < b:
+            out.append(f"The gateway took back its own block of {name}: {_sentence(reason)}")
+    return out
+
+
+def _sentence(text: str | None) -> str:
+    text = (text or "no reason was kept").strip()
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
+def section(conn: sqlite3.Connection, prof: Profile, a: float, b: float, now: float) -> dict | None:
     """What changed in [a, b) and how much of it a judge could use, as plain data; None when the window
-    has no ledger rows, no samples and no machine rule on trial (a store from before the ledger)."""
+    has no ledger rows, no samples and no block of the gateway's own (a store from before the ledger)."""
     try:
         # (decision 114) a check's change of level is the engineering record's alone (tvgw verify --levels)
         rows = conn.execute(
@@ -1367,14 +1391,10 @@ def section(
         n_samples = conn.execute("SELECT COUNT(*) FROM gw_samples WHERE t >= ? AND t < ?", (a, b)).fetchone()[
             0
         ]
-        trials = conn.execute(
-            "SELECT rule, added_t, verdict FROM auto_rules WHERE added_t < ?"
-            " AND (verdict IS NULL OR decided_t >= ?) ORDER BY added_t",
-            (b, a),
-        ).fetchall()
+        own = own_blocks(conn, a, b)
     except sqlite3.OperationalError:  # a read-only reader of a store no writer has migrated yet
         return None
-    if not rows and not n_samples and not trials:
+    if not rows and not n_samples and not own:
         return None
     end = min(b, now)
     clf = Classifier(conn, prof, a, end)
@@ -1388,7 +1408,7 @@ def section(
         group = next((g for g, kinds in GROUPS.items() if kind in kinds), "Gateway")
         g = groups.setdefault(group, {"events": [], "counts": []})
         label = KINDS.get(kind, ("B", 0, kind))[2]
-        # an interface or a caller says what triggered it; a rule's text is in the trial line already
+        # an interface or a caller says what triggered it; a rule's name is in its own line already
         trigger = subject if source in ("dispatcher", "apply") or kind == "pia_down" else ""
         if ecls == "A":
             g["events"].append({"t": t, "t_end": t_end, "kind": kind, "label": label, "trigger": trigger,
@@ -1408,16 +1428,9 @@ def section(
     fw_changes = conn.execute(
         "SELECT COUNT(*) FROM tvsettings WHERE key = 'firmware' AND t >= ? AND t < ?", (a, b)
     ).fetchone()[0]
-    on_trial = []
-    for rule, added, verdict in trials:
-        clean = sum(1 for x in hour_rows if x["h"] >= added and x["class"] == "clean")
-        on_trial.append({
-            "rule": rule, "added_t": added, "clean_hours": clean, "k": k, "v1": verdict or "watching",
-            "stalled": verdict in (None, "passed") and clean < k and now - added > CEILING / 2,
-        })  # fmt: skip
     return {
         "window": [a, b],
-        "on_trial": on_trial,
+        "own_blocks": own,
         "groups": groups,
         # (decision 114) the router's silences that overlap the window, each [start, end, cause], the end None
         # when it had not ended by the window's end
@@ -1436,16 +1449,7 @@ def section(
         "hours": hour_rows,
         "hour_counts": {c: sum(1 for x in hour_rows if x["class"] == c) for c in CLASSES},
         "samples": n_samples,
-        "red_lines": [
-            f"machine rule {x['rule']} has spent more than half of judge v2's 14-day ceiling with"
-            f" {x['clean_hours']} of {x['k']} clean TV hours"
-            for x in on_trial
-            if x["stalled"]
-        ],
     }
-
-
-CEILING = 14 * 86400  # judge v2's ceiling, which a stalled trial is measured against
 
 
 def _event_text(e: dict, long: bool) -> str:
@@ -1484,11 +1488,7 @@ def render(sec: dict) -> list[str]:
     a, b = sec["window"]
     long = b - a > 90000
     out = [f"Changes in effect ({_hm(a, True)} .. {_hm(b, True)}; ~ marks a time known to 10 minutes):"]
-    for x in sec["on_trial"]:
-        out.append(
-            f"  On trial   {x['rule']}   added {_hm(x['added_t'], True)}; clean TV hours"
-            f" {x['clean_hours']} of {x['k']} needed; judge: {x['v1']}"
-        )
+    out += [f"  {line}" for line in sec["own_blocks"]]
     for group in ("Gateway", "Uplink", "TV path"):
         g = sec["groups"].get(group, {"events": [], "counts": []})
         parts = [_event_text(e, long) for e in g["events"]]
@@ -1555,5 +1555,4 @@ def pack_entry(sec: dict | None) -> dict:
         "hours": dict(sec["hour_counts"]),
         "confounded_by": dict(sorted(confounders.items())),
         "firmware_changes": sec["tv"]["firmware_changes"],
-        "machine_rules_on_trial": len(sec["on_trial"]),
     }

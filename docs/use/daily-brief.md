@@ -339,16 +339,6 @@ TV agreement Viewing Information (S_ADG) accepted (at <time>): an agreement was 
 
 **What to do.** Run `tvgw tvstate 2d` to see when it changed. Decline the agreement again with the remote, where [LG TVs](../tv/lg-webos.md#before-you-connect-the-tv) shows it. If nobody in your household accepted it, report it to the project.
 
-### A rule the gateway added has not been judged yet
-
-```text
-machine rule <rule> has spent more than half of judge v2's 14-day ceiling with <N> of <K> clean TV hours
-```
-
-**What it means.** This line appears only where an older version added a block on its own and never finished checking it. That check counted the hours of ordinary TV use, and this brief holds too few of them. Nothing checks or changes the block now.
-
-**What to do.** Nothing. The block stays in force until you take it out ([taking a rule out](analyst.md#taking-a-rule-out)). The line can still appear after you do, because the record of the check stays.
-
 ### No lookups were recorded
 
 ```text

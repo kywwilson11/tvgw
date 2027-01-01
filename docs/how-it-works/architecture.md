@@ -114,7 +114,7 @@ Policy lives in files, and three commands turn them into running configuration (
 |---|---|---|
 | `lg-webos.toml`, `lg-webos.rules` | The profile, in the installed package ([the profile format](../reference/profile-format.md)) | `tvgw adguard apply` |
 | `local.rules` | The owner's site rules, `LOCAL_RULES`, written by `tvgw allow` and `tvgw block` ([your own rules](../use/blocking.md#your-own-rules), [design decision 59](../history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint)) | `tvgw adguard apply` |
-| `auto.rules` | The machine's rules file, `AUTO_RULES` ([the machine's rules file](analyst-and-autonomy.md#the-machines-rules-file)) | `tvgw adguard apply` |
+| `auto.rules` | The machine's rules file, `AUTO_RULES` ([the machine's rules file](analyst-and-autonomy.md#the-machines-rules-file)) | `tvgw adguard apply`, `tvgw analyst`, `tvgw machine` |
 | `tvgw.conf` | The site settings ([the settings file](../reference/settings.md)) | `tvgw adguard apply`, `tvgw-apply`, `install.sh` |
 | `block4.txt` | Manual IP blocks | `tvgw-apply` |
 | `doh4.txt` | DoH resolver addresses, written by `tvgw-doh-update` | `tvgw-apply` |
@@ -166,7 +166,7 @@ Evidence moves through the gateway in stages, each written down before the next 
 - **The change ledger.** With `LEDGER=on`, the default, `tvgw verify --record` also stores a sample of the gateway's own counters in `gw_samples`, and `tvgw-apply`, the NetworkManager dispatcher and `install.sh` each append one line per change to `/var/lib/tvgw/changes.spool`. The hourly ingest loads the spool once and derives the change ledger, `changes`, from it and the samples; the brief's "Changes in effect" and the hour classifier read it ([design decision 48](../history/design-decisions-1-95.md#48-one-ledger-of-changes-one-hour-classifier-and-a-second-judge-that-only-watches)).
 - **The store.** `tvgw ingest` reads every other source into `tvgw.db` each hour, pcaps through a sandboxed tshark, and stores kernel log lines without the gateway's host name and with `MAC=` emptied ([how rows arrive](../reference/data-model.md#how-rows-arrive)).
 - **Reports.** `tvgw-analyze` writes the latest, daily and weekly reports from the store with `tvgw report`; `tvgw brief` computes the same from the store by hand ([sections](../reference/brief-sections.md#sections)).
-- **The analyst.** `tvgw analyst` reads the store read-only, builds a minimized evidence pack and writes proposals; nothing it proposes is applied ([the analyst](analyst-and-autonomy.md), [design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)).
+- **The analyst.** `tvgw analyst` reads the store read-only, builds a minimized evidence pack and writes proposals; none is applied unless `ANALYST_APPLY=auto` ([the analyst](analyst-and-autonomy.md), [design decision 157](../design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-5-capture-to-store.dark.png">

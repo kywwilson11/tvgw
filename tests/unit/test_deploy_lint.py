@@ -191,7 +191,18 @@ RECORD = {
     "MemoryDenyWriteExecute": "yes",
 }
 ANALYST: dict[str, tuple[str | None, str]] = {
-    "CapabilityBoundingSet": ("CAP_DAC_READ_SEARCH", "the owner's rules file may be another account's"),
+    "CapabilityBoundingSet": (
+        "CAP_DAC_OVERRIDE",
+        "AdGuard Home's directory, and the owner's rules file, may be another account's",
+    ),
+    "ReadWritePaths": (
+        f"{STATE} {Path(config.Settings().adguard_yaml).parent}",
+        "the store and the gateway's own blocks, and AdGuard Home's config (design decision 157)",
+    ),
+    "SystemCallArchitectures": (
+        None,
+        "AdGuard Home's binary checks the config, whatever it was built for",
+    ),
 }
 # the sandbox the five daemons on the packet path start from (design decision 154): MODEL's, which sees no
 # more of /proc than processes, may map no memory both writable and executable, and reaches no address.

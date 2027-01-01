@@ -26,9 +26,10 @@ written), then these, then the machine's (`adguardcfg.rule_groups`). A local all
 proposing a block under it, and takes out a machine rule it covers (`allow`). `tvgw forget` keeps the
 file: it is policy, not a viewing record.
 
-The machine's file (`AUTO_RULES`, design decision 20) is read here too. Nothing writes a rule into it any
-more (design decision 142); a rule an older version put there stays in force, and leaves it when the
-owner's allow covers it or the owner edits the file and runs `sudo tvgw adguard apply`.
+The machine's file (`AUTO_RULES`, design decisions 20 and 157) is read and written here too: the blocks the
+gateway added on its own (`machine.py` decides which), each under a dated note, and one line for each it took
+back. A rule leaves it when the gateway takes it back, when the owner's allow covers it, or when the owner
+edits the file and runs `sudo tvgw machine settle`.
 """
 
 from __future__ import annotations
@@ -407,7 +408,7 @@ def _commit(
             auto_before = read_text(run.s.auto_rules)
         write(path, after)
         for r in machine or []:
-            remove_machine_rule(run.s.auto_rules, r)
+            remove_machine_rule(run.s.auto_rules, r, taken_back=run.now)  # (decision 157) never added again
     except OSError as e:
         _restore(run, before, auto_before)
         return Outcome(REFUSED, [f"tvgw {run.verb}: cannot write {path} ({e}); run it with sudo"])
@@ -446,6 +447,57 @@ def write_auto(path: str, text: str) -> None:
 
 # ---- the machine's rules file (AUTO_RULES, design decision 20) ------------------------------------------
 MACHINE_HEADER = "! rules added by tvgw itself (design decision 20); delete this file to undo them all"
+# (decision 157) the line that stays for good where a block was taken back: the gateway's memory of it, in the
+# file and not in the store, so a store lost or restored cannot bring the block back
+_TAKEN_BACK = re.compile(r"! (\d{4}-\d{2}-\d{2}) taken back: (\S+)")
+_NOTE = re.compile(r"! (\d{4}-\d{2}-\d{2}) (?:blocked by the gateway: )?(.*)")
+
+
+@dataclass(frozen=True)
+class MachineRule:
+    """One rule of the machine's file, with the date and the reason its note line gives ('' without one)."""
+
+    rule: str
+    since: str = ""
+    reason: str = ""
+
+
+def _machine_lines(path: str) -> list[str]:
+    """The machine's file without its header and its blank lines; none when there is no file."""
+    return [
+        ln.strip()
+        for ln in (read_text(path) or "").splitlines()
+        if ln.strip() and ln.strip() != MACHINE_HEADER
+    ]
+
+
+def _write_machine(path: str, lines: list[str]) -> None:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    durable.replace(path, "\n".join([MACHINE_HEADER, *lines]) + "\n", 0o640)
+
+
+def machine_entries(path: str) -> list[MachineRule]:
+    """The machine's rules in file order, each with what the note line directly above it says."""
+    out, above = [], None
+    for ln in _machine_lines(path):
+        if ln.startswith("!"):
+            above = None if _TAKEN_BACK.fullmatch(ln) else _NOTE.fullmatch(ln)
+            continue
+        out.append(MachineRule(ln, *(above.groups() if above else ())))
+        above = None
+    return out
+
+
+def machine_taken_back(path: str) -> dict[str, str]:
+    """Each name whose block was taken back, and the day (YYYY-MM-DD), as the machine's file keeps them."""
+    found = map(_TAKEN_BACK.fullmatch, _machine_lines(path))
+    return {m.group(2): m.group(1) for m in found if m}
+
+
+def add_machine_rule(path: str, rule: str, reason: str, now: float) -> None:
+    """Put `rule` into the machine's file under its note line, the file written whole (durable.replace)."""
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    _write_machine(path, [*_machine_lines(path), f"! {day} blocked by the gateway: {reason}", rule])
 
 
 def machine_rules(path: str) -> list[str]:
@@ -473,23 +525,28 @@ def machine_admissible(path: str, prof: Profile) -> tuple[list[str], list[str]]:
     return ok, refused
 
 
-def remove_machine_rule(path: str, rule: str) -> bool:
+def remove_machine_rule(path: str, rule: str, taken_back: float | None = None) -> bool:
     """Take `rule` out of the machine's file, with the note line before it, and write the file whole:
     written, fsynced and renamed over the old file, the directory fsynced (durable.replace), so a power
-    cut cannot leave it empty or bring the rule back. True when the rule was there."""
-    lines: list[str] = []
-    with contextlib.suppress(FileNotFoundError), open(path, encoding="utf-8") as fh:
-        lines = [ln for ln in fh.read().splitlines() if ln.strip() and ln.strip() != MACHINE_HEADER]
+    cut cannot leave it empty or bring the rule back. (decision 157) Given `taken_back`, a time, the same
+    write leaves the line that says the block was taken back that day, which no later removal takes out.
+    True when the rule was there."""
+    from tvgw.profile import rule_target
+
     out, removed = [], False
-    for ln in lines:
-        if ln.strip() == rule:
-            if out and out[-1].startswith("! "):
+    for ln in _machine_lines(path):
+        if ln == rule:
+            if out and out[-1].startswith("! ") and not _TAKEN_BACK.fullmatch(out[-1]):
                 out.pop()  # the note line before a rule belongs to it
             removed = True
             continue
         out.append(ln)
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    durable.replace(path, MACHINE_HEADER + "\n" + "\n".join(out) + ("\n" if out else ""), 0o640)
+    if removed and taken_back is not None:
+        name = rule_target(rule)[1]
+        out = [ln for ln in out if not ((m := _TAKEN_BACK.fullmatch(ln)) and m.group(2) == name)]
+        day = time.strftime("%Y-%m-%d", time.localtime(taken_back))
+        out.append(f"! {day} taken back: {name}")
+    _write_machine(path, out)
     return removed
 
 
@@ -599,6 +656,10 @@ def allow(
         done = _commit(run, before, render(new), host, machine)
         if done.code != OK:
             return Outcome(done.code, [*lines, *done.lines])
+        if machine:  # (decision 157) the record of what the file already says; a busy store stops nothing
+            from tvgw.machine import record_taken_back
+
+            record_taken_back(s, machine, "by the owner", run.now)
         out = [*lines]
         out += [
             f"tvgw allow: the profile keeps {b} blocked against a blocklist's plain exception; your own"

@@ -1313,18 +1313,16 @@ def test_analyst_timer_follows_the_conf_schedule():
     assert expected.replace(" ", "") in shown.replace(" ", ""), (expected, shown)
 
 
-def test_the_machines_rules_file_passes_the_lint_and_only_the_pause_check_writes_adguard():
-    """Every rule an older version left in the machine's file passes the lint beside the profile (design
-    decision 20); nothing adds to it any more (design decision 142). The pause's hourly check re-applies
-    AdGuard from inside its sandbox, so AdGuard's directory is writable there, and no longer in the
-    analyst's units, which only propose."""
+def test_the_machines_rules_file_passes_the_lint_and_its_writers_may_write_adguard():
+    """Every rule in the machine's file passes the lint beside the profile (design decisions 20 and 157). The
+    pause's hourly check and the analyst's two passes apply AdGuard from inside their sandboxes, so AdGuard's
+    directory is writable there."""
     from tvgw import localrules
 
     _, refused = localrules.machine_admissible(S.auto_rules, profile.load(S.profile))
     assert refused == [], refused
-    assert "/opt/AdGuardHome" in Path("/etc/systemd/system/tvgw-pause-fallback.service").read_text()
-    for unit in ("tvgw-analyst.service", "tvgw-analyst-weekly.service"):
-        assert "/opt/AdGuardHome" not in Path("/etc/systemd/system", unit).read_text(), unit
+    for unit in ("tvgw-pause-fallback.service", "tvgw-analyst.service", "tvgw-analyst-weekly.service"):
+        assert "/opt/AdGuardHome" in Path("/etc/systemd/system", unit).read_text(), unit
 
 
 def test_the_guard_is_loaded_enabled_and_cannot_be_stopped():

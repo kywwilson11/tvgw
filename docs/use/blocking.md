@@ -4,7 +4,7 @@ You can see here where the gateway's rules live, and how to find out why a name 
 
 ## Names never to block
 
-Every profile keeps a list of the names the TV needs to keep working. A block on one of them breaks the TV: its clock, its store or its updates. The profile check refuses any rule that covers one. A block an older version added on its own is held to the same check.
+Every profile keeps a list of the names the TV needs to keep working. A block on one of them breaks the TV: its clock, its store or its updates. The profile check refuses any rule that covers one. A block the gateway added by itself is held to the same check.
 
 On an LG TV, they include:
 
@@ -62,7 +62,7 @@ ads.example is blocked for the TV.
 
 ### What each line says
 
-The `Rule:` line says where the block comes from. It can be a shared blocklist by its name, your TV's profile, your own rules, or a rule an older version added on its own. A `Company:` line follows `Kind:` when the gateway knows the company behind the name, as in `Company: LG Group`. `Kept reachable on purpose` says whether the TV needs the name to keep working. Such a name is never blocked. If one is, the `Fix:` line sends you to `sudo tvgw doctor` instead.
+The `Rule:` line says where the block comes from. It can be a shared blocklist by its name, your TV's profile, your own rules, or a rule the gateway added by itself. A `Company:` line follows `Kind:` when the gateway knows the company behind the name, as in `Company: LG Group`. `Kept reachable on purpose` says whether the TV needs the name to keep working. Such a name is never blocked. If one is, the `Fix:` line sends you to `sudo tvgw doctor` instead.
 
 The gateway may not keep the filter's password. Then the command asks for it: the one you chose on the filter's first-run page. It uses the password for this one question and keeps it nowhere.
 
@@ -91,7 +91,7 @@ Some names belong to a site the TV's profile files under tracking: viewing track
 
 An ordinary exception in a shared blocklist cannot unblock the viewing trackers or the maker's own advertising and reporting. Your allow still lets one through, and says so. Other trackers, such as other companies' audience measurement, a list can still let through; the full brief says when one does.
 
-If the block was one an older version added on its own, `sudo tvgw allow` takes that block out too. To take it out without letting the name through, see [taking a rule out](analyst.md#taking-a-rule-out).
+If the block was one the gateway added by itself, `sudo tvgw allow` takes that block out too. To take it out without letting the name through, see [taking a rule out](analyst.md#taking-a-rule-out).
 
 ## Your own rules
 
@@ -103,7 +103,7 @@ sudo tvgw unallow ads.example      # take your own allow out again
 sudo tvgw unblock ads.example      # take your own block out again
 ```
 
-Your rules come after the profile's rules and before any block an older version added on its own. An allow beats every blocklist's block. An allow replaces your own block of the same name. A block replaces your own allow of it.
+Your rules come after the profile's rules and before any block the gateway added by itself. An allow beats every blocklist's block. An allow replaces your own block of the same name. A block replaces your own allow of it.
 
 When the filter's servers on the internet cannot be reached, the command prints `deferred: upstream down` and changes nothing. Run it again once lookups work.
 
@@ -167,7 +167,7 @@ Never make a change on the filter's own web page: tvgw writes its settings back 
 
 ## After unblocking something
 
-The TV may keep a blocked answer for up to 60 seconds after its rule is gone. After `sudo tvgw allow`, after an unblock reaches the gateway, or after you take out a block an older version added, wait at least a minute and then retry the app. A test before then can meet the old answer.
+The TV may keep a blocked answer for up to 60 seconds after its rule is gone. After `sudo tvgw allow`, after an unblock reaches the gateway, or after you take out a block the gateway added, wait at least a minute and then retry the app. A test before then can meet the old answer.
 
 ## Block an address
 
@@ -187,9 +187,19 @@ sudo tvgw verify                    # every line should start with OK
 
 Connections that are already open keep going after a new block, as [cut an open connection](#cut-an-open-connection) explains.
 
-## Blocks an older version added on its own
+<a id="blocks-an-older-version-added-on-its-own"></a>
 
-The gateway blocks nothing by itself: the analyst only proposes, and you apply a block with `sudo tvgw block`. Older versions could add a block on their own, into a file beside the profile's. Nothing adds to that file now, but a block already in it stays in force. To see those blocks, or take one out, see [taking a rule out](analyst.md#taking-a-rule-out).
+## Blocks the gateway added by itself
+
+As installed, the gateway adds no block by itself. You can let it, as [the analyst's page](analyst.md#let-the-gateway-block-by-itself) shows. It keeps those blocks in a file of its own, and an older version may have left some there. On the gateway:
+
+```sh
+sudo tvgw machine                       # the blocks it added, and the ones it took back
+sudo tvgw allow <name>                  # let the name through, and take the block out
+sudo tvgw machine take-back <name>      # take the block out, and nothing else
+```
+
+After either of the last two, the gateway does not add that block again.
 
 <a id="strict_ports"></a>
 

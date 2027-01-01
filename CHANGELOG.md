@@ -97,6 +97,13 @@
 - **What you must do.** Nothing. The update restarts the capture and the other services that changed, a moment each, and the TV notices nothing.
 - For developers: `tests/container/test_container_confined_daemons.py`, `ctr.REFUSED`, `PACKET_PATH` in `tests/unit/test_deploy_lint.py`, `CEILINGS`; `test_capture_runs_as_the_capture_user_with_one_capability` in the hardware suite; [design decision 154](docs/design-decisions.md#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work).
 
+### The gateway can block a tracker by itself again, if you let it (2026-12-31)
+
+- **What went wrong.** Since 0.9.0 the analyst only proposed, so a new tracker stayed open until a person read a file and ran a command. The way it once blocked by itself was removed because it was not safe: a rule could reach far past the name it was judged on, a block could stay in force after the gateway said it was taken back, and on a TV the gateway cannot read nothing watched at all.
+- **Now.** With `ANALYST_APPLY=auto` in the settings file, a block the analyst proposes takes effect at once when it passes the gateway's own checks and a second Claude model finds no reason against it. The block is of one name only, everything the TV used under that name is looked at, and there is at most one a day. A TV the gateway cannot read gets none. The gateway's own file says which blocks stand, and the filter is made to match it at every run. `sudo tvgw machine` lists them, the brief says it on the day it happens, and a block that was taken out never comes back. `tvgw verify` has a new check, `machine_rules_live`. The brief's "On trial" line is gone.
+- **What you must do.** Nothing: it is off unless the settings file says `auto`. If your settings file still holds `ANALYST_APPLY=auto` from an older version, that line counts again: set it to `off` if you do not want it. Nothing watches such a block for you yet.
+- For developers: `src/tvgw/machine.py`, `tests/unit/test_machine.py`; `localrules.add_machine_rule`, `machine_entries`, `machine_taken_back` and `remove_machine_rule`'s `taken_back`; `analyst.system_prompt`; `policy.MACHINE` and `Admission.names`; `ledger.own_blocks`; `verify.machine_rules_check`; the sandboxes of the two analyst units; [design decision 157](docs/design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights
