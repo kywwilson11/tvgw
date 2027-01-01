@@ -49,7 +49,10 @@ READ_WITHOUT_PAIRING_SAID = (
 SOURCE_TREE = "/opt/tvgw/src"  # (decision 129) the clone, which `make deploy` replaces and makes root's
 INSTALLERS = ("/usr/lib/tvgw/deploy/install.sh", f"{SOURCE_TREE}/deploy/install.sh")
 VENV_PYTHONS = ("/opt/tvgw-venv/bin/python", "/usr/lib/tvgw/venv/bin/python")
-INSTALLED_MARK = "/usr/local/sbin/tvgw-apply"  # present once install.sh has run to its scripts step
+# the check's timer, which install.sh switches on once the firewall is up: a bring-up pass alone, or an
+# install that stopped for want of a TV, leaves no gateway whose settings are the owner's own
+INSTALLED_MARK = "/etc/systemd/system/timers.target.wants/tvgw-verify.timer"
+SCRIPTS_MARK = "/usr/local/sbin/tvgw-apply"  # every install writes it anew, part of the way through
 # (uplink) the closing's last sentence when the router lends the uplink its address (2026-11-02, 19:46: an
 # address the router moved cut the TV's streams; the gateway was not the cause)
 RESERVE = (
@@ -70,6 +73,11 @@ APPLY_VERIFY_FAILED = 76
 # lists, the services starting) before it reports a FAIL, and how often it looks again
 SETTLE_WAIT = 180.0
 SETTLE_EVERY = 10.0
+# why Enter runs the installer again when there is nothing to write (apply_held)
+APPLY_AGAIN = (
+    "the last install did not finish, or its checks have not passed since this computer started:\n"
+    "the installer puts that right, and is safe to run again"
+)
 VPN_IFACES = ("tun", "wg", "tailscale", "ppp")  # never proposed as WAN_IF: the TV's direct uplink
 IFACE_RE = re.compile(r"[A-Za-z0-9_.-]{1,15}")  # a Linux interface name (IFNAMSIZ 16 with the NUL)
 SETUP_KEYS = (
@@ -424,11 +432,13 @@ class Env:
     key_exists: Callable[[str], bool]
     verify: Callable[[config.Settings], Any]  # -> verify.Result
     wan_route: Callable[[], tuple[str, str]]  # the default route's (interface, gateway)
-    installed: Callable[[], bool]
+    installed: Callable[[], bool]  # an install has got past the firewall here (INSTALLED_MARK)
     lock: Callable[[], contextlib.AbstractContextManager[int | None]]
     is_root: Callable[[], bool]
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
+    # whether the last install ran to its end and its checks held (apply_held)
+    apply_held: Callable[[], bool] = lambda: True
     # (uplink) whether the router lends the interface its address (DHCP): then the address, and the
     # router's own, can move, and setup writes WAN_GW_MODE=auto on a new install
     dhcp_uplink: Callable[[str], bool] = lambda iface: False
@@ -494,6 +504,23 @@ def tv_side_is_up(iface: str, gw_ip: str, run: Callable[[list[str]], str] | None
         for link in (links if isinstance(links, list) else [])
         for a in link.get("addr_info", [])
     )
+
+
+def apply_held(s: config.Settings) -> bool:
+    """Whether the last install ran to its end and its checks held, by what the gateway keeps of both.
+
+    Every `tvgw verify` of root's leaves its verdict in verify.STATUS, the installer's closing one included;
+    with none there, nothing has been checked since this computer started. The 10-minute check can go on
+    passing after an install that stopped half way, so the scripts an install puts in place must not be newer
+    than the line it writes in the change ledger at its end. A ledger without one (`tvgw forget` empties it)
+    says nothing."""
+    from tvgw import ledger, status, verify
+
+    last = status.parse(status.read_status(verify.STATUS) or "")
+    if last is None or last.word != "ok":
+        return False
+    began, ended = verify.file_mtime(SCRIPTS_MARK), ledger.deployed_at(s)
+    return began is None or ended is None or ended >= int(began)  # the ledger keeps whole seconds
 
 
 @contextlib.contextmanager
@@ -663,6 +690,7 @@ def live_env(s: config.Settings) -> Env:
         ),
         wan_route=lambda: default_route(tv_if=s.tv_if),
         installed=lambda: os.path.exists(INSTALLED_MARK),
+        apply_held=lambda: apply_held(s),
         lock=install_lock,
         is_root=lambda: os.geteuid() == 0,
         dhcp_uplink=uplink_is_dhcp,
@@ -1040,9 +1068,8 @@ class Setup:
         tmpl = config.parse_conf(self.template)
         det_if, det_gw = self.env.wan_route()
         # on a gateway set up before, every value in the file is the owner's, even one that equals the
-        # template's example (the reference gateway's uplink is the template's wlan0). The bring-up pass
-        # alone makes a new computer count as installed, so the file must name a TV as well
-        installed = self.env.installed() and has_identity(cur)
+        # template's example (the reference gateway's uplink is the template's wlan0)
+        installed = self.env.installed()
 
         unsure: list[str] = []
 
@@ -1436,7 +1463,7 @@ class Setup:
             self.plan.diff = config.save_conf(self.conf_path, self.plan.changes, self.template, dry_run=True)
         except ValueError as e:
             raise SetupError(f"refused, nothing written: {e}") from None
-        installed = self.env.installed()
+        held = self.env.installed() and self.env.apply_held()
         if self.plan.diff:
             new_file = not os.path.exists(self.conf_path)
             self.ui.say(
@@ -1452,12 +1479,14 @@ class Setup:
                 raise SetupError("nothing written")
         else:
             self.ui.say(f"\n{self.conf_path} already holds these settings; nothing to write")
-        auto = bool(self.plan.diff) or not installed or self.plan.brought_up
+        auto = bool(self.plan.diff) or not held or self.plan.brought_up
         want = {"yes": True, "no": False}.get(self.answers.apply, auto)
         if self.dry_run:
             self.plan.apply = want
             return Step.APPLY
-        if not want and not self.ui.unattended:
+        if want and not (self.plan.diff or self.plan.brought_up or held):
+            self.ui.say(APPLY_AGAIN)
+        elif not want and not self.ui.unattended:
             self.ui.say("the gateway already runs with these settings")
         if self.plan.resolver is not None:  # (resolver)
             self.ui.say(f"after that, the TV's lookups move to {self.plan.resolver.label}, tested first")

@@ -8,17 +8,18 @@ FROM debian:13@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34
 ENV container=docker LANG=C.UTF-8
 # What Debian's own installer always puts on a computer (the packages of priority `important` and above),
 # then what Raspberry Pi OS Lite adds that the page counts on: NetworkManager, sudo, curl, ssh and the
-# `.local` name. Last, the tests' own tools: busybox (the TV's DHCP client) and rsync (the copy of the
-# checkout, in place of the page's `git clone`).
+# `.local` name. Last, the tests' own tools: busybox (the TV's DHCP client), rsync (the copy of the checkout,
+# in place of the source install's `git clone`) and python3 (guest/enter.py), without its venv and yaml
+# modules, which an install brings itself.
 RUN apt-get update \
 	&& DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 		'?priority(important)' systemd-sysv udev dbus network-manager sudo ca-certificates curl \
 		openssh-server avahi-daemon \
-		busybox rsync \
+		busybox rsync python3 \
 	&& rm -rf /var/lib/apt/lists/* /usr/sbin/policy-rc.d \
 	&& useradd --create-home --shell /bin/bash --groups sudo,adm owner \
 	&& echo 'owner ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/010_owner
-# not image/etc/dnsmasq.d: the page stops dnsmasq itself
+# not image/etc/dnsmasq.d: each install deals with the system's own dnsmasq itself
 COPY image/etc/sysctl.d/ /etc/sysctl.d/
 COPY image/etc/NetworkManager/ /etc/NetworkManager/
 COPY bare/ /

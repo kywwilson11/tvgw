@@ -307,6 +307,20 @@ def note_deploy(s: Settings, version: str, now: float | None = None, package_dir
     return " ".join(fields)
 
 
+def deployed_at(s: Settings) -> float | None:
+    """When an install last ran to its end, by the newest line note_deploy() wrote in the spool or in the one
+    rotated before it. None when neither holds one this user can read."""
+    ends = []
+    for path in (spool_path(s) + ".1", spool_path(s)):
+        with contextlib.suppress(OSError), open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                t, *rest = line.split("\t")
+                if rest[:1] == ["deploy"]:
+                    with contextlib.suppress(ValueError):
+                        ends.append(float(t))
+    return max(ends, default=None)
+
+
 def _role(iface: str, s: Settings) -> str:
     if iface == s.tv_if:
         return "tv"

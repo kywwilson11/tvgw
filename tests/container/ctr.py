@@ -26,6 +26,7 @@ import re
 import shlex
 import subprocess
 import time
+import tomllib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -240,6 +241,20 @@ def timeless(text: str) -> list[str]:
     return [line for line in text.splitlines() if ": Consumed " not in line]
 
 
+def project_version(pyproject: str | None = None) -> str:
+    """The version packaging/build-deb.sh builds."""
+    text = pyproject or (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    return tomllib.loads(text)["project"]["version"]
+
+
+def section(page: str, heading: str) -> str:
+    """The page from the heading line `heading` to the next heading of its own level or above."""
+    level = len(heading) - len(heading.lstrip("#"))
+    _, found, rest = f"\n{page}".partition(f"\n{heading}\n")
+    assert found, f"no heading {heading!r}"
+    return re.split(rf"^#{{1,{level}}} ", rest, maxsplit=1, flags=re.MULTILINE)[0]
+
+
 def page_commands(page: str) -> list[tuple[str, str]]:
     """Every command of a page's `sh` blocks, in order, with the folder it runs in: each `cd` is taken, not
     returned, and holds for the lines after it, as in one terminal."""
@@ -396,6 +411,7 @@ class Gateway:
         self.docker = docker
         self.name = name
         self.artifacts = artifacts
+        self.kept: dict[str, int] = {}
 
     def keep(self, filename: str, text: str) -> None:
         """`text` into this container's artifacts, when there are any."""
@@ -403,6 +419,11 @@ class Gateway:
             dest = self.artifacts / self.name
             dest.mkdir(parents=True, exist_ok=True)
             (dest / filename).write_text(text, encoding="utf-8")
+
+    def keep_next(self, name: str, text: str) -> None:
+        """`text` as `<name>-01.txt`, or the next number that is free."""
+        self.kept[name] = self.kept.get(name, 0) + 1
+        self.keep(f"{name}-{self.kept[name]:02}.txt", text)
 
     def sh(
         self, script: str, *, check: bool = True, timeout: float = 600, input: str | None = None

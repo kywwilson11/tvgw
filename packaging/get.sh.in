@@ -5,20 +5,27 @@
 #
 # What it does, in order, and nothing else:
 #   1. checks this computer: root, systemd, a supported 64-bit system (an Ubuntu with NetworkManager, so
-#      not Ubuntu Server), no tvgw installed here from a source checkout (a gateway runs from one or the
-#      other), and AdGuard Home installed, which the package needs first (its preinst refuses a computer
-#      without it; said here, before any download);
-#   2. downloads tvgw_@VERSION@-1_<arch>.deb and SHA256SUMS from the same GitHub release as this script;
-#   3. refuses the package unless its SHA-256 equals the one the release workflow wrote into this script
-#      and the package's line in SHA256SUMS;
-#   4. installs it with apt, which pulls in the programs it needs, with no service of theirs started while
-#      apt runs (a policy-rc.d of its own, removed afterwards, and at the start of the next run when a kill
-#      or a power cut left it);
-#   5. hands over to `tvgw setup`, which asks before it changes anything on the network.
-# It asks nothing itself. Everything is inside main(), called on the last line, so a download cut short
-# runs nothing. TVGW_NO_SETUP=1 stops after the package and prints the next step. TVGW_ROOT (a directory
-# the system paths are read under) and TVGW_BASE (an https:// or file:// folder holding the release's
-# files) exist for the tests: the hash is written into this file, so neither changes what it installs.
+#      not Ubuntu Server), and no tvgw installed here from a source checkout (a gateway runs from one or
+#      the other);
+#   2. downloads tvgw_@VERSION@-1_<arch>.deb and SHA256SUMS from the same GitHub release as this script,
+#      and, where AdGuard Home is missing, the release of it that tvgw pins, from AdGuard's own;
+#   3. refuses each unless its SHA-256 equals the one written into this script, and the package unless it
+#      equals its line in SHA256SUMS too. Nothing on the computer has changed until all of them pass;
+#   4. unpacks AdGuard Home into /opt/AdGuardHome where it was missing (the package's preinst refuses a
+#      computer without it), and never starts it: its first-run page would be open to the home, with no
+#      password;
+#   5. installs the package with apt, which pulls in the programs it needs, with no service of theirs
+#      started while apt runs (a policy-rc.d of its own, removed afterwards, and at the start of the next
+#      run when a kill or a power cut left it);
+#   6. runs `tvgw adguard install` where AdGuard Home has no settings yet, which sets it up on this
+#      computer alone;
+#   7. hands over to `tvgw setup`, which asks before it writes the settings that let the TV out.
+# It asks nothing itself. A step that fails says what is in place, and running the same command again goes
+# on from there: each step is skipped, or changes nothing, once it is done. Everything is inside main(),
+# called on the last line, so a download cut short runs nothing. TVGW_NO_SETUP=1 stops before setup and
+# prints the next step. TVGW_ROOT (a directory the system paths are read under) and TVGW_BASE (an https://
+# or file:// folder holding the release's files) exist for the tests: the hashes are written into this
+# file, so neither changes what it installs.
 set -eu
 
 TVGW_REL=@VERSION@ # not VERSION, which /etc/os-release sets
@@ -30,13 +37,18 @@ BASE=${BASE%/}
 # AdGuard Home's own release, the one tvgw pins (aghinstall.PIN: its version and each tarball's SHA-256,
 # which tests/unit/test_packaging.py keeps equal here), never its unpinned install script
 AGH_PIN=1.0.1
+AGH_BASE=https://github.com/AdguardTeam/AdGuardHome/releases/download/v$AGH_PIN
 AGH_SHA256_ARM64=65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e
 AGH_SHA256_AMD64=5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4
+AGH_HOME=$ROOT/opt/AdGuardHome
+AGH_STAGE=$ROOT/opt/.tvgw-adguard # beside its place, so the move into it is one rename
 POLICY=$ROOT/usr/sbin/policy-rc.d
 POLICY_MARK='# tvgw installer: no service starts while apt runs; removed when the installer ends'
 FRESH=$ROOT/run/tvgw/fresh-deps
 TTY=$ROOT/dev/tty
 TMP=
+AGH_TAR=  # the release to unpack; empty where AdGuard Home is here already
+AGAIN="run the same command again: it goes on from here"
 
 say() { printf '%s\n' "$*"; }
 
@@ -64,8 +76,8 @@ check_computer() {
 	command -v curl >/dev/null 2>&1 || stop "this installer downloads with curl, which is missing: sudo apt-get install curl"
 	ARCH=$(dpkg --print-architecture) || stop "dpkg could not name this computer's architecture"
 	case $ARCH in
-	arm64) WANT=$SHA256_ARM64 ;;
-	amd64) WANT=$SHA256_AMD64 ;;
+	arm64) WANT=$SHA256_ARM64 AGH_WANT=$AGH_SHA256_ARM64 ;;
+	amd64) WANT=$SHA256_AMD64 AGH_WANT=$AGH_SHA256_AMD64 ;;
 	armhf | armel | i386)
 		stop "this is a 32-bit system, and tvgw needs a 64-bit one: reflash with Raspberry Pi OS Lite (64-bit), or install the 64-bit version of your system"
 		;;
@@ -96,19 +108,11 @@ check_computer() {
 	if absent tvgw && { [ -e "$ROOT/usr/local/bin/tvgw" ] || [ -L "$ROOT/usr/local/bin/tvgw" ]; }; then
 		stop "tvgw is installed here from a source checkout, and a gateway runs from one or the other: update it from that checkout (sudo git pull, then sudo ./install.sh in its deploy folder)"
 	fi
-	# the package's preinst refuses a computer without AdGuard Home (design decision 25), and apt would
-	# say so last, after the download, under twenty lines of its own: said first instead, with the way
-	# forward. The version floor stays the preinst's, which runs the binary
-	if [ ! -x "$ROOT/opt/AdGuardHome/AdGuardHome" ]; then
-		if [ "$ARCH" = arm64 ]; then _agh_sum=$AGH_SHA256_ARM64; else _agh_sum=$AGH_SHA256_AMD64; fi
-		_agh_tar=AdGuardHome_linux_$ARCH.tar.gz
-		stop "AdGuard Home is not installed (/opt/AdGuardHome/AdGuardHome is missing), and tvgw needs it first. Put the release tvgw pins in place, checked by its SHA-256, with the first three lines. The fourth installs tvgw and stops before setup, the fifth sets AdGuard Home up with no browser, and the last is setup:
-  curl -fsSLO https://github.com/AdguardTeam/AdGuardHome/releases/download/v$AGH_PIN/$_agh_tar
-  echo '$_agh_sum  $_agh_tar' | sha256sum -c
-  sudo tar -xzf $_agh_tar -C /opt
-  curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh | sudo env TVGW_NO_SETUP=1 sh
-  sudo tvgw adguard install
-  sudo tvgw setup"
+	if [ ! -x "$AGH_HOME/AdGuardHome" ]; then
+		# a run cut short leaves no folder here (put_adguard), so this one is somebody's, with what they kept in it
+		[ ! -e "$AGH_HOME" ] ||
+			stop "/opt/AdGuardHome is here without its program, AdGuardHome: move the folder away (sudo mv /opt/AdGuardHome /opt/AdGuardHome.old), then run the same command again"
+		AGH_TAR=AdGuardHome_linux_$ARCH.tar.gz
 	fi
 	MODEL= # only shown, so a model file that cannot be read leaves "this computer"
 	if [ -r "$ROOT/proc/device-tree/model" ]; then
@@ -119,18 +123,37 @@ check_computer() {
 	MODEL=${MODEL:-this computer}
 }
 
-fetch() { # $1: a file of the release, saved into $TMP
+fetch() { # $1: a file, saved into $TMP; $2: the release folder it is in
 	# file:// only for TVGW_BASE; a redirect may only go to https
-	curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o "$TMP/$1" "$BASE/$1" ||
-		stop "could not download $BASE/$1; check this computer's internet connection, then run the command again"
+	curl --proto '=https,file' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 -o "$TMP/$1" "$2/$1" ||
+		stop "could not download $2/$1; nothing was installed. Check this computer's internet connection, then run the command again"
+}
+
+matches() { # is the SHA-256 of $TMP/$1 the one written into this file, $2? HAVE is what it is
+	HAVE=$(sha256sum "$TMP/$1" | cut -d ' ' -f 1)
+	[ "$HAVE" = "$2" ]
 }
 
 check_package() { # the package against the hash written into this file, then against SHA256SUMS
-	HAVE=$(sha256sum "$TMP/$DEB" | cut -d ' ' -f 1)
-	[ "$HAVE" = "$WANT" ] ||
-		stop "the downloaded package does not match this installer's hash; nothing was installed (expected $WANT, got $HAVE)"
+	matches "$DEB" "$WANT" ||
+		stop "the downloaded package does not match this installer's hash; nothing was installed (expected $WANT, got $HAVE). Run the same command again later"
 	grep -Fqx "$HAVE  $DEB" "$TMP/SHA256SUMS" ||
 		stop "the package's hash is not in the release's SHA256SUMS; nothing was installed"
+}
+
+check_adguard() { # AdGuard Home's release against the hash written into this file
+	matches "$AGH_TAR" "$AGH_WANT" ||
+		stop "the downloaded AdGuard Home does not match this installer's hash; nothing was installed (expected $AGH_WANT, got $HAVE). Run the same command again later"
+}
+
+put_adguard() { # AdGuard Home's folder in one rename, so a run cut short leaves all of it or none
+	rm -rf "$AGH_STAGE" # an earlier run's, when a kill or a power cut left it
+	install -d -m 755 "$AGH_STAGE"
+	tar -xzf "$TMP/$AGH_TAR" --no-same-owner -C "$AGH_STAGE" ||
+		stop "could not unpack AdGuard Home in /opt; the lines above say why, and nothing was installed. Once that is put right, $AGAIN"
+	sync # its files reach the disk before its name does, or a power cut could leave the program empty
+	mv "$AGH_STAGE/AdGuardHome" "$AGH_HOME"
+	say "AdGuard Home:  in /opt/AdGuardHome, not started yet"
 }
 
 record_fresh() { # which services tvgw drives apt is about to install for the first time
@@ -162,7 +185,7 @@ release_services() { # removes the policy-rc.d only when it is this installer's:
 
 cleanup() {
 	release_services
-	[ -z "$TMP" ] || rm -rf "$TMP"
+	[ -z "$TMP" ] || rm -rf "$TMP" "$AGH_STAGE"
 }
 
 apt_get() { # every apt call waits up to 5 minutes for the lock a first-boot upgrade may hold
@@ -171,7 +194,18 @@ apt_get() { # every apt call waits up to 5 minutes for the lock a first-boot upg
 
 apt_failed() { # $1: what apt was doing
 	tail -n 20 "$TMP/apt.log" >&2
-	stop "apt could not $1; the lines above say why"
+	_placed=
+	[ -z "$AGH_TAR" ] || [ ! -e "$AGH_HOME" ] || _placed=" AdGuard Home is in place and not started."
+	stop "apt could not $1; the lines above say why.$_placed Once that is put right, $AGAIN"
+}
+
+set_up_adguard() { # tvgw answers AdGuard Home's first run on loopback; one that has settings is left alone
+	[ ! -e "$AGH_HOME/AdGuardHome.yaml" ] || return 0
+	say "Setting up the filter, AdGuard Home."
+	if ! tvgw adguard install </dev/null >"$TMP/adguard.log" 2>&1; then
+		tail -n 20 "$TMP/adguard.log" >&2
+		stop "tvgw is installed, but its filter, AdGuard Home, could not be set up; the lines above say why. The TV has no internet through this computer yet. Once that is put right, $AGAIN"
+	fi
 }
 
 main() {
@@ -191,17 +225,25 @@ main() {
 	say ""
 	say "This computer: $MODEL, $OS, $ARCH"
 	say "Package:       $DEB"
-	fetch "$DEB"
-	fetch SHA256SUMS
+	fetch "$DEB" "$BASE"
+	fetch SHA256SUMS "$BASE"
 	check_package
 	say "SHA-256:       $HAVE"
 	say "               matches this installer and the release's SHA256SUMS"
+	if [ -n "$AGH_TAR" ]; then
+		say "AdGuard Home:  $AGH_TAR, $AGH_PIN"
+		fetch "$AGH_TAR" "$AGH_BASE"
+		check_adguard
+		say "SHA-256:       $HAVE"
+		say "               matches this installer"
+	fi
 	record_fresh
 	# dumpcap must stay usable by the capture user: answer No to capture by other users before apt asks
 	echo 'wireshark-common wireshark-common/install-setuid boolean false' | debconf-set-selections
 	export DEBIAN_FRONTEND=noninteractive
 	say "Installing tvgw and the programs it needs. This takes a few minutes."
 	apt_get update || apt_failed "read the package lists"
+	[ -z "$AGH_TAR" ] || put_adguard
 	hold_services
 	rc=0
 	apt_get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y "$TMP/$DEB" || rc=$?
@@ -210,6 +252,7 @@ main() {
 	command -v tvgw >/dev/null 2>&1 ||
 		stop "the package is installed, but the tvgw command is missing; run: sudo dpkg --configure -a"
 	say "Installed:     $(tvgw --version)"
+	set_up_adguard
 	say ""
 	if [ -n "${TVGW_NO_SETUP:-}" ]; then
 		say "Next, with the TV nearby, run: sudo tvgw setup"

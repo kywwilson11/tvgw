@@ -3,8 +3,8 @@
 `packaging/release-assets.sh` renders it from `packaging/get.sh.in` as the release job does, with the hashes
 of two stand-in packages. Each test then runs it with `TVGW_ROOT` pointing at a fake system under tmp_path
 and stubs first on PATH for every program it calls: curl copies files from a fake release folder, dpkg and
-dpkg-query answer from the test's environment, and apt-get, debconf-set-selections, id, sha256sum and tvgw
-record their calls. Nothing touches the network, the package database or the real /etc."""
+dpkg-query answer from the test's environment, and apt-get, debconf-set-selections, id, sha256sum, sync and
+tvgw record their calls. AdGuard Home's release is a stand-in too, with its hash in place of the pin's. Nothing touches the network, the package database or the real /etc."""
 
 import hashlib
 import os
@@ -13,6 +13,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,8 @@ from tvgw import aghinstall
 PKG = ROOT / "packaging"
 TEMPLATE = PKG / "get.sh.in"
 V = "9.8.7"
+AGH_TAR = aghinstall.PIN["assets"]["arm64"][0]
+AGH_PROGRAM = "#!/bin/sh\necho 'AdGuard Home, version v0.107.79'\n"
 SHELLS = sorted({s for s in ("sh", "dash") if shutil.which(s)})
 PRESEED = "wireshark-common wireshark-common/install-setuid boolean false"
 OUR_POLICY_MARK = "# tvgw installer: no service starts while apt runs; removed when the installer ends"
@@ -57,6 +60,8 @@ STUBS = {
         'p="$TVGW_ROOT/usr/sbin/policy-rc.d"\n'
         'if [ -f "$p" ]; then echo "apt policy: $(stat_mode "$p") $(tr "\\n" "|" <"$p")" >>"$CALLS"; '
         'else echo "apt policy: none" >>"$CALLS"; fi\n'
+        'if [ -x "$TVGW_ROOT/opt/AdGuardHome/AdGuardHome" ]; then echo "apt sees: AdGuard Home" >>"$CALLS"; fi\n'
+        'case " $* " in *" ${FAKE_APT_FAILS:-none} "*) echo "E: fake apt failure"; exit 100 ;; esac\n'
         'case " $* " in *" install "*)\n'
         '  [ -z "${FAKE_APT_SIGNAL:-}" ] || kill -s "$FAKE_APT_SIGNAL" "$PPID"\n'
         '  echo "E: fake apt failure"; exit "${FAKE_APT_RC:-0}" ;;\nesac'
@@ -64,12 +69,21 @@ STUBS = {
     "tvgw": (
         "case $1 in\n"
         '--version) echo "tvgw $FAKE_VERSION" ;;\n'
+        # what it prints on success is the installer's to keep, and a failure's is the reader's
+        "adguard)\n"
+        '  echo "tvgw adguard says: $*"\n'
+        '  [ -z "${FAKE_ADGUARD_FAILS:-}" ] || exit 1\n'
+        '  : >"$TVGW_ROOT/opt/AdGuardHome/AdGuardHome.yaml" ;;\n'
         "setup)\n"
         '  deb=$(sed -n "s/^apt-get .*install -y //p" "$CALLS" | tail -n 1)\n'
         '  [ -e "${deb%/*}" ] && echo "setup sees: the download folder" >>"$CALLS"\n'
         '  [ -e "$TVGW_ROOT/usr/sbin/policy-rc.d" ] && echo "setup sees: policy-rc.d" >>"$CALLS"\n'
         '  echo "setup stdin: $(cat)" >>"$CALLS" ;;\n'
         "esac"
+    ),
+    "sync": (
+        'o=$TVGW_ROOT/opt; [ -x "$o/.tvgw-adguard/AdGuardHome/AdGuardHome" ] && [ ! -e "$o/AdGuardHome" ] &&'
+        ' echo "sync sees: AdGuard Home unpacked and not in place" >>"$CALLS"'
     ),
     "sha256sum": 'exec python3 -I -c "$SHA256SUM_PY" "$@"',
 }
@@ -117,6 +131,7 @@ class Box:
         self.tmpdir.mkdir()
         self.os("debian13")
         self.adguard(True)
+        self.agh_tar("arm64")
         (self.root / "dev").mkdir()
         (self.root / "dev/tty").write_text("the terminal\n", encoding="utf-8")
         for arch in ("arm64", "amd64"):
@@ -132,20 +147,36 @@ class Box:
         )
         assert out.returncode == 0, out.stderr
         self.getsh = self.release / "get.sh"
+        text = self.getsh.read_text(encoding="utf-8")
+        name, pinned = aghinstall.PIN["assets"]["arm64"]
+        assert text.count(pinned) == 1
+        self.getsh.write_text(text.replace(pinned, sha256(self.release / name)), encoding="utf-8")
         self.calls.unlink(missing_ok=True)  # the render's own sha256sum calls are not the installer's
 
     def os(self, name: str) -> None:
         (self.root / "etc/os-release").write_text(OS_RELEASE[name], encoding="utf-8")
 
-    def adguard(self, installed: bool) -> None:
-        """AdGuard Home's binary where the package's preinst looks for it, or nothing there."""
-        exe = self.root / "opt/AdGuardHome/AdGuardHome"
-        exe.parent.mkdir(parents=True, exist_ok=True)
+    def adguard(self, installed: bool, settings: bool = True) -> None:
+        """AdGuard Home's folder where the package's preinst looks for it, with its settings or without, or
+        none."""
+        home = self.root / "opt/AdGuardHome"
+        shutil.rmtree(home, ignore_errors=True)
         if installed:
-            exe.write_text("#!/bin/sh\necho 'AdGuard Home, version v0.107.79'\n", encoding="utf-8")
-            exe.chmod(0o755)
-        else:
-            exe.unlink(missing_ok=True)
+            home.mkdir(parents=True)
+            (home / "AdGuardHome").write_text(AGH_PROGRAM, encoding="utf-8")
+            (home / "AdGuardHome").chmod(0o755)
+            if settings:
+                (home / "AdGuardHome.yaml").touch()
+
+    def agh_tar(self, arch: str) -> None:
+        """A stand-in for AdGuard Home's release, laid out as its own is."""
+        tree = self.tmp / "agh" / "AdGuardHome"
+        tree.mkdir(parents=True, exist_ok=True)
+        (tree / "AdGuardHome").write_text(AGH_PROGRAM, encoding="utf-8")
+        (tree / "AdGuardHome").chmod(0o755)
+        (tree / "README.md").write_text("AdGuard Home\n", encoding="utf-8")
+        with tarfile.open(self.release / aghinstall.PIN["assets"][arch][0], "w:gz") as tf:
+            tf.add(tree, "./AdGuardHome")
 
     def env(self, **extra: str) -> dict[str, str]:
         env = {
@@ -367,31 +398,6 @@ def test_without_systemd_it_stops(box):
     assert_stopped_before_anything(box, out, "does not run systemd")
 
 
-def test_without_adguard_home_it_stops_before_downloading_and_says_what_to_install(box):
-    """The package's preinst refuses a computer without AdGuard Home (design decision 25). apt would say so
-    last, after the download, under its own output; the installer says it first, with the way forward."""
-    box.adguard(False)
-    out = box.run()
-    assert_stopped_before_anything(box, out, "AdGuard Home is not installed")
-    assert "first-run page" not in out.stderr and "scripts/install.sh" not in out.stderr
-    # the release tvgw pins, for this computer's architecture, checked by its SHA-256 before it is unpacked
-    name, digest = aghinstall.PIN["assets"]["arm64"]
-    version = aghinstall.PIN["version"]
-    assert (
-        f"  curl -fsSLO https://github.com/AdguardTeam/AdGuardHome/releases/download/v{version}/{name}\n"
-        f"  echo '{digest}  {name}' | sha256sum -c\n"
-        f"  sudo tar -xzf {name} -C /opt\n"
-        # tvgw sets the filter up, so tvgw comes first, and setup, which needs the filter, last
-        "  curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh"
-        " | sudo env TVGW_NO_SETUP=1 sh\n"
-        "  sudo tvgw adguard install\n"
-        "  sudo tvgw setup\n"
-    ) in out.stderr
-    assert not box.ran("curl")
-    out = box.run(FAKE_ARCH="amd64")
-    assert "{}  {}".format(*reversed(aghinstall.PIN["assets"]["amd64"])) in out.stderr
-
-
 def test_a_source_install_is_left_to_its_checkout(box):
     (box.root / "usr/local/bin").mkdir(parents=True)
     (box.root / "usr/local/bin/tvgw").symlink_to("/opt/tvgw-venv/bin/tvgw")
@@ -450,6 +456,185 @@ def test_a_download_cut_short_anywhere_before_its_last_line_runs_nothing(box, sh
     for cut in cuts:
         box.run(shell, script=cut)
         assert box.log() == [], f"ran with the script cut after {len(cut)} bytes"
+
+
+# ---- AdGuard Home, where the computer has none -----------------------------------------------------
+
+
+def names(box) -> list[str]:
+    return [line.split(" ", 1)[0] for line in box.log()]
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_new_computer_gets_the_pinned_adguard_home_then_tvgw_then_its_filter_set_up_then_setup(box, shell):
+    """0.9.0's installer stopped here and printed six commands for the reader to run."""
+    box.adguard(False)
+    out = box.run(shell)
+    assert out.returncode == 0, out.stderr
+    agh = (
+        f"https://github.com/AdguardTeam/AdGuardHome/releases/download/v{aghinstall.PIN['version']}/{AGH_TAR}"
+    )
+    curls = box.ran("curl")
+    assert [c.split()[-1] for c in curls][2:] == [agh]
+    assert all("--proto =https,file --proto-redir =https --tlsv1.2 -fsSL --retry 3" in c for c in curls)
+    log = box.log()
+    # every download is checked before anything on the computer changes
+    assert max(i for i, name in enumerate(names(box)) if name == "sha256sum") < names(box).index(
+        "debconf-set-selections"
+    )
+    assert log.index("sync sees: AdGuard Home unpacked and not in place") < log.index(
+        "apt sees: AdGuard Home"
+    )
+    tvgw = ["tvgw --version", "tvgw adguard install", "tvgw setup"]
+    assert box.ran("tvgw") == tvgw and names(box).index("tvgw") > names(box).index("apt")
+    assert "tvgw adguard says" not in out.stdout  # its lines are for a reader who ran it by hand
+    # its own service would serve its first-run page, with no password, to the whole home
+    code = [line.split("#", 1)[0] for line in TEMPLATE.read_text(encoding="utf-8").splitlines()]
+    assert not [line for line in code if "systemctl" in line or "-s install" in line]
+    home = box.root / "opt/AdGuardHome"
+    assert sorted(p.name for p in home.iterdir()) == ["AdGuardHome", "AdGuardHome.yaml", "README.md"]
+    assert [p.name for p in home.parent.iterdir()] == ["AdGuardHome"]
+    assert list(box.tmpdir.iterdir()) == []
+
+
+@pytest.mark.parametrize("arch", ["arm64", "amd64"])
+def test_it_asks_for_the_release_and_the_hash_tvgw_pins_for_this_computer(box, arch):
+    name, digest = aghinstall.PIN["assets"][arch]
+    (box.release / name).write_bytes(b"not AdGuard Home")
+    box.adguard(False)
+    rendered = box.getsh.read_text(encoding="utf-8")
+    pinned = TEMPLATE.read_text(encoding="utf-8")
+    sums = re.compile(r"^AGH_SHA256_ARM64=.*$", re.M)
+    out = box.run(script=sums.sub(sums.search(pinned)[0], rendered), FAKE_ARCH=arch)
+    assert_stopped_before_anything(
+        box,
+        out,
+        f"AdGuard Home does not match this installer's hash; nothing was installed (expected {digest}",
+    )
+    assert box.ran("curl")[-1].endswith(f"/v{aghinstall.PIN['version']}/{name}")
+    assert not (box.root / "opt/AdGuardHome").exists()
+
+
+@pytest.mark.parametrize(
+    ("settings", "ran"),
+    [
+        (True, ["tvgw --version", "tvgw setup"]),
+        (False, ["tvgw --version", "tvgw adguard install", "tvgw setup"]),  # it was unpacked and no more
+    ],
+)
+def test_an_adguard_home_that_is_here_is_not_fetched_and_one_with_settings_is_left_alone(box, settings, ran):
+    box.adguard(True, settings=settings)
+    out = box.run()
+    assert out.returncode == 0, out.stderr
+    assert not [c for c in box.ran("curl") if "AdguardTeam" in c] and not box.ran("sync")
+    assert box.ran("tvgw") == ran
+
+
+def test_a_folder_without_its_program_is_somebodys_and_is_named(box):
+    box.adguard(False)
+    (box.root / "opt/AdGuardHome/data").mkdir(parents=True)
+    assert_stopped_before_anything(box, box.run(), "/opt/AdGuardHome is here without its program")
+    assert not box.ran("curl") and (box.root / "opt/AdGuardHome/data").is_dir()
+
+
+def broken(name: str):
+    """What makes the release's file `name` no archive, with its hash in the installer all the same."""
+
+    def breaks(box) -> dict[str, str]:
+        was = sha256(box.release / name)
+        (box.release / name).write_bytes(b"no archive")
+        text = box.getsh.read_text(encoding="utf-8")
+        return {"script": text.replace(was, sha256(box.release / name))}
+
+    return breaks
+
+
+@pytest.mark.parametrize(
+    ("fails", "says", "adguard", "resumes"),
+    [
+        pytest.param(
+            lambda box: {"CURL_FAIL": AGH_TAR},
+            f"/{AGH_TAR}; nothing was installed. Check this computer's internet connection, then run the command",
+            [],
+            3,
+            id="the download",
+        ),
+        pytest.param(
+            lambda box: {
+                "script": box.getsh.read_text(encoding="utf-8").replace(
+                    "AGH_SHA256_ARM64=", "AGH_SHA256_ARM64=0"
+                )
+            },
+            "the downloaded AdGuard Home does not match this installer's hash; nothing was installed",
+            [],
+            3,
+            id="the hash",
+        ),
+        pytest.param(
+            broken(AGH_TAR),
+            "could not unpack AdGuard Home in /opt; the lines above say why, and nothing was installed",
+            [],
+            3,
+            id="the unpack",
+        ),
+        pytest.param(
+            lambda box: {"FAKE_APT_FAILS": "update"},
+            "apt could not read the package lists; the lines above say why. Once",
+            [],
+            3,
+            id="the package lists",
+        ),
+        pytest.param(
+            lambda box: {"FAKE_APT_FAILS": "install"},
+            "apt could not install the package; the lines above say why. AdGuard Home is in place and not started.",
+            ["AdGuardHome", "README.md"],
+            2,
+            id="the package",
+        ),
+        pytest.param(
+            lambda box: {"FAKE_ADGUARD_FAILS": "1"},
+            "tvgw is installed, but its filter, AdGuard Home, could not be set up; the lines above say why.",
+            ["AdGuardHome", "README.md"],
+            2,
+            id="the filter's setup",
+        ),
+    ],
+)
+def test_a_step_that_fails_says_what_is_in_place_and_the_same_command_goes_on_from_there(
+    box, fails, says, adguard, resumes
+):
+    """`resumes`: how many files the second run still has to download; AdGuard Home's is the third."""
+    box.adguard(False)
+    good, home = box.getsh.read_text(encoding="utf-8"), box.root / "opt/AdGuardHome"
+    out = box.run(**fails(box))
+    assert out.returncode == 1 and says in out.stderr, out.stderr
+    assert re.search("run the (same )?command again", out.stderr, re.I)
+    assert sorted(p.name for p in home.iterdir()) == adguard if adguard else not home.exists()
+    assert list(box.tmpdir.iterdir()) == [] and not (box.root / "opt/.tvgw-adguard").exists()
+    assert not (box.root / "usr/sbin/policy-rc.d").exists() and "tvgw setup" not in box.log()
+    box.calls.unlink()
+    (box.release / AGH_TAR).unlink()
+    box.agh_tar("arm64")
+    again = re.sub(r"(?<=AGH_SHA256_ARM64=).*", sha256(box.release / AGH_TAR), good)
+    out = box.run(script=again)
+    assert out.returncode == 0, out.stderr
+    assert len(box.ran("curl")) == resumes
+    assert box.ran("tvgw")[-2:] == ["tvgw adguard install", "tvgw setup"]
+
+
+def test_a_failed_filter_setup_shows_what_tvgw_said(box):
+    box.adguard(False)
+    assert "tvgw adguard says: adguard install" in box.run(FAKE_ADGUARD_FAILS="1").stderr
+
+
+def test_what_a_killed_run_left_half_unpacked_is_taken_away(box):
+    left = box.root / "opt/.tvgw-adguard/AdGuardHome"
+    left.mkdir(parents=True)
+    (left / "half").touch()
+    box.adguard(False)
+    out = box.run()
+    assert out.returncode == 0, out.stderr
+    assert not left.parent.exists() and not (box.root / "opt/AdGuardHome/half").exists()
 
 
 # ---- the install itself --------------------------------------------------------------------------
@@ -529,12 +714,11 @@ def test_a_policy_rc_d_a_killed_run_left_behind_is_removed(box):
 def test_the_next_run_takes_a_left_policy_rc_d_away_first_even_when_it_then_stops(box):
     """L6: a SIGKILL or a power cut during apt skips the exit trap, and the policy-rc.d it left holds every
     service start of every apt run after. The next run removes it before anything else, so a run that then
-    stops at its checks (here: no AdGuard Home) still gives apt its services back."""
+    stops at its checks (here: a 32-bit system) still gives apt its services back."""
     left = box.root / "usr/sbin/policy-rc.d"
     left.write_text(f"#!/bin/sh\n{OUR_POLICY_MARK}\nexit 101\n", encoding="utf-8")
-    box.adguard(False)
-    out = box.run()
-    assert out.returncode == 1 and "AdGuard Home is not installed" in out.stderr
+    out = box.run(FAKE_ARCH="armhf")
+    assert out.returncode == 1 and "this is a 32-bit system" in out.stderr
     assert not left.exists() and not box.ran("curl") and not box.ran("apt-get")
 
 
@@ -544,8 +728,7 @@ def test_at_the_start_an_administrators_policy_rc_d_is_kept_and_without_root_not
     stops on the root check with the left file untouched."""
     left = box.root / "usr/sbin/policy-rc.d"
     left.write_text(theirs or f"#!/bin/sh\n{OUR_POLICY_MARK}\nexit 101\n", encoding="utf-8")
-    box.adguard(False)
-    out = box.run(**({} if theirs else {"FAKE_UID": "1000"}))
+    out = box.run(FAKE_ARCH="armhf", **({} if theirs else {"FAKE_UID": "1000"}))
     assert out.returncode == 1
     assert left.exists()
     if not theirs:

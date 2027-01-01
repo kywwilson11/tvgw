@@ -1,33 +1,60 @@
 # Other ways to install
 
-This page covers the installs that are not the guided one: by hand from a source checkout, from the package, with nobody at the keyboard, and as a dry run that changes nothing. It shows how to install the filter by hand. It also says what the one-line installer changes on the computer, and covers running setup again. Most of it is for an engineer; [install tvgw](README.md) is the way for everyone else.
+This page covers the installs that are not the guided one: from a source checkout, from the package by hand, with nobody at the keyboard, and as a dry run that changes nothing. It shows how to install the filter by hand. It also says what the one-line installer changes on the computer, and covers running setup again. Most of it is for an engineer; [install tvgw](README.md) is the way for everyone else.
 
 ## Install from a source checkout
 
-The install guide runs setup from a checkout, and setup drives the installer. These steps do the same by hand, as the reference gateway was first installed.
+The install guide's one line installs a release. These steps install the newest source code instead, and then run the same setup. The checkout stays on the gateway, and its updates come from it.
 
-1. Do the install guide's steps up to and including [install what tvgw needs](README.md#install-what-tvgw-needs).
+1. Do the install guide's steps up to and including [connect the TV](README.md#connect-the-tv).
+2. On the gateway, install the programs. The first line answers, in advance, a question one of them asks:
+    ```sh
+    echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+    sudo apt update
+    sudo apt install -y tcpdump conntrack dnsmasq tshark wireshark-common nginx libnginx-mod-stream python3-venv python3-yaml git unattended-upgrades qrencode
+    ```
+3. Get tvgw's code:
+    ```sh
+    sudo git clone https://github.com/kywwilson11/tvgw.git /opt/tvgw/src
+    ```
+4. Install the filter. The first line frees the place it needs:
+    ```sh
+    sudo systemctl stop dnsmasq
+    cd /opt/tvgw/src
+    sudo PYTHONPATH=src python3 -m tvgw --conf deploy/tvgw.conf.example adguard install
+    ```
+    It worked when it prints `set it up without its wizard`. Its last line names a `next:` command, which setup runs for you.
+5. Start setup, with the TV on and its remote at hand. Its first question is `Run the installer now to bring the TV side up?`, and Enter says yes. The others are [the install guide's](README.md#install-tvgw-and-run-setup):
+    ```sh
+    cd /opt/tvgw/src
+    sudo PYTHONPATH=src python3 -m tvgw setup
+    ```
+
+### Without setup
+
+Setup drives the installer. These steps do the same by hand, as the reference gateway was first installed.
+
+1. Do steps 1 to 4 above.
 2. On the gateway, install the settings template, then set the uplink in it: the interface toward your router, and the router's address. On a gateway with no VPN client, also say so.
     ```sh
     sudo install -D -m 640 -g adm /opt/tvgw/src/deploy/tvgw.conf.example /etc/tvgw/tvgw.conf
     sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW, and VPN_IF=none without a VPN client
     ```
-3. Cable the TV to the gateway's TV port and make it forget its Wi-Fi networks, so it has no unfiltered way out ([connect the TV](README.md#connect-the-tv)).
-4. On the gateway, run the installer. It finds the TV, finishes the install and ends with `tvgw verify`:
+3. On the gateway, run the installer. It finds the TV, finishes the install and ends with `tvgw verify`:
     ```sh
     cd /opt/tvgw/src/deploy
     sudo ./install.sh
     ```
-5. On the gateway, check it at any time. Every line must start with `OK`:
+4. On the gateway, check it at any time. Every line must start with `OK`:
     ```sh
     sudo tvgw verify
     ```
-6. On an LG TV, pair once and accept the TV's prompt with the remote. The key controls the TV, so it is created readable by the administrator only:
+5. On an LG TV, pair once and accept the TV's prompt with the remote. The key controls the TV, so it is created readable by the administrator only:
     ```sh
     sudo tvgw tv pair
     ```
-7. Optionally, add the analyst's key, as [add the key](../use/analyst.md#add-the-key) shows.
-8. The next day, on the gateway, read the brief for the day before:
+6. Optionally, add the analyst's key, as [add the key](../use/analyst.md#add-the-key) shows.
+7. The next day, on the gateway, read the brief for the day before:
     ```sh
     tvgw brief
     ```
@@ -42,7 +69,7 @@ How a change reaches the gateway, by hand or through CI, is in [deploy a change]
 
 ## Install the filter by hand
 
-The install guide installs the filter with one command, which needs no browser. These steps do the same with the filter's own first-run page, for an engineer who wants to choose its page's password.
+Both ways above install the filter with one command, which needs no browser. These steps do the same with the filter's own first-run page, for an engineer who wants to choose its page's password.
 
 1. On the gateway, install AdGuard Home from the release tvgw is tested with. These lines are for a 64-bit ARM computer, such as a Raspberry Pi. The second one checks the download against the fingerprint tvgw expects, and must print `OK`. If it does not, stop and run the lines again later:
     ```sh
@@ -66,55 +93,47 @@ Setup then asks whether anything else in the house uses the filter, since it can
 
 ## Install from the package
 
-Each release carries a package and its `SHA256SUMS`: one for 64-bit ARM computers, such as a Raspberry Pi, and since 0.3.0 one for Intel and AMD computers too. The same releases carry a one-line installer that picks the package and checks its fingerprint. Neither the packages nor the installer has been installed on a real gateway yet.
+Each release carries a package and its `SHA256SUMS`, for 64-bit ARM computers, such as a Raspberry Pi, and for Intel and AMD computers. The install guide's one line is the release's installer: it does the steps below, checks every download against the fingerprints written into it, and starts setup. Neither the packages nor the installer has been installed on a real gateway yet.
 
-The package needs the filter installed first, and it finishes only once the TV is cabled and found.
+To stop before setup, give the installer `TVGW_NO_SETUP=1`. It then names `sudo tvgw setup` as the next step. On the gateway:
 
-1. Do [prepare the gateway](README.md#prepare-the-gateway) of the install guide. Its last step installs the filter.
+```sh
+curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh | sudo env TVGW_NO_SETUP=1 sh
+```
+
+To do its steps by hand, after the install guide's steps up to and including [connect the TV](README.md#connect-the-tv):
+
+1. Put the filter in place, without starting it. The package refuses a computer without it, and setup cannot finish without it. These lines are for a 64-bit ARM computer, and the second must print `OK`:
+    ```sh
+    curl -fsSLO https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.1/AdGuardHome_linux_arm64.tar.gz
+    echo '65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e  AdGuardHome_linux_arm64.tar.gz' | sha256sum -c
+    sudo tar -xzf AdGuardHome_linux_arm64.tar.gz -C /opt
+    ```
 2. Download the package for this computer's kind of processor and `SHA256SUMS` from the release, and check them. `dpkg --print-architecture` names the kind, `arm64` or `amd64`:
     ```sh
     sha256sum -c SHA256SUMS --ignore-missing
     ```
-3. Install it. The first line answers a packaging question in advance, so that tvgw's capture account can run the capture:
+3. Install it, then set the filter up. The first line answers a packaging question in advance, so that tvgw's capture account can run the capture:
     ```sh
     echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
     sudo apt install ./tvgw_<version>-1_<arch>.deb
+    sudo tvgw adguard install
     ```
-    On a new gateway the install stops on purpose before it loads the firewall, because the TV is not known yet. It prints `installed but not finished`, and the package is installed.
-4. Set the uplink in the settings file the install created:
+    On a new gateway the package stops on purpose before it loads the firewall, because the TV is not known yet. It prints `installed but not finished`, and the package is installed.
+4. Run setup, as the install guide describes:
     ```sh
-    sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW; TV_IF, TV_NET, GW_IP, TV_PROBE_IP only if not eth0 and 10.10.10.0/24
+    sudo tvgw setup
     ```
-5. Cable the TV, make it forget its Wi-Fi networks, switch it on, and run the package's installer. It finds the TV, finishes the install and ends with `tvgw verify`:
-    ```sh
-    sudo /usr/lib/tvgw/deploy/install.sh
-    ```
-6. Every line of `sudo tvgw verify` must start with `OK`. Pairing and the analyst's key are as in steps 6 and 7 of [install from a source checkout](#install-from-a-source-checkout).
-
-Instead of steps 4 to 6, you can run setup, as the install guide does. Since 0.3.2 setup finds the package's installer by itself. With 0.3.0 it stopped with `install.sh not found`; name the installer, on the gateway:
-
-```sh
-sudo tvgw setup --installer /usr/lib/tvgw/deploy/install.sh
-```
-
-The one-line installer can take the place of steps 2 and 3. It checks the computer, downloads the package made for it, and installs it only when its fingerprint matches the one written into the installer. It then starts setup. With 0.3.0's installer, setup stopped the same way.
-
-To run setup yourself, stop the installer after the package with `TVGW_NO_SETUP=1`. It then names `sudo tvgw setup` as the next step; the second line below names the installer too, which 0.3.0 needed. On the gateway:
-
-```sh
-curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh | sudo env TVGW_NO_SETUP=1 sh
-sudo tvgw setup --installer /usr/lib/tvgw/deploy/install.sh
-```
 
 An install in an image build, with no running system manager, unpacks the package and does nothing else. Run the package's installer on the first boot.
 
 ## What the installer changes
 
-The one-line installer runs as the computer's administrator, and it changes the computer. It installs tvgw's package and the programs tvgw needs: an address server, a web server, a network manager and packet-capture tools. It gives one network port to the TV and adds firewall rules. It also takes over the filter (AdGuard Home) on that computer, so that only the TV and the computer itself use it.
+The one-line installer runs as the computer's administrator, and it changes the computer. It installs tvgw's package and the programs tvgw needs: an address server, a web server, a network manager and packet-capture tools. It gives one network port to the TV and adds firewall rules. It also installs the filter (AdGuard Home) where there is none, or takes over the one on that computer, so that only the TV and the computer itself use it.
 
-Install it on a computer that does nothing else important on your network. Install the filter first. Sometimes that computer already runs a DNS server, a web site or a filter that the rest of the house uses. Then tvgw stops and says so, or setup asks you first, before it changes that program.
+Install it on a computer that does nothing else important on your network. Sometimes that computer already runs a DNS server, a web site or a filter that the rest of the house uses. Then tvgw stops and says so, or setup asks you first, before it changes that program.
 
-The installer downloads the package over HTTPS only. It installs the package only when the package's fingerprint matches the one written into the installer. To read the installer before it runs, download it first. On the gateway:
+The installer downloads the package and the filter over HTTPS only, each from its own project's release. It installs each only when its fingerprint matches the one written into the installer. To read the installer before it runs, download it first. On the gateway:
 
 ```sh
 curl -fsSLO https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh
@@ -208,7 +227,9 @@ The dry run goes through the same questions and prints every change: the lines o
 
 ## Run setup again
 
-Setup is safe to repeat. A second run finds the same TV and offers the values already set as its defaults. When nothing differs, it says `already holds these settings; nothing to write`, and the installer then defaults to not running. With a pairing key already there, it reads the TV once to report Live Plus, with no new prompt on the TV.
+Setup is safe to repeat. A second run finds the same TV and offers the values already set as its defaults. When nothing differs, it says `already holds these settings; nothing to write`. Enter then leaves a gateway that holds as it is, and runs the installer again on one whose last install did not finish, or whose checks have not passed since it started.
+
+With a pairing key already there, it reads the TV once to report Live Plus, with no new prompt on the TV.
 
 Run it again after a fix, after replacing the TV, or to pair a TV you skipped the first time. To change one setting by hand, edit the settings file directly; setup keeps every comment and line you add there.
 
@@ -221,6 +242,6 @@ On a gateway set up before 0.10.0, `sudo tvgw setup --automatic` switches on wha
 ## What setup does not do
 
 - It adds no install steps of its own. The installer is still `install.sh`, which deploys and CI also run, and setup only decides when to call it.
-- It does not install the filter.
+- It does not install the filter, which the one-line installer does.
 - It does not change any setting on the TV, and never asks you to accept a TV agreement.
 - It never writes a value the gateway's scripts would read as a command, or one the settings check would refuse, or a TV port and subnet the installer would refuse.

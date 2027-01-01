@@ -7,12 +7,15 @@ name: container
 # branch protection, so a pull request can be merged while it runs, and `make deploy`, the one way a
 # change reaches the gateway (design decision 83), needs no CI at all.
 # Docker on the throwaway runner is what makes it possible; nothing here touches the gateway.
+#
+# The last pattern that matches a file decides: every file counts but Markdown, docs/ and the site's
+# configuration, and the two install pages count after all, since test_container_setup.py types their commands
 on:
   push:
     branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", "mkdocs.yml"]
+    paths: ["**", "!**/*.md", "!docs/**", "!mkdocs.yml", "docs/install/README.md", "docs/install/advanced.md"]
   pull_request:
-    paths-ignore: ["**/*.md", "docs/**", "mkdocs.yml"]
+    paths: ["**", "!**/*.md", "!docs/**", "!mkdocs.yml", "docs/install/README.md", "docs/install/advanced.md"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +29,10 @@ jobs:
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 60 # a container for each module, most with a first install of their own
+    env:
+      # release.yml's, which builds the same package (tests/unit/test_container_harness.py keeps them equal)
+      NFPM_VERSION: "2.48.0"
+      NFPM_SHA256: 6d7f9a28b2f397934403950fcbba83f598b08d02edbe79a0815b3b4897341750
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +43,14 @@ jobs:
       # the harness runs on the runner and drives the container with the docker CLI; it needs pytest
       # alone (the dev extra's floor), and tvgw itself is installed inside the container
       - run: python -m pip install "pytest>=8"
+      - name: install nfpm, pinned and checked by hash
+        # test_container_setup.py builds this checkout's package, which the install page's one line installs
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "${NFPM_SHA256}  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C "$RUNNER_TEMP" nfpm
+          echo "$RUNNER_TEMP" >>"$GITHUB_PATH"
       - name: build the gateway's image
         # tests/container/Dockerfile: debian:13 by digest, with the package's dependencies. The empty computer
         # the install page starts from (bare.Dockerfile) is built by the one module that uses it

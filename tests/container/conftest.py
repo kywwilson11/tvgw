@@ -13,8 +13,9 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -124,11 +125,45 @@ def gateway(request, docker, image, artifacts) -> Iterator[ctr.Gateway]:
         yield gw
 
 
-@pytest.fixture(scope="module")
-def computer(request, docker, artifacts) -> Iterator[ctr.Gateway]:
-    """The computer the install page starts from, with its network named as a Raspberry Pi's: nothing of
-    tvgw, and none of the programs tvgw needs."""
-    bare = built(docker, "tvgw-computer", ctr.image_files("bare.Dockerfile", ("image", "bare")))
-    with booted(request.module.__name__, docker, bare, artifacts) as gw:
-        gw.name_ports_as_a_pi()
-        yield gw
+@pytest.fixture(scope="session")
+def release(docker, tmp_path_factory) -> Path:
+    """The release of this checkout, as GitHub would serve it: the package for this Docker's processor, built as
+    a release's is but for Debian 13's Python alone, and the installer and the hashes release.yml makes. The
+    other processor's package is a few bytes, which nothing here asks for."""
+    version = ctr.project_version()
+    arch = docker("version", "--format", "{{.Server.Arch}}").stdout.strip()
+    (other,) = {"arm64", "amd64"} - {arch}
+    root = tmp_path_factory.mktemp("release")
+    files = root / "download" / f"v{version}"
+    files.mkdir(parents=True)
+    build = {**os.environ, "TVGW_ARCH": arch, "TVGW_PYTHONS": "3.13"}
+    (files / f"tvgw_{version}-1_{other}.deb").write_text("the other processor's\n", encoding="utf-8")
+    for argv in (["build-deb.sh", str(files)], ["release-assets.sh", version, str(files)]):
+        out = subprocess.run(
+            [str(ctr.ROOT / "packaging" / argv[0]), *argv[1:]],
+            env=build,
+            cwd=ctr.ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=1200,
+        )
+        assert out.returncode == 0, f"{argv[0]}\n{(out.stdout + out.stderr)[-3000:]}"
+    (root / "latest").mkdir()
+    (root / "latest" / "download").symlink_to(f"../download/v{version}")
+    return root
+
+
+@pytest.fixture(scope="session")
+def new_computer(docker, artifacts) -> Callable[[str], contextlib.AbstractContextManager[ctr.Gateway]]:
+    """Boots, under a name of its own, the computer the install page starts from, with its network named as a
+    Raspberry Pi's: nothing of tvgw, and none of the programs tvgw needs."""
+
+    @contextlib.contextmanager
+    def boot(name: str) -> Iterator[ctr.Gateway]:
+        bare = built(docker, "tvgw-computer", ctr.image_files("bare.Dockerfile", ("image", "bare")))
+        with booted(name, docker, bare, artifacts) as gw:
+            gw.name_ports_as_a_pi()
+            yield gw
+
+    return boot

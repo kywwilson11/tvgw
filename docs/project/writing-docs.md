@@ -35,7 +35,7 @@ Each fact has exactly one owning page. Other pages may name it in passing ("the 
 - the CI wiring: deploy/README.md#how-a-change-reaches-the-gateway
 - the profile format: docs/reference/profile-format.md
 - term definitions: docs/reference/glossary.md
-- the bring-up steps: docs/install/README.md, and by hand from a checkout docs/install/advanced.md#install-from-a-source-checkout
+- the bring-up steps: docs/install/README.md, and from a checkout docs/install/advanced.md#install-from-a-source-checkout
 - what to set on each TV, what stays reachable, what tvgw can check and the support of each generation: the profile in src/tvgw/profiles/, shown on that vendor's page in docs/tv/
 - which computers and systems are supported: docs/install/choosing-a-gateway.md
 - what tvgw assumes, and what it cannot stop: docs/what-it-stops.md

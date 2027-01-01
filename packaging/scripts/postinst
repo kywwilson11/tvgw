@@ -14,6 +14,10 @@ set -e
 # make a package's configure stop after the TV side (bringup) or require a known TV (apply)
 unset TVGW_SETUP_PASS
 INSTALL=/usr/lib/tvgw/deploy/install.sh
+# apt runs this with a PATH of the system's own folders (DPkg::Path), and install.sh calls the tvgw it has
+# just put in /usr/local/bin by its name: without this every install through apt stopped there
+PATH=/usr/local/sbin:/usr/local/bin:$PATH
+export PATH
 # (uninstall) What the install changes that only the package can give back, kept for the postrm in a file
 # of the state directory, which outlives a reboot and a purge, one fact a line: `package <name>`, a service
 # apt installed for tvgw (the one-line installer lists them in /run/tvgw/fresh-deps before apt runs, since

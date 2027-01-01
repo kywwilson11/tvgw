@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CEILINGS: Mapping[str, int] = {
     "README.md": 1250,
     "docs/install/README.md": 2000,
-    "docs/install/advanced.md": 3000,
+    "docs/install/advanced.md": 3100,
     "docs/install/choosing-a-gateway.md": 800,
     "docs/use/analyst.md": 1600,
     "docs/use/blocking.md": 3100,

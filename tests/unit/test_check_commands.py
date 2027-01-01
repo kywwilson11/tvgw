@@ -184,9 +184,13 @@ def unreal(text, tree):
     return found
 
 
-def test_every_command_on_the_install_page_is_real():
-    text = INSTALL_PAGE.read_text(encoding="utf-8")
-    assert {"setup", "adguard", "status", "brief"} <= {w for e in cc.lines_of(text, "") for w in e.words}
+@pytest.mark.parametrize(
+    ("page", "names"),
+    [("README.md", {"setup", "doctor", "status", "brief"}), ("advanced.md", {"setup", "adguard", "verify"})],
+)
+def test_every_command_on_the_two_install_pages_is_real(page, names):
+    text = INSTALL_PAGE.with_name(page).read_text(encoding="utf-8")
+    assert names <= {w for e in cc.lines_of(text, "") for w in e.words}
     assert unreal(text, cc.command_tree(ROOT / "src")) == []
 
 

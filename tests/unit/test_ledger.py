@@ -7,6 +7,7 @@ import io
 import json
 import os
 import types
+from pathlib import Path
 
 import pytest
 from conftest import pin_paths
@@ -104,6 +105,23 @@ def test_a_deploy_is_class_a_only_when_the_code_changed_and_says_when_the_metric
     rows = kinds(synth.conn, "effect_class", "metric_affecting", "detail")
     assert [(c, m) for c, m, _ in rows] == [("A", None), ("B", None), ("A", None), ("A", "naming")]
     assert json.loads(rows[0][2]) == {"code": "aaaa", "metric": "mmmm", "code_changed": True}
+
+
+@pytest.mark.parametrize(
+    ("rotated", "current", "ended"),
+    [
+        (None, None, None),
+        (None, "100\tapply\tnm-dispatcher\n", None),
+        ("100\tdeploy\tv1\ta\tb\n", "200\tapply\tnm-dispatcher\n", 100.0),
+        ("100\tdeploy\tv1\ta\tb\n", "junk\tdeploy\n300\tdeploy\tv2\ta\tb\n250\tdeploy\tv2\ta\tb\n", 300.0),
+    ],
+)
+def test_the_last_install_ended_when_its_newest_deploy_line_says(s, rotated, current, ended):
+    path = Path(ledger.spool_path(s))
+    for file, text in ((path.with_name(path.name + ".1"), rotated), (path, current)):
+        if text is not None:
+            file.write_text(text, encoding="utf-8")
+    assert ledger.deployed_at(s) == ended
 
 
 def test_the_spool_is_read_once_junk_is_counted_and_a_large_spool_is_rotated(s, synth, monkeypatch):
