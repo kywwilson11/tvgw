@@ -1070,6 +1070,19 @@ def test_tvgw_machine_lists_the_allows_each_with_its_state(w):
     ]
 
 
+def test_an_allow_whose_app_was_forgotten_is_still_on_trial(w):
+    w.allow()
+    assert localrules.forget_viewing(w.s.auto_rules, w.s.state_dir)
+    (entry,) = localrules.machine_allows(w.s.auto_rules)
+    assert entry.on_trial and entry.trial == "" and time_of(entry.made) == time_of(NOW)
+    assert w.settle() == localrules.Outcome(0) and w.rows()[ALLOW][0] is None  # and not taken for a kept one
+    assert w.filter.own() == [ALLOW]
+    said = f"  {LISTED}, since 2026-10-26: on trial, for no app since tvgw forget, so it goes after 14 days"
+    assert machine.report(w.s, NOW)[1:] == [said]
+    machine.keep(w.s, ALLOW, w.filter.system)
+    assert [(e.on_trial, e.trial) for e in localrules.machine_allows(w.s.auto_rules)] == [(False, "")]
+
+
 def test_the_brief_tells_of_an_allow_when_it_is_made_and_when_it_is_decided(w):
     def said(back: int = 0) -> list[str]:
         with closing(db.connect(w.s.db_path)) as conn:

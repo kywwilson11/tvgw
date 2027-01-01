@@ -571,6 +571,34 @@ def test_an_allow_nothing_proved_in_two_weeks_goes_and_may_be_tried_again(r, day
     assert r.w.rows()[allow(STRONG)][2] == ("never shown to help" if not state else localrules.ALLOW_REASON)
 
 
+def forgotten(r: Repair) -> None:
+    assert localrules.forget_viewing(r.w.s.auto_rules, r.w.s.state_dir)
+
+
+@pytest.mark.parametrize(("days", "stands"), [(13, True), (14.9, False)])
+def test_after_a_forget_no_start_ends_a_trial_and_the_allow_goes_two_weeks_after_its_day(r, days, stands):
+    """Which app the allow was for is gone, so neither look may count a start of that app, or of any."""
+    r.fails(STRONG)
+    forgotten(r)
+    assert r.works(T + 200) == [allow(STRONG)] and r.fails(at=T + 400) == [allow(STRONG)]
+    r.recorded(T + 1200, 900, down=3 * MB)
+    assert r.asked_at(T + 6 * 3600) == [allow(STRONG)]
+    (entry,) = localrules.machine_allows(r.w.s.auto_rules)
+    assert entry.on_trial and entry.trial == ""
+    assert r.asked_at(T + days * DAY) == ([allow(STRONG)] if stands else []) and r.dropped() == []
+
+
+@pytest.mark.parametrize(("days", "again"), [(29, []), (31, [allow(STRONG)])])
+def test_after_a_forget_a_name_that_did_not_help_is_held_off_for_every_app(r, days, again):
+    worked_before(r.record, YT, "nflxvideo.net", 22.0)
+    r.fails(STRONG)
+    assert r.fails(at=T + 100) == []
+    forgotten(r)
+    assert r.dropped() == [(STRONG, "")]
+    worked_before(r.record, YT, "nflxvideo.net", days * 24 - 48 + 21.0)
+    assert r.fails(STRONG, at=T + days * DAY, app=YT) == again
+
+
 def test_a_kept_allow_goes_when_no_shared_list_refuses_the_name_any_more(r):
     r.fails(STRONG)
     r.works(T + 100)

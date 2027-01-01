@@ -24,14 +24,16 @@ fingerprinting, ACR) is taken only with `--force`, after the command says what i
 `tvgw adguard apply` puts the file between the profile and the machine: profile rules (generated and
 written), then these, then the machine's (`adguardcfg.rule_groups`). A local allow keeps the analyst from
 proposing a block under it, and takes out a machine rule it covers (`allow`). `tvgw forget` keeps the
-file: it is policy, not a viewing record.
+file: it is policy, not a viewing record. In the machine's file it keeps every rule, and takes out the apps
+and the times of day (`forget_viewing`).
 
 The machine's file (`AUTO_RULES`, design decisions 20 and 157) is read and written here too: the blocks the
 gateway added on its own (`machine.py` decides which), each under a dated note, and one line for each it took
 back. A rule leaves it when the gateway takes it back, when the owner's allow covers it, or when the owner
 edits the file and runs `sudo tvgw machine settle`. (decision 159) It holds the gateway's own allows as well,
 `@@||<host>^` without `$important`, so that none lifts a block of the profile's that carries it. Under the
-note of each stands when it was made and whether it is on trial, and for which app, or kept.
+note of each stands when it was made and whether it is on trial, and for which app, or kept. One on trial for
+no app is what `tvgw forget` leaves: no start can show that it helped.
 """
 
 from __future__ import annotations
@@ -458,8 +460,10 @@ _NOTE = re.compile(r"! (\d{4}-\d{2}-\d{2}) (?:(?:blocked|allowed) by the gateway
 # rule, and the line left where one that did not help was taken back. The app is named only while it matters
 _MACHINE_ALLOW = re.compile(r"@@\|\|([a-z0-9_.-]+)\^")
 ALLOW_REASON = "an app failed to start and a shared list had refused it"
-_STATE = re.compile(r"! made (\S+), (?:on trial for (\S+)|kept)")
-_DROPPED = re.compile(r"! (\S+) allow taken back: (\S+)(?: for (\S+))?")
+_STATE = re.compile(r"! made (\S+), (?:(on trial)(?: for (?P<app>\S+))?|kept)")
+_DROPPED = re.compile(r"! (\S+) allow taken back: (\S+)(?: for (?P<app>\S+))?")
+# a time of day after its date: as `_stamp` writes it, and as the notes of older versions did
+_TIME_OF_DAY = re.compile(r"(?<=\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?")
 _APP = re.compile(r"[\w.+-]{1,128}", re.ASCII)
 DROPPED_DAYS = 30  # days an allow that did not help its app is not tried again for it
 
@@ -467,12 +471,14 @@ DROPPED_DAYS = 30  # days an allow that did not help its app is not tried again 
 @dataclass(frozen=True)
 class MachineRule:
     """One rule of the machine's file, with the date and the reason its note line gives ('' without one), and,
-    of an allow, when it was made and the app it is on trial for ('' once it is kept)."""
+    of an allow, when it was made, whether it is on trial, and for which app ('' once it is kept, and after
+    a `tvgw forget`)."""
 
     rule: str
     since: str = ""
     reason: str = ""
     made: float = 0.0
+    on_trial: bool = False
     trial: str = ""
 
     @property
@@ -546,8 +552,10 @@ def machine_entries(path: str) -> list[MachineRule]:
             above, state = None if _is_memory(ln) else _NOTE.fullmatch(ln), None
             continue
         since, reason = above.groups() if above else ("", "")
-        made, app = (_time(state[1]), state[2] or "") if state else (0.0, "")
-        out.append(MachineRule(ln, since, reason, made, app))
+        made, on_trial, app = (
+            (_time(state[1]), bool(state[2]), state["app"] or "") if state else (0.0, False, "")
+        )
+        out.append(MachineRule(ln, since, reason, made, on_trial, app))
         above = state = None
     return out
 
@@ -560,7 +568,9 @@ def machine_allows(path: str) -> list[MachineRule]:
 def dropped_allows(path: str, now: float) -> list[Dropped]:
     """(decision 159) The allows taken back in the last DROPPED_DAYS, as the machine's file keeps them."""
     found = (m for m in map(_DROPPED.fullmatch, _machine_lines(path)) if m)
-    return [d for m in found if (d := Dropped(m[2], _time(m[1]), m[3] or "")).t > now - DROPPED_DAYS * 86400]
+    return [
+        d for m in found if (d := Dropped(m[2], _time(m[1]), m["app"] or "")).t > now - DROPPED_DAYS * 86400
+    ]
 
 
 def machine_taken_back(path: str) -> dict[str, str]:
@@ -638,7 +648,7 @@ def remove_machine_rule(path: str, rule: str, taken_back: float | None = None) -
     for ln in _machine_lines(path):
         if ln == rule:
             if out and (state := _STATE.fullmatch(out[-1])):
-                app = state[2] or ""
+                app = state["app"] or ""
                 out.pop()
             if out and out[-1].startswith("! ") and not _is_memory(out[-1]):
                 out.pop()  # the note line before a rule belongs to it
@@ -656,6 +666,40 @@ def remove_machine_rule(path: str, rule: str, taken_back: float | None = None) -
         out.append(f"! {day} taken back: {name}")
     _write_machine(path, out)
     return removed
+
+
+def _without_viewing(line: str) -> str:
+    """A line of the machine's file with no app in it, and each time cut to its day."""
+    if not line.startswith("!"):
+        return line
+    line = _TIME_OF_DAY.sub("", line)
+    m = _STATE.fullmatch(line) or _DROPPED.fullmatch(line)
+    return line.removesuffix(f" for {m['app']}") if m and m["app"] else line
+
+
+def viewing_lines(path: str) -> int:
+    """How many lines of the machine's file `forget_viewing` would change."""
+    return sum(ln != _without_viewing(ln) for ln in _machine_lines(path))
+
+
+def forget_viewing(
+    path: str, state_dir: str, wait: float = LOCK_WAIT, sleep: Callable[[float], None] = time.sleep
+) -> bool:
+    """(decision 159) Take out of the machine's file which app was opened, and when: every rule stays, and
+    every line that keeps one from being made again. False when something else held the rules lock for `wait`
+    seconds. The filter holds the same rules before and after, so nothing is applied."""
+    deadline = time.monotonic() + wait
+    while True:
+        with exclusive(state_dir) as free:
+            if free:
+                lines = _machine_lines(path)
+                left = [_without_viewing(ln) for ln in lines]
+                if left != lines:
+                    _write_machine(path, left)
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        sleep(1.0)
 
 
 # ---- one at a time: the lock every change to AdGuard's rules is made under ---------------------------

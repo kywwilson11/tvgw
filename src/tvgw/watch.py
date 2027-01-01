@@ -31,7 +31,8 @@ passes is allowed: one for each failed start, never one the profile or the owner
 (`didit.Cause.strong`) is allowed at once, and a name only refused for the first time when the app has failed
 `didit.REPEAT` times within minutes. The allow is then on trial, and the same two looks end it: the app's next
 start works, and it is kept; the app fails again, and it is taken back and the next name tried; or
-`machine.UNPROVEN_DAYS` pass. A kept one goes when no list refuses the name any more.
+`machine.UNPROVEN_DAYS` pass, the one end left once `tvgw forget` took out which app it was for. A kept one
+goes when no list refuses the name any more.
 
 `tvgw-watch.path` starts `tvgw watch` when the live reading writes a line, and when the hourly job leaves
 REQUEST. Most runs find an app that worked, so what only a failed start needs is read at its first use.
@@ -460,9 +461,9 @@ class Watch:
         """(decision 159) The allows nothing proved in machine.UNPROVEN_DAYS go, and so do the kept ones no
         shared list refuses any more. Neither is remembered: the name may be tried again."""
         allows = localrules.machine_allows(self.s.auto_rules)
-        old = [e.rule for e in allows if e.trial and now - e.made > machine.UNPROVEN_DAYS * machine.DAY]
-        unlisted = machine.unlisted(self.s, self.prof, [e.name for e in allows if not e.trial])
-        free = [e.rule for e in allows if not e.trial and e.name in unlisted]
+        old = [e.rule for e in allows if e.on_trial and now - e.made > machine.UNPROVEN_DAYS * machine.DAY]
+        unlisted = machine.unlisted(self.s, self.prof, [e.name for e in allows if not e.on_trial])
+        free = [e.rule for e in allows if not e.on_trial and e.name in unlisted]
         return self.take_back(old, ledger.UNPROVEN, False) and self.take_back(free, ledger.UNLISTED, False)
 
     def take_back(self, rules: list[str], why: str | None = None, remember: bool = True) -> bool:

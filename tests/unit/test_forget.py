@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from conftest import DNS_BLOCKED, FLOW_TCP, NOW, ROOT, fake_extract, fake_oddport
 
-from tvgw import backup, cli, config, db, forget, ingest, listpause, pcaps, ports, queries
+from tvgw import backup, cli, config, db, forget, ingest, listpause, localrules, pcaps, ports, queries
 
 CANARY = "zz-forget-canary-7f3a.example"
 FORMS = [CANARY.encode(), b"\x15zz-forget-canary-7f3a\x07example", CANARY.upper().encode()]
@@ -264,6 +264,55 @@ def test_the_names_a_pause_let_through_go_and_the_pause_itself_stays(tree, ended
     assert not [f for f in every_file(*roots(tree)) if contains_canary(f)]
 
 
+@pytest.fixture()
+def ruled(tree):
+    """The same gateway with each thing its own rules file can hold: a block, one taken back, an allow on trial,
+    a kept one, and one that did not help."""
+    path, app = tree.auto_rules, "com.example.player"
+    os.unlink(path)
+    for name in ("beacon", "back"):
+        localrules.add_machine_rule(path, f"||{name}.example^", "It reports use.", NOW - 86400)
+    for name in ("trial", "kept", "dropped"):
+        localrules.add_machine_allow(path, f"{name}.example", app, NOW - 3600)
+    localrules.keep_machine_allow(path, "@@||kept.example^")
+    for rule in ("||back.example^", "@@||dropped.example^"):
+        localrules.remove_machine_rule(path, rule, taken_back=NOW)
+    return tree
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_the_gateways_own_rules_stay_and_the_apps_and_times_beside_them_go(ruled, dry_run):
+    """The file said which app was opened, and when, and a forget kept it whole."""
+    path = Path(ruled.auto_rules)
+    before = path.read_text(encoding="utf-8")
+    assert before.count("com.example.player") == 2 and before.count("T") > 2
+    steps = forget.run(ruled, dry_run=dry_run, live=live(ruled), lock=False).steps
+    assert [(st.action, st.count) for st in steps if st.what == str(path)] == [("keep", 1), ("cut", 3)]
+    allowed = f"! 2026-10-26 allowed by the gateway: {localrules.ALLOW_REASON}"
+    after = [
+        localrules.MACHINE_HEADER,
+        "! 2026-10-25 blocked by the gateway: It reports use.",
+        "||beacon.example^",
+        *(allowed, "! made 2026-10-26, on trial", "@@||trial.example^"),
+        *(allowed, "! made 2026-10-26, kept", "@@||kept.example^"),
+        "! 2026-10-26 taken back: back.example",
+        "! 2026-10-26 allow taken back: dropped.example",
+    ]
+    assert path.read_text(encoding="utf-8") == (before if dry_run else "\n".join(after) + "\n")
+
+
+@pytest.mark.parametrize("fault", ["busy", "not text"])
+def test_a_rules_file_that_cannot_be_cut_is_said_and_everything_else_is_forgotten(ruled, monkeypatch, fault):
+    if fault == "busy":
+        monkeypatch.setattr(localrules, "forget_viewing", lambda path, state_dir: False)
+    else:
+        Path(ruled.auto_rules).write_bytes(b"\xff\n")
+    before = Path(ruled.auto_rules).read_bytes()
+    (warning,) = forget.run(ruled, live=live(ruled), lock=False).warnings
+    assert warning.startswith(f"{ruled.auto_rules}: ") and ("run it again" in warning) is (fault == "busy")
+    assert Path(ruled.auto_rules).read_bytes() == before and counts(ruled)["dns"] == 0
+
+
 def test_late_evidence_of_the_forgotten_time_does_not_come_back(tree, lg):
     forget.run(tree, live=live(tree), lock=False)
     # conntrack's late report, a buffered lookup and an hourly reading, all from before the forget
@@ -380,6 +429,15 @@ def test_the_dry_run_prints_counts_and_never_the_rows(tree, monkeypatch, capsys)
     out = capsys.readouterr().out
     assert "would go" in out and "dns" in out and "not reached by tvgw" in out
     assert CANARY not in out
+
+
+def test_the_dry_run_counts_the_lines_of_the_gateways_own_file(ruled, monkeypatch, capsys):
+    monkeypatch.setattr(cli.config, "load", lambda *a, **k: ruled)
+    monkeypatch.setattr(forget, "run", _with_live(forget.run, live(ruled)))
+    assert cli.main(["forget", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert re.search(rf"^lines +{re.escape(ruled.auto_rules)} +3\b", out, re.MULTILINE), out
+    assert "player" not in out
 
 
 def _with_live(fn, live_fn):
