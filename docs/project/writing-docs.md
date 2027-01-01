@@ -65,6 +65,7 @@ A generated table sits between a `<!-- generated:NAME -->` line and a `<!-- /gen
 - No exclamation marks, em dashes, emoji, rhetorical questions or filler (simply, just, easily, obviously, note that, please). No marketing words (powerful, seamless, robust, best-in-class, enterprise-grade, cutting-edge).
 - Give the reason next to the rule, in one clause. Use short sentences, one idea per sentence.
 - On user pages the mean sentence is at most 18 words, no sentence is over 35, and no paragraph is over 80 words.
+- The front page and each page under `docs/install/` and `docs/use/` has a word ceiling, and `make gate` fails on a page over it (`CEILINGS` in tools/check_doc_words.py). `docs/install/README.md` has 2,000; each other page had its count rounded up when the table was made. Shorten a page, or move text to the page it belongs to, before you raise a ceiling; the commit that raises one says why. A word is a run of characters between spaces that holds a letter or a digit, as the reader sees the rendered page. Prose, headings, list items, table cells, code spans and the lines of code blocks count once. A link counts by its label, not its target. List numbers, table and heading marks, HTML comments and tags, images and alt text do not count.
 
 **A5. Numbers, units, dates**
 

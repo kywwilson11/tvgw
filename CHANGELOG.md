@@ -163,6 +163,14 @@
 - **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway take the wall down again when it is in your way. A wall you put up yourself with `HOME_WALL=on` works as before.
 - For developers: `src/tvgw/homeauto.py` and `home.used`; `ports.HOME` in `walls.decided`; `wallnight.Env.home`; `guard.Heard.program` and `cgroup`; `home_auto` in `install.sh`; `tests/virtual/test_virtual_homeauto.py`; [design decision 162](docs/design-decisions.md#162-the-home-side-wall-counts-what-the-home-network-uses-on-this-computer-and-then-goes-up-by-itself-with-that-kept-open).
 
+### Installing tvgw is one page, read once (2027-01-01)
+
+- **What went wrong.** A typical owner had to read 7,826 words, over several pages, to install tvgw and reach the first day. Most of them explained choices the gateway now makes by itself. The hardest step was the filter's first-run page: a tunnel in a second terminal, a browser, and three answers about interfaces and ports.
+- **Now.** [Install tvgw](docs/install/README.md) goes from what you need to how to tell it worked, in under 2,000 words, and was followed command by command on an empty Debian 13 system. One command installs the filter, with no browser. The questions setup asks are in one table, in its order, each with its answer. Setup is started with `--no-ssdp`, because without it setup stopped on a new computer: it searched the TV's port before the port had an address. The page also has you look up your router's address, because setup can offer an example there.
+- **What moved.** The filter's first-run page is in [other ways to install](docs/install/advanced.md#install-the-filter-by-hand), beside the package and every message setup can stop with. How setup picks your TV's profile is in [which TVs work](docs/tv/README.md#how-setup-picks-your-tvs-profile). The analyst's key is in [turn on the analyst](docs/use/analyst.md#add-the-key). The front page's "Get started" is the same four steps, and shorter.
+- **What you must do.** Nothing on a gateway that runs.
+- For developers: `tools/check_doc_words.py` gives the front page and each page under `docs/install/` and `docs/use/` a word ceiling, 2,000 for the install page, and `make gate` runs it ([writing these pages](docs/project/writing-docs.md)). `tests/unit/test_check_commands.py` holds each command on the install page to this checkout's own parser and files.
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

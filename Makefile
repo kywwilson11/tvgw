@@ -50,12 +50,13 @@ docgen:         ## write the docs' tables that copy the code (support, verify's 
 apply:          ## write deploy/nftables/tvgw-apply from the per-feature files in deploy/nftables/apply/
 	$(PY) tools/assemble_apply.py
 
-gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the generated tables, the assembled firewall script, unit tests, profile lint
+gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the pages' word ceilings, the generated tables, the assembled firewall script, unit tests, profile lint
 	ruff check $(LINT_PATHS)
 	ruff format --check $(LINT_PATHS)
 	@$(SHELLCHECK)
 	$(PY) tools/check_deploy_window.py --base $(WINDOW_BASE)
 	$(PY) tools/check_docs_links.py
+	$(PY) tools/check_doc_words.py
 	$(PY) tools/docgen.py --check
 	$(PY) tools/assemble_apply.py --check
 	$(PY) -m pytest -q $(PYTEST_PAR)

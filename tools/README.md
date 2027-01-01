@@ -8,6 +8,7 @@ This folder holds the scripts that check or change the repository itself rather 
 |---|---|---|
 | `assemble_apply.py` | Writes `deploy/nftables/tvgw-apply` from the per-feature files in `deploy/nftables/apply/`; `--check` prints a short diff and exits 1 when the committed script is not what they give. Standard library only. | `make apply`; `make gate` and so CI (`--check`); `tests/unit/test_assemble_apply.py` |
 | `check_deploy_window.py` | Finds the commits that change how the gateway treats the TV and checks that each carries the trailer `Deploy-window: tv-off`; for the commits a deploy brings, says whether it waits for the quiet window. Standard library and git's read commands only. | `make gate` (`--base`, default `origin/main`); `make window` (`--deploy <commit>`, the commit `make deploy` recorded) |
+| `check_doc_words.py` | Counts the words a reader sees on the front page and on each page under `docs/install/` and `docs/use/`, and fails on a page over its ceiling (`CEILINGS`), so that none grows unseen. What counts is in its docstring and in [writing these pages](../docs/project/writing-docs.md). Standard library only. | `make gate`; `tests/unit/test_check_doc_words.py` |
 | `check_docs_links.py` | Checks that every link and anchor in the repository's Markdown resolves, and every Markdown path the other files name, so a page cannot move and leave a pointer behind. Standard library and `git ls-files` only. | `make gate` and `make links`; `tests/unit/test_docs_links.py` |
 | `companies_snapshot.py` | (companies) Writes `src/tvgw/data/companies.txt`, the trimmed snapshot of AdGuard's companies database, and in the same run `src/tvgw/data/adfirms.txt`, its advertising rows, from the database's `dist/trackers.json` and `dist/companies.json` at one commit, with the Public Suffix List at another (`--psl-commit`) to leave out hosting providers' suffixes, fetched from GitHub and checked against each file's git blob there, or read from a folder (`--from`), with the header its licence asks for; it prints what it left out by reason, fails on an input whose shape changed and refuses a row count more than 20% from the file's without `--accept-swing`; `--check` compares and writes nothing ([the data folder](../src/tvgw/data/README.md#changing-it)). Standard library and the checkout's own `src/` only; the one tool here that may fetch. | By hand, when the snapshot moves to a newer commit; `tests/unit/test_companies.py` |
 | `docgen.py` | Writes the documentation's tables that copy the code, between markers, from the profiles, `tvgw verify`'s checks and the brief's red lines; `--check` says which differ and writes nothing. Standard library and the checkout's own `src/` only. | `make docgen`; `make gate`, `make site` and the site workflow (`--check`); `tests/unit/test_docgen.py` and `tests/unit/test_verify_plain.py` |
@@ -114,6 +115,7 @@ python3 tools/check_deploy_window.py                     # the gate's check agai
 python3 tools/check_deploy_window.py --base <branch>     # against another base
 python3 -I tools/check_deploy_window.py --deploy <sha>   # tv-off or plain, for a deploy of <sha>..HEAD; `make window` runs it
 make links                                               # every link, anchor and named docs path
+python3 tools/check_doc_words.py                         # every page within its word ceiling
 python3 tools/docgen.py --check                          # every generated table is what the code writes
 ```
 
@@ -131,7 +133,14 @@ packaging/nfpm.yaml:66: ./docs/packaging.md: no such file
 check_docs_links: 2 pointers lead nowhere
 ```
 
-With nothing broken it prints one line, with how many Markdown files, links and named paths it read, and exits 0. It exits 2 when git cannot list a checkout's files.
+The word check names each page over its ceiling, with its count, then how many there are on standard error, and exits 1:
+
+```text
+docs/install/README.md: 2,104 words, over its ceiling of 2,000
+check_doc_words: 1 page to shorten or to move
+```
+
+With nothing broken the link check prints one line, with how many Markdown files, links and named paths it read, and exits 0. It exits 2 when git cannot list a checkout's files.
 
 The table check prints one line for each region that differs from the code, then a count on standard error, and exits 1:
 
@@ -153,6 +162,8 @@ For the deploy window, add a path or a pattern in `check_deploy_window.py` and a
 For the page map, edit `page-map.csv`, then run `rewrite_doc_paths.py` and commit what it changed with the map. For the page mover itself, add a case to `tests/unit/test_rewrite_doc_paths.py`, whose fixtures write `@/` for `docs/` so that the link check and the mover never take a fixture's page for the repository's.
 
 For a generated table, add its renderer to `BLOCKS` in `docgen.py`, its markers on the page and its row in `EXPECTED` and in the table above, and a case to `tests/unit/test_docgen.py`, which checks the repository's regions and then each rule on a throwaway tree. Write its words in the voice of the page it lands on: on a user page, the conventions' plain words ([writing the docs](../docs/project/writing-docs.md)).
+
+For the word check, shorten the page first. When a page must hold more, raise its ceiling in `CEILINGS` in `check_doc_words.py`, and say why in the commit. The install page's 2,000 is what one person reads in one go: move text off it instead. A new page under `docs/install/` or `docs/use/` needs a row, or `tests/unit/test_check_doc_words.py` fails.
 
 For the link check, change the patterns in `check_docs_links.py` and add a case to `tests/unit/test_docs_links.py`. That file checks the repository itself, page by page, and then each rule on a throwaway tree. Since the check reads the tests too, a test that writes a path that must not exist puts it in an f-string through a variable (`f"{DOCS}/gone.md"`).
 

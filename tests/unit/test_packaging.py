@@ -168,7 +168,7 @@ PINNED_HINTS = (
     "packaging/scripts/preinst",
     "packaging/get.sh.in",
     "packaging/adguard-home-step.sh",
-    "docs/install/README.md",
+    "docs/install/advanced.md",
 )
 
 
@@ -183,7 +183,7 @@ def test_adguard_home_is_installed_from_the_pinned_release_never_its_unpinned_sc
     pinned = {digest for _, digest in aghinstall.PIN["assets"].values()}
     named = set(re.findall(r"\b[0-9a-f]{64}\b", text))
     assert named and named <= pinned, named - pinned
-    if rel != "docs/install/README.md":  # the guide is the Raspberry Pi's: arm64 alone
+    if rel != "docs/install/advanced.md":  # the lines there are the Raspberry Pi's: arm64 alone
         assert named == pinned
 
 
