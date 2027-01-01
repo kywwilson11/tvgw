@@ -1152,31 +1152,37 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-12-what-leaves" data-audience="engineer">
-  <div class="stage" data-size="960x488" style="width:960px;height:488px">
-    <div class="region gate" style="left:264px;top:56px;width:352px;height:400px"></div>
-    <div class="region-title gate" style="left:288px;top:76px">Stays on the gateway</div>
-    <svg class="art" viewBox="0 0 200 112" style="left:336px;top:120px;width:208px;height:117px"><use href="#art-gateway"/></svg>
-    <div class="tag mono" style="left:288px;top:272px">tvgw.db</div>
-    <div class="tag mono" style="left:376px;top:272px">pcap/</div>
-    <div class="tag mono" style="left:448px;top:272px">/var/log/tvgw</div>
-    <div class="tag mono" style="left:288px;top:308px">backup/</div>
-    <div class="tag mono" style="left:376px;top:308px">reports/</div>
-    <div data-id="pi" style="left:264px;top:56px;width:352px;height:400px"></div>
+  <div class="stage" data-size="960x664" style="width:960px;height:664px">
+    <div class="eyebrow" style="left:32px;top:28px">What leaves the gateway</div>
+    <div class="headline" style="left:32px;top:54px">The record stays, five things go out</div>
 
-    <div class="card world plain" data-id="doh" style="left:744px;top:76px;width:184px;height:72px"><div class="body"><div class="title">DNS upstreams</div><div class="sub">over HTTPS</div></div></div>
-    <div class="card world plain" data-id="lists" style="left:744px;top:172px;width:184px;height:72px"><div class="body"><div class="title">Blocklist URLs</div><div class="sub">the profile's filters</div></div></div>
-    <div class="card world plain" data-id="dohlist" style="left:744px;top:268px;width:184px;height:72px"><div class="body"><div class="title">DOH_LIST_URL</div><div class="sub">the DoH resolver list</div></div></div>
-    <div class="card judge plain" data-id="api" style="left:744px;top:364px;width:184px;height:72px"><div class="body"><div class="title">Anthropic API</div><div class="sub">only with a key</div></div></div>
-    <div class="tag accent" style="left:624px;top:448px">packs: no TV or LAN addresses, MACs, names or ZIP</div>
-    <div class="card plain" data-id="ws" style="left:32px;top:208px;width:120px;height:96px"><div class="body"><div class="title">Your computer</div><div class="sub">its own copy</div></div></div>
+    <!-- The home: the gateway, the record it keeps, and the one computer that may copy it -->
+    <div class="region home" style="left:24px;top:120px;width:376px;height:520px"></div>
+    <div class="region-title" style="left:48px;top:134px"><svg class="i"><use href="#i-house"/></svg>Your home</div>
+    <svg class="art" data-id="laptop" viewBox="0 0 200 128" style="left:56px;top:166px;width:112px;height:72px"><use href="#art-laptop"/></svg>
+    <div class="art-caption left" style="left:188px;top:176px;width:180px"><div class="title">Your computer</div><div class="sub">its own copy</div></div>
+    <svg class="art" viewBox="0 0 200 112" style="left:72px;top:291px;width:280px;height:157px"><use href="#art-gateway"/></svg>
+    <div class="card flat stack" style="left:48px;top:488px;width:328px;height:128px;padding:16px 18px">
+      <div class="title">Stays on the gateway</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"><span class="tag mono">tvgw.db</span><span class="tag mono">pcap/</span><span class="tag mono">/var/log/tvgw</span><span class="tag mono">backup/</span><span class="tag mono">reports/</span></div>
+    </div>
 
-    <div class="wire strong" data-from="pi@r:-144" data-to="doh@l" data-align="from" data-label-at="above">lookups<span class="sub">the provider<br>sees the names</span></div>
-    <div class="wire strong" data-from="pi@r:-48" data-to="lists@l" data-align="from" data-label-at="above">list downloads</div>
-    <div class="wire strong" data-from="pi@r:48" data-to="dohlist@l" data-align="from" data-label-at="above">download only<span class="sub">once a day</span></div>
-    <div class="wire accent" data-from="pi@r:144" data-to="api@l" data-align="from" data-label-at="above">scrubbed packs<span class="sub">only when new</span></div>
-    <div class="wire strong" data-from="pi@l:0" data-to="ws@r" data-align="from" data-label-at="above">make backup<span class="sub">pulled over ssh</span></div>
+    <!-- The internet: who is asked, and what each request is -->
+    <div class="card center world" data-id="doh" style="left:704px;top:120px;width:232px;height:76px"><div class="glyph"><svg class="i"><use href="#i-server"/></svg></div><div class="body"><div class="title">DNS upstreams</div><div class="sub">over HTTPS</div></div></div>
+    <div class="card center world" data-id="lists" style="left:704px;top:212px;width:232px;height:76px"><div class="glyph"><svg class="i"><use href="#i-list-checks"/></svg></div><div class="body"><div class="title">List servers</div><div class="sub">the profile's filters</div></div></div>
+    <div class="card judge" data-id="api" style="box-shadow:var(--shadow),0 0 0 2px var(--accent),inset 0 264px 64px -200px var(--face);left:704px;top:312px;width:232px;height:128px;flex-direction:column;gap:8px"><div style="display:flex;gap:12px;align-items:center"><div class="glyph"><svg class="i"><use href="#i-scale"/></svg></div><div class="body"><div class="title">Anthropic API</div><div class="sub" style="margin-top:0">only with a key</div></div></div><div class="body"><div class="sub" style="margin-top:0">the analyst: a day or a week</div><div class="sub" style="margin-top:0">a second model: one block</div></div></div>
+    <div class="card center world" data-id="probe" style="left:704px;top:464px;width:232px;height:76px"><div class="glyph"><svg class="i"><use href="#i-search-check"/></svg></div><div class="body"><div class="title">A neutral server</div><div class="sub">never the TV's vendor</div></div></div>
+    <div class="card center world" data-id="updates" style="left:704px;top:556px;width:232px;height:76px"><div class="glyph"><svg class="i"><use href="#i-package"/></svg></div><div class="body"><div class="title">Update servers</div><div class="sub">GitHub, apt's mirrors</div></div></div>
+
+    <div class="wire strong" data-from="@112,300" data-to="@112,240" data-label-at="right">make backup<span class="sub">pulled over ssh</span></div>
+    <div class="wire strong" data-from="@440,376" data-to="doh@l" data-via="440,158" data-label-at="above" data-label-seg="1">lookups<span class="sub">the provider sees the names</span></div>
+    <div class="wire strong" data-from="@440,376" data-to="lists@l" data-via="440,250" data-label-at="above" data-label-seg="1">list downloads<span class="sub">and DOH_LIST_URL, once a day</span></div>
+    <div class="wire strong" data-from="@440,376" data-to="probe@l" data-via="440,502" data-label-at="above" data-label-seg="1">probe handshakes<span class="sub">four a day, no request sent</span></div>
+    <div class="wire strong" data-from="@440,376" data-to="updates@l" data-via="440,594" data-label-at="above" data-label-seg="1">updates<span class="sub">a weekly check, installs at night</span></div>
+    <div class="wire accent" data-from="@296,376" data-to="api@l" data-align="from" data-label-at="above" data-label-t="0.66">scrubbed packs<span class="sub">only when something is new</span></div>
+    <div class="wire" data-from="@296,376" data-to="@704,376" data-draw="none" data-label-at="below" data-label-t="0.66"><span class="sub">no TV or LAN addresses,<br>MACs, names or ZIP code</span></div>
   </div>
-  <figcaption class="fig-caption"><b>What leaves the gateway.</b> On its own behalf the gateway sends only the resolver's traffic, the list downloads and the analyst's scrubbed packs, which carry no TV or LAN addresses, MACs, names or ZIP code; the store, the pcaps and the logs stay, and copies leave only when you pull them.</figcaption>
+  <figcaption class="fig-caption"><b>What leaves the gateway.</b> On its own behalf the gateway sends the resolver's lookups, the list downloads, the probe's handshakes, the update check with what it installs, and the scrubbed packs for the analyst and the second model, which carry no TV or LAN addresses, MACs, names or ZIP code; the store, the pcaps and the logs stay, and copies leave only when you pull them.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

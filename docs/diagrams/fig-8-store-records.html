@@ -1152,22 +1152,33 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-8-store-records" data-audience="engineer">
-  <div class="stage" data-size="960x448" style="width:960px;height:448px">
-    <div class="tbl" data-id="verify" style="left:32px;top:24px;width:200px;height:123px"><div class="th">verify</div><div class="cols"><div class="col join" data-id="verify.t"><span>t</span><i>real PK</i></div><div class="col " data-id="verify.ok"><span>ok</span><i>integer</i></div><div class="col"><i>+ 1 more</i></div></div></div>
-    <div class="tbl" data-id="fw_counters" style="left:376px;top:24px;width:208px;height:123px"><div class="th">fw_counters</div><div class="cols"><div class="col join" data-id="fw_counters.t"><span>t</span><i>real</i></div><div class="col join" data-id="fw_counters.rule"><span>rule</span><i>text</i></div><div class="col"><i>+ 2 more</i></div></div></div>
-    <div class="tbl" data-id="adport" style="left:728px;top:24px;width:200px;height:123px"><div class="th">adport</div><div class="cols"><div class="col k" data-id="adport.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="adport.t"><span>t</span><i>real</i></div><div class="col"><i>+ 4 more</i></div></div></div>
-    <div class="tbl" data-id="gw_samples" style="left:32px;top:200px;width:200px;height:99px"><div class="th">gw_samples</div><div class="cols"><div class="col join" data-id="gw_samples.t"><span>t</span><i>real PK</i></div><div class="col"><i>+ 23 more</i></div></div></div>
-    <div class="tbl" data-id="changes" style="left:376px;top:200px;width:208px;height:147px"><div class="th">changes</div><div class="cols"><div class="col join" data-id="changes.t"><span>t</span><i>real</i></div><div class="col " data-id="changes.kind"><span>kind</span><i>text</i></div><div class="col join" data-id="changes.subject"><span>subject</span><i>text</i></div><div class="col"><i>+ 8 more</i></div></div></div>
-    <div class="tbl ref" data-id="auto_rules" style="left:728px;top:248px;width:200px;height:99px"><div class="th">auto_rules</div><div class="cols"><div class="col join" data-id="auto_rules.rule"><span>rule</span><i>text PK</i></div><div class="col"><i>+ 12 more</i></div></div></div>
+  <div class="stage" data-size="960x592" style="width:960px;height:592px">
+    <div class="eyebrow" style="left:32px;top:28px">The store: the gateway itself</div>
+    <div class="headline" style="left:32px;top:54px">How a check keeps its numbers</div>
+    <div class="legend" style="left:728px;top:28px">
+      <div class="legend-row"><svg><path class="k accent" d="M3 6 H37"/></svg>a check's numbers</div>
+      <div class="legend-row"><svg><path class="k join" d="M2 6 H38"/></svg>the other joins</div>
+      <div class="legend-row"><span class="tag mono accent" style="width:40px;justify-content:center;padding:0">col</span>read by a join</div>
+    </div>
 
-    <div class="region-title" style="left:32px;top:376px">Ingest's bookkeeping, joined to nothing</div>
-    <div style="left:32px;top:400px;width:896px;display:flex;gap:8px;z-index:2"><span class="tag mono">pcaps_done</span><span class="tag mono">ingest_state</span><span class="tag mono">ingest_runs</span><span class="tag mono">meta</span></div>
-    <div class="wire strong" data-from="verify.t@r" data-to="fw_counters.t@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">t = t</span><span class="sub">one recorded run</span></div>
-    <div class="wire strong" data-from="adport.t@l" data-to="fw_counters.rule@r" data-start="dot" data-end="dot" data-label-at="above"><span class="join">'LG adtech port'</span><span class="sub">its counter</span></div>
-    <div class="wire strong" data-from="gw_samples.t@r" data-to="changes.t@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">two samples</span><span class="sub">one derived event</span></div>
-    <div class="wire strong" data-from="changes.subject@r" data-to="auto_rules.rule@l" data-start="dot" data-end="dot" data-label-at="above"><span class="join">subject = rule</span><span class="sub">its add and verdict</span></div>
+    <!-- The lit row: a recorded run and the counters it read -->
+    <div class="tbl" data-id="verify" style="left:32px;top:136px;width:200px;height:123px"><div class="th">verify</div><div class="cols"><div class="col path" data-id="verify.t"><span>t</span><i>real PK</i></div><div class="col" data-id="verify.ok"><span>ok</span><i>integer</i></div><div class="col" data-id="verify.failures"><span>failures</span><i>text</i></div></div></div>
+    <div class="tbl" data-id="fw_counters" style="left:384px;top:136px;width:192px;height:147px"><div class="th">fw_counters</div><div class="cols"><div class="col path" data-id="fw_counters.t"><span>t</span><i>real</i></div><div class="col join" data-id="fw_counters.rule"><span>rule</span><i>text</i></div><div class="col" data-id="fw_counters.packets"><span>packets</span><i>integer</i></div><div class="col" data-id="fw_counters.bytes"><span>bytes</span><i>integer</i></div></div></div>
+    <div class="tbl" data-id="adport" style="left:728px;top:136px;width:200px;height:123px"><div class="th">adport</div><div class="cols"><div class="col k" data-id="adport.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="adport.t"><span>t</span><i>real</i></div><div class="col"><i>+ 4 more</i></div></div></div>
+
+    <!-- What changed, and who changed it -->
+    <div class="tbl" data-id="gw_samples" style="left:32px;top:328px;width:200px;height:99px"><div class="th">gw_samples</div><div class="cols"><div class="col join" data-id="gw_samples.t"><span>t</span><i>real PK</i></div><div class="col"><i>+ 34 more</i></div></div></div>
+    <div class="tbl" data-id="changes" style="left:384px;top:328px;width:192px;height:147px"><div class="th">changes</div><div class="cols"><div class="col join" data-id="changes.t"><span>t</span><i>real</i></div><div class="col" data-id="changes.kind"><span>kind</span><i>text</i></div><div class="col join" data-id="changes.subject"><span>subject</span><i>text</i></div><div class="col"><i>+ 8 more</i></div></div></div>
+    <div class="tbl ref" data-id="auto_rules" style="left:728px;top:376px;width:200px;height:99px"><div class="th">auto_rules</div><div class="cols"><div class="col join" data-id="auto_rules.rule"><span>rule</span><i>text PK</i></div><div class="col"><i>+ 12 more</i></div></div></div>
+
+    <div class="card flat center" style="left:24px;top:512px;width:912px;height:56px;gap:8px;padding:0 20px"><div class="title" style="font-size:16px;margin-right:auto">Ingest's bookkeeping, joined to nothing</div><span class="tag mono">pcaps_done</span><span class="tag mono">ingest_state</span><span class="tag mono">ingest_runs</span><span class="tag mono">meta</span></div>
+
+    <div class="wire join" data-from="adport.t@l" data-to="fw_counters.rule@r" data-start="dot" data-end="dot" data-label-at="below"><span class="join">'LG adtech port'</span><span class="sub">its counter</span></div>
+    <div class="wire join" data-from="gw_samples.t@r" data-to="changes.t@l" data-start="dot" data-end="dot" data-label-at="below"><span class="join">two samples</span><span class="sub">one derived event</span></div>
+    <div class="wire join" data-from="changes.subject@r" data-to="auto_rules.rule@l" data-start="dot" data-end="dot" data-label-at="below"><span class="join">subject = rule</span><span class="sub">its add and verdict</span></div>
+    <div class="wire accent" data-from="verify.t@r" data-to="fw_counters.t@l" data-start="dot" data-end="dot" data-label-at="below"><span class="join">t = t</span><span class="sub">one recorded run</span></div>
   </div>
-  <figcaption class="fig-caption"><b>What the gateway records about itself.</b> Each recorded verify run shares its time with the firewall counters it read, and the port wall's samples sit beside its counter; the ledger's events come from pairs of gateway samples and name the machine's rules, which the next figure follows; ingest's own bookkeeping joins to nothing.</figcaption>
+  <figcaption class="fig-caption"><b>What the gateway records about itself.</b> Each recorded verify run shares its time with the firewall counters it read, and the port wall's samples sit beside its counter; the ledger's events come from pairs of gateway samples and name the machine's rules; ingest's own bookkeeping joins to nothing.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

@@ -1152,44 +1152,46 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-13-profile" data-audience="engineer">
-  <div class="stage" data-size="960x544" style="width:960px;height:544px">
-    <div class="card stack" data-id="toml" style="left:32px;top:40px;width:280px;height:344px">
-      <div class="head"><div class="glyph"><svg class="i"><use href="#i-file-text"/></svg></div><div class="title">lg-webos.toml</div></div>
-      <div class="sub" style="margin-top:8px">data, nothing else</div>
-    </div>
-    <div data-id="policy" style="left:48px;top:136px;width:264px;height:112px;z-index:2">
-      <div class="region-title gate" style="position:static">Policy</div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-right:16px"><span class="tag accent mono">profile</span><span class="tag accent mono">categories</span><span class="tag accent mono">must_allow</span><span class="tag accent mono">adguard</span><span class="tag accent mono">url_filter</span></div>
-    </div>
-    <div data-id="ref" style="left:48px;top:264px;width:264px;height:104px;z-index:2">
-      <div class="region-title" style="position:static">Reference</div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-right:16px"><span class="tag mono">generations</span><span class="tag mono">hardware</span><span class="tag mono">checklist</span><span class="tag mono">lan_api</span><span class="tag mono">privacy_setting</span></div>
-    </div>
-    <div class="card" data-id="rules" style="left:432px;top:432px;width:248px;height:80px">
-      <div class="glyph"><svg class="i"><use href="#i-file-text"/></svg></div>
-      <div class="body"><div class="title">lg-webos.rules</div><div class="sub">one AdGuard rule per line</div></div>
+  <div class="stage" data-size="960x696" style="width:960px;height:696px">
+    <div class="eyebrow" style="left:32px;top:28px">The anatomy of a profile</div>
+    <div class="headline" style="left:32px;top:54px">A profile is data that becomes rules</div>
+
+    <div class="card stack" data-id="toml" style="left:24px;top:120px;width:248px;height:416px;--fall:160px">
+      <div class="head"><div class="glyph"><svg class="i"><use href="#i-file-text"/></svg></div><div class="body"><div class="title">lg-webos.toml</div></div></div>
+      <div class="sub" style="margin-top:6px">data, nothing else</div>
+      <div data-id="policy" style="margin-top:18px"><div class="list-title" style="color:var(--accent-ink)">Policy that makes the rules</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono accent">must_allow</span><span class="tag mono accent">url_filter</span><span class="tag mono accent">adguard</span></div></div>
+      <div data-id="rest" style="margin-top:18px"><div class="list-title">The rest of the policy</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono">profile</span><span class="tag mono">categories</span><span class="tag mono">regions</span><span class="tag mono">firewall</span></div></div>
+      <div data-id="ref" style="margin-top:18px"><div class="list-title">Reference</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono">generations</span><span class="tag mono">hardware</span><span class="tag mono">checklist</span><span class="tag mono">lan_api</span><span class="tag mono">privacy_setting</span><span class="tag mono">support</span></div></div>
     </div>
 
-    <div class="card stack gate" data-id="gen" style="left:432px;top:40px;width:248px;height:264px">
-      <div class="title" style="font-family:var(--font-mono);font-size:15px">adguard_rules()</div>
-      <div class="sub" style="margin-top:2px">the custom rules, in this order</div>
-      <div class="genlist">
-        <div><span class="step accent">1</span><span><b>@@</b> exceptions<i>must_allow</i></span></div>
-        <div><span class="step accent">2</span><span><b>$dnsrewrite</b> to the Pi<i>url_filter hosts</i></span></div>
-        <div><span class="step accent">3</span><span><b>$dnstype</b>, the TV only<i>strip_qtypes</i></span></div>
-        <div><span class="step accent">4</span><span>the rules file<i>lg-webos.rules</i></span></div>
+    <div class="card stack gate" data-id="gen" style="left:368px;top:120px;width:288px;height:416px;--fall:160px">
+      <div class="title" style="font-family:var(--font-mono);font-size:17px">adguard_rules()</div>
+      <div class="sub">the custom rules, in this order</div>
+      <div class="genlist" style="gap:32px;margin-top:18px;padding-top:24px">
+        <div style="font-size:16px;line-height:22px"><span class="step accent">1</span><span>exceptions, <b>must_allow</b><i>@@||host^$important</i></span></div>
+        <div style="font-size:16px;line-height:22px"><span class="step accent">2</span><span>to the gateway, <b>url_filter</b><i>||host^$dnsrewrite=GW_IP</i></span></div>
+        <div style="font-size:16px;line-height:22px"><span class="step accent">3</span><span>the TV only, <b>strip_qtypes</b><i>||*^$dnstype=HTTPS|SVCB</i></span></div>
+        <div style="font-size:16px;line-height:22px"><span class="step accent">4</span><span>the rules file <b></b><i>lg-webos.rules</i></span></div>
       </div>
     </div>
 
-    <div class="card plain" data-id="adguard" style="left:784px;top:132px;width:152px;height:80px"><div class="body"><div class="title">AdGuard Home</div><div class="sub">via adguard apply</div></div></div>
-    <div class="card plain" data-id="cli" style="left:32px;top:432px;width:280px;height:80px"><div class="body"><div class="title">tvgw profile</div><div class="sub">prints the reference tables</div></div></div>
+    <div class="card wall" data-id="adguard" style="left:768px;top:120px;width:168px;height:416px;padding:0 12px 0 16px">
+      <svg class="i" style="width:44px;height:44px;color:var(--accent);margin:114px 0 0 -3px;stroke-width:1.5"><use href="#i-filter"/></svg>
+      <div class="title" style="margin-top:14px;white-space:nowrap">AdGuard Home</div><div class="sub" style="margin-top:4px">via adguard apply</div>
+    </div>
 
-    <div class="wire accent" data-from="policy@r" data-to="gen@l" data-align="from" data-label-at="above">generates</div>
-    <div class="wire accent" data-from="rules@t" data-to="gen@b" data-align="from" data-label-at="right">appended last</div>
-    <div class="wire accent" data-from="gen@r:-8" data-to="adguard@l" data-align="from" data-label-at="above">custom rules</div>
+    <div class="card center plain" data-id="cli" style="left:24px;top:596px;width:248px;height:76px"><div class="body"><div class="title">tvgw profile</div><div class="sub">prints the reference tables</div></div></div>
+    <div class="card center" data-id="rules" style="left:368px;top:596px;width:568px;height:76px">
+      <div class="glyph"><svg class="i"><use href="#i-file-text"/></svg></div>
+      <div class="body"><div class="title">lg-webos.rules</div><div class="sub">one AdGuard rule per line</div></div><span class="tag" style="margin-left:auto">held to the same lint</span>
+    </div>
+
     <div class="wire strong" data-from="toml@b" data-to="cli@t" data-align="from" data-label-at="right">printed only</div>
+    <div class="wire accent branch" data-from="@512,596" data-to="gen@b" data-align="from" data-label-at="right">appended last</div>
+    <div class="wire accent" data-from="@272,256" data-to="gen@l" data-align="from" data-label-at="above">generates</div>
+    <div class="wire accent" data-from="@656,256" data-to="adguard@l" data-align="from" data-label-at="above">custom rules</div>
   </div>
-  <figcaption class="fig-caption"><b>The anatomy of a profile.</b> The TOML is data: its policy tables generate AdGuard's custom rules in a fixed order with the rules file last, and its reference tables feed only <code>tvgw profile</code>.</figcaption>
+  <figcaption class="fig-caption"><b>The anatomy of a profile.</b> The TOML is data: its policy tables generate AdGuard's custom rules in a fixed order with the rules file last, and its reference tables are only printed.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

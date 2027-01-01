@@ -1152,34 +1152,46 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-14-modules" data-audience="engineer">
-  <div class="stage" data-size="960x664" style="width:960px;height:664px">
-    <div class="region " data-id="parse" style="left:32px;top:40px;width:608px;height:80px"></div>
-    <div class="region-title " style="left:48px;top:54px">Parse<span class="sub" style="margin-left:12px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink-3)">each source's lines and packets</span></div>
-    <div style="left:48px;top:80px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">logtail</span><span class="tag mono">conntrack</span><span class="tag mono">adguard</span><span class="tag mono">dnsmsg</span><span class="tag mono">gfts</span><span class="tag mono">clienthello</span><span class="tag mono">tshark</span><span class="tag mono">pcaps</span></div>
-    <div class="region gate" data-id="load" style="left:32px;top:168px;width:608px;height:80px"></div>
-    <div class="region-title gate" style="left:48px;top:182px">Load</div>
-    <div style="left:48px;top:208px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">ingest</span><span class="tag mono">minimize</span><span class="tag mono">names</span><span class="tag mono">profile</span></div>
-    <div class="region gate" data-id="store" style="left:32px;top:296px;width:608px;height:80px"></div>
-    <div class="region-title gate" style="left:48px;top:310px">Store<span class="sub" style="margin-left:12px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink-3)">tvgw.db</span></div>
-    <div style="left:48px;top:336px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">db</span></div>
-    <div class="region " data-id="read" style="left:32px;top:424px;width:608px;height:80px"></div>
-    <div class="region-title " style="left:48px;top:438px">Read</div>
-    <div style="left:48px;top:464px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">queries</span><span class="tag mono">ledger</span></div>
-    <div class="region " data-id="use" style="left:32px;top:552px;width:608px;height:80px"></div>
-    <div class="region-title " style="left:48px;top:566px">Use</div>
-    <div style="left:48px;top:592px;width:576px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono">cli</span><span class="tag mono">analyst</span></div>
-    <div class="region " data-id="act" style="left:704px;top:168px;width:224px;height:208px"></div>
-    <div class="region-title " style="left:720px;top:182px">Act on the system</div>
-    <div style="left:720px;top:208px;width:192px;display:flex;flex-wrap:wrap;gap:6px;z-index:2"><span class="tag mono" style="padding-right:4px">verify<span class="tag mono accent" style="height:16px;padding:0 6px">sampler</span></span><span class="tag mono">guard</span><span class="tag mono">flowlog</span><span class="tag mono">adguardcfg</span><span class="tag mono">dnsq</span><span class="tag mono">dnsgate</span><span class="tag mono">discover</span><span class="tag mono">lgwebos</span><span class="tag mono">setup</span><span class="tag mono">backup</span><span class="tag mono">forget</span></div>
-    <div class="tl-note" style="left:704px;top:48px;width:224px"><code style="font:400 12px var(--font-mono);color:var(--ink-2)">config</code> gives every command its settings, through <code style="font:400 12px var(--font-mono);color:var(--ink-2)">cli.main()</code>.</div>
-    <div class="wire accent" data-from="parse@b" data-to="load@t" data-label-at="right">records</div>
-    <div class="wire accent" data-from="load@b" data-to="store@t" data-label-at="right">rows</div>
-    <div class="wire accent" data-from="store@b" data-to="read@t" data-label-at="right">reads</div>
-    <div class="wire accent" data-from="read@b" data-to="use@t" data-label-at="right">reports, packs</div>
-    <div class="wire strong" data-from="act@l:64" data-to="store@r" data-align="from" data-label-at="above">writes</div>
-    <div class="wire strong" data-from="act@b" data-to="use@r" data-label-at="right" data-label-seg="0">commands</div>
+  <style>#fig-14-modules .tag.accent { color: white; background: var(--bar-lo); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 14px 12px -6px var(--bar-hi); }</style>
+  <div class="stage" data-size="960x744" style="width:960px;height:744px">
+    <div class="eyebrow" style="left:32px;top:28px">The package's main modules</div>
+    <div class="headline" style="left:32px;top:54px">Data moves one way through the store</div>
+
+    <div class="legend-row" style="left:720px;top:58px;width:208px;display:block;text-align:right;white-space:normal"><code style="font:500 13px var(--font-mono);color:var(--ink)">config</code> gives every command its settings, in <code style="font:500 13px var(--font-mono);color:var(--ink)">cli.main()</code></div>
+
+    <!-- The line: five layers, and under each the modules of it -->
+    <div class="node big" data-id="parse" style="left:112px;top:176px"><svg class="i"><use href="#i-scroll-text"/></svg></div>
+    <div class="station center" data-id="parse-t" style="left:24px;top:216px;width:176px"><div class="title">Parse</div><div class="sub" style="margin-top:0">lines and packets</div><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:10px"><span class="tag mono">logtail</span><span class="tag mono">conntrack</span><span class="tag mono">adguard</span><span class="tag mono">dnsmsg</span><span class="tag mono">gfts</span><span class="tag mono">clienthello</span><span class="tag mono">tshark</span><span class="tag mono">pcaps</span></div></div>
+    <div class="node big" data-id="load" style="left:296px;top:176px"><svg class="i"><use href="#i-filter"/></svg></div>
+    <div class="station center" data-id="load-t" style="left:208px;top:216px;width:176px"><div class="title">Load</div><div class="sub" style="margin-top:0">what is kept of each</div><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:10px"><span class="tag mono">ingest</span><span class="tag mono">minimize</span><span class="tag mono">names</span><span class="tag mono">profile</span></div></div>
+    <div class="node big" data-id="store" style="left:480px;top:176px"><svg class="i"><use href="#i-database"/></svg></div>
+    <div class="station center" data-id="store-t" style="left:392px;top:216px;width:176px"><div class="title">Store</div><div class="sub" style="margin-top:0">tvgw.db</div><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:10px"><span class="tag mono">db</span></div></div>
+    <div class="node big" data-id="read" style="left:664px;top:176px"><svg class="i"><use href="#i-search-check"/></svg></div>
+    <div class="station center" data-id="read-t" style="left:576px;top:216px;width:176px"><div class="title">Read</div><div class="sub" style="margin-top:0">a window, a day</div><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:10px"><span class="tag mono">queries</span><span class="tag mono">ledger</span><span class="tag mono">receipt</span><span class="tag mono">appfront</span></div></div>
+    <div class="node big" data-id="use" style="left:848px;top:176px"><svg class="i"><use href="#i-terminal"/></svg></div>
+    <div class="station center" data-id="use-t" style="left:760px;top:216px;width:176px"><div class="title">Use</div><div class="sub" style="margin-top:0">answers and the page</div><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:10px"><span class="tag mono">cli</span><span class="tag mono accent">analyst</span><span class="tag mono">plain</span><span class="tag mono">web</span></div></div>
+
+    <!-- Beside the line: what acts on the system -->
+    <div class="region" data-id="act" style="left:24px;top:448px;width:912px;height:272px"></div>
+    <div class="station" style="left:48px;top:464px;width:300px"><div class="title">Act on the system</div></div>
+    <div class="legend row" style="left:720px;top:466px"><div class="legend-row"><span class="tag mono accent">name</span>also writes the store</div></div>
+    <div style="left:48px;top:512px;width:864px;display:grid;grid-template-columns:repeat(3,1fr);gap:20px 28px">
+      <div><div class="list-title" style="color:var(--ink);font-size:14px;margin-bottom:8px">Check and repair</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono accent">verify</span><span class="tag mono">probe</span><span class="tag mono">health</span><span class="tag mono">heal</span><span class="tag mono">guard</span><span class="tag mono">dnsq</span><span class="tag mono">flowlog</span></div></div>
+      <div><div class="list-title" style="color:var(--ink);font-size:14px;margin-bottom:8px">The filter</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono">adguardcfg</span><span class="tag mono">aghinstall</span><span class="tag mono">resolver</span><span class="tag mono accent">listguard</span><span class="tag mono accent">listpause</span></div></div>
+      <div><div class="list-title" style="color:var(--ink);font-size:14px;margin-bottom:8px">The gateway's own blocks</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono accent">machine</span><span class="tag mono">watch</span><span class="tag mono">policy</span><span class="tag mono">localrules</span></div></div>
+      <div><div class="list-title" style="color:var(--ink);font-size:14px;margin-bottom:8px">The walls</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono">ports</span><span class="tag mono">walls</span><span class="tag mono">wallnight</span><span class="tag mono">homeauto</span><span class="tag mono">homewall</span><span class="tag mono">dnsgate</span></div></div>
+      <div><div class="list-title" style="color:var(--ink);font-size:14px;margin-bottom:8px">The TV</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono">discover</span><span class="tag mono">lgwebos</span><span class="tag mono">tizen</span><span class="tag mono">tvlive</span></div></div>
+      <div><div class="list-title" style="color:var(--ink);font-size:14px;margin-bottom:8px">Its own upkeep</div><div style="display:flex;flex-wrap:wrap;gap:6px"><span class="tag mono">setup</span><span class="tag mono accent">updates</span><span class="tag mono accent">backup</span><span class="tag mono accent">forget</span><span class="tag mono accent">act</span></div></div>
+    </div>
+
+    <div class="wire strong" data-from="@480,448" data-to="store-t@b" data-label-at="right">writes</div>
+    <div class="wire strong" data-from="@848,448" data-to="use-t@b" data-label-at="left">commands</div>
+    <div class="wire accent" data-from="parse@r" data-to="load@l" data-label-at="above">records</div>
+    <div class="wire accent" data-from="load@r" data-to="store@l" data-label-at="above">rows</div>
+    <div class="wire accent" data-from="store@r" data-to="read@l" data-label-at="above">reads</div>
+    <div class="wire accent" data-from="read@r" data-to="use@l" data-label-at="above">reports, packs</div>
   </div>
-  <figcaption class="fig-caption"><b>How the modules fit.</b> Data moves one way: the parsers feed ingest, ingest writes the store, and the read side turns it into what the commands print and the analyst sends; the modules that act on the system sit apart, and only <code>verify</code>, with its sampler, and <code>forget</code> also write the store.</figcaption>
+  <figcaption class="fig-caption"><b>How the modules fit.</b> Data moves one way: the parsers feed ingest, ingest writes the store, and the read side turns it into what the commands print and the analyst sends. The modules that act on the system sit apart; those in blue, and the analyst, also write the store. <code>config</code> gives every command its settings, through <code>cli.main()</code>.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->

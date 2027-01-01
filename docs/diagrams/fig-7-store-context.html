@@ -1152,20 +1152,41 @@
 <!-- /inline:art.svg -->
 <!-- figure -->
 <figure class="fig" id="fig-7-store-context" data-audience="engineer">
-  <div class="stage" data-size="960x584" style="width:960px;height:584px">
-    <div class="tbl ref" data-id="tls" style="left:32px;top:88px;width:160px;height:123px"><div class="th">tls</div><div class="cols"><div class="col join" data-id="tls.dst"><span>dst</span><i>text</i></div><div class="col " data-id="tls.sni"><span>sni</span><i>text</i></div><div class="col"><i>+ 8 more</i></div></div></div>
-    <div class="tbl" data-id="gate" style="left:400px;top:40px;width:160px;height:147px"><div class="th">gate</div><div class="cols"><div class="col k" data-id="gate.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="gate.t"><span>t</span><i>real</i></div><div class="col join" data-id="gate.dst"><span>dst</span><i>text</i></div><div class="col"><i>+ 3 more</i></div></div></div>
-    <div class="tbl ref" data-id="dns" style="left:768px;top:88px;width:160px;height:123px"><div class="th">dns</div><div class="cols"><div class="col join" data-id="dns.answers"><span>answers</span><i>text</i></div><div class="col " data-id="dns.t"><span>t</span><i>real</i></div><div class="col"><i>+ 10 more</i></div></div></div>
-    <div class="tbl" data-id="tvstate" style="left:32px;top:264px;width:200px;height:123px"><div class="th">tvstate</div><div class="cols"><div class="col join" data-id="tvstate.t"><span>t</span><i>real PK</i></div><div class="col " data-id="tvstate.power"><span>power</span><i>text</i></div><div class="col " data-id="tvstate.app"><span>app</span><i>text</i></div></div></div>
-    <div class="tbl ref" data-id="flows" style="left:728px;top:264px;width:200px;height:123px"><div class="th">flows</div><div class="cols"><div class="col join" data-id="flows.t_start"><span>t_start</span><i>real</i></div><div class="col " data-id="flows.dst"><span>dst</span><i>text</i></div><div class="col"><i>+ 11 more</i></div></div></div>
-    <div class="tbl" data-id="tvsettings" style="left:32px;top:424px;width:200px;height:123px"><div class="th">tvsettings</div><div class="cols"><div class="col join" data-id="tvsettings.t"><span>t</span><i>real PK</i></div><div class="col k" data-id="tvsettings.key"><span>key</span><i>text PK</i></div><div class="col " data-id="tvsettings.value"><span>value</span><i>text</i></div></div></div>
-    <div class="tbl ref" data-id="hosts" style="left:728px;top:424px;width:200px;height:123px"><div class="th">hosts</div><div class="cols"><div class="col join" data-id="hosts.first_seen"><span>first_seen</span><i>real</i></div><div class="col " data-id="hosts.name"><span>name</span><i>text PK</i></div><div class="col"><i>+ 8 more</i></div></div></div>
-    <div class="wire strong" data-from="gate.dst@l" data-to="tls.dst@r" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">dst = dst</span><span class="sub">latest hello in the window</span></div>
-    <div class="wire strong" data-from="gate.dst@r" data-to="dns.answers@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">A answer = dst</span><span class="sub">2 s before: just looked up</span></div>
-    <div class="wire strong" data-from="tvstate.t@r" data-to="flows.t_start@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">the hour of t_start</span><span class="sub">the app that was on</span></div>
-    <div class="wire strong" data-from="tvsettings.t@r" data-to="hosts.first_seen@l" data-start="dot" data-end="dot" data-label-at="above" ><span class="join">first_seen near t</span><span class="sub">1 h before to 72 h after a new firmware</span></div>
+  <div class="stage" data-size="960x648" style="width:960px;height:648px">
+    <div class="eyebrow" style="left:32px;top:28px">The store: context</div>
+    <div class="headline" style="left:32px;top:54px">How a connection gets its app</div>
+    <div class="legend" style="left:728px;top:28px">
+      <div class="legend-row"><svg><path class="k accent" d="M3 6 H37"/></svg>a flow's app</div>
+      <div class="legend-row"><svg><path class="k join" d="M2 6 H38"/></svg>the other joins</div>
+      <div class="legend-row"><span class="tag mono accent" style="width:40px;justify-content:center;padding:0">col</span>read by a join</div>
+    </div>
+
+    <!-- The gate's samples, over the lit row -->
+    <div class="tbl ref" data-id="tls" style="left:32px;top:184px;width:200px;height:123px"><div class="th">tls</div><div class="cols"><div class="col join" data-id="tls.dst"><span>dst</span><i>text</i></div><div class="col" data-id="tls.sni"><span>sni</span><i>text</i></div><div class="col"><i>+ 8 more</i></div></div></div>
+    <div class="tbl" data-id="gate" style="left:384px;top:136px;width:192px;height:147px"><div class="th">gate</div><div class="cols"><div class="col k" data-id="gate.id"><span>id</span><i>integer PK</i></div><div class="col join" data-id="gate.t"><span>t</span><i>real</i></div><div class="col join" data-id="gate.dst"><span>dst</span><i>text</i></div><div class="col"><i>+ 3 more</i></div></div></div>
+    <div class="tbl ref" data-id="dns" style="left:728px;top:184px;width:200px;height:123px"><div class="th">dns</div><div class="cols"><div class="col join" data-id="dns.answers"><span>answers</span><i>text</i></div><div class="col" data-id="dns.t"><span>t</span><i>real</i></div><div class="col"><i>+ 10 more</i></div></div></div>
+
+    <!-- The lit row: a flow is joined to the reading of the hour it started in, drawn as the hours themselves -->
+    <div class="tbl" data-id="tvstate" style="left:32px;top:336px;width:200px;height:123px"><div class="th">tvstate</div><div class="cols"><div class="col path" data-id="tvstate.t"><span>t</span><i>real PK</i></div><div class="col" data-id="tvstate.power"><span>power</span><i>text</i></div><div class="col" data-id="tvstate.app"><span>app</span><i>text</i></div></div></div>
+    <div class="tbl ref" data-id="flows" style="left:728px;top:336px;width:200px;height:123px"><div class="th">flows</div><div class="cols"><div class="col path" data-id="flows.t_start"><span>t_start</span><i>real</i></div><div class="col" data-id="flows.dst"><span>dst</span><i>text</i></div><div class="col"><i>+ 11 more</i></div></div></div>
+    <div class="hour no-demand" style="left:320px;top:377px;width:64px"></div>
+    <div class="hour clean" style="left:388px;top:377px;width:184px"></div>
+    <div class="hour no-demand" style="left:576px;top:377px;width:64px"></div>
+    <div style="left:332px;top:377px;font:500 13px/32px var(--font-mono);color:var(--ink-2)">t</div>
+    <div style="left:400px;top:377px;width:160px;display:flex;justify-content:space-between;font:500 13px/32px var(--font-mono);color:white"><span>t</span><span>t_start</span></div>
+    <div style="left:588px;top:377px;font:500 13px/32px var(--font-mono);color:var(--ink-2)">t</div>
+
+    <!-- A new firmware's window, 73 h long, its reading one hour in -->
+    <div class="tbl" data-id="tvsettings" style="left:32px;top:488px;width:200px;height:123px"><div class="th">tvsettings</div><div class="cols"><div class="col join" data-id="tvsettings.t"><span>t</span><i>real PK</i></div><div class="col k" data-id="tvsettings.key"><span>key</span><i>text PK</i></div><div class="col" data-id="tvsettings.value"><span>value</span><i>text</i></div></div></div>
+    <div class="tbl ref" data-id="hosts" style="left:728px;top:488px;width:200px;height:123px"><div class="th">hosts</div><div class="cols"><div class="col join" data-id="hosts.first_seen"><span>first_seen</span><i>real</i></div><div class="col" data-id="hosts.name"><span>name</span><i>text PK</i></div><div class="col"><i>+ 8 more</i></div></div></div>
+    <div class="tl-bar" style="left:320px;top:531px;width:320px;justify-content:space-between;font-weight:500"><span><b style="font:500 13px var(--font-mono);margin-right:10px">t</b>a new firmware</span><span>72 h</span></div>
+
+    <div class="wire join" data-from="gate.dst@l" data-to="tls.dst@r" data-start="dot" data-end="dot" data-label-at="below"><span class="join">dst = dst</span><span class="sub">the latest hello<br>in the window</span></div>
+    <div class="wire join" data-from="gate.dst@r" data-to="dns.answers@l" data-start="dot" data-end="dot" data-label-at="below"><span class="join">A answer = dst</span><span class="sub">2 s before:<br>just looked up</span></div>
+    <div class="wire join" data-from="tvsettings.t@r" data-to="hosts.first_seen@l" data-start="dot" data-end="dot" data-label-at="below" data-label-dy="14"><span class="join">first_seen near t</span><span class="sub">1 h before to 72 h after</span></div>
+    <div class="wire accent" data-from="tvstate.t@r" data-to="flows.t_start@l" data-start="dot" data-end="dot" data-label-at="below" data-label-dy="18"><span class="join">the hour of t_start</span><span class="sub">the app that was on</span></div>
   </div>
-  <figcaption class="fig-caption"><b>What the store joins for context.</b> The DNS gate's samples take a server name from the TLS hellos and a verdict from the DNS answers, the TV's power readings say which app was on during a flow, and a new firmware reading marks the names that appeared around it.</figcaption>
+  <figcaption class="fig-caption"><b>What the store joins for context.</b> A flow takes the app of the TV's reading in the hour it started; the DNS gate's samples take a server name from the TLS hellos and a verdict from the DNS answers, and a new firmware reading marks the names that appeared around it.</figcaption>
 </figure>
 <!-- /figure -->
 <!-- inline:wires.js -->
