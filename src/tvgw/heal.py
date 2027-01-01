@@ -44,7 +44,6 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from tvgw import (
-    aghinstall,
     config,
     doctor,
     durable,
@@ -109,6 +108,9 @@ def own_units(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
     Started and not restarted: one that came back meanwhile is left alone. AdGuard Home without its settings
     file is a person's: started, it would serve its first-run page, with no password, to the whole home
     network (aghinstall leaves it stopped for that)."""
+    # imported here, not at the head: it needs PyYAML, and tools/docgen.py reads REMEDIES without it
+    from tvgw import aghinstall
+
     units = [
         u
         for u in doctor.down_units(c)
