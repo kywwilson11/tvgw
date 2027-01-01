@@ -139,7 +139,7 @@ Optional reference rows for model lines. They do not change what is blocked.
 | `notes` | string | `""` | Anything else; a string here, not a list. |
 | `confidence` | string | `"low"` | The [evidence grade](#evidence-grades). |
 
-The first row that matches wins, so put specific rows before general ones. `tvgw profile --model MODEL` prints the row for `MODEL`. Without `--model`, it uses the model the TV last reported over its LAN API, when the store has one. A model that no row matches is printed as one to treat as having a microphone until checked. A row without `models` stops the load with a traceback, like a generation without `webos`.
+The first row that matches wins, so put specific rows before general ones. `tvgw profile --model MODEL` prints the row for `MODEL`. Without `--model`, it uses the model the TV last reported over its LAN API, when the store has one. A model that no row matches is printed as one to treat as having a microphone until checked. A row without `models` stops the load with a traceback (a `KeyError`), not with a line that names the key.
 
 ## `[checklist]`
 
@@ -170,7 +170,7 @@ With `model = "none"` the brief raises no clock red line, whatever `clock_hosts`
 
 | Key | Type | Default | Meaning | Refused at load when |
 |---|---|---|---|---|
-| `ntp` | string | `"any"` | Which clock servers the TV may send NTP (UDP port 123) to: `any`; `none`, no server. A profile that still says `resolved`, which was removed, is read as `any` ([design decision 148](../history/design-decisions-137-148.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief)). `tvgw-apply` builds it when `CLOCK_PORT=profile`, the default, reading it through `tvgw profile --firewall`; `CLOCK_PORT` in the settings file overrides it for one gateway ([the settings](settings.md)). | it is not one of `NTP_POLICIES` in src/tvgw/profile.py |
+| `ntp` | string | `"any"` | Which clock servers the TV may send NTP (UDP port 123) to: `any`; `none`, no server. A profile that still says `resolved`, which was removed, is read as `any` ([design decision 148](../history/design-decisions-137-148.md#148-the-hold-of-dns-answers-is-removed-and-the-addresses-the-tv-never-looked-up-stay-a-line-in-the-brief)). `tvgw-apply` builds it when `CLOCK_PORT=profile`, the default, and with `auto`, the template's value, until the gateway closes the port by itself, reading it through `tvgw profile --firewall`; `CLOCK_PORT` in the settings file overrides it for one gateway ([the settings](settings.md)). | it is not one of `NTP_POLICIES` in src/tvgw/profile.py |
 
 `none` is held back on a live gateway where it could cut the TV's clock off: while the clock port's count shows the TV used NTP in the last 14 days, or its record cannot be read. Every bundled profile keeps `any`; `lg-webos` says so outright, where the decision on the reference gateway's evidence will be written. A change to this table changes how the gateway treats the TV, so its commit carries `Deploy-window: tv-off` ([design decision 63](../history/design-decisions-1-95.md#63-behavior-changing-deploys-to-the-reference-wait-for-a-quiet-window-decided-on-the-gateway-nothing-the-gateway-prints-where-others-can-read-it-carries-a-home-identifier-acceptance-that-needs-systemd-runs-in-a-container-tier)).
 
@@ -324,7 +324,7 @@ A DNS-only profile becomes a verified one entry by entry, never all at once:
 3. `||*^$dnstype=<types>,client=<TV_IP>` when `strip_qtypes` is set.
 4. The lines of the `.rules` file, as loaded (red-line blocks with `$important`), less any line equal to a generated rule.
 
-`tvgw adguard apply` then appends the rules the gateway added on its own, from the file `AUTO_RULES` names, after linting each beside the profile ([design decision 20](../history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches)). The result replaces AdGuard's `user_rules` whole. Order decides nothing in AdGuard's precedence; the `$important` modifier does.
+`tvgw adguard apply` then appends the owner's own rules, from the file `LOCAL_RULES` names, and the rules the gateway added on its own, from the file `AUTO_RULES` names, after linting each beside the profile (design decisions [59](../history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint) and [157](../design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)). The result replaces AdGuard's `user_rules` whole. Order decides nothing in AdGuard's precedence; the `$important` modifier does.
 
 Write the file the way `lg-webos.rules` is written:
 
@@ -385,9 +385,10 @@ A second set of checks, the strict lint (`Profile.lint(strict=True)`, [design de
 
 The strict checks run in the machine's file (`localrules.machine_admissible`) and in the analyst's vetting, where only what the added rule brings counts (`Profile.added_problems`), and in the unit tests over every bundled profile and each country of its `[regions]`. `tvgw profile`, `tvgw adguard diff` and `apply` do not run them, so a profile's own apply never changes.
 
-The same lint runs in four places:
+The same lint runs in five places:
 
 - `tvgw profile`.
 - `tvgw adguard diff` and `tvgw adguard apply`, which refuse a profile that does not lint before they read AdGuard's file. A profile loaded from a path is never applied unlinted.
 - The unit tests, so `make gate` and CI fail on a profile that does not lint.
+- Each rule the owner writes with `tvgw allow` or `tvgw block`, where an allow may sit at or over a blocked name (`localrules.problems`).
 - Each rule the gateway adds on its own, linted beside the profile before it reaches AdGuard (strict, as above).
