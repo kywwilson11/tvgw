@@ -133,8 +133,12 @@ class Computer:
         return str(path.stat().st_ino) if path.exists() else ""
 
     def restart(self, program: str) -> None:
+        """The old group stays on disk under a name of its own, so that no group made later gets its number:
+        the kernel hands a control group's number out once, and a file system may hand a directory's out
+        again."""
         old = self.dir / "cgroup" / program
-        old.rename(old.with_name("gone"))
+        self.restarts = getattr(self, "restarts", 0) + 1
+        old.rename(old.with_name(f"gone{self.restarts}"))
         old.mkdir()
 
     def look(self, argv):
