@@ -6,6 +6,20 @@
 
 ### Status
 
+## 0.10.1 (2027-01-01)
+
+### Highlights
+
+- On a TV that does not say which app is in front, such as a Samsung, the gateway no longer closes a port or blocks a name by itself. It could not have seen an app fail there, so it could not have taken either back.
+- Every figure is drawn again in one look, and the site wears it. The front page's figure shows the gateway opened, sorting what the TV sends.
+- One new page says what the gateway does by itself, how each change is checked, watched and taken back, and how to switch one off.
+- The documentation says what 0.10.0 does. About 180 statements on 56 pages were corrected, each against the code.
+- An upgrade from 0.10.0 is tested on every change, beside the upgrades from 0.8.0 and 0.9.0.
+
+### Status
+
+tvgw is in daily use on one LG CX behind one Raspberry Pi 5, and no other TV or computer is tested on hardware. 0.10.0 ran on that gateway for its first hours with every check passing, and nothing in this release changes what the gateway does for a paired LG. The change for a TV that does not say which app is in front is tested with made-up readings, not on a Samsung: the project has none. What 0.10.0's status said of the gateway's own acts still holds: an apply the gateway undid, an update it put back, a block of its own that it took back and a wall it opened again have been seen in tests and not yet on hardware.
+
 ### Every figure is drawn again, in one look (2027-01-01)
 
 - **What went wrong.** The figures were clear and flat: every label the same size, one faint shadow, cards half empty, thin lines with small arrowheads. They read as sketches of a figure, and five of them no longer showed what 0.10.0 added.
