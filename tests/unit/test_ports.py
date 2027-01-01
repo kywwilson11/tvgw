@@ -327,19 +327,23 @@ def test_no_wall_goes_up_on_a_tv_nothing_watches(state, was, now):
 
 
 @pytest.mark.parametrize(
-    ("days_ago", "power", "tests", "waits"),
+    ("days_ago", "power", "app", "tests", "waits"),
     [
-        (13, "Active", True, ""),
-        (13, "Active", False, ports.CANNOT_TEST),
-        (15, "Active", True, ports.UNWATCHED),
-        (13, "unknown", True, ports.UNWATCHED),
-        (15, "Active", False, ports.UNWATCHED),
+        (13, "Active", "com.example.app", True, ""),
+        (13, "Active", "com.example.app", False, ports.CANNOT_TEST),
+        (15, "Active", "com.example.app", True, ports.UNWATCHED),
+        (13, "unknown", "com.example.app", True, ports.UNWATCHED),
+        (15, "Active", "com.example.app", False, ports.UNWATCHED),
+        (13, "Active", None, True, ports.UNWATCHED),
+        (13, "Active", "", True, ports.UNWATCHED),
     ],
 )
 def test_a_gateway_that_cannot_watch_or_cannot_test_says_why_it_closes_nothing(
-    conn, days_ago, power, tests, waits
+    conn, days_ago, power, app, tests, waits
 ):
-    conn.execute("INSERT INTO tvstate(t, power) VALUES (?, ?)", (NOW - days_ago * DAY, power))
+    """(0.10.1) A reading that says the TV is on and not which app is in front, a Samsung's, is no watch: a
+    wall went up on it that nothing could take down."""
+    conn.execute("INSERT INTO tvstate(t, power, app) VALUES (?, ?, ?)", (NOW - days_ago * DAY, power, app))
     s = replace(AUTO, tv_probe="on", apply_confirm="revert", revert_supported="yes" if tests else "no")
     assert ports.waits(conn, s, NOW) == waits
 

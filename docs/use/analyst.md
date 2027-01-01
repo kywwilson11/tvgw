@@ -116,7 +116,7 @@ A block the analyst proposes takes effect at once when two things hold:
 - it passes the gateway's own checks. The block is of one name only. The TV used that name on more than one day, and received next to nothing from it. Nothing your apps need runs under it;
 - a second Claude model, which did not propose the block, finds no reason against it.
 
-The gateway adds at most one block a day. It adds none on a TV whose state it cannot read.
+The gateway adds at most one block a day. It adds none on a TV that does not tell it which app is in front.
 
 ### What watches a block
 
@@ -124,7 +124,7 @@ The gateway watches each of its blocks for as long as it stands. It asks one thi
 
 An app that opens and is back at the home screen within a minute, with almost nothing downloaded, failed to start. On an LG TV the gateway listens to, it knows that at once, and takes the block back in the same minute. That can take longer where you installed AdGuard Home yourself, since the gateway cannot ask it for the last few lookups.
 
-It also asks its own record the same once an hour, which finds such a start up to 5 hours later. A Samsung TV does not say which app is in front, so there the gateway sees no app fail.
+It also asks its own record the same once an hour, which finds such a start up to 5 hours later.
 
 A block taken back never comes again. Sometimes the app failed for another reason in the same minutes, and a good block is lost. Its proposal is still there for you to read.
 

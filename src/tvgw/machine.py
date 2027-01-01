@@ -268,7 +268,7 @@ def gate(
     back = localrules.machine_taken_back(s.auto_rules)
     if days := [day for n, day in back.items() if n == name or n.endswith("." + name)]:
         return no(f"the gateway took this block back on {max(days)}")
-    if not queries.tv_read_since(conn, now - RECENT_DAYS * DAY):
+    if not queries.app_read_since(conn, now - RECENT_DAYS * DAY):
         return no("this TV cannot be watched, so the gateway does not block on its own")
     if _added_today(conn, now) >= PER_DAY:
         return Gate(ONE_A_DAY, margins)

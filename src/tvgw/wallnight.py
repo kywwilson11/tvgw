@@ -81,7 +81,7 @@ BY = {ports.TAKEN_DOWN: "watch", ports.BY_HAND: "owner"}  # who opened a wall, f
 class Env:
     """What the night run needs of the gateway; live_env() is the real one."""
 
-    # both walls, decide()'s clock_held, and whether the gateway reads the TV's state
+    # both walls, decide()'s clock_held, and whether the gateway reads which app is in front on the TV
     read: Callable[[float], tuple[list[ports.Readiness], bool, bool]]
     applied: Callable[[], dict[str, str]]  # settings.applied, as it is now
     quiet: Callable[[], bool]

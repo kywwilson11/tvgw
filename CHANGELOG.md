@@ -6,6 +6,13 @@
 
 ### Status
 
+### On a TV that does not say which app is in front, the gateway closes and blocks nothing by itself (2027-01-01)
+
+- **What went wrong.** The gateway closes a port or blocks a name by itself only where it can take that back: it watches for an app that fails to start. Before it acted, it asked whether it could read the TV, and any reading of the TV's power counted. A Samsung says whether it is on and never which app is in front. So on a Samsung, 0.10.0 could block a tracker the analyst found, or close the TV's unusual ports after two weeks, and nothing would have taken either back when an app stopped opening. No gateway is known to have done so: a wall needs two weeks of counting, and 0.10.0 was one day old.
+- **Now.** The gateway acts by itself only when a reading from the last 14 days names the app in front. On a Samsung, and on any TV it cannot read, it adds no block of its own and closes no port, and `tvgw ports` says why. Nothing changes on a paired LG.
+- **What you must do.** Nothing. On a Samsung you can still block a name and close the ports yourself ([block or unblock something](docs/use/blocking.md)).
+- For developers: `queries.app_read_since` replaces `queries.tv_read_since`, in `ports.watched` and in `machine.gate`. Found by reading the pages against the code.
+
 ### Decisions 149 to 166, released in 0.10.0, move to their history page (2027-01-01)
 
 - **What went wrong.** Decision 125 has each release move the decisions it settled out of the log, and 0.10.0 settled eighteen (149 to 166), which the log still held in full.

@@ -272,20 +272,23 @@ def test_a_name_taken_back_is_never_blocked_again_by_its_own_rule_or_a_parents(r
 
 
 @pytest.mark.parametrize(
-    ("power", "back", "watched"),
+    ("power", "back", "app", "watched"),
     [
-        ("Active", 13, True),
-        ("Standby", 1, True),
-        ("Active", 15, False),
-        ("unknown", 1, False),
-        ("", 1, False),
+        ("Active", 13, "com.example.app", True),
+        ("Standby", 1, "com.example.app", True),
+        ("Active", 15, "com.example.app", False),
+        ("unknown", 1, "com.example.app", False),
+        ("", 1, "com.example.app", False),
+        ("Active", 1, None, False),
+        ("Active", 1, "", False),
     ],
 )
-def test_a_tv_the_gateway_cannot_read_gets_no_block_of_the_gateways_own(w, power, back, watched):
+def test_a_tv_the_gateway_cannot_read_gets_no_block_of_the_gateways_own(w, power, back, app, watched):
     """(finding L5-7) On a TV with no reading every watch was blind, and a block that stopped everything
-    stayed."""
+    stayed. (0.10.1) So it was on a TV that says only whether it is on, as a Samsung read without pairing
+    does: the watch sees a failed start in which app is in front, and a reading of the power passed for one."""
     w.seen()
-    w.reading(power, back)
+    w.reading(power, back, app)
     said = "no: this TV cannot be watched, so the gateway does not block on its own"
     assert w.gate().refusal == ("" if watched else said)
 

@@ -28,8 +28,8 @@ in force and why, and `walls.decided` in the state directory keeps it, one line 
 its reading is ready, and one the TV uses stays open, with that said once. tvgw-apply reads the file and
 builds what it says; a wall the file says nothing of refuses nothing. wallnight.py is the night run that
 writes it and applies it. (design decision 161) It closes nothing that it could not open again: the gateway
-must read the TV's state, which is how watch.py sees an app fail behind a wall, and must be able to test the
-apply and undo it (`waits`).
+must read which app is in front on the TV, which is how watch.py sees an app fail behind a wall, and must be
+able to test the apply and undo it (`waits`).
 
 A command and not a line of the daily brief: the decision is taken once, and needs a fortnight's window
 the daily brief does not read; the brief's daily lines (`Unexpected ports`, `Clock port open`) are the
@@ -457,9 +457,9 @@ def can_test(s: Settings) -> bool:
 
 
 def watched(conn: sqlite3.Connection, now: float) -> bool:
-    """(design decision 161) The gateway reads the TV's state, so the watch can see an app fail behind a
-    wall."""
-    return queries.tv_read_since(conn, now - READY_DAYS * 86400)
+    """(design decision 161) The gateway reads which app is in front, so the watch can see an app fail behind
+    a wall. A reading of the TV's power alone shows no app failing, and no wall goes up on it."""
+    return queries.app_read_since(conn, now - READY_DAYS * 86400)
 
 
 def waits(conn: sqlite3.Connection, s: Settings, now: float) -> str:

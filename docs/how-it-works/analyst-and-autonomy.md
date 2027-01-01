@@ -115,7 +115,7 @@ A block is watched for as long as it stands ([the watch](#the-watch)). A refusal
 | The proposer rated the risk `low` | `no: not rated low risk` |
 | The name does not read like an instruction (`analyst.instruction_shaped`) | `no: the name reads like an instruction` |
 | The gateway never took back a block of this name, or of a name under it | `no: the gateway took this block back on <day>` |
-| The store holds a reading of the TV's power state from the last `RECENT_DAYS = 14` days; `unknown` is no reading | `no: this TV cannot be watched, so the gateway does not block on its own` |
+| The store holds a reading of the TV from the last `RECENT_DAYS = 14` days that names the app in front (`queries.app_read_since`). A reading of the power alone is none, which is all a Samsung gives, and neither is `unknown` | `no: this TV cannot be watched, so the gateway does not block on its own` |
 | Fewer than `PER_DAY = 1` blocks were added in the last 24 hours, and fewer than `STANDING = 50` stand | `no: one block a day`, `no: 50 blocks of its own stand` |
 | The name was looked up on at least `MIN_DAYS = 2` distinct days of the last 14 | `no: looked up on only <N> day(s)` |
 | No name seen at or under it in the last `REACH_DAYS = 30` days is in one of the profile's expected categories | `no: <category> runs under it` |

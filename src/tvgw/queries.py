@@ -464,10 +464,15 @@ def gfts_summary(conn: sqlite3.Connection, since: float, until: float | None = N
     return sorted(((k[0], k[1], v[0], v[1]) for k, v in agg.items()), key=lambda r: (r[0], -r[2]))
 
 
-def tv_read_since(conn: sqlite3.Connection, t: float) -> bool:
-    """Whether the store holds a reading of the TV's state since `t`: one that says something of it, so a TV
-    the gateway cannot ask anything of has none."""
-    sql = "SELECT 1 FROM tvstate WHERE t >= ? AND COALESCE(power, '') NOT IN (?, ?) LIMIT 1"
+def app_read_since(conn: sqlite3.Connection, t: float) -> bool:
+    """Whether the store holds a reading of the TV since `t` that names the app in front. That is what the
+    watch needs to see an app fail to start, so it is what the gateway needs before it closes or blocks
+    anything by itself. A TV that says only whether it is on (a Samsung, read without pairing) has none, and
+    neither has a TV the gateway cannot ask anything of."""
+    sql = (
+        "SELECT 1 FROM tvstate WHERE t >= ? AND COALESCE(power, '') NOT IN (?, ?) AND COALESCE(app, '') != ''"
+        " LIMIT 1"
+    )
     return conn.execute(sql, (t, *NO_POWER)).fetchone() is not None
 
 
