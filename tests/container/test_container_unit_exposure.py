@@ -40,6 +40,7 @@ CEILINGS: dict[str, tuple[str, float]] = {
     "tvgw-pause-fallback.service": (RECORD, 2.4),
     "tvgw.service": (FIREWALL, 8.2),
     "tvgw-verify.service": (FIREWALL, 8.4),
+    "tvgw-heal.service": (FIREWALL, 8.4),
     "tvgw-update.service": (UPDATER, 9.4),
     "tvgw-update-boot.service": (UPDATER, 9.4),
 }

@@ -8,9 +8,11 @@ protection held at the last check, the second how old that check is, the third w
 place: a router that has stopped answering the gateway, or has given it no address, is said in plain words,
 with what to do. (decision 120) The notes of the updates follow it, or take its place when it says
 nothing needs your attention: a put-back of the update guard, a restart held back, security updates that
-have waited too long. (decision 130) Last, when `/var/lib/tvgw/status-events.log` can be read: what changed
-since the account running it last looked, or in the last 7 days, or in `--since`'s period (tvgw.since);
-nothing at all, and the exit status as it was, when the log cannot be read.
+have waited too long. (decision 156) While the gateway has a try left at a failed check it can fix itself,
+the third line says when, from `heal.next` beside the status. (decision 130) Last, when
+`/var/lib/tvgw/status-events.log` can be read: what changed since the account running it last looked, or in
+the last 7 days, or in `--since`'s period (tvgw.since); nothing at all, and the exit status as it was, when
+the log cannot be read.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -164,6 +166,19 @@ def read_notes(path: str, now: float) -> dict[str, float]:
     return notes
 
 
+FIXING = "The gateway is fixing this itself; it tries again at {}."
+
+
+def fixing_lines(third: list[str], got: Verdict, tries: dict[str, float], now: float) -> list[str]:
+    """(decision 156) `third` with what the gateway is fixing itself: in its place when that is every check
+    that needs a look, else after it with the checks named."""
+    fixing = [name for name in got.failed if name in tries]
+    if not fixing:
+        return third
+    said = FIXING.format(_when(min(tries[name] for name in fixing), now))
+    return [said] if len(fixing) == len(got.failed) else [*third, f"{', '.join(fixing)}: {said}"]
+
+
 # (decision 114) the notes this version reads, each with its silence's cause, the first that holds alone said:
 # with no address there is no route to ask the router by, so that note is the one that says what is wrong
 NOTES = {"uplink_no_address": "no address", "uplink_router": "silent"}
@@ -233,6 +248,9 @@ def main(
     notes = read_notes(os.path.join(os.path.dirname(path), verify.NOTES), now)
     held = next(((notes[key], why) for key, why in NOTES.items() if key in notes), None)
     got = parse(text or "")
+    if got is not None:  # (decision 156) when the gateway next tries each failed check it can fix itself
+        tries = read_notes(os.path.join(os.path.dirname(path), verify.HEAL_NEXT), now)
+        shown = [*shown[:2], *fixing_lines(shown[2:], got, tries, now)]
     if held is not None and got is not None:
         said = router_lines(held[0], now, not ROUTER_CHECKS.issuperset(got.failed), held[1])
         shown, code = [*shown[:2], *said], max(code, DOCTOR_EXIT)

@@ -2016,6 +2016,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_tv_parser(sub)
     _add_adguard_parser(sub)
     _add_doctor_parser(sub)
+    _add_heal_parser(sub)
     _add_status_parser(sub)
     _add_localrules_parser(sub)
     _add_resolver_parser(sub)  # (resolver) design decision 81
@@ -2196,6 +2197,15 @@ def _add_doctor_parser(sub) -> None:
     d.set_defaults(fn=cmd_doctor)
 
 
+def _add_heal_parser(sub) -> None:
+    """(heal) `tvgw heal`: the fixes the gateway may make itself, for every check failing now (root)."""
+    h = sub.add_parser(
+        "heal", help="run the gateway's own fix for each check that fails now, and say what came of it (root)"
+    )
+    h.add_argument("--dry-run", action="store_true", help="print what it would run, and run nothing")
+    h.set_defaults(fn=cmd_heal)
+
+
 def _add_status_parser(sub) -> None:
     """(depth) `tvgw status`: three lines about now, from the last check's status file alone. It reads no
     settings file, so cli.main skips loading one (`needs_conf`)."""
@@ -2226,6 +2236,16 @@ def cmd_doctor(a, s, prof) -> int:
     from tvgw import doctor
 
     return doctor.main(s, prof, doctor.live_env(s, prof, a.conf), fix=a.fix, yes=a.yes)
+
+
+def cmd_heal(a, s, prof) -> int:
+    """(heal) Run the fixes the gateway may make itself for the checks that fail (design decision 156)."""
+    from tvgw import heal
+
+    if os.geteuid() != 0:
+        print("tvgw heal: the checks and their fixes are root's; run it with sudo")
+        return 2
+    return heal.main(s, prof, a.conf, dry_run=a.dry_run)
 
 
 def cmd_status(a, s, prof) -> int:

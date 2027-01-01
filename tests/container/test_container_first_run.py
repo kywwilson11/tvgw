@@ -399,12 +399,13 @@ def test_an_apply_through_its_unit_loads_every_table_and_its_stop_leaves_the_tv_
     assert tables(gw) == before and forwarding(gw) == "1"
     opened, said = gw.tv_connects(outside)
     assert opened, said
+    gw.sh("systemctl stop tvgw-heal.path")  # (heal) or the gateway may put the firewall back meanwhile
     stop = gw.sh("systemctl stop tvgw.service", check=False, timeout=120)
     assert stop.returncode == 0, stop.stderr
     assert forwarding(gw) == "0" and not firewall_loaded(gw)
     opened, said = gw.tv_connects(outside)
     assert not opened, said
-    again = gw.sh("systemctl start tvgw.service", check=False, timeout=300)
+    again = gw.sh("systemctl start tvgw.service tvgw-heal.path", check=False, timeout=300)
     assert again.returncode == 0, again.stderr
     assert tables(gw) == before and forwarding(gw) == "1"
 

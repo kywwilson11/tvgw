@@ -170,7 +170,8 @@ def status_file(monkeypatch, status_dir):
     removed before each test. A test that reads the file asks for this fixture by name."""
     path = status_dir / "status.txt"
     path.unlink(missing_ok=True)
-    for name in (verify.NOTES, verify.ROUTER_SILENT, verify.REJOIN_LAST):  # (decision 114) and these
+    # (decision 114) and these, (heal) and what a recorded run asks of the gateway's own fixes
+    for name in (verify.NOTES, verify.ROUTER_SILENT, verify.REJOIN_LAST, verify.HEAL_NEXT, "heal.request"):
         (status_dir / name).unlink(missing_ok=True)
     monkeypatch.setattr(verify, "STATUS", str(path))
     return path

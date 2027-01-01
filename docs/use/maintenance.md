@@ -124,7 +124,7 @@ To restore a copy when the record is damaged or lost, on the gateway:
 ```sh
 sudo ls -l /var/lib/tvgw/backup/
 sudo systemctl stop tvgw-analyze.timer tvgw-verify.timer tvgw-pause-fallback.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-backup.timer
-systemctl is-active tvgw-analyze tvgw-verify tvgw-pause-fallback tvgw-analyst tvgw-analyst-weekly tvgw-backup
+systemctl is-active tvgw-analyze tvgw-verify tvgw-heal tvgw-pause-fallback tvgw-analyst tvgw-analyst-weekly tvgw-backup
 sudo mv /var/lib/tvgw/tvgw.db /var/lib/tvgw/tvgw.db.old
 sudo mv /var/lib/tvgw/tvgw.db-journal /var/lib/tvgw/tvgw.db-journal.old   # only if it exists
 sudo install -m 640 -o root -g adm /var/lib/tvgw/backup/<copy> /var/lib/tvgw/tvgw.db

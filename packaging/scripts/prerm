@@ -8,6 +8,9 @@ set -e
 case "$1" in
 remove | deconfigure)
 	[ -d /run/systemd/system ] || exit 0
+	# (heal) before anything stops: the gateway's own fixes would start it again. Stopped, not disabled, which
+	# the next install would take for the owner's choice
+	systemctl stop tvgw-heal.path tvgw-heal.service >/dev/null 2>&1 || true
 	for unit in /usr/lib/tvgw/deploy/systemd/*.timer; do
 		[ -e "$unit" ] && systemctl disable --now "${unit##*/}" >/dev/null 2>&1 || true
 	done

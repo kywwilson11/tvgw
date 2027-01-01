@@ -103,6 +103,12 @@
 - **Now.** A new gateway does all of it from the first day, and takes its own mistakes back: an update that breaks a check, and a firewall change after which its own test fails. It may restart its services, and itself, at night. Setup ends by offering the page on your phone, buttons included, and `sudo tvgw web on` no longer asks about them. The settings file says at its top that you should not need to open it. An upgrade changes none of your settings; `sudo tvgw doctor` says how many things an older gateway still leaves to you.
 - **What you must do.** Nothing on a new gateway. On one set up before 0.10.0: `sudo tvgw setup --automatic`, once.
 - For developers: `setup.DUTIES`, `setup.left_to_the_owner`, `Setup.automatic` and `Setup._offer_page`; `config.fitting_probe_ip`; `doctor.automatic_notes` in place of `doctor.web_notes`; `unattended-upgrades` in the package's `recommends`; [design decision 155](docs/design-decisions.md#155-a-new-gateway-does-by-itself-what-the-reference-gateway-proved-and-one-command-hands-an-older-one-over).
+### The gateway fixes by itself what it can, and tells you when it could not (2026-12-31)
+
+- **What went wrong.** The gateway checks itself every 10 minutes, and for many checks it knew the fix: one command, which it printed for you to type. Until someone did, a firewall rule that had gone missing stayed missing, and a recording that had stopped stayed stopped.
+- **Now.** When such a check fails, the gateway runs the fix itself, checks again, and says so in `tvgw status`. It sets its firewall again, restarts a service of its own, writes the filter's settings again, and the like. It only ever puts protection back: it never allows a name, changes a setting, installs an update or restarts the computer. If the fix does not help, it tries twice more, an hour later and 6 hours after that, and then `tvgw status` says that the check needs you.
+- **What you must do.** Nothing. `sudo tvgw heal` runs the same fixes at once, and `sudo tvgw heal --dry-run` prints them. To switch this off, run `sudo systemctl disable --now tvgw-heal.path`.
+- For developers: `src/tvgw/heal.py` (`REMEDIES`, `PERSON`, `WAITS`), `tvgw-heal.path` and `tvgw-heal.service`, the `heal` kind of the change ledger, `tests/container/test_container_heal.py`; [design decision 156](docs/design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help).
 
 ## 0.9.0 (2026-12-23)
 

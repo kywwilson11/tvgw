@@ -963,10 +963,10 @@ def test_a_job_whose_last_run_failed_is_named_in_a_warning(answer, line):
     asked = []
     check = verify.jobs_check(lambda cmd: asked.append(cmd) or answer)
     assert (check.line(), check.held) == (line, False)
-    # one command for the eight services, and not tvgw-verify, which exits 1 whenever a check fails
+    # one command for the services, and not tvgw-verify, which exits 1 whenever a check fails
     show = ["systemctl", "show", "-p", "Id,LoadState,Result", "--"]
-    assert asked == [show + [f"tvgw-{job}.service" for job in THE_EIGHT]]
-    # and the eight are every service a timer of this repository runs, but the checks' own
+    assert asked == [show + [f"tvgw-{job}.service" for job in (*THE_EIGHT, "heal")]]
+    # (heal) the last is started by a path unit; the eight are every service a timer of this repository runs, but the checks' own
     # (cast) and not tvgw-cast, which runs only with CAST=airplay and whose work the cast check reads
     assert {f"tvgw-{job}" for job in THE_EIGHT} == {t.stem for t in UNITS.glob("*.timer")} - {
         "tvgw-verify",

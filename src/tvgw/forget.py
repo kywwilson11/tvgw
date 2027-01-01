@@ -237,6 +237,7 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("auto.rules.tmp", KEEP, "the machine's rules being written"),
     (".unit-stamps", KEEP, "what each long-running unit started with"),
     (".ingest.lock", KEEP, "the ingest lock"),
+    ("heal.json", KEEP, "(heal) the fixes the gateway tried: check names, times and exit codes"),
     ("rules.lock", KEEP, "the lock every change to AdGuard's rules is made under"),
     ("deploy-deferred", KEEP, "(deploy window) the commit a CI deploy waited for the quiet window with"),
     ("last-good*", KEEP, "(revert) the firewall state a confirmed apply may put back: policy, root's alone"),
