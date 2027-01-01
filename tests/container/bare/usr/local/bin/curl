@@ -1,0 +1,11 @@
+#!/bin/sh
+# tvgw's releases on GitHub are this checkout's own build here, in the folders the addresses name (conftest.py's
+# `release`), so the page's command is typed as it is printed. Every other address is the real one, AdGuard
+# Home's release among them.
+released=https://github.com/kywwilson11/tvgw/releases/
+for word; do
+	case $word in "$released"*) word=file:///srv/tvgw-release/${word#"$released"} ;; esac
+	set -- "$@" "$word"
+	shift
+done
+exec /usr/bin/curl "$@"

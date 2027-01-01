@@ -70,7 +70,7 @@ You need no networking knowledge: you copy each command as it is written. The [i
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fig-22-four-steps.dark.png">
-  <img alt="Four steps, side by side. One, prepare: put the system on the computer, and the programs tvgw needs. Two, connect: one cable from the TV to the gateway, and the TV's Wi-Fi off. Three, set up: setup finds the TV, asks a few questions and checks itself. Four, read: the next morning, the first brief says what the TV tried." src="docs/diagrams/fig-22-four-steps.light.png" width="960">
+  <img alt="Four steps, side by side. One, prepare: put the system on the computer, and connect to it from yours. Two, connect: one cable from the TV to the gateway, and the TV's Wi-Fi off. Three, set up: one line installs tvgw, and setup finds the TV and checks itself. Four, read: the next morning, the first brief says what the TV tried." src="docs/diagrams/fig-22-four-steps.light.png" width="960">
 </picture>
 
 *Four steps take you from a small computer to the first brief, which comes the next morning.*
@@ -81,9 +81,9 @@ You need no networking knowledge: you copy each command as it is written. The [i
 
 <div class="tv-steps" markdown>
 
-1. **[Prepare the gateway](docs/install/README.md#prepare-the-gateway).** Put the system on a Raspberry Pi 5, and the programs tvgw needs.
+1. **[Prepare the gateway](docs/install/README.md#prepare-the-gateway).** Put the system on a Raspberry Pi 5, and connect to it from your own computer.
 2. **[Connect the TV](docs/install/README.md#connect-the-tv).** Run one cable from the TV to the gateway, and turn the TV's Wi-Fi off.
-3. **[Run setup](docs/install/README.md#run-setup).** It finds the TV, asks a few questions, and says whether the gateway holds.
+3. **[Install tvgw and run setup](docs/install/README.md#install-tvgw-and-run-setup).** One line installs everything. Setup then finds the TV, asks a few questions, and says whether the gateway holds.
 4. **[Read the brief](docs/use/daily-brief.md).** The first one is ready the next morning.
 
 </div>

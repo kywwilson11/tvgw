@@ -414,6 +414,32 @@ def test_a_pages_commands_come_in_order_each_in_the_folder_the_last_cd_named():
     assert ctr.page_commands(page) == [("~", "sudo one"), ("/opt/x", "two --a b"), ("/opt/x", "three")]
 
 
+def test_a_section_ends_at_the_next_heading_of_its_level_or_above():
+    page = "# T\n\n## A\none\n### B\ntwo\n## C\nthree\n"
+    assert ctr.section(page, "## A") == "one\n### B\ntwo\n" and ctr.section(page, "### B") == "two\n"
+    with pytest.raises(AssertionError, match="no heading"):
+        ctr.section(page, "## Z")
+
+
+def test_the_version_is_the_one_the_package_is_built_with():
+    assert ctr.project_version('[project]\nversion = "9.8.7"\n') == "9.8.7"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", ctr.project_version())
+
+
+def test_the_computers_curl_serves_tvgws_releases_from_the_test_and_nothing_else(tmp_path):
+    """The page's line is typed as it is printed, so its address must lead to this checkout's own build."""
+    script = (HERE / "bare/usr/local/bin/curl").read_text(encoding="utf-8")
+    fake = tmp_path / "curl"
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    other = "https://github.com/AdguardTeam/AdGuardHome/releases/download/v1/a.tar.gz"
+    ours = "https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh"
+    argv = ["sh", "-c", script.replace("/usr/bin/curl", str(fake)), "curl", "-o", "a b", ours, other]
+    out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=True)
+    here = "file:///srv/tvgw-release/latest/download/get.sh"
+    assert out.stdout.splitlines() == ["-o", "a b", here, other]
+
+
 def test_a_question_is_read_from_the_terminal_without_the_answer_enter_gives():
     said = "found:\nOK   a [check]\nLook again? [Y/n]: \nRouter (WAN_GW) [192.0.2.1]: \nDone [1]\n"
     assert ctr.QUESTION.findall(said) == ["Look again?", "Router (WAN_GW)"]
@@ -469,7 +495,7 @@ BARE = (HERE / "bare.Dockerfile").read_text(encoding="utf-8")
 def test_the_empty_computer_is_the_same_debian_with_nothing_the_install_page_installs():
     """A program the page forgot to install would be missed if the computer had it already."""
     assert debian_13_pins(BARE) == debian_13_pins(DOCKERFILE)
-    page = (ROOT / "docs" / "install" / "README.md").read_text(encoding="utf-8")
+    page = (ROOT / "docs" / "install" / "advanced.md").read_text(encoding="utf-8")
     line = next(line for _, line in ctr.page_commands(page) if "apt install" in line)
     asked_for = set(line.partition("install -y ")[2].split())
     assert {"dnsmasq", "nginx", "tshark", "python3-yaml"} <= asked_for
@@ -521,10 +547,9 @@ def settings_lines(path):
 
 def test_an_image_is_named_by_the_files_it_copies():
     names = [p.relative_to(HERE).as_posix() for p in ctr.image_files("bare.Dockerfile", ("image", "bare"))]
-    assert names[0] == "bare.Dockerfile" and "bare/usr/local/bin/timedatectl" in names
-    assert set(names[1:]) - {"bare/usr/local/bin/timedatectl"} == {
-        p.relative_to(HERE).as_posix() for p in ctr.image_files()[1:]
-    }
+    stand_ins = {"bare/usr/local/bin/timedatectl", "bare/usr/local/bin/curl"}
+    assert names[0] == "bare.Dockerfile" and stand_ins <= set(names)
+    assert set(names[1:]) - stand_ins == {p.relative_to(HERE).as_posix() for p in ctr.image_files()[1:]}
 
 
 def test_the_image_serves_nothing_on_53_leaves_resolv_conf_alone_and_does_not_forward():
@@ -643,14 +668,60 @@ def load_workflow():
     return wf
 
 
-def test_the_workflow_runs_on_pull_requests_and_pushes_to_main_but_not_for_docs():
-    wf = load_workflow()
-    assert wf["permissions"] == {"contents": "read"}
-    on = wf["on"]
+def counts(path: str, patterns: list[str]) -> bool:
+    """Whether a changed file counts under a `paths` filter, as GitHub reads one: the last pattern that matches
+    the file decides, and one that starts with `!` leaves it out. `*` stops at a slash and `**` does not."""
+    glob = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
+    verdict = False
+    for pattern in patterns:
+        rule = re.sub(
+            r"\*\*/|\*\*|\*|[^*]+", lambda m: glob.get(m[0]) or re.escape(m[0]), pattern.lstrip("!")
+        )
+        if re.fullmatch(rule, path):
+            verdict = not pattern.startswith("!")
+    return verdict
+
+
+@pytest.mark.parametrize(
+    ("path", "runs"),
+    [
+        ("docs/install/README.md", True),  # the test types what these two say
+        ("docs/install/advanced.md", True),
+        ("docs/install/choosing-a-gateway.md", False),
+        ("docs/use/daily-brief.md", False),
+        ("docs/diagrams/fig-22-four-steps.light.png", False),
+        ("README.md", False),
+        ("tests/container/README.md", False),
+        ("mkdocs.yml", False),
+        ("deploy/install.sh", True),
+        ("pyproject.toml", True),
+        (".github/workflows/container.yml", True),
+    ],
+)
+def test_the_workflow_runs_for_a_change_to_the_install_pages_and_for_no_other_docs(path, runs):
+    """A change to the install page alone merged without the test that follows it (to 2027-01-01). Every other
+    file counts as it does for ci.yml, whose list of what to leave out has another form."""
+    on = load_workflow()["on"]
     assert on["push"]["branches"] == ["main"] and "workflow_dispatch" in on
-    for trigger in ("push", "pull_request"):
-        # the same paths ci.yml ignores: a change to the docs or the site's configuration installs nothing
-        assert on[trigger]["paths-ignore"] == ["**/*.md", "docs/**", "mkdocs.yml"], trigger
+    assert on["push"]["paths"] == on["pull_request"]["paths"]
+    assert counts(path, on["push"]["paths"]) is runs
+    ci = yaml.safe_load((WORKFLOW.parent / "ci.yml").read_text(encoding="utf-8"))[True]
+    if path not in ("docs/install/README.md", "docs/install/advanced.md"):
+        assert runs is not counts(path, ci["push"]["paths-ignore"])
+
+
+def test_the_workflow_builds_the_package_with_the_releases_own_nfpm():
+    release = yaml.safe_load((WORKFLOW.parent / "release.yml").read_text(encoding="utf-8"))["jobs"]
+    (job,) = load_workflow()["jobs"].values()
+    name = "install nfpm, pinned and checked by hash"
+    (theirs,) = [(j, s) for j in release.values() for s in j.get("steps", []) if s.get("name") == name]
+    (ours,) = [s for s in job["steps"] if s.get("name") == name]
+    assert ours["run"] == theirs[1]["run"]
+    assert job["env"] == {k: theirs[0]["env"][k] for k in ("NFPM_VERSION", "NFPM_SHA256")}
+
+
+def test_the_workflow_may_only_read():
+    assert load_workflow()["permissions"] == {"contents": "read"}
 
 
 def test_the_workflow_runs_the_tier_on_a_hosted_runner_and_cannot_skip_it():

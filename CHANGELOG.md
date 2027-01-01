@@ -186,7 +186,15 @@
 - **Now.** Setup asks its questions, and Enter is a right answer to each. It offers the router your computer uses. It also keeps following that router when its address changes, as it was meant to on a new gateway.
 - When the filter (AdGuard Home) is missing, the installers no longer send you to its first-run page in a browser. They name `sudo tvgw adguard install`, which sets it up for you.
 - **What you must do.** Nothing. A gateway that runs keeps its settings, and setup run again on it changes nothing.
-- For developers: `discover.ssdp_search` finds nobody when its search cannot be sent, and `Setup.step_settings` takes the file's values for the owner's only when the file names a TV. `tests/container/test_container_setup.py` types the install page's commands into an empty Debian 13 and presses Enter at every question ([the container tier](tests/container/README.md)).
+- For developers: `discover.ssdp_search` finds nobody when its search cannot be sent. `tests/container/test_container_setup.py` types the install page's commands into an empty Debian 13 and presses Enter at every question ([the container tier](tests/container/README.md)).
+
+### Installing tvgw is one line, and Enter repairs a setup that stopped half way (2027-01-01)
+
+- **What went wrong.** The install page was still a dozen lines to paste. The one-line installer that comes with each release stopped on a new computer, because the filter (AdGuard Home) was not there yet, and listed commands to run instead. And when setup ended with `Result: NOT done`, running it again offered No at the question that would have repaired it, and said the gateway already ran with these settings.
+- The package itself stopped half way on any computer that runs systemd. apt starts a package's own install step without the folder tvgw's command is in, and that step calls it. No test had installed the package on such a computer, and `sudo dpkg --configure -a` finished it.
+- **Now.** One line installs everything and starts setup. It fetches the filter's own release, the one tvgw is tested with, checks its fingerprint as it checks tvgw's, and sets it up with no browser. When a step fails, it says what failed and what is in place, and the same line goes on from there. Setup run again offers Yes when the last install did not finish or its checks have not passed, and still leaves a gateway that holds alone. A computer whose settings only name a TV gets its router from its own connection, not the example in the template.
+- **What you must do.** Nothing on a gateway that runs. For a new one, follow the [install page](docs/install/README.md). Installing from the source code is in [other ways to install](docs/install/advanced.md#install-from-a-source-checkout).
+- For developers: [design decision 164](docs/design-decisions.md#164-the-one-line-installer-brings-the-pinned-adguard-home-and-sets-it-up); `put_adguard()` and `set_up_adguard()` in `packaging/get.sh.in`; `setup.apply_held()` and `ledger.deployed_at()`; `PATH` in `packaging/scripts/postinst`; `setup.INSTALLED_MARK` is the check's timer, which `install.sh` switches on after the firewall. `tests/container/test_container_setup.py` types the page's one line into an empty computer, and CI runs it for a change to either install page alone.
 
 ## 0.9.0 (2026-12-23)
 

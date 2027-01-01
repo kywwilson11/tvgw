@@ -25,29 +25,7 @@ Copy every command as it is written. A word in angle brackets, such as `<usernam
     ```
     Answer `yes` to the first-time question, then give the password. Nothing shows while you type it.
 
-The start of the line now reads `<username>@tvgw`. You are typing on the gateway, and every command below runs there. `sudo` at the start of a command runs it as the administrator, and may ask for your password again.
-
-### Install what tvgw needs
-
-Paste these lines one at a time. Each has worked when the terminal waits for you again and its last lines name no error.
-
-1. Install the programs. The first line answers, in advance, a question one of them asks:
-    ```sh
-    echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
-    sudo apt update
-    sudo apt install -y tcpdump conntrack dnsmasq tshark wireshark-common nginx libnginx-mod-stream python3-venv python3-yaml git unattended-upgrades qrencode
-    ```
-2. Get tvgw's code:
-    ```sh
-    sudo git clone https://github.com/kywwilson11/tvgw.git /opt/tvgw/src
-    ```
-3. Install the filter that answers the TV (AdGuard Home). The first line frees the place it needs:
-    ```sh
-    sudo systemctl stop dnsmasq
-    cd /opt/tvgw/src
-    sudo PYTHONPATH=src python3 -m tvgw --conf deploy/tvgw.conf.example adguard install
-    ```
-    It worked when it prints `set it up without its wizard`. Its last line names a `next:` command. Leave that one: setup does it for you.
+The start of the line now reads `<username>@tvgw`. You are typing on the gateway, and every command below runs there. `sudo` in a command runs it as the administrator, and may ask for your password again.
 
 ## Connect the TV
 
@@ -55,7 +33,7 @@ Paste these lines one at a time. Each has worked when the terminal waits for you
 2. Switch the TV on.
 3. On the TV, first make it **forget every saved Wi-Fi network**, then turn **Wi-Fi off**. Turn Wi-Fi Direct and screen sharing off as well. [Your TV's page](../tv/README.md) says where each switch is.
 
-The TV has no internet until setup is done.
+The TV has no internet until tvgw is set up.
 
 <div class="tv-must" markdown>
 
@@ -63,18 +41,17 @@ The TV has no internet until setup is done.
 
 </div>
 
-## Run setup
+## Install tvgw and run setup
 
-1. Start setup, with the TV on and its remote at hand:
+1. Paste this line, with the TV on and its remote at hand:
     ```sh
-    cd /opt/tvgw/src
-    sudo PYTHONPATH=src python3 -m tvgw setup
+    curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh | sudo sh
     ```
-2. Answer its questions, in the order below. Enter takes the answer shown in brackets.
+    Since release 0.10.0 this line installs tvgw and everything it needs, the filter (AdGuard Home) included, and asks nothing while it does. It names each part as it goes, and is quiet for some minutes after `Installing tvgw and the programs it needs`. It has worked when it says `Starting setup.`
+2. Answer setup's questions, in the order below. Enter takes the answer shown in brackets, and a question that does not apply is not asked.
 
     | Setup asks | What to answer |
     |---|---|
-    | `Run the installer now to bring the TV side up?` | Enter. It sets up the TV's port. |
     | `Look again?` | Wait half a minute, then Enter. The TV is still getting its address. |
     | `Which one is the TV?` | Enter, or the TV's number when the list shows more than one device. |
     | `Name for the TV` | Enter, or a name you like. |
@@ -96,8 +73,11 @@ The TV has no internet until setup is done.
 ## If you get stuck
 
 - **`ssh` does not know the name `tvgw.local`.** Wait a minute and try again. If it still fails, your router's app or web page lists the Pi as `tvgw`, with an address. Use `ssh <username>@<address>` instead.
+- **The line stops before `Starting setup.`** Its last lines say what failed and what is already in place. Put that right, then paste the same line again: it goes on from there. If they say `no cable link`, connect the TV and switch it on first.
 - **Setup keeps asking `Look again?`.** Check both ends of the cable and that the TV is on. Unplug the cable for five seconds, plug it back in, wait half a minute, then press Enter.
-- **Setup says `Result: NOT done.`** The `FAIL` lines above it name what is wrong. Run `sudo tvgw doctor`, which explains each one and offers the fixes it can make. Then run setup again: it is safe to repeat.
+- **Setup says `Result: NOT done.`** The `FAIL` lines above it name what is wrong. Run `sudo tvgw doctor`, which explains each one and offers the fixes it can make. Then run `sudo tvgw setup` and press Enter at each question: it applies again what did not finish.
+
+[Installing from the source code](advanced.md#install-from-a-source-checkout) is the other way in, for an engineer.
 
 Setup says why when it stops for another reason. [Every message setup can stop with](advanced.md#every-message-setup-can-stop-with) has what to do for each.
 
