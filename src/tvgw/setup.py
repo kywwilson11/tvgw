@@ -1032,9 +1032,10 @@ class Setup:
             self.ui.say(f"TV_IP={given.pop('TV_IP')} in the answers is not used: they name no TV (TV_MAC)")
         tmpl = config.parse_conf(self.template)
         det_if, det_gw = self.env.wan_route()
-        # on an installed gateway every value in the file is the owner's, even one that equals the
-        # template's example (the reference gateway's uplink is the template's wlan0)
-        installed = self.env.installed()
+        # on a gateway set up before, every value in the file is the owner's, even one that equals the
+        # template's example (the reference gateway's uplink is the template's wlan0). The bring-up pass
+        # alone makes a new computer count as installed, so the file must name a TV as well
+        installed = self.env.installed() and has_identity(cur)
 
         unsure: list[str] = []
 
