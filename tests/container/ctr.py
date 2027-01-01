@@ -184,13 +184,12 @@ def parse_lease(text: str) -> dict[str, str]:
     return out
 
 
-# the lines of a unit file that confine what it runs; what it runs, when, and at what priority are the rest
-CONFINES = re.compile(
-    r"^(AmbientCapabilities|CapabilityBoundingSet|Device\w+|InaccessiblePaths|IPAddress\w+|LockPersonality|"
-    r"MemoryDenyWriteExecute|NoNewPrivileges|Private\w+|ProcSubset|Protect\w+|Read\w+Paths|Restrict(?!art)\w+|"
-    r"SystemCall\w+|UMask)=.*\n",
-    re.MULTILINE,
+# the lines of a unit file that confine what it runs; what it runs, when, and at what priority are the rest. The
+# list is the installer's own: the drop-in that takes tvgw.service out of its sandbox
+CONFINING = re.findall(
+    r"^(\w+)=", (ROOT / "deploy" / "systemd" / "unconfined.conf").read_text(encoding="utf-8"), re.MULTILINE
 )
+CONFINES = re.compile(rf"^({'|'.join(CONFINING)})=.*\n", re.MULTILINE)
 
 
 def unconfined(unit_text: str) -> str:

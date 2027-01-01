@@ -724,6 +724,8 @@ WRITTEN = [
     "etc/systemd/system/tvgw-analyst.timer.d/schedule.conf",
     "etc/systemd/system/tvgw-analyst-weekly.timer.d/schedule.conf",
     "etc/systemd/system/tvgw-pcap.service.d/tv-side.conf",
+    "etc/systemd/system/tvgw.service.d/unconfined.conf",  # (confined) design decision 164
+    "var/lib/tvgw/apply-unconfined",
     "etc/systemd/system/multi-user.target.wants/tvgw.service",
     "etc/systemd/system/timers.target.wants/tvgw-verify.timer",
     "etc/systemd/system/nginx.service.d/tvgw.conf",

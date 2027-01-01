@@ -629,6 +629,75 @@ nginx_service() { # a sandbox reaches nginx only at a start: restart once when t
 	die "nginx is not listening on $GW_IP:80 and :443 (journalctl -u nginx)"
 }
 # ---- (guard) end ----
+# ---- (confined) begin: the firewall's apply under its unit's sandbox, and the way out of it (design decision 164)
+# A sandbox line that stops the apply on this computer would otherwise show at its next start, with nobody there,
+# and leave the TV with no internet. So every install runs the apply under the unit. Where it fails there and works
+# without the sandbox, the unit loses the sandbox until the next version of tvgw, which tries it again. ----
+UNCONFINED=/etc/systemd/system/tvgw.service.d/unconfined.conf
+UNCONFINED_NOTE=/var/lib/tvgw/apply-unconfined # `<epoch> <version>`, then the unit's last lines in the journal
+APPLY_HELD=/var/lib/tvgw/apply-held # (revert) tvgw-apply's own: an apply it holds back
+apply_by_unit() { # $1: now, in epoch seconds. The apply under tvgw.service; its exit status where that is active
+	# re-applied in place when the firewall is already up: a restart would run ExecStop (forwarding off)
+	# and black out the TV for a second; tvgw-apply itself is idempotent and atomic
+	if ! systemctl is-active -q tvgw.service; then
+		systemctl restart tvgw.service
+		return
+	fi
+	local rc=0
+	systemctl reload tvgw.service || rc=1
+	# what the apply says goes to the journal now, and whoever runs the installer is to read it here
+	journalctl --sync 2>/dev/null || true
+	journalctl -u tvgw.service -t tvgw-apply --since "@$1" -o cat --no-pager >&2 || true
+	# 3 is a success to systemd (SuccessExitStatus=3), so the apply's own status is asked for
+	[ "$rc" -ne 0 ] || rc=$(systemctl show tvgw.service -p ExecReload | sed -n 's/.*; status=\([0-9]*\).*/\1/p')
+	return "${rc:-0}"
+}
+sandbox_out() {
+	install -d /etc/systemd/system/tvgw.service.d
+	install -m 644 systemd/unconfined.conf "$UNCONFINED"
+	systemctl daemon-reload
+	sync # the next boot reads it
+}
+unconfine() { # $1: since when the unit's lines in the journal are this install's, $2: this version of tvgw
+	(umask 077 && { echo "$1 $2"; journalctl -u tvgw.service --since "@$1" -n 20 -o cat --no-pager || true; } >"$UNCONFINED_NOTE")
+	sandbox_out
+	echo "tvgw: WARNING: the firewall's apply failed under its unit's sandbox and worked without it, so tvgw.service runs without the sandbox until the next version of tvgw (sudo cat $UNCONFINED_NOTE says why)" >&2
+}
+apply_firewall() { # the apply, under its unit wherever that works; its exit status, 0, 3 or 1
+	local rc=0 now version how retry=--retry again=no
+	now=$(date +%s)
+	version=$(tvgw --version 2>/dev/null || echo unknown) version=${version##* }
+	if [ -e "$UNCONFINED" ] && [ "$(awk 'NR == 1 { print $2 }' "$UNCONFINED_NOTE" 2>/dev/null)" != "$version" ]; then
+		rm -f "$UNCONFINED"
+		systemctl daemon-reload
+		again=yes
+	fi
+	apply_by_unit "$now" || rc=$?
+	case $rc in
+		0 | 3)
+			[ -e "$UNCONFINED" ] || rm -f "$UNCONFINED_NOTE"
+			return "$rc"
+			;;
+	esac
+	# an apply that ran into the unit's time limit says nothing of the sandbox, nor does one that fails either
+	# way. A sandbox that stopped an earlier version's apply then stays out, until it is seen to work
+	how=$(systemctl show tvgw.service -p Result -p ReloadResult)
+	# after an apply that was stopped midway the next one puts the rules from before back and holds what the
+	# stopped one was applying; --retry applies it. Not where a hold stands: what the gateway undid stays undone
+	[ ! -s "$APPLY_HELD" ] || retry=
+	rc=0
+	/usr/local/sbin/tvgw-apply $retry || rc=$?
+	case $rc in 0 | 3) ;; *) how=failed ;; esac
+	if [ "$how" != failed ] && [ ! -e "$UNCONFINED" ] && [[ $how != *timeout* ]]; then
+		unconfine "$now" "$version"
+	elif [ "$again" = yes ]; then
+		sandbox_out
+	fi
+	[ "$how" != failed ] || return 1
+	systemctl is-active -q tvgw.service || systemctl restart tvgw.service || return 1
+	return "$rc"
+}
+# ---- (confined) end ----
 render_dnsmasq() { # the pin line only once the TV is known
 	local side="s/__TV_IF__/$TV_IF/g; s/__GW_IP__/$GW_IP/g; s/__TV_NETMASK__/$TV_NETMASK/g"
 	side+="; s/__DHCP_FIRST__/$DHCP_FIRST/g; s/__DHCP_LAST__/$DHCP_LAST/g"
@@ -969,28 +1038,22 @@ sync
 
 # (setup) a first install's dispatcher, now that the firewall starts anyway (see step 8)
 [ -e "$DISPATCHER" ] || install_dispatcher
-# re-apply in place when the firewall is already up: a restart would run ExecStop (forwarding off)
-# and black out the TV for a second; tvgw-apply itself is idempotent and atomic.
+# (confined) the firewall, under its unit's sandbox or, where only that stops it, without it.
 # (revert) Exit 3 is an apply the gateway undid (APPLY_CONFIRM=revert with REVERT_SUPPORTED=yes: its own
 # test passed before the apply and failed after it, and the rules from before were put back). The
 # gateway is whole on them, so the install goes on (dnsmasq's restart, the units, the verify that says
 # what was undone) and ends with that verify's verdict, a FAIL. Any other failure stops it as before.
-# tvgw.service takes 3 as a success (SuccessExitStatus=3), so the restart below never fails on it.
 UNDONE=no
-if systemctl is-active -q tvgw.service; then
-	rc=0
-	/usr/local/sbin/tvgw-apply || rc=$?
-	case $rc in
-		0) ;;
-		3)
-			UNDONE=yes
-			echo "tvgw: WARNING: the firewall change was undone: the gateway's own test failed after it, and the rules from before hold (tvgw verify below says what)" >&2
-			;;
-		*) exit 1 ;;
-	esac
-else
-	systemctl restart tvgw.service
-fi
+rc=0
+apply_firewall || rc=$?
+case $rc in
+	0) ;;
+	3)
+		UNDONE=yes
+		echo "tvgw: WARNING: the firewall change was undone: the gateway's own test failed after it, and the rules from before hold (tvgw verify below says what)" >&2
+		;;
+	*) exit 1 ;;
+esac
 restart_dnsmasq # (guard) with the hardening drop-in and the health check that can take it out
 systemctl enable --now tvgw-flowlog.service tvgw-pcap.service tvgw-dnsgate.service tvgw-tvlive.service tvgw-prune.timer tvgw-doh-update.timer tvgw-analyze.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-pause-fallback.timer tvgw-walls.timer
 # A long-running unit keeps what it read when it started: its unit file, the flow log the TV's address

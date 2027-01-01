@@ -177,7 +177,7 @@ def test_install_makes_the_log_of_what_changed_and_the_folder_of_looks_for_root_
     folder = "install -d -m 2770 -g adm /var/lib/tvgw/looked"
     lines = INSTALL.splitlines()
     assert log in lines and folder in lines
-    first_apply = INSTALL.index("\t/usr/local/sbin/tvgw-apply || rc=$?\n")
+    first_apply = INSTALL.index("\napply_firewall || rc=$?\n")
     assert INSTALL.index("install -d -m 2751 -g adm /var/lib/tvgw") < INSTALL.index(log) < first_apply
     assert INSTALL.index(folder) < first_apply
     script = "\n".join((log, folder)).replace(" -g adm", "").replace("/var/lib/tvgw", str(tmp_path))

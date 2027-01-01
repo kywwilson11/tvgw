@@ -198,6 +198,7 @@ REMEDIES: dict[str, Remedy] = {
 _WARNS = "it can only warn"
 PERSON: dict[str, str] = {
     "apply_held": "undone on purpose",
+    "apply_confined": _WARNS,  # and the next version's install tries the sandbox again
     "vpn_dnat_idle": "its count outlasts the fix",
     "doh4_held": _WARNS,
     "tv_paths": "only the TV's menus",

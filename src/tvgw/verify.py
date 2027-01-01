@@ -581,6 +581,7 @@ def _ruleset(c: _Run) -> Iterator[Check]:
     held_back = apply_held_check(s, read)
     if held_back is not None:
         yield held_back
+    yield apply_confined_check(s, read)
 
 
 def _switches(c: _Run) -> Iterator[Check]:
@@ -979,6 +980,29 @@ def apply_held_check(s: Settings, read: Callable[[str], str], now: float | None 
         f" not in force: {held_changes(changed)}. The rules from before hold"
     )
     return Check("apply_held", False, detail)
+
+
+# (decision 164) the drop-in install.sh writes where the firewall's apply fails under its unit's sandbox and
+# works without it, and, in the state directory, when that was (UNCONFINED and UNCONFINED_NOTE there)
+UNCONFINED = "/etc/systemd/system/tvgw.service.d/unconfined.conf"
+UNCONFINED_NOTE = "apply-unconfined"
+
+
+def apply_confined_check(s: Settings, read: Callable[[str], str]) -> Check:
+    """(decision 164) tvgw.service holds its sandbox. A warning while the installer's drop-in takes it out:
+    the firewall is in force then, and the next version's install tries the sandbox again by itself."""
+    if not read(UNCONFINED).strip():
+        return Check("apply_confined", *held("apply_confined", OK, ""))
+    at = re.match(r"\d+", read(os.path.join(s.state_dir, UNCONFINED_NOTE)))
+    try:
+        since = time.strftime("since %Y-%m-%d", time.localtime(int(at[0]))) if at else "now"
+    except (ValueError, OverflowError, OSError):
+        since = "now"
+    detail = (
+        f"the firewall's unit runs without its sandbox {since}: its apply failed under it on this computer,"
+        " and worked without it. The gateway tries the sandbox again with its next version"
+    )
+    return Check("apply_confined", *held("apply_confined", WARN, detail))
 
 
 def probe_check(v: tvprobe.Verdict) -> Check:
@@ -1744,6 +1768,8 @@ FAIL_AFTER: dict[str, str] = {
     "home_wall": FAIL,
     # (decision 157) never more: the next analyst run makes the filter match the file
     "machine_rules_live": WARN,
+    # (decision 164) never more: the firewall is in force, and only its unit may touch more than it needs
+    "apply_confined": WARN,
 }
 PROMOTED: frozenset[str] = frozenset(
     {
@@ -3209,6 +3235,13 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "again with sudo tvgw-apply --retry. A change that did not finish is tried again on its own once "
         "the gateway's test passes.",
     ),
+    # (decision 164) the installer's own way out of a sandbox that stops the firewall's apply
+    "apply_confined": (
+        "The part of the gateway that loads the firewall runs without the limits that keep it from the rest "
+        "of this computer, because with them it could not load the firewall here.",
+        "Nothing on the TV: the firewall is in force.",
+        "Nothing to do. The gateway tries the limits again with its next version.",
+    ),
     "forwarding": (
         "The gateway is not passing the TV's traffic on to the internet.",
         "The TV has no internet.",
@@ -3608,6 +3641,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "ruleset_unchanged",
         "applied_current",
         "apply_held",  # (revert)
+        "apply_confined",  # (decision 164)
         "forwarding",
         "ipv6_off",
         "ipv6_guard",

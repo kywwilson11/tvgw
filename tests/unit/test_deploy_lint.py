@@ -524,6 +524,11 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
 }
 
 
+def test_the_drop_in_that_takes_the_sandbox_out_takes_out_every_line_of_it():
+    """install.sh writes it where the sandbox stops the firewall's apply: a line it left would stop it again."""
+    assert set(sandbox("tvgw.service")) <= set(sandbox("unconfined.conf"))
+
+
 @pytest.mark.parametrize("unit", sorted(SANDBOXES))
 def test_each_unit_holds_where_its_sandbox_starts_less_only_what_its_work_needs(unit):
     """Until design decision 122 the first six of these ran as root with no sandbox line at all (the flow

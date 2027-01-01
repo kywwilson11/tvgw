@@ -8,6 +8,9 @@ files with their modes. All of it, and the journal, must be the same with the sa
 of the confined run may name no refusal. The fourth unit of decision 164, tvgw-walls, puts a wall up under its
 sandbox in test_container_watch.py.
 
+Last, a line that stops the apply is put into the unit, and the installer must find it, take the sandbox out and
+leave the TV online, and put the sandbox back with the next version.
+
 The gateway is installed as in test_container_confined_jobs.py, with the template's APPLY_CONFIRM=revert and
 TV_PROBE=on, so an apply over a firewall in force tests the TV's path before and after, and undoes itself."""
 
@@ -195,6 +198,16 @@ class Start:
     says: tuple[str, ...]
 
 
+def reloaded(gw: ctr.Gateway) -> object:
+    """The unit up, then reloaded, as the installer does it: what that left in force, and that it went on."""
+    gw.sh("systemctl start tvgw", timeout=300)
+    out = gw.sh("systemctl reload tvgw", check=False, timeout=300)
+    status = gw.sh(
+        "systemctl show tvgw -p ActiveState -p ReloadResult; systemctl show tvgw -p ExecReload"
+    ).stdout
+    return out.returncode, re.findall(r"^\w+=\w+$|\bstatus=\d+", status, re.MULTILINE), gw.sh(KERNEL).stdout
+
+
 STARTS = {
     "at a boot": Start(dark, (r"^tvgw: applied \(",)),
     "over a firewall in force": Start(
@@ -212,6 +225,14 @@ def test_the_firewalls_unit_puts_the_same_rules_in_force_under_its_sandbox(gw, s
     in_kernel, armed = confined.left
     assert f"net.ipv4.conf.{TV_IF}.forwarding = 1" in in_kernel and "TV DNS aimed elsewhere" in in_kernel
     assert not armed  # the timer that would have put the old rules back
+
+
+def test_a_reload_of_the_firewalls_unit_is_an_apply_in_place_under_its_sandbox(gw):
+    """What every install does (design decision 164). The unit stays up, and the apply tests itself."""
+    confined = alike(gw, "tvgw", in_force, reloaded, (r"^tvgw: confirm: pass \(before the apply: pass",))
+    code, status, in_kernel = confined.left
+    assert code == 0 and set(status) == {"ActiveState=active", "ReloadResult=success", "status=0"}
+    assert f"net.ipv4.conf.{TV_IF}.forwarding = 1" in in_kernel and "TV DNS aimed elsewhere" in in_kernel
 
 
 def test_the_firewalls_unit_stops_under_its_sandbox_and_leaves_the_tv_dark(gw):
@@ -309,3 +330,74 @@ def test_a_unit_may_write_its_own_places_and_nothing_else(gw, unit):
     if "/run" in writable:  # all of it, whatever else is mounted under it
         writable = {path for path in writable if not path.startswith("/run/")}
     assert writable == WRITES[unit]
+
+
+# ---- a sandbox that stops the apply ----------------------------------------------------------------------
+
+DROPIN = "/etc/systemd/system/tvgw.service.d/unconfined.conf"
+NOTE = (
+    f"{STATE}/apply-unconfined"  # when the installer took the sandbox out, by which version, and the journal
+)
+SOURCE = f"{ctr.SRC}/deploy/systemd/tvgw.service"  # the unit the installer installs
+STOPS = "ProtectKernelModules=yes"  # it hides the modules from the apply's modprobe, which ends the apply
+HOLDS = f"systemctl show tvgw {' '.join(f'-p {key}' for key in ctr.CONFINING)}"
+
+
+def installed(gw: ctr.Gateway) -> str:
+    """One more install, from a firewall in force, under which the TV is online; what it printed."""
+    gw.sh(f"rm -f {NO_STOP}; systemctl daemon-reload; systemctl restart tvgw; tvgw probe", timeout=300)
+    since = gw.sh("date +%s").stdout.strip()
+    out = gw.installer(None)
+    assert out.returncode in (0, 1) and "installed (tvgw" in out.stdout, (out.stdout + out.stderr)[-3000:]
+    assert gw.sh("systemctl is-active tvgw").stdout == "active\n"
+    assert "TV DNS aimed elsewhere" in gw.sh("nft list table inet tvgw").stdout
+    opened, said = gw.tv_connects(gw.outside_address())
+    assert opened, said
+    gw.keep(
+        "installed.txt", gw.sh(f"journalctl --sync; journalctl -u tvgw --no-pager --since @{since}").stdout
+    )
+    return out.stderr
+
+
+def confined_check(gw: ctr.Gateway) -> dict:
+    out = gw.sh("tvgw verify --json", check=False, timeout=300)
+    return next(
+        c for c in ctr.parse_verify(out.returncode, out.stdout).checks if c["name"] == "apply_confined"
+    )
+
+
+def test_a_sandbox_that_stops_the_apply_is_taken_out_by_the_install_and_the_tv_stays_online(gw):
+    """Found at the next start of the computer, such a line would leave the TV with no internet."""
+    shipped = (UNITS / "tvgw.service").read_text(encoding="utf-8")
+    gw.write("/etc/systemd/system/tvgw.service", ctr.unconfined(shipped))
+    bare = gw.sh(f"systemctl daemon-reload; {HOLDS}").stdout
+    gw.write("/etc/systemd/system/tvgw.service", shipped)
+    gw.sh("systemctl daemon-reload")
+    gw.write(SOURCE, shipped.replace("NoNewPrivileges=yes\n", f"NoNewPrivileges=yes\n{STOPS}\n"))
+    said = installed(gw)
+    assert "WARNING: the firewall's apply failed under its unit's sandbox and worked without it" in said
+    gw.keep("apply-unconfined.txt", note := gw.read(NOTE))
+    assert re.match(r"\d+ \d\S+\n", note) and "modprobe" in note, note
+    assert gw.sh(f"stat -c '%a %U' {NOTE}").stdout == "600 root\n"
+    assert gw.read(DROPIN) == (UNITS / "unconfined.conf").read_text(encoding="utf-8")
+    assert gw.sh(HOLDS).stdout == bare  # every line of the sandbox is out, the one that stops the apply too
+    assert not gw.sh(f"ls {STATE}/apply-held {STATE}/last-good/armed", check=False).stdout
+    check = confined_check(gw)
+    assert check["ok"] and check["warn"] and "without its sandbox since 20" in check["detail"]
+    gw.sh("systemctl stop tvgw; systemctl start tvgw", timeout=300)  # as the next start of the computer
+    assert gw.tv_connects(gw.outside_address())[0]
+
+
+def test_the_next_versions_install_tries_the_sandbox_again(gw):
+    shipped = (UNITS / "tvgw.service").read_text(encoding="utf-8")
+    gw.write(SOURCE, shipped)
+    assert "sandbox" not in installed(gw)
+    assert gw.sh(f"ls {DROPIN}").stdout  # the same version: the sandbox stays out
+    gw.sh(f"sed -i '1s/ .*/ 0.0.1/' {NOTE}")  # an earlier version took it out
+    assert "sandbox" not in installed(gw)
+    assert not gw.sh(f"ls {DROPIN} {NOTE}", check=False).stdout
+    assert "ProtectSystem=strict" in gw.sh(HOLDS).stdout.splitlines()
+    said = gw.sh("journalctl --sync; journalctl -u tvgw -o cat --no-pager -n 6").stdout
+    assert "Reloaded tvgw.service" in said and not ctr.REFUSED.search(said), said
+    check = confined_check(gw)
+    assert check["ok"] and not check.get("warn")

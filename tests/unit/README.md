@@ -141,6 +141,7 @@ ingest.run(
 | `test_cli_rich.py` | Rendering branches the fake gateway never reaches, and the usage errors for malformed time arguments. |
 | `test_clock_port.py` | The clock port in tvgw-apply, against the stub commands of test_apply.py. |
 | `test_companies.py` | The shipped snapshot of AdGuard's companies database. |
+| `test_confined_install.py` | (confined) install.sh's way to run the firewall's apply under its unit, and to take the sandbox out where it stops the apply, run for real against fakes of systemctl, journalctl and tvgw-apply. |
 | `test_config.py` | Settings parsing: quotes, comments, types, exact switches, retention numbers, an unreadable file. |
 | `test_connpoll.py` | The one-second poll: a listing's lines read, the payload taken from the counters, a tick's difference from the tick before, what a failed listing costs. |
 | `test_conntrack.py` | conntrack `DESTROY` lines from `flows.log`, including the ones no store can hold. |

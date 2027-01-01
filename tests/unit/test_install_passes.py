@@ -458,8 +458,18 @@ def test_with_keep_the_stop_says_only_the_page_moves(tmp_path):
     assert "tvgw would move its page to this computer alone." in out.stderr.splitlines()[-1]
 
 
+# tvgw.service is active, and its reload runs the apply, whose status systemd keeps; 3 is a success to it
 ACTIVE = SYSTEMCTL.replace(
     "dnsmasq.service | nginx.service)", "dnsmasq.service | nginx.service | tvgw.service)"
+).replace(
+    "is-enabled)",
+    """reload)
+	[ "$2" = tvgw.service ] || exit 0
+	rc=0; "$APPLY" || rc=$?
+	echo "$rc" >"$APPLY.status"
+	[ $rc = 0 ] || [ $rc = 3 ]; exit ;;
+show) echo "ExecReload={ code=exited ; status=$(cat "$APPLY.status") }" ;;
+is-enabled)""",
 )
 
 
@@ -482,11 +492,15 @@ def test_an_apply_the_gateway_undid_ends_the_install_on_its_verify(tmp_path, app
         root / "deploy" / "nftables" / "tvgw-apply",
         f'#!/bin/sh\necho "tvgw-apply $*" >>{root}/calls\nexit {apply_rc}\n',
     )
-    out, seen = run(root, setup_pass)
+    out, seen = run(root, setup_pass, APPLY=str(root / "usr/local/sbin/tvgw-apply"))
     assert out.returncode == want, out.stderr
     applied = seen.index("tvgw-apply ")
     if apply_rc == 3:
         assert "the firewall change was undone" in out.stderr
         assert seen.index("systemctl restart dnsmasq.service", applied) < seen.index("tvgw verify")
     else:
-        assert seen[applied:] == ["tvgw-apply "], seen[applied:]
+        # (confined) tried once more without the unit's sandbox, and nothing after it
+        assert [c for c in seen[applied:] if not c.startswith("systemctl show")] == [
+            "tvgw-apply ",
+            "tvgw-apply --retry",
+        ]

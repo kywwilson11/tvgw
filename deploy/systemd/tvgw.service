@@ -10,6 +10,10 @@ Type=oneshot
 TimeoutStartSec=2min
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/tvgw-apply
+# A reload is an apply over the firewall in force, which changes it in place: no moment without rules, and nothing
+# of ExecStop=. install.sh runs every apply this way, so the sandbox below is tried while the installer can still
+# take it out (design decision 164). TimeoutStartSec= is its limit too
+ExecReload=/usr/local/sbin/tvgw-apply
 # (revert) 3 is an apply the gateway undid with APPLY_CONFIRM=revert: the rules from before are loaded and
 # the TV is on them, so the unit is up; tvgw verify's apply_held check says what was undone
 SuccessExitStatus=3

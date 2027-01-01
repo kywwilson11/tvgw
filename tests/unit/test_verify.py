@@ -434,6 +434,7 @@ def test_healthy_gateway_passes_every_check(lg):
         "ruleset",
         "ruleset_unchanged",
         "applied_current",
+        "apply_confined",  # (decision 164)
         "forwarding",
         "ipv6_off",
         "ipv6_guard",
@@ -1575,6 +1576,22 @@ def test_with_no_hold_the_check_says_so_only_while_an_apply_is_confirmed():
     assert verify.apply_held_check(S, held_reader("x reverted dot - -\n")).detail.startswith(
         "the gateway undid the apply at an unknown time"
     )
+
+
+def test_a_firewall_unit_without_its_sandbox_warns_with_the_day_and_says_who_acts():
+    """(decision 164) The installer takes the sandbox out where it stops the apply, with nobody there: this is
+    where it is said, and no one has anything to do."""
+    at = int(time.mktime((2026, 12, 31, 3, 40, 0, 0, 0, -1)))
+    files = {
+        verify.UNCONFINED: "[Service]\n",
+        f"{S.state_dir}/{verify.UNCONFINED_NOTE}": f"{at} 0.9.0\nwhy\n",
+    }
+    assert verify.apply_confined_check(S, lambda p: "") == verify.Check("apply_confined", True)
+    c = verify.apply_confined_check(S, lambda p: files.get(p, ""))
+    assert c.ok and c.warn and "without its sandbox since 2026-12-31: " in c.detail
+    assert c.detail.endswith("The gateway tries the sandbox again with its next version")
+    del files[f"{S.state_dir}/{verify.UNCONFINED_NOTE}"]  # lost, or an account that may not read it
+    assert "without its sandbox now: " in verify.apply_confined_check(S, lambda p: files.get(p, "")).detail
 
 
 # ---- (quiet) a recorded run's failure is looked at once more (design decision 111) -------------------------

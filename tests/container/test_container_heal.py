@@ -12,6 +12,7 @@ has no ssh server, so a program whose process is called sshd listens in its plac
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import ctr
 import pytest
@@ -57,7 +58,8 @@ def gw(gateway) -> ctr.Gateway:
 
 def recorded_run(gw: ctr.Gateway) -> None:
     """The 10-minute check under its own unit, as if the last apply were an hour old; the heal it starts, if
-    any, has ended."""
+    any, has ended, and nothing was refused to either by its sandbox."""
+    since = gw.sh("date +%s").stdout.strip()
     gw.sh("touch -d '1 hour ago' /run/tvgw/ruleset.applied", check=False)
     gw.sh("systemctl start tvgw-verify.service", check=False, timeout=400)
     gw.sh("sleep 2")  # the path unit's turn
@@ -65,6 +67,9 @@ def recorded_run(gw: ctr.Gateway) -> None:
     assert ctr.poll(lambda: not gw.sh(busy, check=False).stdout, timeout=900, interval=2), (
         "the heal did not end"
     )
+    both = "-u tvgw-verify.service -u tvgw-heal.service"
+    said = gw.sh(f"journalctl --sync; journalctl {both} -o cat --no-pager --since @{since}").stdout
+    assert not ctr.REFUSED.search(said), said
 
 
 def starts(gw: ctr.Gateway) -> int:
@@ -184,18 +189,54 @@ def test_a_wall_that_shuts_ssh_out_of_its_new_port_is_rendered_again_by_the_gate
     assert not ctr.REFUSED.search(said), said
 
 
-def test_the_refresh_after_a_start_runs_under_its_own_unit(walled):
+REFRESH = "tvgw-home-refresh.service"
+KEPT = "container-kept"  # a program of another account's that the home network used while the gateway counted
+
+
+def kept_listens_on(gw: ctr.Gateway, port: int) -> None:
+    gw.sh(f"systemctl stop {KEPT}.service", check=False)
+    gw.sh(f"systemd-run --uid nobody --unit {KEPT} python3 -m http.server --directory /srv {port}")
+    listening = f"ss -Hltn 'sport = :{port}' | grep -q LISTEN"
+    assert ctr.poll(lambda: gw.sh(listening, check=False).returncode == 0, timeout=20, interval=1)
+
+
+def refreshed(gw: ctr.Gateway, text: str) -> tuple:
+    """A run of the refresh's unit under `text`, from a wall that fits what listened before ssh and the kept
+    program each moved to another port: its result, what it said, the table, and what it left on the disk."""
+    ssh_listens_on(gw, 2222)
+    kept_listens_on(gw, 8098)
+    gw.sh("tvgw home refresh", timeout=900)
+    assert "8098" in gw.sh(HOME_TABLE).stdout
+    ssh_listens_on(gw, 2223)
+    kept_listens_on(gw, 8099)
+    gw.write(f"/etc/systemd/system/{REFRESH}", text)
+    since = gw.sh("systemctl daemon-reload; journalctl --sync; date +%s.%N").stdout.strip()
+    gw.sh(f"systemctl start {REFRESH}", check=False, timeout=900)
+    said = gw.sh(f"journalctl --sync; journalctl -u {REFRESH} -o cat --no-pager --since @{since}").stdout
+    files = (
+        "find /var/lib/tvgw /run/tvgw -path /var/lib/tvgw/pcap -prune -o -printf '%y %m %u:%g %p\\n' | sort"
+    )
+    left = gw.sh(f"{HOME_TABLE}; cat {HOME_USED} {DECIDED} /run/tvgw/home.applied; {files}").stdout
+    result = gw.sh(f"systemctl show {REFRESH} -p Result -p ExecMainStatus").stdout
+    gw.keep("home-refresh.txt", f"{text}\n---\n{said}\n---\n{result}{left}")
+    return result, ctr.timeless(said), left
+
+
+def test_the_refresh_after_a_start_does_the_same_under_its_units_sandbox_as_without_it(walled):
+    """It follows a program by who holds the socket, which takes another account's /proc: a refresh that could
+    not look there would keep the port the program had, and say nothing."""
     gw = walled
     assert gw.sh("systemctl is-active tvgw-home-refresh.timer").stdout.strip() == "active"
-    ssh_listens_on(gw, 2223)
-    gw.sh("systemctl start tvgw-home-refresh.service", check=False, timeout=900)
-    said = journal(gw, "tvgw-home-refresh.service")
-    assert (
-        "the gateway rendered the wall on its home side again" in said and "2223" in gw.sh(HOME_TABLE).stdout
-    )
-    assert gw.sh("systemctl show tvgw-home-refresh.service -P Result").stdout.strip() == "success", said
-    assert not ctr.REFUSED.search(said), said
-    gw.sh("tvgw home off; systemctl stop ssh.service; rm /usr/local/sbin/sshd")
+    gw.sh(f"echo tcp 8098 $(date -d 'today 0:00' +%s) system.slice/{KEPT}.service >>{HOME_USED}")
+    shipped = Path(ctr.ROOT, "deploy", "systemd", REFRESH).read_text(encoding="utf-8")
+    bare = refreshed(gw, ctr.unconfined(shipped))
+    confined = refreshed(gw, shipped)
+    assert confined == bare
+    result, said, left = confined
+    assert "Result=success" in result and not [line for line in said if ctr.REFUSED.search(line)], said
+    assert "tvgw home: the gateway rendered the wall on its home side again" in said
+    assert "2223" in left and re.search(r"tcp dport (8099|\{ 8099 \}) accept", left), left
+    gw.sh(f"tvgw home off; systemctl stop ssh.service {KEPT}.service; rm /usr/local/sbin/sshd")
 
 
 def test_an_owner_who_switched_it_off_has_no_fix_made_and_no_finding_for_it(gw):

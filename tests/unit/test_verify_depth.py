@@ -43,6 +43,7 @@ NEW = (
     "listeners",  # (decision 129) a WARN for good; its own tests are in test_guard.py
     "home_wall",  # (decisions 140, 163) its own tests are in test_homewall.py and test_homeauto.py
     "machine_rules_live",  # (decision 157) a WARN for good; its own tests are in test_machine.py
+    "apply_confined",  # (decision 164) a WARN for good; its own test is in test_verify.py
 )
 # (decision 137) the checks promoted to FAIL
 PROMOTED = frozenset(
@@ -162,6 +163,7 @@ def broken_host():
         },
         "files": {
             verify.beside(verify.ROUTER_SILENT): f"{NOW - 600:.0f}\n",
+            verify.UNCONFINED: "[Service]\nProtectSystem=no\n",  # (decision 164) and no record of when
             "/proc/net/ip_tables_names": "filter\nnat\n",  # (reliability) a legacy iptables user
             "/proc/4343/cgroup": "0::/system.slice/unlisted.service\n",  # (decision 129)
             "/etc/hostname": "gateway-under-test\n",
