@@ -34,7 +34,7 @@ FONTS = HERE / "fonts"  # diagram.css loads them by a URL relative to the figure
 CHROME = os.environ.get("TVGW_CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SHARED = {"diagram.css": "style", "wires.js": "script", "icons.svg": None, "art.svg": None}
 THEMES = ("light", "dark")
-SOCIAL = {"fig-1-gateway": ("social-preview.png", 1280)}  # figure: (file, width); the height keeps its ratio
+SOCIAL = {"fig-1-gateway": ("social-preview.png", 1280, 640)}  # figure: (file, width, height)
 
 
 def shared(name):
@@ -247,6 +247,7 @@ def chrome(profile, width, height, theme, scale="2"):
         f"--force-device-scale-factor={scale}",
         f"--window-size={width},{height}",
         "--virtual-time-budget=8000",
+        "--default-background-color=00000000",  # outside the panel's round corners the PNG is transparent
     ]
     if theme == "dark":
         args.append("--force-dark-mode")
@@ -261,10 +262,12 @@ def render(path, profile):
         subprocess.run(args, check=True, capture_output=True)
         print("wrote", out.relative_to(HERE))
     if path.stem in SOCIAL:
-        name, width = SOCIAL[path.stem]
+        name, width, height = SOCIAL[path.stem]
         out = HERE / name
-        scale = f"{width / w:.10f}"
-        args = [*chrome(profile, w, h, "light", scale), f"--screenshot={out}", f"file://{path}#render-light"]
+        # the panel's height fills the image's, and the scene runs on at its sides
+        window, scale = round(h * width / height), f"{height / h:.10f}"
+        page = f"file://{path}#render-light-social"
+        args = [*chrome(profile, window, h, "light", scale), f"--screenshot={out}", page]
         subprocess.run(args, check=True, capture_output=True)
         print("wrote", out.relative_to(HERE))
 

@@ -11,16 +11,19 @@
                  The CX's panel geometry, so it shares c-cx-screen; the default TV in every figure
                  that is not about one set.
      art-gateway a small computer of no brand with two Ethernet ports on its front.  viewBox 0 0 200 112
-                 Body 8..192 x 16..98; port 1 centre (122, 60), port 2 centre (160, 60).
+                 Front 8..192 x 26..99 under a lid seen from a little above; port 1 centre (122, 60), port 2 centre (160, 60).
      art-usb-eth a USB to Ethernet adapter, top view, its USB plug to the right so it meets a port on a
                  board's left edge, as art-pi5's are.  viewBox 0 0 160 48. RJ45 opening centre (20, 24),
                  USB plug tip (158, 24).
-     art-phone   a phone, front view, switched on.  viewBox 0 0 64 112 -->
+     art-phone   a phone, front view, switched on.  viewBox 0 0 64 112
+     art-laptop  a laptop, open, seen from a little above.  viewBox 0 0 200 128
+     art-picture what every screen shows; only the other symbols use it -->
 <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
   <defs>
     <linearGradient id="g-cx-sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" style="stop-color:var(--tv-sky-top)"/>
-      <stop offset="1" style="stop-color:var(--tv-sky-bottom)"/>
+      <stop offset="0.42" style="stop-color:var(--tv-sky-mid)"/>
+      <stop offset="0.72" style="stop-color:var(--tv-sky-bottom)"/>
     </linearGradient>
     <linearGradient id="g-cx-stand" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" style="stop-color:var(--stand-face)"/>
@@ -42,18 +45,69 @@
       <stop offset="0" style="stop-color:var(--plastic)"/>
       <stop offset="1" style="stop-color:var(--plastic-2)"/>
     </linearGradient>
-    <radialGradient id="g-globe" cx="0.35" cy="0.3" r="0.8">
-      <stop offset="0" style="stop-color:var(--surface)"/>
-      <stop offset="1" style="stop-color:var(--world-wash)"/>
+    <radialGradient id="g-globe" cx="0.26" cy="0.3" r="0.82">
+      <stop offset="0" style="stop-color:var(--globe-hi)"/>
+      <stop offset="0.45" style="stop-color:var(--globe)"/>
+      <stop offset="1" style="stop-color:var(--globe-lo)"/>
     </radialGradient>
     <linearGradient id="g-gw-body" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" style="stop-color:var(--metal)"/>
-      <stop offset="1" style="stop-color:var(--metal-2)"/>
+      <stop offset="0" style="stop-color:var(--case)"/>
+      <stop offset="1" style="stop-color:var(--case-lo)"/>
     </linearGradient>
-    <clipPath id="c-cx-screen"><rect x="5.5" y="5.5" width="229" height="129" rx="1"/></clipPath>
+    <linearGradient id="g-case-top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" style="stop-color:var(--case)"/>
+      <stop offset="1" style="stop-color:var(--case-top)"/>
+    </linearGradient>
+    <linearGradient id="g-glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" style="stop-color:#2a3346"/>
+      <stop offset="0.5" style="stop-color:#141a27"/>
+      <stop offset="1" style="stop-color:#0a0e17"/>
+    </linearGradient>
+    <linearGradient id="g-sheen" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" style="stop-color:#fff;stop-opacity:0.2"/>
+      <stop offset="0.7" style="stop-color:#fff;stop-opacity:0.03"/>
+      <stop offset="1" style="stop-color:#fff;stop-opacity:0"/>
+    </linearGradient>
+    <radialGradient id="g-sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" style="stop-color:var(--tv-sun)"/>
+      <stop offset="0.25" style="stop-color:var(--tv-sky-bottom);stop-opacity:0.75"/>
+      <stop offset="1" style="stop-color:var(--tv-sky-bottom);stop-opacity:0"/>
+    </radialGradient>
+    <linearGradient id="g-ridge-far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" style="stop-color:var(--tv-haze)"/>
+      <stop offset="1" style="stop-color:var(--tv-hill-far)"/>
+    </linearGradient>
+    <linearGradient id="g-ridge-mid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" style="stop-color:var(--tv-hill-far)"/>
+      <stop offset="1" style="stop-color:var(--tv-hill-near)"/>
+    </linearGradient>
+    <linearGradient id="g-globe-rim" x1="0" y1="0.2" x2="1" y2="0.8">
+      <stop offset="0" style="stop-color:var(--globe-rim)"/>
+      <stop offset="0.45" style="stop-color:var(--globe-rim);stop-opacity:0.35"/>
+      <stop offset="1" style="stop-color:var(--globe-rim);stop-opacity:0"/>
+    </linearGradient>
+    <linearGradient id="g-deck" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" style="stop-color:var(--metal-3)"/>
+      <stop offset="1" style="stop-color:var(--metal)"/>
+    </linearGradient>
+    <filter id="f-soft" x="-20%" y="-300%" width="140%" height="700%"><feGaussianBlur stdDeviation="3.2 1.6"/></filter>
+    <filter id="f-glow" x="-60%" y="-400%" width="220%" height="900%"><feGaussianBlur stdDeviation="3"/></filter>
+    <clipPath id="c-cx-screen"><rect x="5.5" y="5.5" width="229" height="129" rx="1.5"/></clipPath>
+    <clipPath id="c-laptop-screen"><rect x="39" y="10" width="122" height="78" rx="1.5"/></clipPath>
     <clipPath id="c-phone-screen"><rect x="11" y="5" width="42" height="96" rx="6"/></clipPath>
     <clipPath id="c-globe"><circle cx="56" cy="56" r="47"/></clipPath>
   </defs>
+
+  <!-- What every screen shows: dusk over three ridges.  229 x 129, cropped to each screen by its clip. -->
+  <symbol id="art-picture" viewBox="0 0 229 129" preserveAspectRatio="xMidYMax slice">
+    <rect width="229" height="129" style="fill:url(#g-cx-sky)"/>
+    <circle cx="150" cy="82" r="74" style="fill:url(#g-sun)"/>
+    <circle cx="150" cy="80" r="8.5" style="fill:var(--tv-sun)"/>
+    <g fill="#fff"><circle cx="28" cy="16" r="0.7" opacity="0.8"/><circle cx="61" cy="30" r="0.5" opacity="0.6"/><circle cx="92" cy="12" r="0.6" opacity="0.7"/><circle cx="121" cy="25" r="0.45" opacity="0.5"/><circle cx="44" cy="44" r="0.45" opacity="0.45"/><circle cx="188" cy="14" r="0.65" opacity="0.7"/><circle cx="212" cy="34" r="0.5" opacity="0.5"/></g>
+    <path d="M0 84 L16 76 L30 81 L52 62 L68 74 L84 68 L104 82 L126 78 L146 86 L168 74 L186 82 L204 70 L229 80 V129 H0 Z" style="fill:url(#g-ridge-far)" opacity="0.85"/>
+    <path d="M0 98 L22 88 L46 97 L72 82 L96 96 L118 90 L142 101 L170 90 L196 99 L229 88 V129 H0 Z" style="fill:url(#g-ridge-mid)"/>
+    <path d="M0 113 C 30 103 58 110 88 114 C 122 118 150 105 184 109 C 204 111 218 107 229 108 V129 H0 Z" style="fill:var(--tv-hill-near)"/>
+  </symbol>
 
   <!-- ===================== LG CX ===================== -->
   <symbol id="art-cx" viewBox="0 0 240 160">
@@ -66,10 +120,8 @@
     <rect x="2.5" y="2.5" width="235" height="137" rx="2.5" style="fill:var(--tv-frame)"/>
     <rect x="3" y="3" width="234" height="136" rx="2.2" fill="none" style="stroke:var(--tv-edge)" stroke-width="1"/>
     <g clip-path="url(#c-cx-screen)">
-      <rect x="5.5" y="5.5" width="229" height="129" style="fill:url(#g-cx-sky)"/>
-      <path d="M5.5 98 C 36 88 64 90 96 95 C 128 100 150 84 186 88 C 206 90 222 94 234.5 92 V135 H5.5 Z" style="fill:var(--tv-hill-far)"/>
-      <path d="M5.5 114 C 44 104 86 117 124 110 C 160 104 196 103 234.5 111 V135 H5.5 Z" style="fill:var(--tv-hill-near)"/>
-      <path d="M5.5 5.5 H128 L46 134.5 H5.5 Z" style="fill:var(--tv-sheen)"/>
+      <use href="#art-picture" x="5.5" y="5.5" width="229" height="129"/>
+      <path d="M5.5 5.5 H138 L62 134.5 H5.5 Z" style="fill:url(#g-sheen)"/>
     </g>
     <!-- the CX's slightly deeper bottom edge -->
     <rect x="2.5" y="134.5" width="235" height="5" rx="1.5" style="fill:var(--tv-frame)"/>
@@ -188,80 +240,81 @@
 
   <!-- ===================== Home router ===================== -->
   <symbol id="art-router" viewBox="0 0 160 104">
-    <ellipse cx="80" cy="98" rx="70" ry="3" style="fill:var(--art-shadow)"/>
-    <g style="fill:var(--plastic-3)">
-      <rect x="31" y="6" width="7" height="54" rx="3.5" transform="rotate(-8 34.5 58)"/>
-      <rect x="76.5" y="2" width="7" height="58" rx="3.5"/>
-      <rect x="122" y="6" width="7" height="54" rx="3.5" transform="rotate(8 125.5 58)"/>
+    <ellipse cx="80" cy="97" rx="70" ry="3.6" style="fill:var(--art-shadow)" filter="url(#f-soft)"/>
+    <g style="fill:url(#g-cx-stand)">
+      <rect x="30" y="4" width="8" height="52" rx="4" transform="rotate(-7 34 56)"/>
+      <rect x="76" y="1" width="8" height="54" rx="4"/>
+      <rect x="122" y="4" width="8" height="52" rx="4" transform="rotate(7 126 56)"/>
     </g>
-    <rect x="12" y="54" width="136" height="40" rx="9" style="fill:url(#g-plastic);stroke:var(--plastic-3)" stroke-width="1"/>
-    <path d="M22 55.5 H138" style="stroke:var(--surface)" stroke-width="1.2" opacity="0.7"/>
-    <g style="fill:var(--ink-3)">
-      <circle cx="56" cy="76" r="2.2"/><circle cx="68" cy="76" r="2.2"/><circle cx="80" cy="76" r="2.2"/><circle cx="92" cy="76" r="2.2"/>
-    </g>
-    <circle cx="104" cy="76" r="2.2" style="fill:var(--led)"/>
+    <path d="M77.6 5 V50" style="stroke:var(--art-rim)" stroke-width="0.9" stroke-linecap="round" opacity="0.7"/>
+    <path d="M28 46 H132 Q137 46 139.5 49 L147 59 H13 L20.5 49 Q23 46 28 46 Z" style="fill:url(#g-case-top)"/>
+    <rect x="12" y="56" width="136" height="38" rx="10" style="fill:url(#g-gw-body)"/>
+    <path d="M21 56.8 H139" style="stroke:var(--art-rim)" stroke-width="1.2" stroke-linecap="round"/>
+    <rect x="50" y="68" width="60" height="14" rx="7" style="fill:url(#g-glass)"/>
+    <g style="fill:var(--led)"><circle cx="60" cy="75" r="2"/><circle cx="70" cy="75" r="2"/><circle cx="80" cy="75" r="2"/></g>
+    <circle cx="90" cy="75" r="2" style="fill:var(--gold)"/><circle cx="100" cy="75" r="2" style="fill:var(--metal-3)" opacity="0.5"/>
   </symbol>
 
   <!-- ===================== The internet ===================== -->
   <symbol id="art-globe" viewBox="0 0 112 112">
-    <circle cx="57" cy="58" r="47" style="fill:var(--art-shadow)" opacity="0.5"/>
-    <circle cx="56" cy="56" r="47" style="fill:url(#g-globe);stroke:var(--world-ink)" stroke-width="1.25"/>
-    <g clip-path="url(#c-globe)" fill="none" style="stroke:var(--world-ink)" stroke-width="1" opacity="0.55">
-      <ellipse cx="56" cy="56" rx="19" ry="47"/>
-      <ellipse cx="56" cy="56" rx="37" ry="47"/>
-      <path d="M56 9 V103"/>
-      <path d="M9 56 H103"/>
-      <path d="M14 33 Q56 41 98 33 M14 79 Q56 71 98 79"/>
-    </g>
+    <circle cx="56" cy="56" r="47.6" fill="none" style="stroke:var(--glow)" stroke-width="5" filter="url(#f-glow)"/>
+    <circle cx="56" cy="56" r="47" style="fill:url(#g-globe)"/>
+    <!-- the graticule every 20 degrees, seen from 24 degrees north; then a few links between places -->
+    <path d="M42.2 100.9L45.3 101.7L48.7 102.3L52.3 102.6L56.0 102.7L59.7 102.6L63.3 102.3L66.7 101.7L69.8 100.9M23.9 90.2L26.9 92.2L30.5 94.0L34.8 95.4L39.7 96.6L44.9 97.5L50.4 98.1L56.0 98.2L61.6 98.1L67.1 97.5L72.3 96.6L77.2 95.4L81.5 94.0L85.1 92.2L88.1 90.2M14.0 76.2L16.6 78.8L20.3 81.2L24.8 83.4L30.0 85.2L35.9 86.7L42.4 87.8L49.1 88.4L56.0 88.6L62.9 88.4L69.6 87.8L76.1 86.7L82.0 85.2L87.2 83.4L91.7 81.2L95.4 78.8L98.0 76.2M9.0 56.0L9.6 59.0L11.3 61.9L14.1 64.7L18.0 67.2L22.8 69.5L28.4 71.5L34.7 73.0L41.5 74.2L48.6 74.9L56.0 75.1L63.4 74.9L70.5 74.2L77.3 73.0L83.6 71.5L89.2 69.5L94.0 67.2L97.9 64.7L100.7 61.9L102.4 59.0L103.0 56.0M12.4 38.5L11.8 41.3L12.4 44.1L14.0 46.9L16.6 49.5L20.3 51.9L24.8 54.0L30.0 55.8L35.9 57.3L42.4 58.4L49.1 59.1L56.0 59.3L62.9 59.1L69.6 58.4L76.1 57.3L82.0 55.8L87.2 54.0L91.7 51.9L95.4 49.5L98.0 46.9L99.6 44.1L100.2 41.3L99.6 38.5M21.8 23.9L20.4 26.1L20.0 28.4L20.4 30.7L21.8 32.9L23.9 35.0L26.9 37.0L30.5 38.8L34.8 40.2L39.7 41.4L44.9 42.3L50.4 42.9L56.0 43.0L61.6 42.9L67.1 42.3L72.3 41.4L77.2 40.2L81.5 38.8L85.1 37.0L88.1 35.0L90.2 32.9L91.6 30.7L92.0 28.4L91.6 26.1L90.2 23.9M39.4 12.1L37.0 13.2L35.1 14.5L33.7 15.9L32.8 17.3L32.5 18.8L32.8 20.3L33.7 21.8L35.1 23.2L37.0 24.4L39.4 25.6L42.2 26.5L45.3 27.3L48.7 27.9L52.3 28.3L56.0 28.4L59.7 28.3L63.3 27.9L66.7 27.3L69.8 26.5L72.6 25.6L75.0 24.4L76.9 23.2L78.3 21.8L79.2 20.3L79.5 18.8L79.2 17.3L78.3 15.9L76.9 14.5L75.0 13.2L72.6 12.1M51.5 9.5L53.5 10.6M43.3 10.8L47.1 10.5L51.0 11.1M33.7 14.7L38.5 13.0L43.7 12.0L49.1 12.0M17.0 29.9L20.8 25.4L25.2 21.4L30.3 18.2L35.8 15.7L41.8 13.9L48.0 13.0M11.3 70.4L9.9 64.6L9.5 58.7L9.9 52.7L11.3 46.7L13.5 41.0L16.5 35.5L20.3 30.4L24.9 25.9L30.0 21.9L35.6 18.6L41.6 16.0L47.9 14.2M24.2 90.5L20.8 86.4L18.1 81.7L16.1 76.5L14.9 70.9L14.5 65.0L14.9 58.9L16.1 52.8L18.1 46.7L20.8 40.9L24.2 35.3L28.2 30.1L32.8 25.4L37.8 21.3L43.2 17.9L48.8 15.3M38.4 99.5L35.0 97.4L31.9 94.5L29.3 90.8L27.3 86.4L25.8 81.5L24.9 76.0L24.6 70.2L24.9 64.1L25.8 57.8L27.3 51.5L29.3 45.3L31.9 39.3L35.0 33.6L38.4 28.3L42.2 23.6L46.3 19.6L50.5 16.2M48.3 102.4L46.2 101.5L44.2 99.8L42.5 97.2L41.1 93.8L39.9 89.7L39.1 84.9L38.6 79.5L38.4 73.7L38.6 67.6L39.1 61.2L39.9 54.7L41.1 48.3L42.5 42.0L44.2 36.0L46.2 30.3L48.3 25.2L50.6 20.6L52.9 16.8M55.3 103.0L55.1 102.3L54.9 100.7L54.7 98.2L54.6 95.0L54.5 90.9L54.4 86.2L54.4 80.9L54.4 75.1L54.4 68.9L54.4 62.5L54.5 56.0L54.6 49.4L54.7 43.0L54.9 36.9L55.1 31.1L55.3 25.8L55.5 21.1L55.7 17.0M62.4 102.6L64.1 101.8L65.7 100.1L67.1 97.5L68.3 94.2L69.3 90.1L70.0 85.3L70.4 80.0L70.5 74.2L70.4 68.0L70.0 61.6L69.3 55.1L68.3 48.7L67.1 42.3L65.7 36.3L64.1 30.6L62.4 25.4L60.5 20.8L58.5 16.9M72.2 100.0L75.4 98.0L78.2 95.1L80.5 91.5L82.4 87.2L83.8 82.3L84.7 76.9L84.9 71.1L84.7 64.9L83.8 58.6L82.4 52.3L80.5 46.0L78.2 39.9L75.4 34.2L72.2 28.8L68.7 24.0L64.9 19.8L61.0 16.3M82.7 94.7L86.5 91.4L89.8 87.3L92.4 82.7L94.3 77.6L95.5 72.0L95.9 66.1L95.5 60.1L94.3 53.9L92.4 47.8L89.8 41.8L86.5 36.2L82.7 30.9L78.3 26.1L73.5 21.8L68.3 18.3L62.9 15.5M98.0 77.1L100.2 71.7L101.5 65.9L102.0 60.0L101.5 54.0L100.2 48.0L98.0 42.2L95.0 36.6L91.2 31.4L86.8 26.8L81.7 22.6L76.2 19.2L70.2 16.4L64.0 14.4M98.5 36.1L95.5 31.0L91.7 26.4L87.1 22.3L82.0 18.9L76.4 16.2L70.4 14.3L64.1 13.3M83.8 18.1L79.2 15.4L74.2 13.5L68.8 12.4L63.2 12.2M69.8 11.2L65.7 10.8L61.5 11.2M61.4 9.7L59.1 10.6M56.5 9.3L56.3 10.4" fill="none" style="stroke:var(--globe-line)" stroke-width="0.35"/>
+    <path d="M27.6 39.2Q32.7 45.2 40.9 58.2M40.9 58.2Q47.2 42.2 55.0 33.9M40.9 58.2Q56.4 60.7 71.9 67.8M55.0 33.9Q69.1 29.9 81.1 35.4M31.8 82.1Q34.8 68.3 40.9 58.2M31.8 82.1Q45.1 87.6 60.3 92.9M35.3 23.3Q30.1 26.9 27.6 39.2M71.9 67.8Q86.0 65.6 95.8 67.6M60.3 92.9Q67.0 79.5 71.9 67.8" fill="none" style="stroke:var(--accent)" stroke-width="0.7" stroke-linecap="round" opacity="0.75"/>
+    <g style="fill:var(--accent-core)"><circle cx="27.6" cy="39.2" r="1"/><circle cx="40.9" cy="58.2" r="1"/><circle cx="55.0" cy="33.9" r="1"/><circle cx="71.9" cy="67.8" r="1"/><circle cx="81.1" cy="35.4" r="1"/><circle cx="31.8" cy="82.1" r="1"/><circle cx="60.3" cy="92.9" r="1"/><circle cx="35.3" cy="23.3" r="1"/><circle cx="95.8" cy="67.6" r="1"/></g>
+    <circle cx="56" cy="56" r="46.6" fill="none" style="stroke:url(#g-globe-rim)" stroke-width="0.9"/>
   </symbol>
 
   <!-- ===================== A smart TV of no brand ===================== -->
   <!-- The same panel as art-cx; only the stand differs: two blade feet, no wordmark. -->
   <symbol id="art-tv" viewBox="0 0 240 160">
-    <ellipse cx="120" cy="156.5" rx="98" ry="2.5" style="fill:var(--art-shadow)"/>
-    <path d="M42 138 L33 155 H42.5 L50 138 Z" style="fill:url(#g-cx-stand)"/>
-    <path d="M198 138 L207 155 H197.5 L190 138 Z" style="fill:url(#g-cx-stand)"/>
-    <rect x="2.5" y="2.5" width="235" height="137" rx="2.5" style="fill:var(--tv-frame)"/>
-    <rect x="3" y="3" width="234" height="136" rx="2.2" fill="none" style="stroke:var(--tv-edge)" stroke-width="1"/>
+    <ellipse cx="120" cy="155.5" rx="92" ry="3" style="fill:var(--art-shadow)" filter="url(#f-soft)"/>
+    <path d="M45 138 L34 154.5 Q33.4 156 35 156 H43 L54 138 Z" style="fill:url(#g-cx-stand)"/>
+    <path d="M195 138 L206 154.5 Q206.6 156 205 156 H197 L186 138 Z" style="fill:url(#g-cx-stand)"/>
+    <path d="M45.4 139 L35 154.6 M194.6 139 L205 154.6" fill="none" style="stroke:var(--stand-top)" stroke-width="0.9"/>
+    <rect x="2" y="2" width="236" height="138" rx="4" style="fill:url(#g-metal)"/>
+    <rect x="2.9" y="2.9" width="234.2" height="136.2" rx="3.2" style="fill:var(--tv-frame)"/>
     <g clip-path="url(#c-cx-screen)">
-      <rect x="5.5" y="5.5" width="229" height="129" style="fill:url(#g-cx-sky)"/>
-      <path d="M5.5 98 C 36 88 64 90 96 95 C 128 100 150 84 186 88 C 206 90 222 94 234.5 92 V135 H5.5 Z" style="fill:var(--tv-hill-far)"/>
-      <path d="M5.5 114 C 44 104 86 117 124 110 C 160 104 196 103 234.5 111 V135 H5.5 Z" style="fill:var(--tv-hill-near)"/>
-      <path d="M5.5 5.5 H128 L46 134.5 H5.5 Z" style="fill:var(--tv-sheen)"/>
+      <use href="#art-picture" x="5.5" y="5.5" width="229" height="129"/>
+      <path d="M5.5 5.5 H138 L62 134.5 H5.5 Z" style="fill:url(#g-sheen)"/>
     </g>
-    <rect x="116" y="136.4" width="8" height="1.2" rx="0.6" style="fill:var(--tv-edge)"/>
+    <path d="M6 2.5 H234" style="stroke:var(--art-rim)" stroke-width="0.9" stroke-linecap="round"/>
+    <rect x="114" y="136.2" width="12" height="1.2" rx="0.6" style="fill:var(--tv-edge)"/>
   </symbol>
 
   <!-- ===================== The gateway, a small computer of no brand ===================== -->
   <symbol id="art-gateway" viewBox="0 0 200 112">
-    <ellipse cx="100" cy="105" rx="86" ry="3" style="fill:var(--art-shadow)"/>
-    <rect x="26" y="96" width="16" height="5" rx="1.5" style="fill:var(--plastic-3)"/>
-    <rect x="158" y="96" width="16" height="5" rx="1.5" style="fill:var(--plastic-3)"/>
-    <rect x="8" y="16" width="184" height="82" rx="11" style="fill:url(#g-gw-body);stroke:var(--metal-3)" stroke-width="0.8"/>
-    <path d="M20 17.6 H180" style="stroke:var(--surface)" stroke-width="1.2" opacity="0.75"/>
-    <rect x="16" y="30" width="168" height="58" rx="7" style="fill:url(#g-chip)"/>
-    <rect x="16.5" y="30.5" width="167" height="57" rx="6.5" fill="none" style="stroke:var(--chip-2)" stroke-width="1"/>
-    <!-- power button and its LED -->
-    <circle cx="34" cy="59" r="6" fill="none" style="stroke:var(--metal-3)" stroke-width="1.4"/>
-    <circle cx="34" cy="59" r="2.2" style="fill:var(--usb3)"/>
-    <!-- vents -->
-    <g style="stroke:var(--chip-2)" stroke-width="2" stroke-linecap="round">
-      <path d="M56 46 V72"/><path d="M63 46 V72"/><path d="M70 46 V72"/><path d="M77 46 V72"/>
-    </g>
-    <!-- two RJ45 jacks: metal shell, opening, latch slot, link and activity LEDs -->
+    <ellipse cx="100" cy="103" rx="92" ry="4" style="fill:var(--art-shadow)" filter="url(#f-soft)"/>
+    <rect x="24" y="97" width="18" height="5" rx="2" style="fill:var(--case-lo)"/>
+    <rect x="158" y="97" width="18" height="5" rx="2" style="fill:var(--case-lo)"/>
+    <!-- the lid, seen from a little above, and the front under it -->
+    <path d="M31 10 H169 Q174 10 177 13.5 L190 28 Q192 30.5 192 34 H8 Q8 30.5 10 28 L23 13.5 Q26 10 31 10 Z" style="fill:url(#g-case-top);stroke:var(--metal-3)" stroke-width="0.6" stroke-opacity="0.55"/>
+    <rect x="8" y="26" width="184" height="73" rx="10" style="fill:url(#g-gw-body)"/>
+    <path d="M15 27.2 Q17 26.7 19 26.7 H181 Q183 26.7 185 27.2" fill="none" style="stroke:var(--art-rim)" stroke-width="1.3" stroke-linecap="round"/>
+    <rect x="15" y="35" width="170" height="56" rx="7" style="fill:url(#g-glass)"/>
+    <path d="M22 35 H116 L84 91 H22 Q15 91 15 84 V42 Q15 35 22 35 Z" style="fill:url(#g-sheen)" opacity="0.7"/>
+    <rect x="15.4" y="35.4" width="169.2" height="55.2" rx="6.6" fill="none" stroke="#000" stroke-opacity="0.45" stroke-width="0.8"/>
+    <!-- its one light: a bar at the height of the ports, where a wire runs in -->
+    <rect x="27" y="57" width="62" height="6" rx="3" style="fill:var(--accent)" filter="url(#f-glow)" opacity="0.95"/>
+    <rect x="27" y="58" width="62" height="4" rx="2" style="fill:var(--accent)"/>
+    <rect x="30" y="59.2" width="56" height="1.4" rx="0.7" style="fill:var(--accent-core)"/>
+    <!-- two RJ45 jacks: metal shell, opening, contacts, link and activity lights -->
     <g>
-      <rect x="107" y="44" width="30" height="31" rx="2" style="fill:url(#g-metal)"/>
-      <rect x="111" y="52" width="22" height="15" rx="1" style="fill:var(--chip)"/>
-      <rect x="117" y="67" width="10" height="4" style="fill:var(--chip)"/>
-      <rect x="109" y="46" width="6" height="3" rx="0.8" style="fill:var(--led)"/>
-      <rect x="129" y="46" width="6" height="3" rx="0.8" style="fill:var(--gold)"/>
+      <rect x="107" y="45" width="30" height="30" rx="3" style="fill:url(#g-metal)"/>
+      <path d="M109.5 45.7 H134.5" style="stroke:var(--art-rim)" stroke-width="0.9"/>
+      <path d="M110.5 52 H133.5 V67 H127.5 V71.5 H116.5 V67 H110.5 Z" fill="#05070c"/>
+      <path d="M114.5 52 V56 M117.5 52 V56 M120.5 52 V56 M123.5 52 V56 M126.5 52 V56 M129.5 52 V56" style="stroke:var(--gold)" stroke-width="1" opacity="0.85"/>
+      <rect x="109" y="47" width="6" height="2.8" rx="0.9" style="fill:var(--led)"/>
+      <rect x="129" y="47" width="6" height="2.8" rx="0.9" style="fill:var(--gold)"/>
     </g>
     <g>
-      <rect x="145" y="44" width="30" height="31" rx="2" style="fill:url(#g-metal)"/>
-      <rect x="149" y="52" width="22" height="15" rx="1" style="fill:var(--chip)"/>
-      <rect x="155" y="67" width="10" height="4" style="fill:var(--chip)"/>
-      <rect x="147" y="46" width="6" height="3" rx="0.8" style="fill:var(--led)"/>
-      <rect x="167" y="46" width="6" height="3" rx="0.8" style="fill:var(--gold)"/>
+      <rect x="145" y="45" width="30" height="30" rx="3" style="fill:url(#g-metal)"/>
+      <path d="M147.5 45.7 H172.5" style="stroke:var(--art-rim)" stroke-width="0.9"/>
+      <path d="M148.5 52 H171.5 V67 H165.5 V71.5 H154.5 V67 H148.5 Z" fill="#05070c"/>
+      <path d="M152.5 52 V56 M155.5 52 V56 M158.5 52 V56 M161.5 52 V56 M164.5 52 V56 M167.5 52 V56" style="stroke:var(--gold)" stroke-width="1" opacity="0.85"/>
+      <rect x="147" y="47" width="6" height="2.8" rx="0.9" style="fill:var(--led)"/>
+      <rect x="167" y="47" width="6" height="2.8" rx="0.9" style="fill:var(--gold)"/>
     </g>
   </symbol>
 
@@ -281,16 +334,28 @@
 
   <!-- ===================== A phone ===================== -->
   <symbol id="art-phone" viewBox="0 0 64 112">
-    <ellipse cx="32" cy="108.5" rx="22" ry="2" style="fill:var(--art-shadow)"/>
-    <rect x="8" y="2" width="48" height="102" rx="9" style="fill:var(--tv-frame)"/>
-    <rect x="8.5" y="2.5" width="47" height="101" rx="8.5" fill="none" style="stroke:var(--tv-edge)" stroke-width="1"/>
+    <ellipse cx="32" cy="106.5" rx="24" ry="2.6" style="fill:var(--art-shadow)" filter="url(#f-soft)"/>
+    <rect x="8" y="2" width="48" height="103" rx="9.5" style="fill:url(#g-metal)"/>
+    <rect x="9" y="3" width="46" height="101" rx="8.6" style="fill:var(--tv-frame)"/>
     <g clip-path="url(#c-phone-screen)">
-      <rect x="11" y="5" width="42" height="96" style="fill:url(#g-cx-sky)"/>
-      <path d="M11 70 C 22 64 34 68 53 62 V101 H11 Z" style="fill:var(--tv-hill-far)"/>
-      <path d="M11 82 C 26 76 40 84 53 78 V101 H11 Z" style="fill:var(--tv-hill-near)"/>
-      <path d="M11 5 H40 L16 101 H11 Z" style="fill:var(--tv-sheen)"/>
+      <use href="#art-picture" x="11" y="5" width="42" height="96"/>
+      <path d="M11 5 H40 L16 101 H11 Z" style="fill:url(#g-sheen)"/>
     </g>
-    <rect x="26" y="8" width="12" height="4" rx="2" style="fill:var(--tv-frame)"/>
-    <circle cx="35" cy="10" r="1" style="fill:var(--tv-edge)"/>
+    <rect x="25" y="8" width="14" height="4.4" rx="2.2" style="fill:var(--tv-frame)"/>
+  </symbol>
+
+  <!-- ===================== A laptop ===================== -->
+  <symbol id="art-laptop" viewBox="0 0 200 128">
+    <ellipse cx="100" cy="119" rx="92" ry="3.6" style="fill:var(--art-shadow)" filter="url(#f-soft)"/>
+    <rect x="33" y="4" width="134" height="92" rx="7" style="fill:url(#g-metal)"/>
+    <rect x="34" y="5" width="132" height="90" rx="6.2" style="fill:var(--tv-frame)"/>
+    <g clip-path="url(#c-laptop-screen)">
+      <use href="#art-picture" x="39" y="10" width="122" height="78"/>
+      <path d="M39 10 H118 L70 88 H39 Z" style="fill:url(#g-sheen)"/>
+    </g>
+    <path d="M33 95 H167 L191 113 H9 Z" style="fill:url(#g-deck)"/>
+    <path d="M47 98 H153 L164 106 H36 Z" style="fill:var(--chip)" opacity="0.8"/>
+    <path d="M9 113 H191 Q191 118.5 185 118.5 H15 Q9 118.5 9 113 Z" style="fill:var(--metal-2)"/>
+    <path d="M10 113.3 H190" style="stroke:var(--art-rim)" stroke-width="0.9"/>
   </symbol>
 </svg>
