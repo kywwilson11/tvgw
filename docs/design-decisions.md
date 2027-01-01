@@ -508,6 +508,7 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - Not built: an allow of anything the profile blocks, and the repair of any failure that is not a failed start.
 
 *Note, 2026-12-31 (package AU3b).* The gateway's own file held the app an allow was made for and the second it was made, and the same for an allow that did not help. That is which app was opened, and when, and `tvgw forget` kept the file whole. A forget now takes every app out of the file and cuts every time to its day (`localrules.forget_viewing`), under the lock every rule change takes, and leaves the rules and the filter as they are. Every rule stays, and every line that keeps one from being made again. An allow that was on trial is then on trial for no app: no start is counted for it, and it goes once `UNPROVEN_DAYS` have passed since its day. An allow that did not help is then held off for every app until its 30 days are over. Left as it was: the store's `auto_rules` rows, which name no app and still hold the second each rule was added and decided.
+
 ## 160. The port walls put themselves up after two clean weeks
 
 *2026-12-31. Package AU4a. It changes [decision 17](history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks), which kept `STRICT_PORTS` off until its owner had read two clean weeks of briefs, and [decision 71](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall)'s "the owner decides when".*
