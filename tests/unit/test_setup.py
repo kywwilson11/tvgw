@@ -248,6 +248,7 @@ class Fake:
         self.root = root
         self.can_pair_now = can_pair
         self.is_installed = installed
+        self.held = True  # (one line) what the records of the last install and of its checks say
         self.calls: list[tuple] = []
         self.installer_rc = 0
         self.bringup_rc = 0  # (setup) what the bring-up pass exits
@@ -275,11 +276,11 @@ class Fake:
             self.calls.append(("installer", path, fd))
             self.passes.append(setup_pass)
             if setup_pass == setup.BRINGUP:  # the TV side only: no package, no units, nothing forwarded
-                # it stops after its scripts step, so INSTALLED_MARK is there
-                self.side_up = self.is_installed = self.bringup_rc == 0
+                self.side_up = self.bringup_rc == 0
                 return self.bringup_rc
             self.side_up = True
-            self.is_installed = True
+            self.is_installed = self.is_installed or self.installer_rc in (0, setup.APPLY_VERIFY_FAILED)
+            self.held = self.installer_rc == 0
             self.installs += 1
             self.can_pair_now = self.can_pair_now or self.installs >= self.pair_ready_after
             return self.installer_rc
@@ -318,6 +319,7 @@ class Fake:
             verify=verify,
             wan_route=lambda: ("wlan0", ROUTER),
             installed=lambda: self.is_installed,
+            apply_held=lambda: self.held,
             lock=lock,
             is_root=lambda: self.root,
             sleep=sleep,
@@ -461,6 +463,99 @@ def test_rerun_with_nothing_new_writes_nothing_and_installs_nothing(tmp_path):
     assert "accept the connection prompt" not in out.getvalue()
 
 
+@pytest.mark.parametrize(
+    ("before", "rc"),
+    [
+        pytest.param(False, 1, id="a first install that stopped half way"),
+        pytest.param(True, 1, id="a later one that stopped half way"),
+        pytest.param(False, setup.APPLY_VERIFY_FAILED, id="one that ran to its end with a check failing"),
+    ],
+)
+def test_enter_applies_again_what_the_last_apply_did_not_finish(tmp_path, before, rc):
+    """The second run finds nothing to write. It then said the gateway already ran with these settings and
+    offered No, where the install page sends a reader whose setup said `Result: NOT done`."""
+    fake = Fake(tmp_path, installed=before)
+    (tmp_path / "state").mkdir()
+    fake.installer_rc = rc
+    fake.result = Result(checks=[Check("ruleset", False)])
+    st, out, _ = make(tmp_path, fake, replies=[""] * 20)
+    assert st.run() == 1 and "Result: NOT done" in out.getvalue()
+    fake.installer_rc, fake.result, fake.passes = 0, Result(checks=[Check("ruleset", True)]), []
+    st, out, _ = make(tmp_path, fake, replies=[""] * 20)
+    assert st.run() == 0, out.getvalue()
+    assert st.plan.changes == {} and fake.passes == [setup.APPLY_PASS]
+    assert setup.APPLY_AGAIN in out.getvalue() and "already runs with these settings" not in out.getvalue()
+    # and once it holds, Enter leaves it alone again
+    st, out, _ = make(tmp_path, fake, replies=[""] * 20)
+    assert st.run() == 0 and fake.passes == [setup.APPLY_PASS]
+    assert "the gateway already runs with these settings" in out.getvalue()
+    assert setup.APPLY_AGAIN not in out.getvalue()
+
+
+def test_the_answers_still_decide_whether_an_unfinished_apply_runs_again(tmp_path):
+    conf_text = config.update_conf(EXAMPLE, {"TV_MAC": MAC, "TV_IP": "10.10.10.12", "WAN_GW": ROUTER})
+    fake = Fake(tmp_path, installed=True)
+    fake.held = False
+    st, out, _ = make(tmp_path, fake, answers="SETUP_PAIR=no\nSETUP_APPLY=no\n", conf_text=conf_text)
+    assert st.run() == 0 and fake.passes == [] and setup.APPLY_AGAIN not in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("status", "spool", "held"),
+    [
+        ("ok 2000 51", "1900\tdeploy\ttvgw_9\taa\tbb\n", True),
+        ("ok 2000 51 held updates", "1900\tdeploy\ttvgw_9\taa\tbb\n", True),  # a warning is no failure
+        ("fail 2000 wan_gateway", "1900\tdeploy\ttvgw_9\taa\tbb\n", False),
+        (None, "1900\tdeploy\ttvgw_9\taa\tbb\n", False),  # no check since this computer started
+        # the newest install put its scripts in place at 1900.7, and never wrote its last line
+        ("ok 2000 51", "1000\tdeploy\ttvgw_9\taa\tbb\n1950\tapply\tnm-dispatcher\n", False),
+        # its own 10-minute check goes on passing on a gateway that forgot its ledger, or never kept one
+        ("ok 2000 51", "", True),
+        ("ok 2000 51", None, True),
+    ],
+)
+def test_the_last_apply_held_when_it_wrote_its_last_line_and_its_checks_passed(
+    tmp_path, monkeypatch, status, spool, held
+):
+    for name, text in (("status.txt", status), ("changes.spool", spool)):
+        if text is not None:
+            (tmp_path / name).write_text(text, encoding="utf-8")
+    scripts = tmp_path / "tvgw-apply"
+    scripts.touch()
+    os.utime(scripts, (1900.7, 1900.7))
+    monkeypatch.setattr("tvgw.verify.STATUS", str(tmp_path / "status.txt"))
+    monkeypatch.setattr(setup, "SCRIPTS_MARK", str(scripts))
+    assert setup.apply_held(config.Settings(state_dir=str(tmp_path))) is held
+
+
+def test_a_computer_counts_as_installed_only_once_an_install_has_passed_the_firewall():
+    """What setup took for it was a script the bring-up pass leaves behind, as does an install that stops for
+    want of a TV: a file named by `tvgw discover --write` alone had the template's router offered as its own."""
+    lines = (ROOT / "deploy" / "install.sh").read_text(encoding="utf-8").splitlines()
+    timer = Path(setup.INSTALLED_MARK).name
+    unit = (ROOT / "deploy" / "systemd" / timer).read_text(encoding="utf-8")
+    assert f"/etc/systemd/system/timers.target.wants/{timer}" == setup.INSTALLED_MARK
+    assert "\nWantedBy=timers.target\n" in unit
+    (enabled,) = [i for i, x in enumerate(lines) if x.startswith("systemctl enable") and timer in x]
+    stops = [i for i, x in enumerate(lines) if x.strip() in ("exit 75", "systemctl restart tvgw.service")]
+    assert len(stops) == 2 and max(stops) < enabled
+    # and the two ends of an install that apply_held() compares: its scripts, then the deploy line
+    (scripts,) = [i for i, x in enumerate(lines) if x.startswith("install -m 755 nftables/tvgw-apply ")]
+    (ended,) = [i for i, x in enumerate(lines) if x.startswith("tvgw changes --note-deploy ")]
+    assert setup.SCRIPTS_MARK == "/usr/local/sbin/tvgw-apply" and scripts < enabled < ended
+
+
+def test_a_file_that_only_names_a_tv_takes_its_router_from_the_route(tmp_path):
+    """`tvgw discover --write` on a computer whose install stopped for want of a TV writes the TV and no more."""
+    conf_text = config.update_conf(EXAMPLE, {"TV_MAC": MAC, "TV_IP": "10.10.10.12"})
+    (tmp_path / "state").mkdir()
+    st, out, conf = make(tmp_path, Fake(tmp_path, dhcp=True), replies=[""] * 20, conf_text=conf_text)
+    st.env.wan_route = lambda: ("enp1s0", ROUTER)
+    assert st.run() == 0, out.getvalue()
+    wrote = config.parse_conf(conf.read_text(encoding="utf-8"))
+    assert (wrote["WAN_IF"], wrote["WAN_GW"], wrote["WAN_GW_MODE"]) == ("enp1s0", ROUTER, "auto")
+
+
 def test_the_same_tv_keeps_its_pinned_address_and_name(tmp_path):
     conf_text = config.update_conf(
         EXAMPLE, {"TV_MAC": MAC, "TV_IP": "10.10.10.17", "TV_NAME": "lounge", "WAN_GW": ROUTER}
@@ -489,8 +584,7 @@ def test_a_tv_side_that_is_down_is_brought_up_by_the_installer_first(tmp_path):
 
 
 def test_a_new_computer_brought_up_takes_its_router_from_the_route_never_the_templates_example(tmp_path):
-    """The bring-up pass leaves tvgw's scripts behind, so the gateway counted as installed before its file named
-    a TV: every example in the template was then taken for the owner's own. Enter at each question wrote a
+    """tvgw's scripts, which the bring-up pass leaves behind, once made a computer count as installed: every example in the template was then taken for the owner's own. Enter at each question wrote a
     router no home has, and the mode that follows the router was left out."""
     (tmp_path / "state").mkdir()
     fake = Fake(tmp_path, found=[[], [lg_tv()]], side_up=False, dhcp=True)
