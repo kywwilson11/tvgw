@@ -9,10 +9,10 @@ place: a router that has stopped answering the gateway, or has given it no addre
 with what to do. (decision 120) The notes of the updates follow it, or take its place when it says
 nothing needs your attention: a put-back of the update guard, a restart held back, security updates that
 have waited too long. (decision 156) While the gateway has a try left at a failed check it can fix itself,
-the third line says when, from `heal.next` beside the status. (decision 130) Last, when
-`/var/lib/tvgw/status-events.log` can be read: what changed since the account running it last looked, or in
-the last 7 days, or in `--since`'s period (tvgw.since); nothing at all, and the exit status as it was, when
-the log cannot be read.
+the third line says when, from `heal.next` beside the status; for one whose fixes something keeps undoing, it
+says that. (decision 130) Last, when `/var/lib/tvgw/status-events.log` can be read: what changed since the
+account running it last looked, or in the last 7 days, or in `--since`'s period (tvgw.since); nothing at all,
+and the exit status as it was, when the log cannot be read.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -167,16 +167,22 @@ def read_notes(path: str, now: float) -> dict[str, float]:
 
 
 FIXING = "The gateway is fixing this itself; it tries again at {}."
+COMES_BACK = (
+    "{} keeps coming back: the gateway fixed it 6 times in a day and something undoes it each time. " + DOCTOR
+)
 
 
 def fixing_lines(third: list[str], got: Verdict, tries: dict[str, float], now: float) -> list[str]:
-    """(decision 156) `third` with what the gateway is fixing itself: in its place when that is every check
-    that needs a look, else after it with the checks named."""
+    """(decision 156) `third` with what the gateway is fixing itself, and what it no longer fixes because
+    something keeps undoing it: in its place when that is every check that needs a look, else after it with
+    the checks named."""
+    undone = [name for name in got.failed if verify.HEAL_UNDONE + name in tries]
     fixing = [name for name in got.failed if name in tries]
-    if not fixing:
-        return third
-    said = FIXING.format(_when(min(tries[name] for name in fixing), now))
-    return [said] if len(fixing) == len(got.failed) else [*third, f"{', '.join(fixing)}: {said}"]
+    said = [COMES_BACK.format(name) for name in undone]
+    if fixing:
+        line = FIXING.format(_when(min(tries[name] for name in fixing), now))
+        said.append(line if len(fixing) == len(got.failed) else f"{', '.join(fixing)}: {line}")
+    return said if said and len(fixing) + len(undone) == len(got.failed) else [*third, *said]
 
 
 # (decision 114) the notes this version reads, each with its silence's cause, the first that holds alone said:

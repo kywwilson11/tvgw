@@ -1977,7 +1977,10 @@ def test_no_line_of_any_kind_holds_a_host_name_an_app_or_an_address(
 
     s = recording(tmp_path)
     since.add(
-        [since.Event(NOW - 60, since.HEAL, name, heal.words(name, True, True)) for name in heal.REMEDIES]
+        [
+            since.Event(NOW - 60, since.HEAL, name, heal.words(name, fix.did, True, True))
+            for name, fix in heal.REMEDIES.items()
+        ]
     )
     conn = db.connect(s.db_path)
     conn.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 30)", (MIDNIGHT - 3600,))
