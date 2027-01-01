@@ -40,13 +40,13 @@ The module checks its preconditions when it is imported:
 
 ## What each test guarantees
 
-The tests in file order. A test with a list in brackets runs once per item.
+The tests, near enough in file order. A test with a list in brackets runs once per item.
 
 | Test | Guarantee | Skips when |
 |---|---|---|
 | `test_service_active[unit]` | `tvgw`, `tvgw-flowlog`, the capture unit `CAPTURE_MODE` picks (`tvgw-pcap` or `tvgw-pcap-headers`), `AdGuardHome`, `dnsmasq` and `nginx` are active. | never |
-| `test_unit_enabled[unit]` | Every unit in `ENABLED` (`tvgw.service`, `tvgw-flowlog`, `tvgw-pcap`, `tvgw-dnsgate`, `tvgw-tvlive`, (reliability) `tvgw-vpnseal` and the eight timers) is `enabled`, so it comes back at boot. | never |
-| `test_installed_file_matches_the_checkout[source]` | Every file in `INSTALLED` is byte-equal to the checkout: `tvgw-apply`, `tvgw-analyze`, `tvgw-doh-update`, both NetworkManager files, the logrotate file, `doh-exclude.txt`, and every unit and timer. | never |
+| `test_unit_enabled[unit]` | Every unit in `ENABLED` (`tvgw.service`, `tvgw-flowlog`, `tvgw-pcap`, `tvgw-dnsgate`, `tvgw-tvlive`, (reliability) `tvgw-vpnseal`, eight timers, and the path units `tvgw-heal.path`, `tvgw-watch.path` and `tvgw-walls.path`) is `enabled`, so it comes back at boot. | never |
+| `test_installed_file_matches_the_checkout[source]` | Every file in `INSTALLED` is byte-equal to the checkout: `tvgw-apply`, `tvgw-analyze`, `tvgw-doh-update`, the NetworkManager dispatcher, the logrotate file, the kernel switches (`60-tvgw.conf`), `doh-exclude.txt`, and every service and timer. | never |
 | `test_generated_configs_match_the_templates` | `/etc/dnsmasq.d/tvgw.conf` is the template with this gateway's `TV_MAC`, `TV_IP` and `TV_NAME` and its TV side (`TV_IF`, `GW_IP`, and the pool and netmask `config.tv_side` derives from `TV_NET`); both nginx files are their templates with `URL_FILTER_RESOLVER`, or `1.1.1.1` when it is unset, and `GW_IP`; `/etc/NetworkManager/conf.d/90-tvgw.conf` is its template with `TV_IF`; the capture's drop-in `tvgw-pcap.service.d/tv-side.conf` names this gateway's `TV_IF`, `TV_NET` and `GW_IP`. | never |
 | `test_table_100_routes_by_the_router_wan_gw_mode_names` | (uplink) With `WAN_GW_MODE` literal (absent on the reference) table 100's default goes via the settings file's `WAN_GW`; in either mode it is the `WAN_GW_USED` the last apply recorded, when recorded. Prints no address. | `UPLINK=vpn`, or no default in table 100 (the uplink down) |
 | `test_tv_lan_is_where_the_settings_put_the_tv_side` | `nmcli` reports `tv-lan` on `TV_IF` with `GW_IP/<prefix>`, exactly as `install.sh` compares them, and the last apply recorded the same `TV_IF`, `TV_NET` and `GW_IP`. | never |

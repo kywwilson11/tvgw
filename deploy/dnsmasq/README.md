@@ -71,4 +71,4 @@ The hardware suite checks that `/etc/dnsmasq.d/tvgw.conf` is exactly this templa
 
 - On Debian, `/etc/default/dnsmasq` must keep its `CONFIG_DIR` line, or dnsmasq ignores `/etc/dnsmasq.d`.
 - A hand edit of `/etc/dnsmasq.d/tvgw.conf` is overwritten by the next install, and fails the hardware suite until then.
-- `install.sh` stops unless `TV_IP` is in `10.10.10.0/24` and `TV_NAME` is letters, digits, `-` and `_`, because both are written into this file with `sed`.
+- `install.sh` stops unless `TV_IP` is in `TV_NET` and `TV_NAME` is letters, digits, `-` and `_`, because both are written into this file with `sed`.

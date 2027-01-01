@@ -79,7 +79,7 @@ The profile as shipped. The format of each table is in [the profile format](../.
 | `LG IoT` | ThinQ and LG's IoT back-ends, and AWS IoT push. | no |
 | `LG core` | The clock, firmware, the Content Store and the file service. | yes |
 | `Voice` | Speech back-ends: Google Assistant, Alexa, Dangbei. | no |
-| `3rd-party ads` | Ad servers, app analytics, audience measurement, and the browser engine's own pings. | no |
+| `3rd-party ads` | Ad servers, ad verification, app analytics, audience measurement, and the browser engine's own pings. | no |
 | `App telemetry` | One streaming app's own reporting: its log upload, and the names it asks for around its ad breaks. They are filed apart from the service's streaming names, which its domain's `Streaming` pattern covers, so that their refusals count as tracking ([design decision 113](../../../docs/history/design-decisions-96-125.md#113-nothing-after-the-last-ingest-is-judged-a-reading-inside-a-session-the-live-reading-held-is-stored-as-it-had-it-every-refused-lookup-counts-on-the-tv-line-and-an-address-change-that-cut-nothing-is-news)). A subscribed blocklist refuses both; the rules file names neither. | no |
 | `Streaming` | Video services and their CDNs. | yes |
 | `FAST` | Free ad-supported TV delivery for LG Channels: Amagi, Wurl's `transmit.live` host for LG, NBCU's and Stingray's channel hosts. Allowed and never blocked, since a block stops the channel. Amagi's names are title-bearing: the left label carries the channel id and a channel or programme slug, so the store holds a viewing record for them ([privacy and retention](../../../docs/how-it-works/privacy-and-retention.md)). From the 2026 lab set of a newer LG; whether the CX's client uses the slug form is unverified. | yes |
@@ -101,7 +101,7 @@ Each host becomes a generated `@@||host^$important` exception in AdGuard's rules
 | `ngfts.nextlgsdp.com` | Content Store icons and images on webOS 6 onward. |
 | `aic-gfts.nextlgsdp.com` | Content Store downloads and updates on webOS 6 onward. |
 
-The `us.` and `aic-` prefixes are regional, and the TOML says to swap them for another region. The last three protect newer sets against lists that block the `nextlgsdp.com` hosts, and are harmless on the CX.
+The table shows the hosts for the United States. The TOML writes the country as `{cc}` and LG's region as `{rg}`, and `Profile.for_country()` fills them for the TV's country, with the region from the `[regions]` table. The last three protect newer sets against lists that block the `nextlgsdp.com` hosts, and are harmless on the CX.
 
 ### AdGuard blocklists and record types
 
@@ -128,7 +128,7 @@ AdGuard's custom rules are built by `Profile.adguard_rules()` in this order: the
 | 5 | 2020 | `jhericurl` | `observed` | yes |
 | 6 | 2021 | `kisscurl` | `community` | no |
 | 22 | 2022 | `mullet` | `community` | no |
-| 23 | 2023 | `number1` | `community` | no |
+| 23 | 2023 | `number1` | `low` | no |
 | 24 | 2024 | `ombre` | `community` | no |
 | 25 | 2025 | `ponytail` | `community` | no |
 | 26 | 2026 | `queue` | `community` | no |
@@ -161,8 +161,9 @@ AdGuard's custom rules are built by `Profile.adguard_rules()` in this order: the
 
 | Record | Provenance | Evidence or grade |
 |---|---|---|
-| SSAP on port 3000, webOS 5: reads work, writes refused on 04.64 | verified | `lan-api` |
-| SSAP over TLS on port 3001 | unverified | `community` |
+| SSAP over TLS on port 3001, webOS 5: reads work, writes refused on 04.64 | verified | `lan-api` |
+| SSAP without TLS on port 3000, which the CX refuses | unverified | `community` |
+| SSAP over TLS on port 3001, webOS 24 to 26 | unverified | `community` |
 | Live Plus on webOS 5, key `option.livePlus` | verified | `lan-api` |
 | Live Plus on webOS 6 and later | unverified | `community` |
 | Voice Information agreement on webOS 5 | verified | `capture` |
@@ -181,11 +182,11 @@ The TOML's header and the `.rules` file's header name the sources:
 - the IMC 2024 ACR study, arXiv 2409.06203;
 - community captures of the newer webOS generations, gathered on 2026-10-26 from HaGeZi's and webosbrew's issue trackers, Level1Techs and the other sources the header names.
 
-Only the CX is observed. Its rows are the one generation with `verified = true` and `confidence = "observed"`, webOS 5, and the one hardware row graded `observed`, `OLED*CX*` and `OLED*BX*`. Every other generation is `community`, and every other hardware row `spec` or `low`. In `[categories]` and the `.rules` file, an entry never seen on the CX carries "unverified" in its comment. The grades are defined in [the profile format](../../../docs/reference/profile-format.md). The code does not check them, and a row without one reads as `low` ([design decision 15](../../../docs/history/design-decisions-1-95.md#15-blocklist-entries-come-from-evidence-with-grades)).
+Only the CX is observed. Its rows are the one generation with `verified = true` and `confidence = "observed"`, webOS 5, and the one hardware row graded `observed`, `OLED*CX*` and `OLED*BX*`. Every other generation is `community`, or `low` for webOS 23, and every other hardware row `spec` or `low`. In `[categories]` and the `.rules` file, an entry never seen on the CX carries "unverified" in its comment. The grades are defined in [the profile format](../../../docs/reference/profile-format.md). The code does not check them, and a row without one reads as `low` ([design decision 15](../../../docs/history/design-decisions-1-95.md#15-blocklist-entries-come-from-evidence-with-grades)).
 
 ## The DNS-only profiles
 
-`samsung-tizen`, `roku` and `vizio-smartcast` were built on 2026-11-01 without a TV of those vendors behind a gateway ([design decision 32](../../../docs/history/design-decisions-1-95.md#32-a-vendor-profile-without-hardware-is-dns-only-cited-and-subscribed)). Every must-allow reason, record and `.rules` group in them says `unverified` and cites its source; none has a URL filter, a generation or a hardware row. Each has `[support] status = "not-yet-tested"` and the general profile's `you_check`. The rubric they are graded by, and how they become verified, is in [grading evidence](../../../docs/reference/profile-format.md#grading-evidence).
+`samsung-tizen`, `roku` and `vizio-smartcast` were built on 2026-11-01 without a TV of those vendors behind a gateway ([design decision 32](../../../docs/history/design-decisions-1-95.md#32-a-vendor-profile-without-hardware-is-dns-only-cited-and-subscribed)). Every must-allow reason, record and `.rules` group in them says `unverified` and cites its source; none has a URL filter, a generation or a hardware row. Each has `[support] status = "not-yet-tested"`; `roku` and `vizio-smartcast` have the general profile's `you_check`, and `samsung-tizen` leaves the Wi-Fi out of it, since the gateway reads that. The rubric they are graded by, and how they become verified, is in [grading evidence](../../../docs/reference/profile-format.md#grading-evidence).
 
 | Profile | Blocklists | Pinned blocks | Must-allow hosts | Apex-protected zones |
 |---|---|---|---|---|
@@ -240,7 +241,7 @@ Edit the TOML or the `.rules` file, run `tvgw profile` (above) and `make gate`, 
 - **Never write the generated rules in `.rules`.** The must-allow exceptions, the URL-filter rewrites and the record-type rule are generated, and `adguard_rules()` drops a written copy that equals one.
 - **AdGuard matches CNAME targets too.** Several must-allow hosts CNAME into `aws-prd.net`, which also carries ad hosts, so the `aws-prd.net` rules are regexes on specific CNAME targets, and the lint refuses a block or rewrite at the zone's apex and a regex that matches across the zone (`/\.aws-prd\.net$/`). A broad block can still catch a must-allow host through its CNAME while the lint is clean; the brief's must-allow red line shows it.
 - **Browser-engine pings count as ads.** `tools.google.com` and `stun.services.mozilla.com` are in `3rd-party ads` and blocked, so they appear in the category table and never in "Allowed, outside the expected categories" unless a rule stops blocking them.
-- **The rewrites follow `GW_IP`; the listeners do not.** nginx, the firewall and dnsmasq hardcode `10.10.10.1`, so changing `GW_IP` alone moves the rewrites and not the URL filter.
+- **The rewrites and the listeners follow `GW_IP`.** `install.sh` fills it into the nginx and dnsmasq files and `tvgw-apply` reads it from the settings, so after a change run the installer: `tvgw adguard apply` alone moves the rewrites and not the URL filter.
 - **The `.rules` file must exist.** An empty file blocks nothing, which is the capture phase of a new profile; a missing or unreadable one stops every command, because a profile loaded without its rules would lint clean and block nothing.
 - **The TOML is checked as it loads.** A misspelt table name is refused (`profile.TABLES`), `Other` is reserved for unmatched names, and every name in `expected_categories` must be a category.
 - **The first hardware row that matches answers.** `Profile.hardware_for()` returns the first row with a matching pattern. The 2021 row's `*QNED9*` and the 2022 row's `*QNED8*` match the later QNED model numbers first, so the QNED patterns of the 2023, 2024 and 2025 rows never answer. Every row involved says no far-field microphone; only the year and the grade come out wrong.
