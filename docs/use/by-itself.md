@@ -8,10 +8,10 @@ The gateway checks each change before it makes it, watches it afterwards, and ta
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-25-by-itself.dark.png">
-  <img alt="A loop of four steps that every change the gateway makes by itself goes through: it is checked before, done, watched after, and taken back when it breaks something. Updates, the gateway's own fixes, blocking a tracker, repairing an app and closing unused ports all go round it." src="../diagrams/fig-25-by-itself.light.png" width="960">
+  <img alt="A loop of four steps that a change the gateway makes by itself goes through: it is checked before, done, watched after, and taken back when it breaks something. Updates, the gateway's own fixes, blocking a tracker, repairing an app and closing unused ports all go round it." src="../diagrams/fig-25-by-itself.light.png" width="960">
 </picture>
 
-*Every change the gateway makes by itself is checked before, watched after, and taken back when it breaks something.*
+*A change the gateway makes by itself is checked before, watched after, and taken back when it breaks something.*
 
 Updates of the computer's own system are the exception. Once installed, they stay. Only new firmware can go back, when the gateway cannot reach your router after the restart.
 

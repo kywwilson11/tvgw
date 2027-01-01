@@ -210,7 +210,7 @@ The figure below is generated from the timer files themselves, so it shows their
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/fig-20-day.dark.png">
-  <img alt="One day of the gateway on a clock from 00:00 to 24:00. It records what the TV does all the time. It checks itself every 10 minutes, files the hour's record every hour at 20 minutes past, and ends a pause that ran over every hour at 25 past. Once a day, at a random time in the first hour, it updates its DNS server list. Overnight it writes the day before's report at 03:20, backs up its record at 03:40 and asks the analyst at 03:50 if it has a key, and on Mondays at 04:10 it asks about the week." src="../diagrams/fig-20-day.light.png" width="960">
+  <img alt="One day of the gateway on a clock from 00:00 to 24:00, and its night spread out under it. It records what the TV does all the time. It checks itself every 10 minutes, 144 times a day, files the hour's record every hour at 20 minutes past, and ends a pause that ran over every hour at 25 past. Once a day, at a random time in the first hour, it updates its DNS server list. Overnight it writes the day before's report at 03:20, updates itself between 03:30 and 04:45 if the TV is quiet, looks for ports to close in the same hours, backs up its record at 03:40 and asks the analyst at 03:50 if it has a key, and on Mondays at 04:10 it asks about the week." src="../diagrams/fig-20-day.light.png" width="960">
 </picture>
 
 *The gateway works on a clock: it records all the time, checks itself every 10 minutes, files its record every hour, and does its daily work overnight.*

@@ -82,6 +82,8 @@ It lists what the gateway will do by itself from now on and asks once. Then it w
 - closes the ports the TV never uses after two weeks of counting, and opens them again if an app fails to start;
 - closes this computer to your home network but for ssh and what the home uses, after two weeks of counting.
 
+Blocking a tracker, allowing a name and closing the TV's ports need a TV that tells the gateway which app is in front ([what it needs in order to act](by-itself.md#what-it-needs-in-order-to-act)).
+
 ## Upgrade tvgw
 
 An update re-applies everything the install set up. It keeps your settings and your list of blocked addresses, and it re-applies the firewall without a gap. The web filter reloads and the address server restarts, so the TV may pause for a moment: update when nobody is watching.
