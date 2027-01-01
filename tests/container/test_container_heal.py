@@ -11,8 +11,6 @@ from __future__ import annotations
 import ctr
 import pytest
 
-from tvgw import verify
-
 pytestmark = pytest.mark.container
 
 REQUEST = "/run/tvgw/heal.request"
@@ -45,7 +43,7 @@ def gw(gateway) -> ctr.Gateway:
         found = [c for c in found if c.get("name") not in NOT_THE_GATEWAYS]
         return ctr.Verdict(int(not all(c.get("ok") for c in found)), found)
 
-    verdict = ctr.settle(checked, verify.SETTLING, timeout=900)
+    verdict = ctr.settle(checked, gateway.settling(), timeout=900)
     assert verdict.rc == 0, verdict.summary()
     # a settling check is not fixed in the first 5 minutes after a boot, and the container has its host's
     assert ctr.poll(lambda: float(gateway.read("/proc/uptime").split()[0]) > 310, timeout=320, interval=5)
