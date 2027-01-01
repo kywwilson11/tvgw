@@ -11,6 +11,7 @@ This folder holds the scripts that check or change the repository itself rather 
 | `check_doc_words.py` | Counts the words a reader sees on the front page and on each page under `docs/install/` and `docs/use/`, and fails on a page over its ceiling (`CEILINGS`), so that none grows unseen. What counts is in its docstring and in [writing these pages](../docs/project/writing-docs.md). Standard library only. | `make gate`; `tests/unit/test_check_doc_words.py` |
 | `check_docs_links.py` | Checks that every link and anchor in the repository's Markdown resolves, and every Markdown path the other files name, so a page cannot move and leave a pointer behind. Standard library and `git ls-files` only. | `make gate` and `make links`; `tests/unit/test_docs_links.py` |
 | `companies_snapshot.py` | (companies) Writes `src/tvgw/data/companies.txt`, the trimmed snapshot of AdGuard's companies database, and in the same run `src/tvgw/data/adfirms.txt`, its advertising rows, from the database's `dist/trackers.json` and `dist/companies.json` at one commit, with the Public Suffix List at another (`--psl-commit`) to leave out hosting providers' suffixes, fetched from GitHub and checked against each file's git blob there, or read from a folder (`--from`), with the header its licence asks for; it prints what it left out by reason, fails on an input whose shape changed and refuses a row count more than 20% from the file's without `--accept-swing`; `--check` compares and writes nothing ([the data folder](../src/tvgw/data/README.md#changing-it)). Standard library and the checkout's own `src/` only; the one tool here that may fetch. | By hand, when the snapshot moves to a newer commit; `tests/unit/test_companies.py` |
+| `check_types.py` | Runs mypy over `src/tvgw` and fails on a type error in any module that is not on the list in `pyproject.toml`, and on a module of that list that has no errors left ([the type check](#the-type-check)). Needs mypy and `types-PyYAML`, which the `dev` extra installs. | `make types`; `make gate`; `tests/unit/test_typecheck_list.py` |
 | `docgen.py` | Writes the documentation's tables that copy the code, between markers, from the profiles, `tvgw verify`'s checks and the brief's red lines; `--check` says which differ and writes nothing. Standard library and the checkout's own `src/` only. | `make docgen`; `make gate`, `make site` and the site workflow (`--check`); `tests/unit/test_docgen.py` and `tests/unit/test_verify_plain.py` |
 | `page-map.csv` | The documentation's page map: one row per moved, merged, split, cut or new section, with its old path and anchor, its new path and anchor, the action and a note. | `rewrite_doc_paths.py` |
 | `pick_tests.py` | Prints the unit test files to run for the files changed since a revision (`--base`, default `origin/main`; or `--files`), found from what the tests and the package's modules import, one step deep, and from the tests' text for a file that is not Python; `ALL` alone when `conftest.py` changed; `--explain` says why each was chosen; `--stats FILE` adds the tests mutmut's stats file maps to the changed modules ([picking the tests for a change](../tests/unit/README.md#picking-the-tests-for-a-change)). Standard library and git's read commands only. | By hand, before a narrow test run; `tests/unit/test_pick_tests.py` |
@@ -106,6 +107,15 @@ git diff             # read what changed; then commit it with the change
 
 A new bundled profile needs its name in `TV_NAMES` in `docgen.py`; a profile the gateway learns to pair with needs its words in `READERS` and `READS`, and one it learns to read without pairing needs `does`, `can_check` and `cannot_check` in its `[support]`; until then the run stops and says so.
 
+## The type check
+
+mypy is the package's one type checker, set up in `[tool.mypy]` of `pyproject.toml`. Every module is held to no type errors, except those that had some when the check began on 2027-01-01: they are on one list there, the override with `ignore_errors = true`, each with its number of errors on that day. The list only gets shorter. `check_types.py` runs mypy once with the list switched off and fails in two cases:
+
+- **A module that is not on the list has an error.** Correct the code. A new module is never on the list, so it starts with none.
+- **A module on the list has no errors left.** Delete its line in `pyproject.toml`, and take one off `LISTED` in `tests/unit/test_typecheck_list.py`, which holds the list's length. The module is checked from then on.
+
+mypy reads the code as Python 3.11 on Linux wherever it runs, so a Mac and every leg of CI find the same errors. A bare `mypy` at the root reads the same settings and says nothing about the modules on the list.
+
 ## Checking it
 
 On your workstation:
@@ -117,6 +127,7 @@ python3 -I tools/check_deploy_window.py --deploy <sha>   # tv-off or plain, for 
 make links                                               # every link, anchor and named docs path
 python3 tools/check_doc_words.py                         # every page within its word ceiling
 python3 tools/docgen.py --check                          # every generated table is what the code writes
+make types                                               # no type errors outside the list, no clean module on it
 ```
 
 A gate that finds a commit prints one line for it:
@@ -141,6 +152,14 @@ check_doc_words: 1 page to shorten or to move
 ```
 
 With nothing broken the link check prints one line, with how many Markdown files, links and named paths it read, and exits 0. It exits 2 when git cannot list a checkout's files.
+
+The type check prints mypy's own lines for the modules that are not on the list, then one line for each module to act on, then a count on standard error, and exits 1. It exits 2 when mypy did not finish or is not installed:
+
+```text
+src/tvgw/later.py:41: error: Incompatible return value type (got "None", expected "str")  [return-value]
+tvgw.later: 1 type error, and it is not on pyproject.toml's list, which only gets shorter: correct the code
+check_types: 1 module to put right
+```
 
 The table check prints one line for each region that differs from the code, then a count on standard error, and exits 1:
 

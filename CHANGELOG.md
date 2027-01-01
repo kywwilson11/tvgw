@@ -194,6 +194,12 @@
 - **Now.** Each can write only the few folders its work needs, and cannot open your computer's devices, change its clock or look into anybody's home folder. Tests on a whole gateway show that each still does all its work: they compare what it leaves with and without these limits. Each update now loads the firewall under its limits while the installer is there to see it. If they stop it on your computer, the gateway takes them off, your TV stays online, and `tvgw verify` says so until the next version tries them again.
 - **What you must do.** Nothing.
 - For developers: the sandbox lines of `tvgw.service`, `tvgw-verify.service`, `tvgw-heal.service`, `tvgw-walls.service` and `tvgw-home-refresh.service`; `ExecReload=` in `tvgw.service`; `apply_firewall` in `install.sh`, `deploy/systemd/unconfined.conf` and the check `apply_confined`; the units' rows in `SANDBOXES` and `CEILINGS`; `ReadOnlyPaths=/run` in `tvgw-watch.service`, `tvgw-analyst.service` and `tvgw-analyst-weekly.service`; `tests/container/test_container_confined_apply.py`; `Gateway.writable` in `tests/container/ctr.py`; [design decision 164](docs/design-decisions.md#164-the-firewalls-apply-the-check-and-the-gateways-own-fixes-hold-only-what-their-work-needs-and-each-is-shown-at-work).
+### The code's types are checked before a change lands (2027-01-01)
+
+- **What went wrong.** Nothing checked that one part of tvgw calls another with the kind of value it takes. Such a mistake showed only when that line ran, on somebody's gateway.
+- **Now.** `make gate` runs mypy, a type checker, over the package, and CI runs it on every pull request. 44 of the 97 modules had no errors and must stay that way. The other 53 are on a list that only gets shorter.
+- **What you must do.** Nothing. What runs on a gateway has not changed.
+- For developers: `tools/check_types.py` and `make types` ([the type check](tools/README.md#the-type-check)).
 
 ## 0.9.0 (2026-12-23)
 

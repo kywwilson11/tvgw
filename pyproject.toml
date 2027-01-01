@@ -23,7 +23,11 @@ dependencies = ["pyyaml>=6"]
 [project.optional-dependencies]
 lgwebos = ["bscpylgtv>=0.5"]
 analyst = ["anthropic>=2.0,<3"]
-dev = ["pytest>=8", "pytest-xdist>=3.6", "hypothesis>=6.100", "ruff>=0.15,<0.18", "mutmut>=3.10,<4"]
+dev = [
+  "pytest>=8", "pytest-xdist>=3.6", "hypothesis>=6.100", "ruff>=0.15,<0.18", "mutmut>=3.10,<4",
+  # one minor version of mypy: the next finds other errors, in modules this one calls clean
+  "mypy>=2.4,<2.5", "types-PyYAML>=6.0.12,<7",
+]
 
 [project.scripts]
 tvgw = "tvgw.cli:main"
@@ -50,6 +54,95 @@ ignore = ["RUF012"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["E501"]  # verbatim log lines and base64 fixtures are long on purpose
+
+# (types) what `make gate` holds every module of the package to, except those on the list below
+# (tools/check_types.py). Python and the platform are the gateway's floor, so a Mac and each of CI's legs read
+# the same code. On is every option of `mypy --strict`, and three beside them, that no module clean on
+# 2027-01-01 breaks; off are disallow_any_generics, disallow_untyped_defs, disallow_incomplete_defs,
+# disallow_untyped_calls and warn_return_any, each of which would put between 1 and 17 more modules on the list
+[tool.mypy]
+files = ["src/tvgw"]
+cache_dir = ".cache/mypy"  # .gitignore and deploy/rsync.exclude leave .cache out
+python_version = "3.11"
+platform = "linux"
+check_untyped_defs = true
+disallow_subclassing_any = true
+disallow_untyped_decorators = true
+extra_checks = true
+no_implicit_reexport = true
+strict_equality = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "truthy-bool"]
+
+# the optional extras' libraries, which the dev extra does not install: never read, so a checkout that has
+# them finds the same errors as one that has not
+[[tool.mypy.overrides]]
+module = ["anthropic.*", "bscpylgtv.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
+
+# the list: the modules that had errors when mypy was first enforced (2027-01-01), each with how many it had
+# then. It only gets shorter: new code is corrected, never added here, and the gate fails on a module that has
+# no errors left until its line is gone, and LISTED in tests/unit/test_typecheck_list.py is one less
+[[tool.mypy.overrides]]
+module = [
+  "tvgw.act",  # 3
+  "tvgw.activity",  # 4
+  "tvgw.adbreaks",  # 5
+  "tvgw.adguard",  # 4
+  "tvgw.adguardcfg",  # 9
+  "tvgw.aghinstall",  # 4
+  "tvgw.analyst",  # 2
+  "tvgw.appeval",  # 19
+  "tvgw.appfront",  # 1
+  "tvgw.cast",  # 1
+  "tvgw.cli",  # 12
+  "tvgw.clienthello",  # 2
+  "tvgw.config",  # 3
+  "tvgw.dnsgate",  # 1
+  "tvgw.doctor",  # 2
+  "tvgw.experiments",  # 14
+  "tvgw.forget",  # 2
+  "tvgw.fwcheck",  # 12
+  "tvgw.fwpolicy",  # 11
+  "tvgw.guard",  # 2
+  "tvgw.health",  # 1
+  "tvgw.homeauto",  # 7
+  "tvgw.ingest",  # 11
+  "tvgw.ledger",  # 3
+  "tvgw.lgwebos",  # 7
+  "tvgw.listguard",  # 9
+  "tvgw.listpause",  # 4
+  "tvgw.localrules",  # 1
+  "tvgw.minimize",  # 2
+  "tvgw.msgtap",  # 2
+  "tvgw.namebound",  # 2
+  "tvgw.nametap",  # 2
+  "tvgw.pcaps",  # 2
+  "tvgw.plain",  # 1
+  "tvgw.ports",  # 25
+  "tvgw.privacy",  # 1
+  "tvgw.probe",  # 5
+  "tvgw.profile",  # 2
+  "tvgw.queries",  # 7
+  "tvgw.receipt",  # 18
+  "tvgw.refused",  # 3
+  "tvgw.resolver",  # 1
+  "tvgw.review",  # 3
+  "tvgw.rulestats",  # 2
+  "tvgw.setup",  # 13
+  "tvgw.since",  # 15
+  "tvgw.tshark",  # 1
+  "tvgw.tvlive",  # 10
+  "tvgw.updates",  # 17
+  "tvgw.verify",  # 24
+  "tvgw.watch",  # 12
+  "tvgw.web",  # 5
+  "tvgw.webpages",  # 1
+]
+ignore_errors = true
 
 [tool.mutmut]
 source_paths = ["src/tvgw/"]

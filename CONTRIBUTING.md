@@ -11,7 +11,7 @@ git clone https://github.com/kywwilson11/tvgw.git
 cd tvgw
 python3 -m venv .venv
 . .venv/bin/activate
-make dev                      # pip install -e ".[dev]": pytest, pytest-xdist, hypothesis, ruff and mutmut
+make dev                      # pip install -e ".[dev]": pytest, pytest-xdist, hypothesis, ruff, mypy and mutmut
 ```
 
 `make dev` installs the package editable with the `dev` extras from `pyproject.toml`. The `lgwebos` and `analyst` extras are for a running gateway and are not needed to develop.
@@ -22,7 +22,9 @@ make dev                      # pip install -e ".[dev]": pytest, pytest-xdist, h
 make gate
 ```
 
-`make gate` is exactly what CI's `test` job runs, on Python 3.11 and 3.13 in UTC and once more on 3.13 in US Central time: `ruff check` and `ruff format --check` over `src`, `tests`, `packaging`, `docs/diagrams/build.py`, `docs/site` and `tools` (`LINT_PATHS` in the Makefile); `shellcheck -s sh -S warning` over the POSIX shell scripts (`SH_PATHS`), when shellcheck is installed, as it is on CI's runners; then `tools/check_deploy_window.py` against `origin/main`, then `tools/check_docs_links.py`, which fails on a link, an anchor or a docs path the code names that leads nowhere, then `tools/check_doc_words.py`, which fails when the front page or a page under `docs/install/` or `docs/use/` has outgrown its word ceiling, then `tools/docgen.py --check`, which fails when a table the docs copy from the code (the support tables, verify's plain words, the red lines) differs from it, then `python3 -m pytest -q`, on one worker per core when pytest-xdist is installed (`PYTEST_PAR=` runs it on one). A pull request is not reviewed until it passes. `make links` runs the link check alone; after a change to a profile, a check or a red line, `make docgen` writes those tables again ([generated tables](tools/README.md#generated-tables)). To fix formatting, run `ruff format src tests packaging docs/diagrams/build.py docs/site tools`.
+`make gate` is exactly what CI's `test` job runs, on Python 3.11 and 3.13 in UTC and once more on 3.13 in US Central time: `ruff check` and `ruff format --check` over `src`, `tests`, `packaging`, `docs/diagrams/build.py`, `docs/site` and `tools` (`LINT_PATHS` in the Makefile); `shellcheck -s sh -S warning` over the POSIX shell scripts (`SH_PATHS`), when shellcheck is installed, as it is on CI's runners; then `tools/check_deploy_window.py` against `origin/main`, then `tools/check_docs_links.py`, which fails on a link, an anchor or a docs path the code names that leads nowhere, then `tools/check_doc_words.py`, which fails when the front page or a page under `docs/install/` or `docs/use/` has outgrown its word ceiling, then `tools/docgen.py --check`, which fails when a table the docs copy from the code (the support tables, verify's plain words, the red lines) differs from it, then `tools/check_types.py`, which fails on a type error, then `python3 -m pytest -q`, on one worker per core when pytest-xdist is installed (`PYTEST_PAR=` runs it on one). A pull request is not reviewed until it passes. `make links` runs the link check alone; after a change to a profile, a check or a red line, `make docgen` writes those tables again ([generated tables](tools/README.md#generated-tables)). To fix formatting, run `ruff format src tests packaging docs/diagrams/build.py docs/site tools`.
+
+mypy checks the types of `src/tvgw`. The modules that had type errors when the check began are on a list in `pyproject.toml`, and every other module must have none. Correct the code when `make gate` names an error, and never add a module to the list. When your change leaves a listed module with no errors, the gate asks you to take it off. `make types` runs this check alone ([the type check](tools/README.md#the-type-check)).
 
 ## The four test tiers
 

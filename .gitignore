@@ -8,7 +8,7 @@ dist/
 .ruff_cache/
 .mutmut-cache
 mutants/
-# the docs site generator's build cache, which `make site` leaves at the root (docs/site/README.md)
+# the docs site generator's build cache, which `make site` leaves at the root (docs/site/README.md), and mypy's
 .cache/
 .venv/
 venv/
