@@ -153,11 +153,12 @@ The prototype becomes a candidate for the default only with these five numbers, 
 2. **Hello recall.** Run a shadow full capture beside the headers mode for a day; an `eth0` capture does not need the firewall, so it can run while `tvgw-pcap-headers` reads NFLOG. It writes to a scratch directory the ingest never reads, and stops by itself after 24 hours:
 
     ```
-    FILTER=$(/opt/tvgw-venv/bin/python -c 'import shlex; t = open("/etc/systemd/system/tvgw-pcap.service", encoding="utf-8").read().replace("\\\n", " "); (line,) = [x for x in t.splitlines() if x.startswith("ExecStart=")]; a = shlex.split(line[len("ExecStart="):]); print(a[a.index("-f") + 1])')
+    set -a; . /etc/tvgw/tvgw.conf; set +a   # TV_IF, TV_NET and GW_IP, which the unit's filter names
+    FILTER=$(/opt/tvgw-venv/bin/python -c 'import os, shlex; t = open("/etc/systemd/system/tvgw-pcap.service", encoding="utf-8").read().replace("\\\n", " "); (line,) = [x for x in t.splitlines() if x.startswith("ExecStart=")]; a = shlex.split(line[len("ExecStart="):]); print(os.path.expandvars(a[a.index("-f") + 1]))')
     sudo install -d -o tvgw-pcap -g nogroup -m 750 /var/tmp/tvgw-shadow
     sudo systemd-run --unit=tvgw-shadow -p User=tvgw-pcap -p Group=nogroup \
       -p AmbientCapabilities="CAP_NET_RAW CAP_NET_ADMIN" -p UMask=0027 -p Environment=TZ=UTC \
-      /usr/bin/dumpcap -i eth0 -q -P -g -s 0 -a duration:86400 -b interval:3600 -b nametimenum:2 \
+      /usr/bin/dumpcap -i "$TV_IF" -q -P -g -s 0 -a duration:86400 -b interval:3600 -b nametimenum:2 \
       -w /var/tmp/tvgw-shadow/tv.pcap -f "$FILTER"
     ```
 
@@ -213,6 +214,8 @@ To go back, set `CAPTURE_MODE=full` (or delete the line), then the same three co
 - `services` expects the unit the mode names (`verify.CAPTURE_UNITS`) to be active. In headers mode, `tvgw-pcap` being inactive is right.
 - `capture` fails when the other unit is active as well, which happens when the setting changed and only one unit was started: two captures write the same directory and every hello is counted twice. In headers mode it also fails when `inet tvgw_capture` has no capture rule, since the unit then writes empty hours. Its detail is `full: tvgw-pcap on eth0` or `headers: tvgw-pcap-headers on nflog:7`.
 - `applied_current` fails when `CAPTURE_MODE` was edited and `tvgw-apply` not run.
+
+The gateway fixes these three by itself after the check that runs every 10 minutes: it starts a unit that stopped, applies the firewall, and for `capture` restarts `tvgw-pcap`, in headers mode after an apply (`REMEDIES` in src/tvgw/heal.py, [design decision 156](../design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)).
 
 The hardware suite checks that the capture unit the mode names is active and is dumpcap, that the other is not, that the capture holds at most one file open, and that the capture table is loaded in headers mode only ([the hardware tests](../../tests/hardware/README.md)).
 

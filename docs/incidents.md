@@ -16,6 +16,8 @@ Template: date and title; impact; detection; root cause; fix; lesson.
 
 **Lesson.** A routing change is not free for connections that are being translated; make configuration steps compare before they write. And an entry destroyed in state `ESTABLISHED` is a signature worth a check: the flow log carries it.
 
+**Since then.** A renewal that changed neither the uplink's address nor its router runs no apply while the kernel still holds what the last one loaded ([design decision 111](history/design-decisions-96-125.md#111-a-renewal-that-moved-nothing-runs-no-apply-probe-runs-keep-seven-seconds-apart-and-a-recorded-failure-is-looked-at-once-more)). A lost ruleset no longer waits for a renewal: the 10-minute check finds it, and the gateway applies it again ([design decision 156](design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)).
+
 ## 2026-10-27: pcaps yielded nothing after the state directory was closed
 
 **Impact.** For about twelve hours no TLS names or plain-HTTP requests reached the store. Twelve hourly pcaps were marked done with zero rows, and every streaming flow from that evening showed as Unresolved in the brief. DNS, flows and the firewall were unaffected; the TV kept working.
