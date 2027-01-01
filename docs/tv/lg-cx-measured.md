@@ -25,7 +25,7 @@ Seven of the profile's categories are tracking: screen recognition (the ACR row)
 
 The other 244 were answered on the first two days of the record, before the rules for those names existed. They led to 116 connections that sent 4.4 MB. From 2026-10-27 on, for 65 days, the TV made 193,452 lookups in the seven categories. Every one was refused, and none led to a connection.
 
-Lookups by the profile's categories:
+Lookups by the profile's categories, as the profile stood when they were counted. Since 0.10.0 it files most of the refused names in Other under 3rd-party ads, so a brief now counts them there:
 
 | Category | Lookups | Refused | Names |
 |---|---|---|---|
@@ -312,11 +312,11 @@ Both names are blocked now, and the 24-hour brief lists them under "Blocked and 
 
 The upload budget was removed in 0.9.0: it refused nothing, and nothing had been over it. What follows is how it was tried on this TV's record, kept as a measurement.
 
-The gateway holds what the TV uploads each hour to a service outside its everyday ones to a budget. Before the budget went in, its first design was run on this TV's own record of 12 days, on 2026-11-05. That run changed the design.
+The gateway held what the TV uploaded each hour to a service outside its everyday ones to a budget. Before the budget went in, its first design was run on this TV's own record of 12 days, on 2026-11-05. That run changed the design.
 
 Counted by the bytes the TV sent, the biggest upload of the 12 days went to a live-video host of the live-TV app's player. It was one connection with a very large download, and 56 MB counted as sent. Those 56 MB were the TV's own replies saying what it had received. A budget of ten times that hour would have been 559 MB, and would never have caught anything.
 
-Counted by what each connection sent beyond what came back on it, the video host sent nothing. A second run on 2026-11-06, with the budget as it now counts, left only real uploads:
+Counted by what each connection sent beyond what came back on it, the video host sent nothing. A second run on 2026-11-06, with the budget as it then counted, left only real uploads:
 
 | What | Sent beyond what came back, in its busiest hour |
 |---|---|
@@ -326,7 +326,7 @@ Counted by what each connection sent beyond what came back on it, the video host
 | A server the gateway could not name | 0.59 MB |
 | Everything else | less |
 
-So on this TV its ordinary uploads and an hour of screen recognition are only about three times apart. The budget's limit is set so that an hour of screen recognition always lands well over it. On this record that limit comes to 1.4 MB an hour, its highest. In the last day of that run, nothing went over it.
+So on this TV its ordinary uploads and an hour of screen recognition are only about three times apart. The budget's limit was set so that an hour of screen recognition always landed well over it. On this record that limit came to 1.4 MB an hour, its highest. In the last day of that run, nothing went over it.
 
 ## What gets through, by design
 

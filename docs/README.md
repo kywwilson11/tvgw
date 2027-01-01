@@ -22,15 +22,15 @@ On the documentation site, every command these pages show exists in the latest r
 
 | Page | Read it to |
 |---|---|
-| [Read your daily brief](use/daily-brief.md) | understand the one-screen summary and what to do when it says RED LINE, see what changed since you last looked, and look back over a month |
-| [Block or unblock something](use/blocking.md) | block a name the TV uses, or get an app working again |
+| [Read your daily brief](use/daily-brief.md) | understand the one-screen summary and what to do when it says RED LINE, see what changed since you last looked, look back over a month, and read it on your phone |
+| [Block or unblock something](use/blocking.md) | block a name the TV uses, get an app working again, or see what the gateway blocked, allowed or closed by itself |
 | [Fix a problem](use/troubleshooting.md) | go from a symptom, such as "the TV has no internet", to its fix |
-| [Turn on the analyst](use/analyst.md) | add the optional Claude analyst, which proposes what to block and applies nothing |
+| [Turn on the analyst](use/analyst.md) | add the optional Claude analyst, which finds new trackers, and choose whether the gateway blocks them by itself or only proposes them |
 | [Your household's privacy](use/privacy.md) | keep less of the record, delete it, find the privacy switches in each service's own account, and tell your household what it holds |
 | [Casting from your phone](use/casting.md) | switch on AirPlay from a phone to the TV, and see what it costs |
-| [Close the gateway to your home network](use/home-side-wall.md) | let your home network reach only ssh and what you choose on the gateway, and get back in if something goes wrong |
+| [Close the gateway to your home network](use/home-side-wall.md) | see how the gateway closes itself to your home network, all but ssh and what your home uses, and get back in if something goes wrong |
 | [See what the TV reached while each app was in front](use/receipt.md) | read an evening's receipt: which app was in front, and what the TV reached meanwhile |
-| [Keep it running](use/maintenance.md) | upgrade, back up, restore, see what wears the SD card, or remove tvgw |
+| [Keep it running](use/maintenance.md) | see what the gateway updates by itself, upgrade, back up, restore, see what wears the SD card, or remove tvgw |
 
 ## Your TV
 
@@ -54,7 +54,7 @@ For the curious, and for anyone checking that tvgw does what it says. You do not
 | [The firewall](../deploy/nftables/README.md) | read the firewall rule by rule |
 | [AdGuard Home](how-it-works/adguard.md) | see how the resolver is installed, configured, watched and upgraded |
 | [The capture](how-it-works/capture.md) and [the extractor](how-it-works/extractor.md) | see what is recorded from the TV's traffic and how each connection gets its name |
-| [The analyst](how-it-works/analyst-and-autonomy.md) | see what the analyst sends, what it proposes and how a proposal is vetted |
+| [The analyst](how-it-works/analyst-and-autonomy.md) | see what the analyst sends, how a proposal is vetted, and what the gateway blocks and allows by itself |
 | [The app in front](how-it-works/app-in-front.md) | see how a connection is matched to the app that was in front, and the rules the live reading keeps |
 | [The experiments](how-it-works/experiments.md) | see what the gateway measures before a new rule is built, and what it keeps for you to show or send |
 | [Privacy and retention](how-it-works/privacy-and-retention.md) | audit every file the gateway keeps, where, for how long, and what leaves it |

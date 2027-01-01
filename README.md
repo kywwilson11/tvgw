@@ -43,6 +43,8 @@ A small computer between your smart TV and the internet. It blocks the TV's trac
 
 Every day the gateway writes a short brief: whether the protection held, what the TV tried to reach, what was refused, and anything you should do. You read it in a terminal on the gateway with `tvgw brief`, or on your phone, on a page you switch on. Between briefs, `tvgw status` says in three lines whether the protection holds now, and the page says what changed since you last looked and whether anything needs you.
 
+The gateway looks after itself. It installs its own updates, fixes a failed check where it can, and takes back a change of its own that broke something.
+
 <div class="tv-figure" markdown>
 
 <picture>
@@ -54,7 +56,7 @@ Every day the gateway writes a short brief: whether the protection held, what th
 
 </div>
 
-In 65 measured days on the LG CX the project was built on, the TV asked for known advertising, tracking and fingerprinting services 193,452 times. Every one was refused, and none led to a connection.
+With its rules complete, the LG CX the project was built on was measured for 65 days. It asked for known advertising, tracking and fingerprinting services 193,452 times. Every one was refused, and none led to a connection.
 
 What went through was the streaming itself, 97% of what the TV downloaded, LG's own services, and names the profile does not classify ([the measurements](docs/tv/lg-cx-measured.md)).
 
@@ -108,9 +110,9 @@ You need no networking knowledge: you copy each command as it is written. The [i
 
 </div>
 
-The record of what the TV did stays on the gateway. Only the optional analyst sends anything from it, a scrubbed daily summary, and only when you add its key. tvgw is open source under the MIT license, so anyone can read its code ([your household's privacy](docs/use/privacy.md)).
+The record of what the TV did stays on the gateway. Only the optional analyst sends anything from it, scrubbed summaries, and only when you add its key. tvgw is open source under the MIT license, so anyone can read its code ([your household's privacy](docs/use/privacy.md)).
 
-It works today on the project's LG CX, measured for a week. Because it works at the network and not on the TV, the same approach should apply to newer sets and other brands, but how much it stops depends on the TV. [What it stops, and what it cannot](docs/what-it-stops.md) says what is known for each.
+It works today on the project's LG CX, measured over two months. Because it works at the network and not on the TV, the same approach should apply to newer sets and other brands, but how much it stops depends on the TV. [What it stops, and what it cannot](docs/what-it-stops.md) says what is known for each.
 
 </div>
 

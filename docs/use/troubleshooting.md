@@ -140,7 +140,7 @@ A day with a problem also gets one note in the daily brief, and the doctor warns
 
 When your router stops answering the gateway, `tvgw status` says so in plain words: "The TV has had no internet since 13:53: your router is not answering the gateway." The day's brief says it too, with when it began and ended. Restart your router. If the TV is still offline after that, restart the gateway. `sudo tvgw verify --levels` says how long each check spent at each level.
 
-The gateway never changes your router, and it leaves its own Wi-Fi alone unless you turn the hourly rejoin on. With it, the gateway joins the Wi-Fi afresh once an hour while the router stays silent ([the setting](../reference/settings.md)).
+The gateway never changes your router. A new gateway joins its own Wi-Fi afresh once an hour while the router stays silent. One set up before 0.10.0 does so after `sudo tvgw setup --automatic` ([the setting](../reference/settings.md)).
 
 ### Pause the blocklists for a few minutes
 
@@ -197,7 +197,7 @@ The sections from here on list every message the gateway's background jobs print
 
 | Unit | Fails when | What it means | What to do |
 |---|---|---|---|
-| `tvgw.service` | `tvgw-apply` exits non-zero on a start: `BLOCK_QUIC` or `ADTECH_PORT_WALL` not exactly `yes` or `no`, `STRICT_PORTS` not one of its three values, `UPLINK` or `DNSGATE` out of range, `WAN_GW` unset with `UPLINK=direct`, `VPN_IF` not `auto`, `none` or an interface name other than `lo`, `TV_IF` and `WAN_IF`, `UPLINK=vpn` with `VPN_IF=none`, nft rejecting the ruleset, or its start timeout running out. | Forwarding is switched on last, so after a failed start the TV is dark: it fails closed. | `journalctl -u tvgw -n 20` shows the `tvgw:` error. Fix `/etc/tvgw/tvgw.conf` or `/etc/tvgw/block4.txt`, then run `sudo systemctl start tvgw`. |
+| `tvgw.service` | `tvgw-apply` exits non-zero on a start: `BLOCK_QUIC` or `ADTECH_PORT_WALL` not exactly `yes` or `no`, `STRICT_PORTS` or `CLOCK_PORT` not one of its values, `UPLINK` or `DNSGATE` out of range, `WAN_GW` unset with `UPLINK=direct`, `VPN_IF` not `auto`, `none` or an interface name other than `lo`, `TV_IF` and `WAN_IF`, `UPLINK=vpn` with `VPN_IF=none`, nft rejecting the ruleset, or its start timeout running out. | Forwarding is switched on last, so after a failed start the TV is dark: it fails closed. | `journalctl -u tvgw -n 20` shows the `tvgw:` error. Fix `/etc/tvgw/tvgw.conf` or `/etc/tvgw/block4.txt`, then run `sudo systemctl start tvgw`. |
 | `tvgw-analyst.service`, `tvgw-analyst-weekly.service` | A request failed (the key refused, the API unavailable, the answer cut off at `MAX_TOKENS`, another client error), the key file is readable by others, or its start timeout runs out. | No proposals for that window. A failed window is not asked again: the next scheduled run reads its own window. | Read the message in [the analyst](#the-analyst). Ask again for the missed window by hand ([run a pass](analyst.md#run-a-pass)). |
 | `tvgw-analyze.service` | Its start timeout runs out, or a step outside ingest and the report writes fails under `set -e`. Ingest warnings and a failed report print `tvgw-analyze: WARNING: ...` and do not fail it. | The hourly ingest and reports may be behind. Coverage shows `NOT ASSESSED` once a source goes unread. | Read `journalctl -u tvgw-analyze -n 50`. Run `sudo tvgw ingest` to see its warnings. |
 | `tvgw-pause-fallback.service` | `tvgw pause: WARNING: the end of a pause past its end failed`: a pause whose own end did not run could not be ended either. | The shared lists may still be paused. The gateway tries again every hour. | Run `sudo tvgw pause --end`. |
@@ -209,6 +209,7 @@ The sections from here on list every message the gateway's background jobs print
 | `tvgw-flowlog.service`, `tvgw-pcap.service` | They restart whenever they exit (`Restart=always`), so a fault shows as repeated restarts. They start after `tvgw.service` (`After=`, `Wants=`) but are not bound to it: a stopped or failed apply does not stop the capture. | A gap in the flow log or in the captures. The brief's red line `TV was on but no connections were recorded` names a dead flow log. | Read `journalctl -u tvgw-pcap -u tvgw-flowlog`. |
 | `tvgw-prune.service` | `tvgw prune-pcaps` printed a warning. | Retention kept a file it should have deleted, deleted an unread one, or could not tell which file the capture is writing. | Look the warning up in [retention warnings](#retention-warnings). |
 | `tvgw-verify.service` | A check failed, the run could not be stored, or its start timeout ran out. | The last check found a FAIL. | Run `sudo tvgw verify` and see [what tvgw verify checks](../reference/verify-checks.md). |
+| `tvgw-walls.service`, `tvgw-home-refresh.service` | The record could not be read, or the firewall did not take a change. | A wall the gateway looks after may not be as it decided. | Read the log. The gateway tries again by itself. |
 
 AdGuard Home, the address server and the web filter are not tvgw's own services, but `tvgw verify` checks them, and the gateway starts one that has stopped ([what the gateway fixes itself](../reference/verify-checks.md#what-the-gateway-fixes-itself)). Read `systemctl status` for each.
 
@@ -285,11 +286,11 @@ The analyst prints one line for each outcome, to the terminal or to its service'
 | `tvgw analyst: the weekly pass is off (ANALYST_WEEKLY_MODEL=off)` | The weekly pass is switched off in the settings. | Set `ANALYST_WEEKLY_MODEL` to a model to turn it on. |
 | `tvgw analyst: no proposals yet` | `--show` found no proposals file. | Wait for the first run, or run one by hand. |
 | `tvgw report: error: <reason>` from `tvgw analyst` | A usage error in the analyst's flags, such as `--day, --since, --week and --weekly exclude each other`. The prefix names `tvgw report` although the command was `tvgw analyst`. | Fix the flags ([commands](../reference/commands.md)). |
-| `tvgw adguard: machine rule dropped: <rule>: <problem>` | A line in `auto.rules` fails the profile's lint beside the profile's rules, for example because it covers a must-allow host, or is an allow of a name the profile or your own rules block, so it never reaches AdGuard. Any apply prints this to stderr. | Delete the line from `/var/lib/tvgw/auto.rules`. The hardware test `test_the_machines_rules_file_passes_the_lint_and_only_the_pause_check_writes_adguard` fails while it is there. |
+| `tvgw adguard: machine rule dropped: <rule>: <problem>` | A line in `auto.rules` fails the profile's lint beside the profile's rules, for example because it covers a must-allow host, or is an allow of a name the profile or your own rules block, so it never reaches AdGuard. Any apply prints this to stderr. | Delete the line from `/var/lib/tvgw/auto.rules`. The hardware test `test_the_machines_rules_file_passes_the_lint_and_its_writers_may_write_adguard` fails while it is there. |
 
 ## AdGuard apply failures
 
-`sudo tvgw adguard apply` writes the profile's rules and settings into the filter. The installer runs it, and `tvgw allow`, `block`, `unallow`, `unblock`, `pause` and `resolver set` apply the filter the same way. So does a block the gateway adds or takes back by itself, where you let it ([the analyst](analyst.md#let-the-gateway-block-by-itself)).
+`sudo tvgw adguard apply` writes the profile's rules and settings into the filter. The installer runs it, and `tvgw allow`, `block`, `unallow`, `unblock`, `pause` and `resolver set` apply the filter the same way. So does a block or an allow the gateway makes or takes back by itself ([the analyst](analyst.md#let-the-gateway-block-by-itself)).
 
 The command checks the new settings first, keeps a copy of the old ones, and puts that copy back if the filter does not answer within 30 seconds. How it works is in [the architecture](../how-it-works/architecture.md#how-tvgw-adguard-apply-works). Rows follow the order in which the command can fail.
 

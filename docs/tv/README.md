@@ -44,10 +44,10 @@ tvgw has no profile yet for Google TV, Fire TV, Sony and other brands. A TCL or 
 
 - it cannot reach your phones, laptops or other devices;
 - the known ways around the filter are closed;
-- two shared blocklists block known trackers, whatever the brand;
+- a shared blocklist blocks known trackers, whatever the brand;
 - the gateway records what it does and writes the daily brief.
 
-The general profile keeps nothing reachable on purpose and blocks no brand's own names. It is **Not yet tested**.
+The general profile keeps nothing reachable on purpose and blocks no brand's own names. It is **Not yet tested**. The gateway cannot see an app fail on such a TV. So it adds no block of its own, closes none of the TV's unusual ports and repairs no app by itself.
 
 Before you connect such a TV, do what [What it stops, and what it cannot](../what-it-stops.md#what-it-assumes) asks:
 

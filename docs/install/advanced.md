@@ -131,6 +131,8 @@ An install in an image build, with no running system manager, unpacks the packag
 
 The one-line installer runs as the computer's administrator, and it changes the computer. It installs tvgw's package and the programs tvgw needs: an address server, a web server, a network manager and packet-capture tools. It gives one network port to the TV and adds firewall rules. It also installs the filter (AdGuard Home) where there is none, or takes over the one on that computer, so that only the TV and the computer itself use it.
 
+From then on the computer installs its own updates at night, and may restart itself. After two weeks it closes itself to your home network, all but ssh and the programs your home used.
+
 Install it on a computer that does nothing else important on your network. Sometimes that computer already runs a DNS server, a web site or a filter that the rest of the house uses. Then tvgw stops and says so, or setup asks you first, before it changes that program.
 
 The installer downloads the package and the filter over HTTPS only, each from its own project's release. It installs each only when its fingerprint matches the one written into the installer. To read the installer before it runs, download it first. On the gateway:

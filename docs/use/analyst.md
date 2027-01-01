@@ -42,6 +42,8 @@ Each request carries a summary of the day:
 - which TV settings changed, with the value only for the privacy switches, the software version, the model and the country;
 - the day's red lines and the firewall's counts.
 
+When a block passes the gateway's own checks, a second, shorter request asks another model about it. It carries the name and its class, what the gateway measured of it, and the apps that were in front.
+
 <div class="tv-never" markdown>
 
 > **What it never sends.** It never carries your home's addresses, any device's hardware address, the TV's or the gateway's names, the postal code the TV holds, or an hour-by-hour timeline of your day. A scrubber removes those before anything is written or sent.
@@ -58,7 +60,7 @@ A shorter run, a UUID written with hyphens and an identifier split over labels g
 
 [What leaves the gateway](../how-it-works/privacy-and-retention.md#the-analyst) has the whole list, and the known gaps.
 
-At Anthropic, the standard API deletes the daily requests within 30 days. The weekly model, `claude-fable-5-1`, requires 30-day retention, and its requests are checked by Anthropic's automated safety systems ([at Anthropic](../how-it-works/privacy-and-retention.md#at-anthropic)).
+At Anthropic, the standard API deletes the daily requests within 30 days. The weekly model, `claude-fable-5-1`, which also gives the second opinion on a block, requires 30-day retention, and its requests are checked by Anthropic's automated safety systems ([at Anthropic](../how-it-works/privacy-and-retention.md#at-anthropic)).
 
 ## See what would be sent
 
@@ -122,7 +124,7 @@ The gateway watches each of its blocks for as long as it stands. It asks one thi
 
 An app that opens and is back at the home screen within a minute, with almost nothing downloaded, failed to start. On an LG TV the gateway listens to, it knows that at once, and takes the block back in the same minute. That can take longer where you installed AdGuard Home yourself, since the gateway cannot ask it for the last few lookups.
 
-On any TV it asks its own record the same once an hour, which finds such a start up to 5 hours later.
+It also asks its own record the same once an hour, which finds such a start up to 5 hours later. A Samsung TV does not say which app is in front, so there the gateway sees no app fail.
 
 A block taken back never comes again. Sometimes the app failed for another reason in the same minutes, and a good block is lost. Its proposal is still there for you to read.
 

@@ -13,6 +13,7 @@ The gateway records what the TV does on the network, so that it can report it an
 | Raw captures of the TV's traffic | 7 days once read, at most 14 |
 | The gateway's own logs | up to 3 weeks |
 | The hourly record of whether the TV was on, and which app was in front | 365 days |
+| On a paired LG TV, the moment the app in front or the power changes | 14 days, and up to 7 more in the copies kept for recovery |
 | The TV's settings history | with no limit, even after you delete the record |
 | The computer's system log | 14 days |
 | The daily and weekly summaries | until deleted |
@@ -76,7 +77,7 @@ The page is encrypted, so others on your Wi-Fi cannot read it on the way. It ans
 
 The page is off until you say yes to it, at the end of setup or with `sudo tvgw web on`.
 
-The page changes nothing on the gateway unless you also turn on its two actions, a setting of their own ([the settings](../reference/settings.md)). Then whoever has its password may pause the shared tracker lists for 15 minutes, or allow one name those lists refused the TV, each at most 3 times in 24 hours.
+On a new gateway the page comes with two buttons, and `sudo tvgw web on --no-actions` leaves them out. With them, whoever has its password may pause the shared tracker lists for 15 minutes. They may also allow one name that those lists refused the TV, or that the gateway blocked by itself. Each works at most 3 times in 24 hours.
 
 The page can never allow a name that your TV's profile or your own rules block. The gateway's system log notes each request, with the name.
 
@@ -94,7 +95,7 @@ The list is short on purpose. A switch is in it only when it was read on the ser
 
 ## What the gateway notes of your home network
 
-Your phones and laptops are not in the gateway's record. One setting notes something of them. With [the home-side wall](home-side-wall.md) left to the gateway, it keeps a short list of its own programs that your home network used. Each line holds the port, the program's name and the day it was last used. The list also names the programs the wall refused, with the day you were told. It never holds which device it was.
+Your phones and laptops are not in the gateway's record. One setting notes something of them. With [the home-side wall](home-side-wall.md) left to the gateway, as on a new one, it keeps a short list of its own programs that your home network used. Each line holds the port, the program's name and the day it was last used. The list also names the programs the wall refused, with the day you were told. It never holds which device it was.
 
 ## Forget the viewing record
 
@@ -188,7 +189,7 @@ The TV in `<room>` reaches the internet only through a small computer, the gatew
 
 **Who can read it.** `<the owner's name or role>`, and anyone with an administrator account on the gateway: `<list them, or "no one else">`. `<If the page on your phone is on: "Anyone on the home network who has the page's password can read the daily summaries and the services the TV used, but not which app was in front.">`
 
-**What leaves the house.** Each internet name the TV looks up and the gateway does not block goes, encrypted, to `<the lookup service>`, which sees it with the house's internet address. Once a day, and once a week, a short summary goes to an AI service (Anthropic's Claude) to suggest what to block. It says which internet names the TV used, how often, and which apps were in front. It never carries the house's addresses, the TV's name, the ZIP code or a timeline of the day. Anthropic keeps it for about 30 days, or at least 30 days for the weekly summary's model. `<If the analyst is off: "No summary goes to an AI service; it is turned off.">`
+**What leaves the house.** Each internet name the TV looks up and the gateway does not block goes, encrypted, to `<the lookup service>`, which sees it with the house's internet address. Once a day, and once a week, a short summary goes to an AI service (Anthropic's Claude) to find what to block. It says which internet names the TV used, how often, and which apps were in front. It never carries the house's addresses, the TV's name, the ZIP code or a timeline of the day. Anthropic keeps it for about 30 days, or at least 30 days for the weekly summary's model. `<If the analyst is off: "No summary goes to an AI service; it is turned off.">`
 
 **Guests.** If you are visiting and would rather your viewing not be recorded, say so. A short version for a card by the TV: "This TV's network traffic is logged for privacy filtering: the detail and when it was on for `<days of detail>` days, the list of services it used until deleted. Ask `<the owner>` if you would like it deleted."
 

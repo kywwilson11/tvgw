@@ -34,7 +34,7 @@ Afterwards, check that the TV's network status shows the wired connection.
 Nothing yet. The gateway does not read this TV's settings, its Wi-Fi state or whether it is on.
 <!-- /generated:can-check -->
 
-So the brief cannot warn you if Wi-Fi comes back, or if a software update turns a privacy setting back on. Check both after every update.
+So the brief cannot warn you if Wi-Fi comes back, or if a software update turns a privacy setting back on. Check both after every update. Nor can the gateway see an app fail. So it adds no block of its own, closes none of the TV's unusual ports and repairs no app by itself.
 
 Until you tell the gateway, each brief ends with a line saying the TV's Wi-Fi was not checked. Once the TV's Wi-Fi is off and its saved networks are gone, run this once on the gateway:
 

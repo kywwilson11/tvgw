@@ -113,4 +113,6 @@ It says whether the protection held, what the TV tried to reach, and whether you
 
 Leave the gateway on, like your router: when it is off, the TV has no internet, never an unfiltered one. It checks itself every 10 minutes and fixes what it can. It installs its own updates at night, and puts back one that breaks a check. If it can read your TV, it also lets through what kept an app from starting. The page on your phone says whether anything needs you. You can [switch it on](../use/daily-brief.md#read-it-on-your-phone) later.
 
+For two weeks the gateway also counts what is used. Then it closes the rest at night: the unusual ports of a TV it can read, and the programs on this computer that your home network never used. ssh always stays open ([close the gateway to your home network](../use/home-side-wall.md)).
+
 Next: [read your daily brief](../use/daily-brief.md).

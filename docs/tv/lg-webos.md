@@ -33,6 +33,8 @@ Once the TV is paired, the gateway reads it every hour:
 - the model and the software version.
 <!-- /generated:can-check -->
 
+A new gateway also listens for the moment the app in front or the power changes, and sends the TV no commands. That is how it sees an app fail to start, and puts right what it can ([get exact times](../use/receipt.md#get-exact-times)).
+
 On 2021 and later sets it also reads the standby switches: Always Ready, Quick Start+ and TV On With Mobile. Each keeps the TV's network up while the screen is dark, so the brief notes them when they are on. It is a note, not a red line. Where the TV reports its agreements one by one, the brief also says when the TV asks you to accept one again.
 
 The brief raises a red line when Live Plus is not off, when Wi-Fi or Wi-Fi Direct is anything but disconnected, and when an agreement is accepted on the TV. To read the TV now, on the gateway:
@@ -61,7 +63,7 @@ On a model with a microphone in the TV itself, also turn Hands-free Voice Contro
 
 ## Pair the TV
 
-Pairing lets the gateway read the TV's settings every hour. It is read-only, and optional.
+Pairing lets the gateway read the TV's settings every hour. It is read-only, and optional. Without it the gateway cannot see an app fail. So it adds no block of its own, closes none of the TV's unusual ports and repairs no app by itself.
 
 Setup offers it on an LG TV:
 

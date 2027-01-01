@@ -86,7 +86,7 @@ It lists what the gateway will do by itself from now on and asks once. Then it w
 
 An update re-applies everything the install set up. It keeps your settings and your list of blocked addresses, and it re-applies the firewall without a gap. The web filter reloads and the address server restarts, so the TV may pause for a moment: update when nobody is watching.
 
-From a source install, the way the install guide sets the gateway up, on the gateway:
+From a source checkout, on the gateway:
 
 ```sh
 cd /opt/tvgw/src
@@ -95,7 +95,7 @@ cd deploy
 sudo ./install.sh                 # ends with the checks of tvgw verify
 ```
 
-From the package, run the newest release's installer without setup, on the gateway:
+From the package, which the install guide's one line installs, run the newest release's installer without setup, on the gateway:
 
 ```sh
 curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh | sudo env TVGW_NO_SETUP=1 sh
@@ -119,22 +119,24 @@ The gateway makes a checked copy of its record every night at 03:40, and keeps o
 To restore a copy when the record is damaged or lost, on the gateway:
 
 1. List the copies.
-2. Stop the timers of every job that writes the record, and wait until none of those jobs is running: no line of `systemctl is-active` may say `active` or `activating`.
+2. Stop what starts the jobs that write the record, and wait until none of those jobs is running: no line of `systemctl is-active` may say `active` or `activating`.
 3. Move the damaged record aside, with its journal file if there is one.
 4. Put the copy in its place, with the right owner and permissions.
 5. Check it: `PRAGMA quick_check` must print `ok`, and `tvgw size` shows the row counts.
-6. Start the timers again, and read the logs into the restored record.
+6. Start them again, and read the logs into the restored record.
 
 ```sh
 sudo ls -l /var/lib/tvgw/backup/
 sudo systemctl stop tvgw-analyze.timer tvgw-verify.timer tvgw-pause-fallback.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-backup.timer
-systemctl is-active tvgw-analyze tvgw-verify tvgw-heal tvgw-pause-fallback tvgw-analyst tvgw-analyst-weekly tvgw-backup
+sudo systemctl stop tvgw-watch.path
+systemctl is-active tvgw-analyze tvgw-verify tvgw-heal tvgw-pause-fallback tvgw-analyst tvgw-analyst-weekly tvgw-backup tvgw-watch tvgw-update
 sudo mv /var/lib/tvgw/tvgw.db /var/lib/tvgw/tvgw.db.old
 sudo mv /var/lib/tvgw/tvgw.db-journal /var/lib/tvgw/tvgw.db-journal.old   # only if it exists
 sudo install -m 640 -o root -g adm /var/lib/tvgw/backup/<copy> /var/lib/tvgw/tvgw.db
 sudo tvgw sql "PRAGMA quick_check"                                         # must print ok
 tvgw size
 sudo systemctl start tvgw-analyze.timer tvgw-verify.timer tvgw-pause-fallback.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-backup.timer
+sudo systemctl start tvgw-watch.path
 sudo tvgw ingest
 ```
 
@@ -280,14 +282,14 @@ sudo apt remove tvgw      # or: sudo apt purge tvgw
 |---|---|---|
 | The timers, the capture units, then `tvgw.service` | stopped and disabled; the firewall's stop turns forwarding off first, so the TV is dark, never unfiltered | the same |
 | `tvgw-guard.service` and its table `inet tvgw_guard` | the unit is disabled and its file removed; the table stays in the kernel until the next boot (`sudo nft delete table inet tvgw_guard` lifts it now) | the same |
-| What `install.sh` wrote: `/usr/local/sbin/tvgw-*`, `/usr/local/bin/tvgw`, the units and their drop-ins, the dnsmasq hardening drop-in and the co-tenants' `10-tvgw-not-from-tv.conf` and `20-tvgw-kept-out.conf` drop-ins (the daemon-reload lifts their filters; the second goes at each service's next restart), the dnsmasq, nginx, NetworkManager and logrotate files, the `include` line in `nginx.conf`, `/opt/tvgw-venv` | removed | removed |
+| What `install.sh` wrote: `/usr/local/sbin/tvgw-*`, `/usr/local/bin/tvgw`, the units and their drop-ins, the dnsmasq hardening drop-in and the co-tenants' `10-tvgw-not-from-tv.conf` and `20-tvgw-kept-out.conf` drop-ins (the daemon-reload lifts their filters; the second goes at each service's next restart), the dnsmasq, nginx, NetworkManager, logrotate, journald, sysctl and apt files, tvgw's lines in `/etc/apparmor.d/local/tshark`, the `include` line in `nginx.conf`, `/opt/tvgw-venv` | removed | removed |
 | `/etc/tvgw` (settings, `block4.txt`, the analyst's key) and `/var/log/tvgw` | kept | removed |
 | The `tv-lan` connection | kept | deleted |
 | The wired connection the install stopped from connecting on its own, so the TV port was tvgw's | left off, since `tv-lan` stays; a message says so | connects on its own again, so the port works as it did before tvgw |
 | dnsmasq, when the one-line installer installed it for tvgw | stopped and switched off, since on its own it would answer DNS for your whole network; a message names `sudo apt purge dnsmasq` | the same |
 | The other programs apt installed for tvgw (nginx, the capture tools, and NetworkManager on a computer that lacked it) | left installed; nginx serves nothing once tvgw's files are gone | the same; `sudo apt autoremove` removes what nothing else needs |
 | `/var/lib/tvgw`: the store, the pcaps, the reports, the TV pairing key | kept | kept, with a message: `sudo rm -rf /var/lib/tvgw` deletes it |
-| AdGuard Home, its configuration, its `workdir.conf` drop-in, its `30-tvgw-user.conf` drop-in and the user `tvgw-agh` it runs as, the `tvgw-pcap` user, the mask on `nftables.service`, avahi's `deny-interfaces` line (its original is `avahi-daemon.conf.tvgw-backup`) | left as they are | left as they are |
+| AdGuard Home, its configuration, its `workdir.conf` drop-in, its `30-tvgw-user.conf` drop-in and the user `tvgw-agh` it runs as, the users `tvgw-pcap` and `tvgw-web`, the mask on `nftables.service`, avahi's `deny-interfaces` line (its original is `avahi-daemon.conf.tvgw-backup`) | left as they are | left as they are |
 
 Purge keeps the record on purpose: it is up to a year of evidence, and a habitual purge must not destroy it. AdGuard Home keeps the rules tvgw last applied. The system's own firewall service stays masked; unmask it with `sudo systemctl unmask nftables` if you want it.
 

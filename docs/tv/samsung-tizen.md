@@ -145,6 +145,7 @@ Nothing has been measured on a Samsung yet, so this is what to expect rather tha
 - **The brief shows when the TV was on.** The hourly reading records on and asleep. A TV that is off does not answer, and the brief counts it as off.
 - **Typing 8.8.8.8 into the TV changes nothing.** When an app fails, Samsung's support sometimes suggests setting the TV's DNS to 8.8.8.8. The gateway answers those lookups all the same, so the filter still applies.
 - **A video app's fault after the Tizen 9 update does not happen here.** That update broke the app on some home networks that use IPv6. The gateway gives the TV no IPv6, so a Samsung behind it is not affected.
+- **The gateway cannot see an app fail.** It reads whether the TV is on, and not which app is in front. So it repairs no app by itself. It may still block a tracker the analyst found, and close ports the TV did not use for two weeks. If an app stops opening, `sudo tvgw machine` lists such blocks, and `sudo tvgw ports --open` opens the ports.
 - **An app may stop working** if a shared blocklist blocks something it needs. See [fix a problem](../use/troubleshooting.md).
 
 ## What was measured

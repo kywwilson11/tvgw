@@ -60,12 +60,12 @@ On a Pi, keep the network port empty until the install guide says to plug in the
 
 ## Other programs on the same computer
 
-The gateway keeps its own services and the computer's other services closed to the TV, so other programs can share the computer. File sharing, remote desktop and similar services keep working for your home network.
+The computer's other services stay closed to the TV, so other programs can share it. Your home keeps the ones it uses in the first two weeks, such as file sharing. Then [the home-side wall](../use/home-side-wall.md) closes the rest.
 
 Two kinds of program cannot share it:
 
 - **Another DNS filter, such as Pi-hole.** The gateway's filter needs the DNS port.
-- **An AdGuard Home that already filters your household.** tvgw takes over its settings, which would change the filtering for every device in your home.
+- **An AdGuard Home that already filters your household.** Taken over by tvgw, it answers only the TV and this computer.
 
 Use a separate computer for tvgw in either case.
 

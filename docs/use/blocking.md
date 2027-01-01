@@ -238,7 +238,7 @@ If an app later fails to start while the gateway is refusing such a port, the ga
 sudo tvgw ports --open            # open the ports the gateway closed, for 30 days
 ```
 
-The gateway closes nothing by itself when it cannot put it right again. It must be able to read which app is in front of the TV, and to test and undo a change to its firewall. `tvgw ports` says so when one of them is missing.
+The gateway closes nothing by itself when it cannot put it right again. It must be able to read your TV, and to test and undo a change to its firewall. `tvgw ports` says so when one of them is missing.
 
 A gateway set up before 0.10.0 does all this after `sudo tvgw setup --automatic`. A setting that already says `yes` stays as it is.
 
