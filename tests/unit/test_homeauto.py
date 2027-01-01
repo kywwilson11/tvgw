@@ -735,6 +735,7 @@ def test_tvgw_forget_lists_the_file_and_cuts_its_days(pc, monkeypatch, dry_run):
 
 LISTED = "table inet tvgw_home {\n\tset asked {\n\t}\n\ttcp dport 22 accept\n}\n"
 CLOSED = 'table inet tvgw_home {\n\ttcp dport 22 accept\n\tsocket cgroupv2 level 2 "a/b" accept\n}\n'
+SIZED = "table inet tvgw_home {\n\tset refused {\n\t\tsize 131072\t# count 3\n\t}\n\ttcp dport 22 accept\n}\n"
 
 
 @pytest.mark.parametrize(
@@ -746,6 +747,9 @@ CLOSED = 'table inet tvgw_home {\n\ttcp dport 22 accept\n\tsocket cgroupv2 level
         (CLOSED.replace('"a/b"', "118584"), CLOSED, "up, but for what was used"),  # the program ended
         (CLOSED.replace("22", "23"), CLOSED, verify.HOME_AUTO_DRIFTED),
         ("", CLOSED, verify.HOME_AUTO_NOT_LOADED),
+        # nft 1.1.2 on Linux 6.15 and later: how many entries a set holds now is no drift
+        (SIZED.replace("count 3", "count 4"), SIZED, "up, but for what was used"),
+        (SIZED.replace("131072", "65536"), SIZED, verify.HOME_AUTO_DRIFTED),
     ],
 )
 def test_home_wall_on_auto_warns_when_nothing_is_loaded_or_it_was_changed_by_hand(live, kept, detail):

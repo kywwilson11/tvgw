@@ -1341,8 +1341,14 @@ def _home_auto(s: Settings, run: Runner, read: Callable[[str], str]) -> tuple[st
     from tvgw import homeauto  # at the call: it reads ports, which reads this module
 
     listing = run(homeauto.LISTING)
+    # nft 1.1.2 and later print beside a set's size how many entries it holds now (`# count 3`, from Linux
+    # 6.15), in the stateless listing too: that is the count at work, and no drift
     live, kept = (
-        [line for line in text.strip().splitlines() if "socket cgroupv2" not in line]
+        [
+            re.sub(r"\s*# count \d+$", "", line)
+            for line in text.strip().splitlines()
+            if "socket cgroupv2" not in line
+        ]
         for text in (listing, read(homewall.APPLIED))
     )
     if not live:
