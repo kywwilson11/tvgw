@@ -33,6 +33,8 @@ FROM='
 0.8.0 amd64 dda6e9df219a09fab846ed69669f31ce8f1372d8ccaefd0ab77aae3077b8ca8e
 0.9.0 arm64 5d7bc5086a8751bc84bd08e0a8c3539eaf93417b084cefac41b1d82b237d94aa
 0.9.0 amd64 7bc88b91dde8a1852f734420b02852bfbf003591a7f8089252507f63aad3f0c8
+0.10.0 arm64 6ef87773459ba6445c985cbbc188fd941aec503d6cb395c0e7857439e29e4012
+0.10.0 amd64 55d6604c098c4a63ea8bb4d375433f202ad60c47c039f129f3a7938807a1c1ec
 '
 RELEASES=https://github.com/kywwilson11/tvgw/releases/download
 FIXTURE_DAY=2026-12-01 # the day of packaging/upgrade-fixture's logs

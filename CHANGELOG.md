@@ -13,6 +13,12 @@
 - **What you must do.** Nothing. On a Samsung you can still block a name and close the ports yourself ([block or unblock something](docs/use/blocking.md)).
 - For developers: `queries.app_read_since` replaces `queries.tv_read_since`, in `ports.watched` and in `machine.gate`. Found by reading the pages against the code.
 
+### An upgrade is tested from 0.10.0 too (2027-01-01)
+
+- **What went wrong.** The upgrade check starts from each published release it lists, and a release adds its own row once it is published. 0.10.0 had none yet, so the path most owners take next, from 0.10.0, was not tested.
+- **Now.** `packaging/upgrade-check.sh` lists 0.10.0's two packages with the hashes of that release's `SHA256SUMS`, after 0.8.0 and 0.9.0.
+- **What you must do.** Nothing.
+
 ### Decisions 149 to 166, released in 0.10.0, move to their history page (2027-01-01)
 
 - **What went wrong.** Decision 125 has each release move the decisions it settled out of the log, and 0.10.0 settled eighteen (149 to 166), which the log still held in full.
