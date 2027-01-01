@@ -7,7 +7,9 @@ This folder holds a whole gateway in one privileged Docker container: Debian 13 
 | File | What it is | Who uses it |
 |---|---|---|
 | `Dockerfile` | The gateway's image: `debian:13` by digest, the package's dependencies from `packaging/nfpm.yaml`, udev, D-Bus, busybox and rsync, and `image/` copied over `/`. `CMD` is `/sbin/init`. | `.github/workflows/container.yml`, and `conftest.py` when `TVGW_CONTAINER_IMAGE` names no image |
-| `.dockerignore` | Keeps the build context to the Dockerfile and `image/`. | `docker build` |
+| `bare.Dockerfile` | The computer the install page starts from: the same `debian:13`, with what Debian's installer and Raspberry Pi OS Lite put on a computer, a login user, and no program the page installs. | `conftest.py` |
+| `.dockerignore` | Keeps the build context to the Dockerfiles, `image/` and `bare/`. | `docker build` |
+| `bare/usr/local/bin/timedatectl` | Says the clock is synchronized: a container has its host's clock and no time service. | `tvgw verify`, on the empty computer |
 | `image/etc/dnsmasq.d/tvgw.conf` | `port=0`: dnsmasq serves neither DNS nor DHCP until `install.sh` writes this file. | dnsmasq, at boot |
 | `image/etc/NetworkManager/conf.d/10-tvgw-container.conf` | `dns=none`: NetworkManager leaves Docker's `/etc/resolv.conf` alone. | NetworkManager |
 | `image/etc/sysctl.d/10-tvgw-container.conf` | `net.ipv4.ip_forward = 0`, a new computer's default. | `systemd-sysctl`, at boot |
@@ -15,9 +17,11 @@ This folder holds a whole gateway in one privileged Docker container: Debian 13 
 | `ctr.py` | The harness: the `docker run` line, the settings file, the TV and its port, the listener sampler, the installer, a reboot, verify's settle loop and the captures for CI's artifact. | the tests, and `tests/unit/test_container_harness.py` for its pure parts |
 | `guest/tv-dhcp.sh` | The TV's DHCP hook: busybox `udhcpc` runs it with the lease, and it sets the TV's address and default route and writes the lease to `/run/tvgw-container/tv-lease`. | `udhcpc`, in the TV's namespace |
 | `guest/api.py` | A stand-in for the analyst's API on loopback, which answers every request with one proposal that asks for nothing. | a transient unit in the container |
+| `guest/enter.py` | Runs a command on a terminal of its own and presses Enter at every question, whatever it asks; a password is the one thing it types. | `test_container_setup.py`, as the login user |
 | `guest/listeners.py` | Reads `/proc/net` every 0.1 s and keeps every listening socket it has seen in `/run/tvgw-container/listeners`. | a transient unit in the container |
 | `test_container_first_run.py` | A first install on a new computer, stage by stage. | pytest, `-m container` |
 | `test_container_no_pass.py` | A first install with no setup pass, as the package's postinst and `sudo ./install.sh` run it, on a container of its own. | pytest, `-m container` |
+| `test_container_setup.py` | The install page's own commands on an empty computer, then `tvgw setup` with Enter at every question. | pytest, `-m container` |
 | `test_container_confined_jobs.py` | The six root jobs over the record, each run without its sandbox and under it, on a container of its own. | pytest, `-m container` |
 | `test_container_confined_daemons.py` | The five daemons on the packet path, each run without its sandbox and under it and shown at work, on a container of its own. | pytest, `-m container` |
 | `test_container_watch.py` | (watch) The watch over the gateway's own blocks, started by its path unit, and the block it takes back and the name it allows under its sandbox, on a container of its own. | pytest, `-m container` |
@@ -71,6 +75,15 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | Discovery | `tvgw discover --write --yes --no-ssdp` exits 0 and writes the TV's MAC and the address it holds. |
 | No pass, the TV named | The installer prints `tvgw: installed (tvgw ` and ends in `exec tvgw verify` (0, or 1 while the lists load); the dispatcher is installed and the firewall loaded; `tvgw verify` settles to 0 within 900 s (15 min); the TV keeps its address and opens a connection to the outside. |
 
+`test_container_setup.py` holds what [the install page](../../docs/install/README.md) promises: its commands, and Enter at every question, are enough. It starts from `bare.Dockerfile`, with the ports named as a Raspberry Pi's (`wlan0`, with a leased address and the router's route, and `eth0` for the TV), and reads its commands from the page, so the page and the test cannot drift apart. They run in the page's order as a user who is not root. The source is this checkout, copied where the page clones the released one. The page's `ssh` line, the card and the TV's menus are left out.
+
+| Stage | What must hold |
+|---|---|
+| The page's commands up to setup | Each exits 0, and the filter's says `set it up without its wizard`. |
+| Setup | With the TV cabled, `tvgw setup` at a terminal, an empty answer to every question, exits 0 with `Result: the gateway holds.` and no `FAIL`. Each question it asked is on the page. The settings name the TV, the router of the computer's own route, `WAN_GW_MODE=auto` and `WEB=on`. |
+| The TV | It has the gateway as router and DNS server and opens a connection to the outside, and `tvgw verify` exits 0 with the page on the phone switched on. |
+| The page's last commands | `tvgw status` and `tvgw brief` exit 0. |
+
 `test_container_confined_jobs.py` holds that the sandboxes of [design decision 150](../../docs/design-decisions.md#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined) change nothing the six jobs do. It installs the gateway as above, with `TV_PROBE=on` and `APPLY_CONFIRM=report`, stops every timer, and plants what the jobs read: the TV's lookups, connections, a request to the URL filter and a finished capture, a store with an old lookup, a pairing key and an API key. The capture is finished only once its file holds the last request the TV sent, and the file of the live capture never turns on the hour, so both runs of a job find the same captures. Then it runs each job twice from the same state, first under its unit less every line that confines it (`ctr.unconfined`), then under the unit as it ships. The result, the exit status, the journal's lines less their times (`ctr.timeless`), every file's mode and owner, the rows in the store and the firewall must be equal, and no line of the confined run may name a refusal. When the run without the sandbox does not say what it must, the failure prints that run's whole journal, the owners and modes of the state directory, the capture directory and its files, `id nobody`, and the kernel's AppArmor refusals, and keeps them in the artifacts as `<unit>-unsaid.txt`.
 
 | Job | What must be in both journals |
@@ -104,13 +117,14 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 
 `test_container_unit_exposure.py` needs no gateway: it runs `systemd-analyze security --offline=yes` in the image over every unit file, and fails when a unit's exposure is above the ceiling `CEILINGS` gives it, when a unit has no row, or when a row has no unit.
 
-The tier does not run `tvgw setup`, `tvgw doctor`, a gateway with another profile, a TV that answers a LAN API, or a status page.
+The tier does not run `tvgw doctor`, a gateway with another profile, a TV that answers a LAN API, or a status page.
 
 ## What it found
 
 - **The bringup pass switched forwarding on.** `install.sh` installed NetworkManager's dispatcher before bringing `tv-lan` up, and the dispatcher runs `tvgw-apply` whenever the TV port comes up, so the firewall loaded and the TV was forwarded before the apply pass. The stubbed `tests/unit/test_install_passes.py` cannot see a dispatcher run. The bringup pass now leaves the dispatcher out ([the setup passes](../../deploy/README.md#the-setup-passes)).
 - **The TV lost the gateway after the first apply.** On a computer with no VPN client, rule 60 sends what the gateway itself sends to the TV into table 100, which held only the default route (the gap [design decision 27](../../docs/history/design-decisions-1-95.md#27-a-namespace-copy-of-the-gateway-in-ci) records). Debian 13 leaves `net.ipv4.conf.all.rp_filter` at 0, so the strict reverse-path filtering `tvgw-apply` sets on the TV port is in effect, and the TV's ARP request for 10.10.10.1 fails that check: the TV reaches neither the gateway nor the internet. "The TV after the apply" was a strict xfail while `tvgw-apply` lacked the TV subnet in table 100 (`ctr.reply_route_in_apply`); since [design decision 49](../../docs/history/design-decisions-1-95.md#49-the-gateway-answers-the-tv-through-the-tv-port-table-100-carries-the-tv-subnet) `tvgw-apply` has it, so the test runs as any other.
 - **A boot without the TV port leaves the firewall unit failed.** `tvgw-apply` sets `net.ipv6.conf.<TV_IF>.disable_ipv6` with no check that the port exists, so at a boot with the TV's adapter unplugged it stops there, before any table or forwarding: nothing is forwarded, and `tvgw.service` is `failed`. When the port is back, the NetworkManager dispatcher applies the firewall, and `tvgw.service` starts again only because `tvgw-pcap.service`, which restarts every 5 seconds and wants it, pulls it in. "After the boot" passes by that path.
+- **Setup did not finish on a new computer.** It looked for the TV from an address its port did not have yet, and stopped in a traceback. After the bring-up pass it took the template's example router for the owner's. Every stage before it was tested by calling the installer, so nothing ran `tvgw setup` itself. `test_container_setup.py` does.
 - **A runner's AppArmor profile held the gateway's tshark.** The hourly run read no capture in CI: the kernel's journal had `apparmor="DENIED" operation="open" profile="tshark"` for the capture's file. The image has no AppArmor profile, but a container shares its host's kernel, and the runner's Ubuntu loads a profile that attaches to `/usr/bin/tshark` wherever it is run. A gateway that is itself such an Ubuntu refused its captures the same way, so the installer now writes two read lines into the profile's place for additions ([design decision 152](../../docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures)). The workflow prints the runner's profile, gives the runner that block and loads the profile again, so the guest's tshark is held as that gateway's is.
 
 ## Running it
@@ -132,6 +146,7 @@ AdGuard Home, pip and the blocklists are fetched from the internet inside the co
 ## Changing it
 
 - A new scenario is a new `test_container_*.py` with `pytestmark = pytest.mark.container` and a module fixture that writes its settings through `Gateway.write_settings(extra)`: each module gets its own container.
+- A change to the install page's commands is tried by `python3 -m pytest -m container tests/container/test_container_setup.py`, in about three minutes. CI's `container` workflow does not run for a change to Markdown alone.
 - A package added to `packaging/nfpm.yaml`'s `depends` or `recommends` goes into the Dockerfile's `apt-get install` line too, or `tests/unit/test_container_harness.py` fails.
 - The image's digest is the `debian:13` index that `release.yml` installs the package into, and the unit test keeps the two equal. Refresh both together, with the date read in the comment ([adding or changing a workflow](../../docs/project/supply-chain.md#adding-or-changing-a-workflow)).
 - `tests/unit/test_container_harness.py` checks the `docker run` line, the settings file against `config.load`, the parsers, the settle loop, the image's files and the workflow's shape in every `make gate`.

@@ -25,7 +25,7 @@ concurrency:
 jobs:
   container:
     runs-on: ubuntu-latest
-    timeout-minutes: 60 # four modules with a container and a first install each, and the units' exposure
+    timeout-minutes: 60 # a container for each module, most with a first install of their own
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +37,8 @@ jobs:
       # alone (the dev extra's floor), and tvgw itself is installed inside the container
       - run: python -m pip install "pytest>=8"
       - name: build the gateway's image
-        # tests/container/Dockerfile: debian:13 by digest, with the package's dependencies
+        # tests/container/Dockerfile: debian:13 by digest, with the package's dependencies. The empty computer
+        # the install page starts from (bare.Dockerfile) is built by the one module that uses it
         run: docker build --tag tvgw-container tests/container
       - name: give the runner's AppArmor profile for tshark the installer's lines
         # The runner's Ubuntu confines /usr/bin/tshark. A profile attaches by path, inside a privileged

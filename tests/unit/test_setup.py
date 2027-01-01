@@ -1103,9 +1103,10 @@ def test_an_installed_gateway_keeps_its_uplink_when_the_default_route_moves(tmp_
     assert st.plan.changes == {} and conf.read_text(encoding="utf-8") == conf_text
 
 
-def test_a_new_uplink_interface_takes_its_router_from_the_route_too(tmp_path):
+@pytest.mark.parametrize("named", [{}, {"TV_MAC": MAC}])  # a file that names a TV is no gateway yet
+def test_a_new_uplink_interface_takes_its_router_from_the_route_too(tmp_path, named):
     """Not installed yet, the route says eth1: WAN_IF moves, and the old router must not stay beside it."""
-    conf_text = config.update_conf(EXAMPLE, {"WAN_GW": ROUTER})
+    conf_text = config.update_conf(EXAMPLE, {"WAN_GW": ROUTER, **named})
     fake = Fake(tmp_path)
     st, out, _ = make(tmp_path, fake, answers="SETUP_PAIR=no\n", conf_text=conf_text)
     st.env.wan_route = lambda: ("eth1", "198.51.100.1")

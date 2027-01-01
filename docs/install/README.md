@@ -65,17 +65,12 @@ The TV has no internet until setup is done.
 
 ## Run setup
 
-1. Look up your router's address, which setup asks for:
-    ```sh
-    ip route show default
-    ```
-    It prints a line such as `default via 192.0.2.1 dev wlan0`. The number after `via` is your router's address. Write it down.
-2. Start setup, with the TV on and its remote at hand:
+1. Start setup, with the TV on and its remote at hand:
     ```sh
     cd /opt/tvgw/src
-    sudo PYTHONPATH=src python3 -m tvgw setup --no-ssdp
+    sudo PYTHONPATH=src python3 -m tvgw setup
     ```
-3. Answer its questions, in the order below. Enter takes the answer shown in brackets.
+2. Answer its questions, in the order below. Enter takes the answer shown in brackets.
 
     | Setup asks | What to answer |
     |---|---|
@@ -85,18 +80,18 @@ The TV has no internet until setup is done.
     | `Name for the TV` | Enter, or a name you like. |
     | `This looks like an LG TV. Is it?` | Enter if it is, `n` if not. Setup names the brand it suspects, and asks only when it is not sure. |
     | `Interface toward the home router` | Enter. |
-    | `Home router's address` | **The address you wrote down.** The one in brackets can be an example. |
+    | `Home router's address` | Enter. |
     | `Who should answer the TV's lookups?` | Enter. |
     | `Pair the TV's LAN API now?` | Asked for an LG TV only. Enter, then accept the prompt on the TV with the remote, within a minute. Leave the TV's own data agreements declined. |
     | `Write these changes to /etc/tvgw/tvgw.conf?` | Enter. |
     | `Run the installer to apply them now?` | Enter. It takes a few minutes, and then setup checks its own work. |
 
-4. Read the result. Setup worked when it says:
+3. Read the result. Setup worked when it says:
     ```text
     Result: the gateway holds.
     ```
-5. Setup then asks `Put the gateway's page on your phone?`. Press Enter, and choose a password of at least 12 characters. It prints the page's address, a fingerprint, and a code for your phone's camera.
-6. Open the page on your phone, on your home Wi-Fi. Your browser warns you once. Go on only when the fingerprint on the warning is the one setup printed, then sign in.
+4. Setup then asks `Put the gateway's page on your phone?`. Press Enter, and choose a password of at least 12 characters. It prints the page's address, a fingerprint, and a code for your phone's camera.
+5. Open the page on your phone, on your home Wi-Fi. Your browser warns you once. Go on only when the fingerprint on the warning is the one setup printed, then sign in.
 
 ## If you get stuck
 

@@ -16,11 +16,12 @@ import pytest
 import yaml
 from conftest import ROOT
 
-from tvgw import config
+from tvgw import config, webauth
 
 sys.path.insert(0, str(ROOT / "tests" / "container"))
 sys.path.insert(0, str(ROOT / "tests" / "container" / "guest"))
 import ctr
+import enter
 import listeners
 
 HERE = ROOT / "tests" / "container"
@@ -120,6 +121,14 @@ def test_the_tv_port_and_the_tv_carry_documentation_macs_so_a_replug_is_the_same
         assert re.fullmatch(r"00:00:5e:00:53:[0-9a-f]{2}", mac)  # RFC 7042's documentation range
     assert ctr.PORT_MAC != ctr.TV_MAC
     assert f"NetworkNamespacePath=/run/netns/{ctr.TV_NS}" in rec.calls[1][0][-1]  # the TV's DHCP client
+    gw.add_tv(ctr.PI_TV_IF, hostname="LGwebOSTV")
+    assert f"ip link add {ctr.PI_TV_IF} address" in rec.calls[2][0][-1]
+    assert "-x hostname:LGwebOSTV " in rec.calls[3][0][-1]
+
+
+def test_a_computer_named_as_a_pi_has_the_two_ports_the_template_names():
+    template = config.parse_conf(TEMPLATE)
+    assert (template["TV_IF"], template["WAN_IF"]) == (ctr.PI_TV_IF, ctr.PI_WAN_IF)
 
 
 def test_a_reboot_restarts_the_container_and_waits_for_systemd(tmp_path):
@@ -394,6 +403,47 @@ def test_poll_gives_up_after_its_timeout_and_a_late_success_does_not_count():
     assert ctr.poll(slow, timeout=30, clock=clock, sleep=clock.sleep) is None
 
 
+# ---- the install page, typed into a computer -----------------------------------------------------------
+
+
+def test_a_pages_commands_come_in_order_each_in_the_folder_the_last_cd_named():
+    page = (
+        "Text with `a span`.\n\n1. One:\n    ```sh\n    sudo one\n\n    cd /opt/x\n    two --a b\n    ```\n"
+        "```text\nwhat it prints\n```\n```sh\nthree\n```\n"
+    )
+    assert ctr.page_commands(page) == [("~", "sudo one"), ("/opt/x", "two --a b"), ("/opt/x", "three")]
+
+
+def test_a_question_is_read_from_the_terminal_without_the_answer_enter_gives():
+    said = "found:\nOK   a [check]\nLook again? [Y/n]: \nRouter (WAN_GW) [192.0.2.1]: \nDone [1]\n"
+    assert ctr.QUESTION.findall(said) == ["Look again?", "Router (WAN_GW)"]
+
+
+ASKS = """
+import getpass, sys
+got = [input("One? [Y/n]: "), input("Two [eth1]: "), getpass.getpass("New password: ")]
+print("a line that ends in a colon: ")
+print(got)
+sys.exit(3 if sys.stdin.isatty() else 4)
+"""
+
+
+def test_enter_answers_every_question_at_a_terminal_and_gives_a_password_where_one_is_asked():
+    argv = [sys.executable, "-I", str(HERE / "guest" / "enter.py"), "60", sys.executable, "-c", ASKS]
+    out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=90)
+    assert out.returncode == 3, out.stderr  # the command's own status, and it had a terminal
+    assert str(["", "", enter.PASSWORD]) in out.stdout and "One? [Y/n]: " in out.stdout
+
+
+def test_enter_gives_up_on_a_command_that_never_ends():
+    argv = [sys.executable, "-I", str(HERE / "guest" / "enter.py"), "1", "sleep", "30"]
+    assert subprocess.run(argv, capture_output=True, timeout=25).returncode == 124
+
+
+def test_the_password_enter_gives_is_one_the_page_takes():
+    assert webauth.password_problem(enter.PASSWORD) is None
+
+
 # ---- the image and the guest scripts -----------------------------------------------------------------
 
 
@@ -411,6 +461,21 @@ def test_the_image_is_debian_13_by_digest_the_same_one_the_release_checks_instal
         pin
     }
     assert re.search(r"read from Docker Hub on \d{4}-\d{2}-\d{2}", DOCKERFILE)
+
+
+BARE = (HERE / "bare.Dockerfile").read_text(encoding="utf-8")
+
+
+def test_the_empty_computer_is_the_same_debian_with_nothing_the_install_page_installs():
+    """A program the page forgot to install would be missed if the computer had it already."""
+    assert debian_13_pins(BARE) == debian_13_pins(DOCKERFILE)
+    page = (ROOT / "docs" / "install" / "README.md").read_text(encoding="utf-8")
+    line = next(line for _, line in ctr.page_commands(page) if "apt install" in line)
+    asked_for = set(line.partition("install -y ")[2].split())
+    assert {"dnsmasq", "nginx", "tshark", "python3-yaml"} <= asked_for
+    assert not asked_for & set(re.sub(r"^#.*$", "", BARE, flags=re.M).split())
+    copied = set(re.findall(r"^COPY (?!--)(\S+) ", BARE, re.M))
+    assert copied == {"image/etc/sysctl.d/", "image/etc/NetworkManager/", "bare/"}
 
 
 def packages(spec_lines):
@@ -433,7 +498,11 @@ def test_the_image_boots_systemd_and_carries_only_its_own_files():
     assert re.search(r"^CMD \[\"/sbin/init\"\]$", DOCKERFILE, re.M)
     assert re.search(r"^STOPSIGNAL SIGRTMIN\+3$", DOCKERFILE, re.M)
     assert re.search(r"^COPY image/ /$", DOCKERFILE, re.M)
-    assert (HERE / ".dockerignore").read_text(encoding="utf-8").split("\n", 1)[1].split() == ["*", "!image"]
+    assert (HERE / ".dockerignore").read_text(encoding="utf-8").split("\n", 1)[1].split() == [
+        "*",
+        "!image",
+        "!bare",
+    ]
     assert ctr.image_files()[0] == HERE / "Dockerfile"
     assert {p.relative_to(HERE / "image").as_posix() for p in ctr.image_files()[1:]} == {
         "etc/NetworkManager/conf.d/10-tvgw-container.conf",
@@ -448,6 +517,14 @@ def settings_lines(path):
         for line in path.read_text(encoding="utf-8").splitlines()
         if line.strip()[:1] not in ("#", "")
     ]
+
+
+def test_an_image_is_named_by_the_files_it_copies():
+    names = [p.relative_to(HERE).as_posix() for p in ctr.image_files("bare.Dockerfile", ("image", "bare"))]
+    assert names[0] == "bare.Dockerfile" and "bare/usr/local/bin/timedatectl" in names
+    assert set(names[1:]) - {"bare/usr/local/bin/timedatectl"} == {
+        p.relative_to(HERE).as_posix() for p in ctr.image_files()[1:]
+    }
 
 
 def test_the_image_serves_nothing_on_53_leaves_resolv_conf_alone_and_does_not_forward():
