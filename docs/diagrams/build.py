@@ -34,6 +34,7 @@ FONTS = HERE / "fonts"  # diagram.css loads them by a URL relative to the figure
 CHROME = os.environ.get("TVGW_CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SHARED = {"diagram.css": "style", "wires.js": "script", "icons.svg": None, "art.svg": None}
 THEMES = ("light", "dark")
+TRIES = 3  # headless Chrome now and then exits without a word; a fault of the figure fails every time
 SOCIAL = {"fig-1-gateway": ("social-preview.png", 1280, 640)}  # figure: (file, width, height)
 
 
@@ -254,12 +255,22 @@ def chrome(profile, width, height, theme, scale="2"):
     return args
 
 
+def run_chrome(args):
+    """Run Chrome with args, up to TRIES times before its failure is the build's."""
+    for left in reversed(range(TRIES)):
+        try:
+            return subprocess.run(args, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError:
+            if not left:
+                raise
+
+
 def render(path, profile):
     w, h = size(path)
     for theme in THEMES:
         out = path.with_name(f"{path.stem}.{theme}.png")
         args = [*chrome(profile, w, h, theme), f"--screenshot={out}", f"file://{path}#render-{theme}"]
-        subprocess.run(args, check=True, capture_output=True)
+        run_chrome(args)
         print("wrote", out.relative_to(HERE))
     if path.stem in SOCIAL:
         name, width, height = SOCIAL[path.stem]
@@ -268,7 +279,7 @@ def render(path, profile):
         window, scale = round(h * width / height), f"{height / h:.10f}"
         page = f"file://{path}#render-light-social"
         args = [*chrome(profile, window, h, "light", scale), f"--screenshot={out}", page]
-        subprocess.run(args, check=True, capture_output=True)
+        run_chrome(args)
         print("wrote", out.relative_to(HERE))
 
 
@@ -288,7 +299,7 @@ def check(path, profile):
     problems = []
     for theme in THEMES:
         args = [*chrome(profile, w, h, theme), "--dump-dom", f"file://{path}#render-{theme}"]
-        dom = subprocess.run(args, check=True, capture_output=True, text=True).stdout
+        dom = run_chrome(args).stdout
         got = overlaps_in(dom)
         if got is None:
             problems.append(f"{path.name} ({theme}): wires.js did not finish, so nothing was checked")

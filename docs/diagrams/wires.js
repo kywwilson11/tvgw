@@ -17,16 +17,12 @@
    data-label-t          where along it, 0..1 (default 0.5).
    data-label-at         "on" (knocked out of the line, default), "above", "below", "left", "right".
    data-label-dx/-dy     nudges in px.
-   Classes on .wire      accent | strong | dashed | stop (stroke style), and are copied to the label.
+   Classes on .wire      accent | strong | dashed | stop | trunk (stroke style); accent and stop also colour
+                         the label.
    Every number is in stage px; keep them on the 8 px grid.
 
-   An accent wire is drawn three times: a blurred halo, the body, and a thin hot core.
-
-   Many things sent at once, some of them refused, are strands:
-     <div class="strands" data-from="tv@r" data-to="gw@l" data-refused="6" data-through="3"></div>
-   They leave data-from, fan out to data-spread px (default 72) and run level to data-to, where the
-   refused ones end in a bead data-stop px short of it (default 12) and the others gather to its point.
-   Their number is a picture of "many", never a count: say the count in words.
+   An accent wire is drawn three times: a blurred halo, the body, and a thin hot core. With trunk it is the
+   hero's thick cable. A stop wire ends in a round cap across it, GAP short of what it may not reach.
 
    After drawing, overlaps() counts what collides and writes the count to <html data-overlaps>, with
    what collided in data-overlap-list, for build.py's check(): two boxes of BOXED that intersect, or a
@@ -36,9 +32,10 @@
 (function () {
   "use strict";
   var NS = "http://www.w3.org/2000/svg";
-  var RADIUS = 18, HEAD_L = 10, HEAD_W = 5.25, GAP = 10;
+  var RADIUS = 20, GAP = 10, CAP = 9;
+  var HEADS = { trunk: [20, 13], accent: [12, 7], quiet: [10, 5.5] }; /* length and half width of an arrowhead */
   var LAND = 4; /* an arrow stops this short of the edge it points at, its own rounding included */
-  var BOXED = ".wire-label, .card, .brief, .term, .tile-text, .art-caption, .tbl, .legend, .marker-label, .note, .tl-time, .headline, .lede, .stat";
+  var BOXED = ".wire-label, .card, .brief, .term, .tile-text, .art-caption, .tbl, .legend, .marker-label, .note, .tl-time, .eyebrow, .headline, .lede, .stat, .station";
   var INSET = 2, STEP = 4; /* boxes shrink by INSET px, so touching is not colliding; paths are sampled every STEP px */
 
   function box(stage, el) {
@@ -114,31 +111,6 @@
     return e;
   }
 
-  /* Strands from a to b. Each is one S-curve; the order down the fan puts the ones let through at its middle. */
-  function strands(svg, a, b, spec) {
-    var refused = +(spec.refused || 6), through = +(spec.through || 0), n = refused + through;
-    var spread = +(spec.spread || 72), stop = +(spec.stop || 12), first = Math.floor(refused / 2);
-    var x0 = a.x, x1 = b.x, run = x1 - x0;
-    for (var i = 0; i < n; i++) {
-      var open = i >= first && i < first + through;
-      var at = n > 1 ? i / (n - 1) - 0.5 : 0;
-      var y0 = a.y + at * spread * 0.3, y1 = open ? b.y : b.y + at * spread;
-      var end = open ? x1 : x1 - stop;
-      var d = "M" + x0 + " " + y0 + " C" + (x0 + run * 0.42) + " " + y0 + " " + (x0 + run * 0.4) + " " + y1 + " " + (x0 + run * 0.78) + " " + y1 + " L" + end + " " + y1;
-      var id = "strand-" + (strands.count = (strands.count || 0) + 1);
-      var grad = el("linearGradient", { id: id, gradientUnits: "userSpaceOnUse", x1: x0, y1: 0, x2: end, y2: 0 }, svg);
-      [[0, 0.15], [0.45, 0.8], [1, 1]].forEach(function (st) {
-        el("stop", { offset: st[0], style: "stop-color:var(" + (open ? "--accent" : "--stop") + ");stop-opacity:" + st[1] }, grad);
-      });
-      if (open) el("path", { d: d, class: "strand halo" }, svg);
-      el("path", { d: d, class: "strand", style: "stroke:url(#" + id + ")" }, svg);
-      if (!open) {
-        el("circle", { cx: end, cy: y1, r: 8, class: "bead-halo" }, svg);
-        el("circle", { cx: end, cy: y1, r: 4, class: "bead" }, svg);
-      }
-    }
-  }
-
   function draw(stage) {
     var svg = stage.querySelector(":scope > svg.wires");
     if (!svg) {
@@ -149,11 +121,8 @@
     }
     while (svg.firstChild) svg.removeChild(svg.firstChild);
 
-    stage.querySelectorAll(".strands").forEach(function (f) {
-      strands(svg, point(stage, f.dataset.from), point(stage, f.dataset.to), f.dataset);
-    });
     stage.querySelectorAll(".wire").forEach(function (w) {
-      var kinds = ["accent", "strong", "dashed", "stop"].filter(function (k) { return w.classList.contains(k); });
+      var kinds = ["accent", "strong", "dashed", "stop", "trunk"].filter(function (k) { return w.classList.contains(k); });
       var cls = kinds.join(" ");
       var a = point(stage, w.dataset.from), b = point(stage, w.dataset.to);
       /* A bare point takes the side facing the other end. */
@@ -163,36 +132,38 @@
       var pts = route(a, b, w).filter(function (p, i, all) {
         return i === 0 || Math.abs(p.x - all[i - 1].x) > 0.5 || Math.abs(p.y - all[i - 1].y) > 0.5;
       });
+      var size = HEADS[kinds.indexOf("trunk") >= 0 ? "trunk" : kinds.indexOf("accent") >= 0 ? "accent" : "quiet"];
+      var headL = size[0], headW = size[1];
       var end = w.dataset.end || (w.classList.contains("stop") ? "stop" : "arrow");
 
       /* Shorten the last leg so the arrowhead's tip lands exactly on the target edge. */
       var tail = dir(pts[pts.length - 2], pts[pts.length - 1]);
       var tip = pts[pts.length - 1];
       var drawn = pts.slice();
-      if (end === "arrow") drawn[drawn.length - 1] = { x: tip.x - tail.x * (LAND + HEAD_L - 1), y: tip.y - tail.y * (LAND + HEAD_L - 1) };
+      if (end === "arrow") drawn[drawn.length - 1] = { x: tip.x - tail.x * (LAND + headL - 1), y: tip.y - tail.y * (LAND + headL - 1) };
       if (end === "stop") drawn[drawn.length - 1] = { x: tip.x - tail.x * GAP, y: tip.y - tail.y * GAP };
       var ghost = w.dataset.draw === "none";
       var key = w.dataset.from + "|" + w.dataset.to;
       var lit = w.classList.contains("accent");
       if (!ghost) {
-        if (lit) el("path", { d: pathD(drawn), class: "halo" }, svg);
+        if (lit) el("path", { d: pathD(drawn), class: "halo " + cls }, svg);
         el("path", { d: pathD(drawn), class: "w " + cls }, svg).dataset.route = key;
-        if (lit) el("path", { d: pathD(drawn), class: "core" }, svg);
+        if (lit) el("path", { d: pathD(drawn), class: "core " + cls }, svg);
       }
 
       if (ghost) { /* a second label on a wire drawn by another .wire */ }
       else if (end === "arrow") {
         var hx = tip.x - tail.x * LAND, hy = tip.y - tail.y * LAND;
-        var bx = hx - tail.x * HEAD_L, by = hy - tail.y * HEAD_L;
+        var bx = hx - tail.x * headL, by = hy - tail.y * headL;
         el("path", {
-          d: "M" + hx + " " + hy + " L" + (bx - tail.y * HEAD_W) + " " + (by + tail.x * HEAD_W) +
-             " L" + (bx + tail.y * HEAD_W) + " " + (by - tail.x * HEAD_W) + " Z",
+          d: "M" + hx + " " + hy + " L" + (bx - tail.y * headW) + " " + (by + tail.x * headW) +
+             " L" + (bx + tail.y * headW) + " " + (by - tail.x * headW) + " Z",
           class: "head " + cls
         }, svg);
       } else if (end === "stop") {
         var sx = tip.x - tail.x * GAP, sy = tip.y - tail.y * GAP;
         el("path", {
-          d: "M" + (sx - tail.y * 8) + " " + (sy + tail.x * 8) + " L" + (sx + tail.y * 8) + " " + (sy - tail.x * 8),
+          d: "M" + (sx - tail.y * CAP) + " " + (sy + tail.x * CAP) + " L" + (sx + tail.y * CAP) + " " + (sy - tail.x * CAP),
           class: "head stop"
         }, svg);
       }

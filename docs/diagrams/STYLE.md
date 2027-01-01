@@ -12,7 +12,7 @@ would otherwise assemble from prose. If a sentence says it faster, write the sen
 | `wires.js` | Draws connectors from `data-from` / `data-to` anchors (any element with a `data-id`, a table's column row included) and places their labels; options are documented at its top |
 | `icons.svg` | Lucide icons (ISC licence, header kept) as `<symbol id="i-NAME">` |
 | `fonts/` | Geist and Geist Mono 1.7.2 from Vercel's `geist` package, as variable WOFF2 files, with their licence, the SIL Open Font License 1.1, in `fonts/OFL.txt` |
-| `art.svg` | The project's own illustrations, lit from above: `art-tv` (a TV of no brand), `art-laptop`, `art-gateway` (a small computer of no brand with two network ports), `art-router`, `art-globe`, `art-phone`, `art-usb-eth` (a USB network adapter), and `art-cx` and `art-pi5`, the owner's LG CX and Raspberry Pi 5 |
+| `art.svg` | The project's own illustrations, lit from above: `art-tv` (a TV of no brand), `art-laptop`, `art-gateway` (a small computer of no brand with two network ports), `art-gateway-open` (the same, larger, with the sorting seen through its front: the hero's), `art-router`, `art-globe`, `art-phone`, `art-usb-eth` (a USB network adapter), and `art-cx` and `art-pi5`, the owner's LG CX and Raspberry Pi 5 |
 | `fig-*.html` | One figure each, self-contained but for `fonts/` beside it: the shared files are copied in between `<!-- inline:NAME -->` markers, and generated blocks between `<!-- data:NAME -->` markers |
 | `fig-*.light.png`, `fig-*.dark.png` | The renders, 2x |
 | `social-preview.png` | fig-1 at 1280 x 640, light, for the repository's social preview (set in GitHub's settings by hand) |
@@ -28,15 +28,23 @@ asks no font service for anything. Open a figure with `#dark` or `#light` in the
 
 Every figure is one lit panel, a scene with round corners that are transparent in the PNG.
 
-- **Light falls from above.** A surface has a bright top edge, a face that falls off downwards and one long soft
+- **Light falls from above.** A surface has a bright top edge, a face lit on its upper part and one long soft
   shadow (`--shadow`); a groove or a well is the same light inverted (`--sunk`). Never add a second shadow.
-- **The path the figure is about is a light.** `.wire.accent` draws a halo, a body and a hot core; one per
-  figure. Set the stage's `--light-x` and `--light-y` to where the figure's focal point is.
-- **Brick is only what is refused**: strands that end in a bead, a `.sink` of `.chip`s, a bar.
-- **One focal point.** A `.stat` number, a lit object or a `.wall`; a second number is `.stat.minor`.
-- **Type**: display 56, headline 26, title 18, label 16, sub 14, mono and legend 13, nothing smaller. A figure
-  shown at half size takes `.stage.hero`, where nothing is under 18.
+- **The path the figure is about is a light**, one thick line: `.wire.accent` draws a halo, a body and a hot core;
+  one per figure, and `trunk` makes it the hero's cable. Side routes are thin and grey.
+- **What is refused turns aside from that line and ends in a round cap** (`.wire.stop`). In a flow it is gathered
+  in one `.band` at the foot, each `.sink` under the stage that refuses it. Brick is used for nothing else.
+- **A stage is as wide as the paths it covers**: a `.card.wall` runs across every path that goes through it.
+- **One thing is set very large**: a `.stat` number, or the `.headline`; a second number is `.stat.minor`. The
+  pay-off of a figure is one solid block that holds the number and its sentence, `.card.pay`.
+- **A figure opens with its title**: an `.eyebrow` and a `.headline`, or the `.head` of its `.stat`. The hero and the
+  four steps have none, because the page they sit on supplies it.
+- **Type**: number 112, second number 56, headline 34, title 20, label 16, sub 14, mono and legend 13, nothing
+  smaller. A figure shown near half size takes `.stage.hero`, where nothing is under 20.
 - **Both themes are one token table**: each colour is `light-dark(studio, night)`.
+- **Weight: a PNG stays under about 450 KB** (`ls -l`); only the hero is a little over. Chrome dithers every gradient, and a PNG cannot pack that
+  noise: on fig-1 it was more than half of the file. A large area takes its fall-off from a blurred shape or an
+  inset shadow, which are not dithered, and best in one direction only; a `gradient()` is for small things.
 
 ## Components
 
@@ -52,15 +60,16 @@ Every figure is one lit panel, a scene with round corners that are transparent i
 | Ordered list | `.genlist` rows with a `.step` | An order the code fixes |
 | Brief | `.brief` with mono `.row`s and `.bar`s | A printout of `tvgw brief` |
 | Tag, legend, caption | `.tag`, `.legend` / `.legend-row`, `.fig-caption` | Small markers, a key when an encoding repeats, the caption in the HTML |
-| Headline, stat | `.headline`, `.lede`; `.stat` with a `.num` (`stop`, `accent`), an `.of` and a `.sub` | The figure's own title, and the number it is about |
-| Strands | `.strands` with `data-from`, `data-to`, `data-refused`, `data-through` | Many things sent at once, those refused ending in beads; a picture of "many", never a count |
-| Sink | `.sink` (`one` for a single thing) with a `.sink-label` and `.chips` of `.chip` | What a stage drops, at the foot of its card |
+| Headline, stat | `.eyebrow`, `.headline`, `.lede`; `.stat` with a `.head`, a `.num` (`stop`), an `.of` and a `.sub` | The figure's own title, and the number it is about |
+| Sink | `.sink` (`one` for a single thing) with a `.sink-label` and `.chips` of `.chip` | What a stage drops: at the foot of its card, or on a `.band` |
+| Band | `.band` with a height | The one place at a flow's foot where everything it refuses is gathered |
+| Station | `.station` with `.title`, `.id` and `.sub`, beside a `.node` on the line | A stage named on the line, with no box of its own |
+| Pay-off | `.card.pay` (`through` for what got out) holding a `.stat` | The number a figure is about, and its sentence |
 | Exit | `.exits` with `.exit` (`accent`) rows, each with a `data-id` | A decision's ways out: the wire leaves from its own words |
 | Wall, slot | `.card.wall`, and a `.slot` (`accent`) across it at each wire | What every path runs through |
-| Pool | `.pool` behind an object | The light the focal object stands in |
 | Scene | `.scene` (`dawn`) inside a `.tile`, its objects placed in it | The lit window of a step or an alternative |
-| Bars | `.card.bars` with `--scale`, and per row a `.name`, a `.hbar.track`, a `b` and a `span` | A chart of counts: bars in grooves as long as the scale, both numbers beside them |
-| Home | `.region.home` with a `.region-title` | The household's side of the gateway, with the internet outside it |
+| Bars | `.card.bars` with `--scale`, and per row a `.name`, a `.hbar.track`, a `b` and a `span` | A chart of counts: bars in grooves as long as the scale, both numbers in columns, and so no axis |
+| Home | `.region.home` (`bleed` to run off the panel) with a `.region-title` | The household's side of the gateway, with the internet outside it |
 | Tile | `.tile` behind its art, and a `.tile-text` with a `.head` (a `.step` for a journey), a `.sub` and an optional `.tag` | One of a row of alternatives, or one step of a numbered journey |
 | Cable | a `path.cable` (`accent`, `ghost`) and a `rect.plug` in an `<svg class="art">` the size of the stage | A physical cable between objects: curved, plugged in, never labelled |
 | Terminal | `.term` with a `.bar` of three `i`, a `.body` of `.ln` lines (`.p` prompt, `b` typed, `.ask`, `.ok`); `data-source="FILE"` | What the reader types and what tvgw prints; with `data-source`, its `.ask` lines must appear in that file. `.term.read` is larger, for output that is read line by line: a `span` in its `.bar` says when it is run, and a `.step` in a line repeats beside the terminal, with what the line answers |

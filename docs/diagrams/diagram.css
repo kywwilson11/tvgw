@@ -11,21 +11,28 @@
 @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
 
 /* The look: every figure is one lit panel. Light falls from above, so a surface has a bright top edge, a
-   face that falls off downwards and a long soft shadow; the path the figure is about is itself a light.
-   Each colour is light-dark(studio, night), so a token is written once; the theme is the color-scheme. */
+   face that falls off downwards and a long soft shadow; the path the figure is about is itself a light, and
+   what is refused turns aside from it and ends in a round cap. One thing per figure is set very large.
+   Each colour is light-dark(studio, night), so a token is written once; the theme is the color-scheme.
+
+   Weight: Chrome dithers every CSS and SVG gradient, and that noise is what a PNG cannot pack. So a large area
+   takes its fall-off from blurred shapes and shadows, which Chrome does not dither, and a gradient() is only for
+   something small. A fall-off in one direction costs next to nothing; one in two directions (a pool of light, a
+   wide halo) costs its area, so only the lit path and the objects have one. */
 :root {
   color-scheme: light dark;
 
   /* Type. Display for the one number or sentence that matters, then four quiet sizes. */
   --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --fs-display: 56px;  /* a number the figure is about */
-  --fs-headline: 26px; /* a title inside the figure */
-  --fs-title: 18px;    /* node titles */
+  --fs-number: 112px;  /* the one thing a figure is about */
+  --fs-display: 56px;  /* a second number */
+  --fs-headline: 34px; /* the title inside the figure */
+  --fs-title: 20px;    /* node titles */
   --fs-label: 16px;    /* connector labels */
   --fs-sub: 14px;      /* secondary lines */
   --fs-meta: 13px;     /* mono identifiers, legend: the smallest text there is */
-  --lh-title: 24px;
+  --lh-title: 26px;
   --lh-label: 22px;
   --lh-sub: 20px;
 
@@ -40,7 +47,6 @@
   --scene-hi: light-dark(#ffffff, #1d2b4b);
   --scene: light-dark(#edf1f7, #0e1526);
   --scene-lo: light-dark(#dbe3ee, #090d19);
-  --scene-dot: light-dark(rgba(40, 66, 110, 0.13), rgba(160, 190, 240, 0.11));
   --rim: light-dark(rgba(36, 60, 104, 0.12), rgba(168, 194, 240, 0.16));
   --rim-top: light-dark(rgba(255, 255, 255, 1), rgba(206, 224, 255, 0.34));
 
@@ -75,13 +81,23 @@
   --stop-wash: light-dark(#fbe6e1, #3a1c1f);    --stop-edge: light-dark(#f0bfb5, #743730);
   --stop-glow: light-dark(rgba(200, 65, 44, 0.2), rgba(255, 112, 88, 0.42));
 
+  /* A lit surface tinted with what it says: refused (the pay-off block, the band at a flow's foot), let through */
+  --pay-hi: light-dark(#fff3ef, #5b2a28);       --pay-lo: light-dark(#f8d8cf, #37191d);       --pay-rim: light-dark(#eebfb3, #8a463d);
+  --pay-ink: light-dark(#8c2716, #ffe9e3);      --pay-ink-2: light-dark(#7d3b2d, #f3b9ab);
+  --thru-hi: light-dark(#f0f6ff, #1f467d);      --thru-lo: light-dark(#cfe1fb, #14294b);      --thru-rim: light-dark(#a9caf6, #3a6fb3);
+  --thru-ink: light-dark(#0a478f, #eaf4ff);     --thru-ink-2: light-dark(#2f5a93, #b5d3f6);
+
+  /* Lights behind the gateway's glass, which is dark in both themes */
+  --lit: #5aaeff;  --lit-core: #e4f3ff;  --hot: #f77a64;  --hot-core: #ffc7bb;
+
   /* Connectors */
   --wire: light-dark(#93a1b8, #5d6d8d);
   --wire-strong: light-dark(#5b6a85, #93a5c6);
-  --wire-w: 2.5px;
-  --wire-accent-w: 4.5px;
+  --wire-w: 2.75px;
+  --wire-accent-w: 5.5px;
 
-  /* Depth. --shadow is a standing surface: its lit top edge, its outline, contact, then a long fall. */
+  /* Depth. --shadow is a standing surface: its lit top edge, its outline, contact, then a long fall. Its face is
+     in "Surfaces" below: the light on its upper part is an inset shadow. */
   --shadow:
     inset 0 1px 0 var(--rim-top),
     0 0 0 1px light-dark(rgba(36, 60, 104, 0.07), rgba(160, 190, 240, 0.13)),
@@ -153,52 +169,46 @@
 .dg-page.render { overflow: hidden; background: transparent; }
 .dg-page.render .fig-caption { display: none; }
 /* The social preview has a shape of its own, so the scene runs on past the panel to fill it */
-.dg-page.social { display: grid; justify-content: center; background: linear-gradient(180deg, var(--scene), var(--scene-lo)); }
-.dg-page.social .stage { border-radius: 0; overflow: visible; }
+.dg-page.social { display: grid; justify-content: center; background: linear-gradient(180deg, var(--scene-hi), var(--scene) 40%, var(--scene-lo)); }
+.dg-page.social .stage { border-radius: 0; overflow: visible; background: none; box-shadow: none; }
+.dg-page.social .region.bleed { left: -400px !important; width: 1180px !important; } /* the home runs off the page too */
 .dg-page.social .stage::after { content: none; }
 
 .fig { margin: 0; font-family: var(--font-sans); color: var(--ink); }
 
-/* The stage is the fixed canvas and the panel: a scene lit from (--light-x, --light-y), with a fine dot
-   grid that shows only where the light falls. Children are placed with left/top on the 8 px grid. */
+/* The stage is the fixed canvas and the panel: a scene lit from above. Children are placed with left/top on the
+   8 px grid. Each inset shadow is far wider than the panel, so only its top or its bottom edge is seen. */
 .stage {
-  --light-x: 50%; --light-y: 0%;
   position: relative;
   border-radius: var(--r-panel);
-  background:
-    radial-gradient(720px 420px at var(--light-x) var(--light-y), var(--scene-hi), transparent 72%),
-    linear-gradient(180deg, var(--scene), var(--scene-lo));
+  background: var(--scene);
+  box-shadow: inset 0 520px 200px -400px var(--scene-hi), inset 0 -600px 240px -400px var(--scene-lo);
   overflow: hidden;
-}
-.stage::before { /* the grid */
-  content: ""; position: absolute; inset: 0; z-index: 0;
-  background: radial-gradient(circle at 1px 1px, var(--scene-dot) 1px, transparent 1.3px) 11px 11px / 24px 24px;
-  mask-image: radial-gradient(760px 460px at var(--light-x) var(--light-y), #000, transparent);
 }
 .stage::after { /* the panel's own rim, brightest along its top */
   content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none;
   box-shadow: inset 0 0 0 1px var(--rim), inset 0 1.5px 0 var(--rim-top);
 }
 .stage > * { position: absolute; box-sizing: border-box; z-index: 2; }
-.stage > .art, .stage > .region, .stage > .tile, .stage > .pool { z-index: 0; }
+.stage > .art, .stage > .region, .stage > .tile, .stage > .band { z-index: 0; }
 .stage > .wires { z-index: 1; }
 .stage .wires { inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 
-/* Shown half size beside a headline (the front page), a figure needs larger type: every component follows. */
-.stage.hero { --fs-display: 60px; --fs-title: 24px; --lh-title: 30px; --fs-label: 20px; --lh-label: 26px; --fs-sub: 18px; --lh-sub: 24px; --fs-meta: 18px; }
+/* Shown near half size beside a headline (the front page), a figure needs larger type: every component follows. */
+.stage.hero { --fs-number: 106px; --fs-title: 24px; --lh-title: 30px; --fs-label: 20px; --lh-label: 25px; --fs-sub: 20px; --lh-sub: 25px; --fs-meta: 20px; }
 
-/* A pool of light on the ground under what the figure is about */
-.pool { border-radius: 50%; background: radial-gradient(closest-side, var(--glow), transparent); opacity: 0.8; }
-
-/* The figure's own title, and the number it is about */
-.headline { font: 600 var(--fs-headline)/1.2 var(--font-sans); letter-spacing: -0.022em; color: var(--ink); }
+/* The figure's own title: an eyebrow that names the subject, and a sentence */
+.eyebrow { font: 600 var(--fs-label)/var(--lh-label) var(--font-sans); color: var(--accent-ink); }
+.headline { font: 600 var(--fs-headline)/1.15 var(--font-sans); letter-spacing: -0.026em; color: var(--ink); }
 .lede { font: 400 var(--fs-label)/var(--lh-label) var(--font-sans); color: var(--ink-2); }
-.stat .num { font: 600 var(--fs-display)/1 var(--font-sans); letter-spacing: -0.026em; color: var(--ink); }
-.stat .num.stop { background: linear-gradient(180deg, var(--stop-ink), var(--stop)); background-clip: text; color: transparent; }
-.stat .num.accent { background: linear-gradient(180deg, var(--accent-ink), var(--accent)); background-clip: text; color: transparent; }
-.stat.minor .num { font-size: calc(var(--fs-display) * 0.72); } /* the second number of a figure: one focal point, not two */
-.stat .num small { font-size: 0.5em; font-weight: 500; letter-spacing: -0.02em; margin-left: 0.3em; }
-.stat .of { font: 500 var(--fs-label)/var(--lh-label) var(--font-sans); color: var(--ink); margin-top: 8px; }
+/* The number it is about, with its sentence; .minor is a second number, half its size */
+.stat .head { font: 600 var(--fs-title)/var(--lh-title) var(--font-sans); letter-spacing: -0.014em; color: var(--ink); }
+.stat .num { font: 600 var(--fs-number)/0.98 var(--font-sans); letter-spacing: -0.042em; margin-left: -0.025em; color: var(--ink); white-space: nowrap; }
+.stat .num.stop { color: var(--stop); }
+.stat.minor .num { font-size: var(--fs-display); letter-spacing: -0.03em; margin-left: -0.03em; }
+.stat .num small { font-size: 0.48em; font-weight: 600; letter-spacing: -0.02em; margin-left: 0.28em; }
+.stat .of { font: 600 var(--fs-title)/var(--lh-title) var(--font-sans); letter-spacing: -0.014em; color: var(--ink); }
+.stage.hero .stat .of { font-size: var(--fs-label); line-height: var(--lh-label); letter-spacing: -0.005em; }
 .stat .sub { font: 400 var(--fs-sub)/var(--lh-sub) var(--font-sans); color: var(--ink-2); }
 
 .fig-caption {
@@ -215,11 +225,11 @@
 
 .region {
   border-radius: 20px;
-  background: linear-gradient(180deg, light-dark(rgba(255, 255, 255, 0.72), rgba(140, 172, 230, 0.1)), light-dark(rgba(255, 255, 255, 0.28), rgba(140, 172, 230, 0.035)));
+  background: light-dark(rgba(255, 255, 255, 0.6), rgba(140, 172, 230, 0.07));
   box-shadow: inset 0 1px 0 var(--rim-top), inset 0 0 0 1px var(--rim);
 }
-.region.gate { background: linear-gradient(180deg, color-mix(in srgb, var(--gate-wash) 90%, transparent), color-mix(in srgb, var(--gate-wash) 45%, transparent)); box-shadow: inset 0 1px 0 var(--rim-top), inset 0 0 0 1px var(--gate-edge); }
-.region.judge { background: linear-gradient(180deg, color-mix(in srgb, var(--judge-wash) 80%, transparent), color-mix(in srgb, var(--judge-wash) 40%, transparent)); box-shadow: inset 0 1px 0 var(--rim-top), inset 0 0 0 1px var(--judge-edge); }
+.region.gate { background: color-mix(in srgb, var(--gate-wash) 65%, transparent); box-shadow: inset 0 1px 0 var(--rim-top), inset 0 0 0 1px var(--gate-edge); }
+.region.judge { background: color-mix(in srgb, var(--judge-wash) 60%, transparent); box-shadow: inset 0 1px 0 var(--rim-top), inset 0 0 0 1px var(--judge-edge); }
 .region.world { background: transparent; border: 1.5px dashed var(--border-strong); box-shadow: none; }
 .region-title {
   font: 500 var(--fs-sub)/var(--lh-sub) var(--font-sans);
@@ -230,6 +240,20 @@
 .region-title.gate { color: var(--gate-ink); }
 .region-title.judge { color: var(--judge-ink); }
 
+/* ---------- Surfaces ---------- */
+
+/* Everything that stands in the scene: --base is its face in shade, --face the light on its upper part. */
+.card, .tbl, .brief, .term, .tile {
+  --face: var(--surface); --base: var(--surface-lo); --fall: 64px; /* how far down the light reaches */
+  background: var(--base);
+  box-shadow: var(--shadow), inset 0 calc(var(--fall) + 200px) 64px -200px var(--face);
+}
+/* The pay-off: one solid block that holds a figure's number and its sentence. .through for what got out. */
+.card.pay { --face: var(--pay-hi); --base: var(--pay-lo); --fall: 110px; --edge: var(--pay-rim); --ink: var(--pay-ink); --ink-2: var(--pay-ink-2); --ink-3: var(--pay-ink-2); display: block; border-radius: 20px; padding: 24px; box-shadow: inset 0 1.5px 0 color-mix(in srgb, var(--edge) 55%, white), inset 0 0 0 1px var(--edge), var(--shadow), inset 0 calc(var(--fall) + 200px) 88px -200px var(--face); }
+.card.pay.through { --face: var(--thru-hi); --base: var(--thru-lo); --edge: var(--thru-rim); --ink: var(--thru-ink); --ink-2: var(--thru-ink-2); --ink-3: var(--thru-ink-2); }
+/* The band at a flow's foot, where everything it refuses is gathered */
+.band { left: 0; right: 0; bottom: 0; background: var(--pay-lo); box-shadow: inset 0 1.5px 0 var(--pay-rim), inset 0 250px 88px -200px var(--pay-hi); }
+
 /* ---------- Card (a node) ---------- */
 
 .card {
@@ -237,9 +261,7 @@
   gap: 12px;
   align-items: flex-start;
   padding: 14px 16px 14px 14px;
-  background: linear-gradient(180deg, var(--surface), var(--surface-lo));
   border-radius: var(--r-card);
-  box-shadow: var(--shadow);
 }
 .card.center { align-items: center; }
 .card.stack { flex-direction: column; gap: 0; }
@@ -267,7 +289,7 @@
 .card.obs .glyph { background: var(--obs-wash); color: var(--obs-ink); }
 .card.judge .glyph { background: var(--judge-wash); color: var(--judge-ink); }
 .card.world .glyph { background: var(--world-wash); color: var(--world-ink); }
-.card.focus { box-shadow: var(--shadow), 0 0 0 1.5px var(--accent), 0 0 32px var(--glow); }
+.card.focus { box-shadow: var(--shadow), 0 0 0 1.5px var(--accent), 0 0 32px var(--glow), inset 0 calc(var(--fall) + 200px) 64px -200px var(--face); }
 .card.flat { box-shadow: var(--sunk); background: var(--well); }
 .card.ghost { box-shadow: none; background: transparent; border: 1.5px dashed var(--border-strong); }
 
@@ -286,8 +308,11 @@
 /* one thing dropped: beside its label, not under it */
 .sink.one { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
 .sink.one .chips { margin: 0; }
-.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
-.chip { padding: 0 8px; height: 23px; border-radius: 7px; font: 500 var(--fs-meta)/23px var(--font-sans); color: var(--ink); background: linear-gradient(180deg, color-mix(in srgb, var(--stop-wash) 80%, var(--surface)), var(--stop-wash)); box-shadow: inset 0 0 0 1px var(--stop-edge); white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+/* in the band: a well on the stage, under the stage that drops it */
+.stage > .sink { margin: 0; padding: 10px 12px 12px; background: light-dark(rgba(255, 255, 255, 0.55), rgba(20, 8, 12, 0.5)); box-shadow: inset 0 0 0 1px var(--pay-rim); }
+.sink > .sub { font: 400 var(--fs-sub)/var(--lh-sub) var(--font-sans); color: var(--pay-ink); margin-top: 7px; }
+.chip { padding: 0 8px; height: 23px; border-radius: 7px; font: 500 var(--fs-meta)/23px var(--font-sans); color: var(--ink); background: light-dark(#fff, #4a2224); box-shadow: inset 0 0 0 1px var(--stop-edge), 0 1px 2px light-dark(rgba(140, 39, 22, 0.12), rgba(0, 0, 0, 0.3)); white-space: nowrap; }
 
 /* A way out of a card: a tab at its right edge with the connector's own words, which the connector leaves from */
 .exit { margin: 8px -14px 0 -6px; padding: 8px 12px; border-radius: 10px 0 0 10px; background: var(--well); box-shadow: var(--sunk); font: 500 var(--fs-label)/var(--lh-label) var(--font-sans); color: var(--ink); }
@@ -295,14 +320,17 @@
 .card .exit .sub { margin: 0; }
 .exit.accent { color: var(--accent-ink); background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-edge), inset 0 1px 0 var(--rim-top); }
 
-.wall-mark { width: 26px; height: 26px; color: var(--accent); margin: auto 0 12px; }
-.card.wall .title { font-size: 22px; }
-.card.wall .pass { margin-bottom: auto; text-wrap: balance; }
-/* where a path runs through a wall: a groove across it, lit when the path is the lit one */
-.slot { height: 8px; background: var(--well); box-shadow: var(--sunk); }
-.slot.accent { background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--accent-wash))); box-shadow: 0 0 16px var(--glow); }
-/* A wall: what every path runs through. A tall slab of glass with the light caught in its near edge. */
-.card.wall { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 24%, var(--surface)), var(--surface) 26%, var(--surface-lo)); box-shadow: var(--shadow), inset 3px 0 0 var(--accent), -14px 0 36px -12px var(--glow); }
+/* A wall: one slab under every path that runs through it. A .slot is where a path does. */
+.card.wall { --base: color-mix(in srgb, var(--accent) 11%, var(--surface-lo)); --face: color-mix(in srgb, var(--accent) 20%, var(--surface)); --fall: 90px; flex-direction: column; gap: 0; padding: 0 16px; box-shadow: var(--shadow), inset 0 0 0 1.5px var(--accent-edge), inset 0 calc(var(--fall) + 200px) 88px -200px var(--face); }
+.card.wall .id { color: var(--ink-2); }
+.slot { height: var(--wire-w); background: var(--wire-strong); }
+.slot.accent { height: var(--wire-accent-w); background: linear-gradient(var(--accent) 1.9px, var(--accent-core) 1.9px 3.6px, var(--accent) 3.6px); box-shadow: 0 0 16px 2px var(--glow); }
+
+/* A station: a stage named beside its .node on the line, with no box of its own */
+.node { width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: var(--surface); border: 5.5px solid var(--accent); box-shadow: 0 0 18px var(--glow); }
+.station .title { font: 600 var(--fs-title)/var(--lh-title) var(--font-sans); letter-spacing: -0.014em; color: var(--ink); }
+.station .id { font: 500 var(--fs-meta)/18px var(--font-mono); color: var(--ink-3); margin-top: 2px; }
+.station .sub { font: 400 var(--fs-sub)/var(--lh-sub) var(--font-sans); color: var(--ink-2); margin-top: 8px; }
 
 /* State machine: a state is a card with a status dot; a start is a filled dot */
 .card.state { align-items: center; gap: 12px; padding: 12px 16px; }
@@ -338,7 +366,7 @@
 .count { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 12px/1 var(--font-sans); color: var(--bg); background: var(--accent); }
 
 /* Table-relation: a store table as a card of column rows; a wire can land on a row (data-id on .col) */
-.tbl { background: linear-gradient(180deg, var(--surface), var(--surface-lo)); border-radius: var(--r-card); box-shadow: var(--shadow); overflow: hidden; }
+.tbl { border-radius: var(--r-card); overflow: hidden; }
 .tbl .th { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font: 600 15px/20px var(--font-mono); color: var(--ink); border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .tbl .th .tag { margin-left: auto; }
 .tbl .col { display: flex; justify-content: space-between; gap: 8px; padding: 0 12px; font: 400 13px/24px var(--font-mono); color: var(--ink-2); }
@@ -395,7 +423,7 @@
 .tag.mono { font-family: var(--font-mono); font-weight: 400; }
 
 /* A printout of `tvgw brief`: mono rows, then placeholder bars */
-.brief { padding: 14px 16px; background: linear-gradient(180deg, var(--surface), var(--surface-lo)); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.brief { padding: 14px 16px; border-radius: var(--r-card); }
 .brief .row { display: flex; justify-content: space-between; gap: 12px; font: 400 13px/22px var(--font-mono); color: var(--ink-2); }
 .brief .row b { font-weight: 500; color: var(--ink); }
 .brief .ok { color: var(--obs-ink); }
@@ -408,6 +436,11 @@
 .art-caption .title { font: 600 var(--fs-title)/var(--lh-title) var(--font-sans); color: var(--ink); }
 .art-caption .sub { font: 400 var(--fs-sub)/var(--lh-sub) var(--font-sans); color: var(--ink-2); margin-top: 2px; }
 .art-caption.left { text-align: left; }
+.art-caption .of { font: 500 var(--fs-label)/var(--lh-label) var(--font-sans); }
+.art-caption .of.accent { color: var(--accent-ink); }
+/* words behind the opened gateway's glass, which is dark in both themes */
+.art-caption.behind-glass .title { color: #ff9a86; }
+.art-caption.behind-glass .sub { color: #c3cfe2; }
 
 /* ---------- Connectors ---------- */
 /* Declared as <div class="wire" data-from="a@r" data-to="b@l">label</div>; wires.js draws them. */
@@ -420,20 +453,18 @@
 .wires path.halo { stroke: var(--glow); stroke-width: 15px; filter: blur(7px); }
 .wires path.w.accent { stroke: var(--accent); stroke-width: var(--wire-accent-w); }
 .wires path.core { stroke: var(--accent-core); stroke-width: 1.5px; opacity: 0.9; }
-.wires path.w.stop { stroke: var(--stop); stroke-width: 3px; stroke-dasharray: 1 7; }
+.wires path.w.stop { stroke: var(--stop); stroke-width: 3px; }
+/* The cable itself, in the hero: the one thick line everything the TV sends is on */
+.wires path.w.trunk { stroke-width: 10px; }
+.wires path.halo.trunk { stroke-width: 22px; filter: blur(9px); }
+.wires path.core.trunk { stroke-width: 3px; }
 .wires path.head { fill: var(--wire); stroke: var(--wire); stroke-width: 3px; }
 .wires path.head.accent { fill: var(--accent); stroke: var(--accent); }
 .wires path.head.strong { fill: var(--wire-strong); stroke: var(--wire-strong); }
-.wires path.head.stop { fill: none; stroke: var(--stop); stroke-width: 5px; filter: drop-shadow(0 0 6px var(--stop-glow)); }
+.wires path.head.stop { fill: none; stroke: var(--stop); stroke-width: 7px; filter: drop-shadow(0 0 5px var(--stop-glow)); }
 .wires .dot { fill: var(--surface); stroke: var(--wire); stroke-width: 2.5px; }
 .wires .dot.accent { fill: var(--accent-core); stroke: var(--accent); stroke-width: 3px; }
 .wires .dot.strong { stroke: var(--wire-strong); }
-/* Strands: many things sent at once. Those refused fade in, turn brick and end in a bead. */
-.wires path.strand { stroke-width: 2.5px; }
-.wires path.strand.halo { stroke-width: 10px; filter: blur(5px); }
-.wires .bead-halo { fill: var(--stop-glow); filter: blur(3px); }
-.wires .bead { fill: var(--stop); stroke: color-mix(in srgb, var(--stop) 35%, white); stroke-width: 1.25px; }
-
 .wire { white-space: nowrap; }
 .wire-label {
   position: absolute;
@@ -444,7 +475,7 @@
 }
 .wire-label .sub { display: block; font: 400 var(--fs-sub)/var(--lh-sub) var(--font-sans); color: var(--ink-2); letter-spacing: 0; }
 /* On the line: a plate standing on it, so the line runs behind its own words */
-.wire-label.on { background: linear-gradient(180deg, var(--surface), var(--surface-lo)); padding: 4px 12px; border-radius: 10px; box-shadow: var(--shadow); }
+.wire-label.on { background: var(--surface); padding: 4px 12px; border-radius: 10px; box-shadow: var(--shadow); }
 .wire > .wire-label { z-index: 2; } /* a label written inside its .wire, to carry a class of its own */
 .wire-label.accent { color: var(--accent-ink); }
 .wire-label.stop { color: var(--stop-ink); }
@@ -475,11 +506,10 @@
 .legend-row { white-space: nowrap; display: flex; align-items: center; gap: 12px; font: 400 var(--fs-sub)/var(--lh-sub) var(--font-sans); color: var(--ink-2); }
 .legend-row svg { flex: none; width: 40px; height: 12px; overflow: visible; }
 .legend-row .k { stroke: var(--wire); stroke-width: 1.5px; fill: none; }
-.legend-row .k.accent { stroke: var(--accent); stroke-width: 4.5px; stroke-linecap: round; filter: drop-shadow(0 0 5px var(--glow)); }
-.legend-row .bead { width: 9px; height: 9px; border-radius: 50%; background: var(--stop); box-shadow: 0 0 8px var(--stop-glow); }
+.legend-row .k.accent { stroke: var(--accent); stroke-width: 5.5px; stroke-linecap: round; filter: drop-shadow(0 0 5px var(--glow)); }
 .legend-row .hbar.key { width: 22px; height: 12px; }
 .legend-row .hbar.key > span { width: 100%; }
-.legend-row .k.stop { stroke: var(--stop); stroke-dasharray: 5 5; }
+.legend-row .k.stop { stroke: var(--stop); stroke-width: 3px; }
 .legend-row .kh { fill: var(--wire); }
 .legend-row .kh.accent { fill: var(--accent); }
 .legend-row .kb { stroke: var(--stop); stroke-width: 2.5px; stroke-linecap: round; }
@@ -488,12 +518,16 @@
 
 /* The household's side of the gateway: a quiet field the internet sits outside of */
 .region.home { border-radius: 24px; }
+/* .bleed: the home as the near plane, running off the panel on three sides and standing over what is outside */
+.region.home.bleed { border-radius: 0; background: light-dark(#fbfdff, #16223c); box-shadow: inset -1px 0 0 var(--rim), 10px 0 24px -8px light-dark(rgba(30, 50, 90, 0.26), rgba(0, 0, 0, 0.6)), inset 0 560px 220px -400px light-dark(#ffffff, #203055), inset 0 -540px 220px -400px light-dark(#e6edf6, #0f182c); }
 
 /* A tile: one panel of a row of alternatives or of a numbered journey, drawn behind its art */
-.tile { border-radius: 18px; background: linear-gradient(180deg, var(--surface), var(--surface-lo)); box-shadow: var(--shadow); }
+.tile { border-radius: 18px; }
 /* A tile's window: a small lit scene its object stands in, over the tile's text */
-.tile > .scene { position: absolute; inset: 8px 8px auto; height: var(--scene-h, 176px); border-radius: 12px; overflow: hidden; background: radial-gradient(120px 90px at 50% 62%, var(--glow), transparent), linear-gradient(180deg, var(--scene-lo), var(--scene) 68%, var(--scene-lo) 69%, var(--scene)); box-shadow: var(--sunk); }
-.tile > .scene.dawn { background: radial-gradient(150px 110px at 50% 100%, light-dark(rgba(255, 186, 112, 0.7), rgba(255, 168, 96, 0.42)), transparent), linear-gradient(180deg, var(--scene-lo), var(--scene)); }
+.tile > .scene { position: absolute; inset: 8px 8px auto; height: var(--scene-h, 176px); border-radius: 12px; overflow: hidden; background: var(--scene-lo); box-shadow: var(--sunk); }
+/* the light its object stands in, blurred for the same reason as the stage's */
+.tile > .scene::before { content: ""; position: absolute; left: 10%; right: 10%; top: 34%; height: 56%; border-radius: 50%; background: var(--glow); filter: blur(26px); }
+.tile > .scene.dawn::before { left: -10%; right: -10%; top: 72%; height: 70%; background: light-dark(rgba(255, 180, 104, 0.85), rgba(255, 160, 88, 0.55)); }
 .scene > * { position: absolute; box-sizing: border-box; }
 .scene > .badge { --ring: var(--scene-lo); }
 .tile > .tile-text { --fs-title: 20px; --fs-sub: 15px; --lh-sub: 21px; position: absolute; left: 20px; right: 12px; top: calc(var(--scene-h, 176px) + 24px); }
@@ -518,7 +552,7 @@
 
 /* A terminal: what the reader types and what tvgw prints. Mono 13 px on 22 px lines: 21 characters
    fit a 188 px terminal. A terminal with data-source="FILE" shows only lines found in that file. */
-.term { border-radius: 12px; background: linear-gradient(180deg, var(--surface), var(--surface-lo)); box-shadow: var(--shadow); overflow: hidden; }
+.term { border-radius: 12px; overflow: hidden; }
 .term .bar { height: 24px; display: flex; gap: 6px; align-items: center; padding: 0 10px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
 .term .bar i { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
 .term .body { padding: 8px 0 10px; }
@@ -548,7 +582,7 @@
 
 /* A horizontal bar of counts on a linear scale from 0: the refused part in brick, the part let
    through in grey. Widths are set from the numbers, which the caption dates. */
-.hbar { display: flex; gap: 2px; height: 20px; }
+.hbar { display: flex; height: 22px; }
 .hbar > span { height: 100%; border-radius: 2px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34); }
 .hbar > :first-child { border-radius: 6px 2px 2px 6px; }
 .hbar > :last-child { border-radius: 2px 6px 6px 2px; }
@@ -556,19 +590,15 @@
 .hbar .refused { background: linear-gradient(180deg, color-mix(in srgb, var(--stop) 88%, white), var(--stop-deep)); }
 .hbar .through { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, white), var(--accent-deep)); }
 /* .track: the groove a bar lies in, as long as the scale */
-.hbar.track { padding: 3px; border-radius: 9px; background: color-mix(in srgb, var(--well) 55%, var(--surface-lo)); box-shadow: inset 0 1px 2px var(--well-edge); }
+.hbar.track { border-radius: 6px; background: color-mix(in srgb, var(--well) 42%, var(--surface-lo)); }
 
-/* Bars of counts in one card: a name, its bar in a groove as long as the scale, and its two numbers */
-.card.bars { display: grid; grid-template-columns: 1fr calc(var(--scale) + 6px) 84px 84px; grid-auto-rows: 1fr; align-items: center; column-gap: 0; padding: 16px 24px 12px; }
+/* Bars of counts in one card: a name, its bar in a groove as long as the scale, and its two numbers in columns */
+.card.bars { --fall: 220px; display: grid; grid-template-columns: 1fr var(--scale) 92px 92px; grid-auto-rows: 1fr; align-items: center; column-gap: 0; padding: 14px 24px 12px; }
 .bars .name { font: 500 var(--fs-label)/var(--lh-label) var(--font-sans); letter-spacing: -0.006em; color: var(--ink); }
 .bars > b, .bars > span { font: 400 var(--fs-label)/var(--lh-label) var(--font-sans); font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-2); }
-.bars > b { font-weight: 600; color: var(--ink); }
+.bars > b { font-weight: 600; color: var(--stop-ink); }
+.bars .set { font: 400 var(--fs-sub)/var(--lh-sub) var(--font-sans); color: var(--ink-3); }
 .bars .th { font: 500 var(--fs-sub)/var(--lh-sub) var(--font-sans); text-align: right; color: var(--ink-3); }
-.bars .tag { justify-self: end; }
-.bars .scale { grid-column: 2; position: relative; align-self: start; height: 20px; margin: 4px 3px 0; }
-.bars .scale i { position: absolute; left: 0; font: 400 var(--fs-meta)/18px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink-3); white-space: nowrap; }
-.bars .scale i:nth-child(2) { left: 50%; transform: translateX(-50%); }
-.bars .scale i:nth-child(3) { left: auto; right: 0; }
 
 /* Marks on a clock axis: .tl-dot a job at its time, .tl-mark one short tick, .tl-comb a tick every
    --every px, .tl-span the window a job runs in at a random time, .tl-line all the time, .tl-time the
