@@ -183,7 +183,7 @@ ingest.run(
 | `test_guard_install.py` | install.sh's guard block run for real against fakes of systemctl, ss, nft and nginx, its paths moved under tmp_path. |
 | `test_health.py` | The gateway's own health (src/tvgw/health.py, design decision 73). |
 | `test_help_strings.py` | Every command's `--help` can be printed. |
-| `test_homeauto.py` | The home-side wall on `auto` (design decision 162): its two renderings, the two checks before a load, what the count keeps, the decision, and the night, the start and `tvgw home off`. |
+| `test_homeauto.py` | The home-side wall on `auto` (design decision 162): its two renderings, the two checks before a load, what the count keeps, the decision, and the night, the start and `tvgw home off`. What the 10-minute check finds of a loaded wall, `tvgw home refresh`'s ends, and the programs it refused (design decision 163). |
 | `test_imports.py` | Every module of the package imports first, in an interpreter that has read nothing of tvgw: a cycle between modules shows only for the module read first. |
 | `test_ingest.py` | End-to-end ingest on the fake gateway: counts, idempotency, rotation, hosts, rules, pruning, broken sources. |
 | `test_ingest_gaps.py` | Ingest behaviours the first suite never pinned: persisted keys, cursors, limits, boundaries, locking. |

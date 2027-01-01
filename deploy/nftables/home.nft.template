@@ -21,6 +21,9 @@ flush chain inet tvgw_home input
 
 add rule inet tvgw_home input iifname "lo" accept
 add rule inet tvgw_home input iifname "__TV_IF__" accept
+# the gateway's own test client stands beside the TV's port (tvgw-apply's PROBE_IF, probe.GW_IF): its
+# lookups come in here, and inet tvgw holds it to what the TV may reach. The name is the probe's alone
+add rule inet tvgw_home input iifname "tvgw-probe" accept
 add rule inet tvgw_home input ct state established,related accept
 add rule inet tvgw_home input ct state invalid counter drop comment "home: invalid"
 add rule inet tvgw_home input icmp type echo-request limit rate 5/second accept

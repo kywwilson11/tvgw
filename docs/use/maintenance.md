@@ -79,7 +79,8 @@ It lists what the gateway will do by itself from now on and asks once. Then it w
 - gives the page on your phone its two buttons, once the page is on;
 - blocks a tracker Claude finds, and takes the block back when an app fails behind it;
 - allows a name a shared list refused when an app fails to start behind it, and takes that back if it did not help;
-- closes the ports the TV never uses after two weeks of counting, and opens them again if an app fails to start.
+- closes the ports the TV never uses after two weeks of counting, and opens them again if an app fails to start;
+- closes this computer to your home network but for ssh and what the home uses, after two weeks of counting.
 
 ## Upgrade tvgw
 

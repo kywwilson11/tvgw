@@ -54,9 +54,24 @@ WINDOW = 180  # seconds the wall stands after a try unless confirmed
 TVGW = "/usr/local/bin/tvgw"
 AUTO = "auto"  # the third value of HOME_WALL (homeauto.py)
 ASKED = "asked"  # with AUTO, the set of what the home network asked for: in the table while it counts
+REFUSED_SET = "refused"  # with AUTO, the set of what the wall refused: in the table while it is up
 USED = "/var/lib/tvgw/home.used"  # with AUTO: what the home network used here, and since when it is counted
 CGROUPS = "/sys/fs/cgroup"  # where nft looks up the control group a rule names
 SSHD = "sshd"  # the start of the name of the process that holds an ssh connection (sshd, sshd-session)
+
+# (design decision 163) with AUTO: what the 10-minute check finds of a loaded wall that no longer fits what
+# listens, as home_wall's detail; `tvgw home refresh`'s exit status when it took the wall down; and the note
+# the recorded run leaves for `tvgw status`, before the program's name
+SSH_SHUT = "the wall on the home side does not let ssh in on a port it listens on"
+KEPT_SHUT = (
+    "a program the home network uses on this computer is not reachable through the wall on the home side"
+)
+TOOK_DOWN = 4
+REFUSED_NOTE = "home_refused:"
+TRIED_TO_REACH = (
+    "A device on your home network tried to reach {0} on this computer, and the gateway refused it. If that"
+    " was yours, run: sudo tvgw home open {0}"
+)
 
 # the sentences `tvgw home` says; a refusal goes to stderr with status 1
 OFF = (
@@ -166,15 +181,19 @@ def rendering(home: Home) -> tuple[str, str] | None:
     return None if text is None else (text, digest(text))
 
 
+def accepted(rules: str) -> set[tuple[str, str]]:
+    """The (protocol, port) pairs these rules accept, as a rendering or nft's listing writes them."""
+    return {
+        (proto, port)
+        for proto, ports in re.findall(r"\b(tcp|udp) dport (\{[^}]*\}|\d+) accept", rules)
+        for port in re.findall(r"\d+", ports)
+    }
+
+
 def admitted(text: str) -> set[tuple[str, str]]:
     """The (protocol, port) pairs a rendering's rules accept from the home network: ssh's, the page's, the
     cast door's, HOME_PORTS' and the address clients' own (`udp sport 67 udp dport 68`)."""
-    found = set()
-    for line in text.splitlines():
-        if line.startswith("add rule"):
-            for proto, ports in re.findall(r"\b(tcp|udp) dport (\{[^}]*\}|\d+) accept", line):
-                found |= {(proto, port) for port in re.findall(r"\d+", ports)}
-    return found
+    return accepted("\n".join(line for line in text.splitlines() if line.startswith("add rule")))
 
 
 def refused(s: Settings, home: Home, text: str) -> list[str]:

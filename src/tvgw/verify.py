@@ -141,6 +141,7 @@ JOBS = (
     "tvgw-analyst-weekly",
     "tvgw-walls",
     "tvgw-heal",
+    "tvgw-home-refresh",  # (home) decision 163
     "tvgw-watch",
 )
 # exits 1 for as long as it holds a refresh back (decision 68); `doh4_held` reports that and says what to do
@@ -1336,19 +1337,29 @@ HOME_AUTO_NOT_LOADED = "HOME_WALL=auto but the home-side wall is not loaded: run
 HOME_AUTO_DRIFTED = "the home-side wall's rules are not the ones the gateway loaded: run the installer again"
 
 
-def _home_auto(run: Runner, read: Callable[[str], str]) -> tuple[str, str]:
+def _home_auto(s: Settings, run: Runner, read: Callable[[str], str]) -> tuple[str, str]:
+    from tvgw import homeauto  # at the call: it reads ports, which reads this module
+
+    listing = run(homeauto.LISTING)
+    # nft 1.1.2 and later print beside a set's size how many entries it holds now (`# count 3`, from Linux
+    # 6.15), in the stateless listing too: that is the count at work, and no drift
     live, kept = (
-        [line for line in text.strip().splitlines() if "socket cgroupv2" not in line]
-        for text in (
-            run(["nft", "-s", "-t", "list", "table", "inet", homewall.TABLE]),
-            read(homewall.APPLIED),
-        )
+        [
+            re.sub(r"\s*# count \d+$", "", line)
+            for line in text.strip().splitlines()
+            if "socket cgroupv2" not in line
+        ]
+        for text in (listing, read(homewall.APPLIED))
     )
     if not live:
         return WARN, HOME_AUTO_NOT_LOADED
+    counts = any(f"set {homewall.ASKED} " in line for line in live)
+    if not counts:  # before what it drifted from: a hand's edit may be what shuts ssh out
+        shut = homeauto.misfit(s, homewall.Home(spool="", look=run), listing)
+        if shut:
+            return FAIL, shut
     if kept and kept != live:
         return WARN, HOME_AUTO_DRIFTED
-    counts = any(f"set {homewall.ASKED} " in line for line in live)
     return OK, "counting what the home network uses" if counts else "up, but for what was used"
 
 
@@ -1357,12 +1368,14 @@ def home_wall_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Che
     loaded, out of its try, and holding what the owner confirmed. That last is two comparisons: the
     rendering's SHA-256 against the confirmed one (a changed setting, a new ssh port), and the live table
     against the listing `tvgw home` kept when it loaded it, as guard_present compares the guard's (a hand
-    edit). No listing kept is no drift, as for the guard. A WARN at most, for good (FAIL_AFTER): the wall
-    keeps the home network out, and nothing of the TV's path turns on it. With `auto` (design decision 162):
-    loaded, counting or closed, and as `tvgw home` loaded it, but for the rules that name a program's control
-    group, which nft lists otherwise once the program has ended."""
+    edit). No listing kept is no drift, as for the guard. A WARN at most: the wall keeps the home network
+    out, and nothing of the TV's path turns on it. With `auto` (design decision 162): loaded, counting or
+    closed, and as `tvgw home` loaded it, but for the rules that name a program's control group, which nft
+    lists otherwise once the program has ended. And (design decision 163) a closed one lets in ssh and the
+    programs that were used, on the ports they listen on now: a FAIL, since nobody watched it go up, and its
+    owner may be shut out (homeauto.misfit). `tvgw heal` mends that."""
     if s.home_wall == homewall.AUTO:
-        return Check("home_wall", *held("home_wall", *_home_auto(run, read)))
+        return Check("home_wall", *held("home_wall", *_home_auto(s, run, read)))
     listing = run(["nft", "-s", "list", "table", "inet", homewall.TABLE]).strip()
     if s.home_wall != "on":
         level, detail = (WARN, HOME_LOADED_OFF) if listing else (OK, "off")
@@ -1726,16 +1739,16 @@ FAIL_AFTER: dict[str, str] = {
     # (decision 129) never more: a service on the home network with no filter of its own is still behind the
     # guard table
     "listeners": WARN,
-    # (decision 140) never more: the home-side wall keeps the home network out, and the TV's path does not
-    # turn on it
-    "home_wall": WARN,
+    # (decision 140) a WARN at most, since the TV's path does not turn on it, but for (decision 163) a wall
+    # the gateway put up that shuts out ssh or a program the home network uses
+    "home_wall": FAIL,
     # (decision 157) never more: the next analyst run makes the filter match the file
     "machine_rules_live": WARN,
 }
 PROMOTED: frozenset[str] = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "tv_side_others", "tv_probe",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others", "tv_probe", "home_wall",
     }
 )  # fmt: skip
 HELD = " (a FAIL once this check is promoted; a warning while it is new)"
@@ -2917,9 +2930,23 @@ def keep_after(s: Settings, r: Result) -> None:
             notes["uplink_router"] = router.kept
         if bare is not None and router.no_address:
             notes["uplink_no_address"] = bare
-    write_notes({**notes, **r.update_notes}, beside(NOTES))  # (decision 120) the updates' notes beside them
+    # (decision 120) the updates' notes beside them, and (decision 163) the programs the home-side wall
+    # refused
+    write_notes({**notes, **r.update_notes, **_home_notes(s, r.t)}, beside(NOTES))
     if notes:  # after the notes, which a try that takes its minute must not hold back from `tvgw status`
         rejoin(s, r.t)
+
+
+def _home_notes(s: Settings, t: float) -> dict[str, float]:
+    if s.home_wall != homewall.AUTO:
+        return {}
+    from tvgw import homeauto  # as _home_auto
+
+    try:
+        return homeauto.notes(s, homewall.Home(spool=""), t)
+    except (OSError, ValueError) as e:
+        print(f"tvgw verify: could not read what the home-side wall refused: {e}", file=sys.stderr)
+        return {}
 
 
 def _keep_time(
@@ -3359,15 +3386,16 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Add the service the line names to the gateway's list of other services in its settings file, then "
         f"run the installer again: {_INSTALLER}.",
     ),
-    # (decision 140) a warning at most (FAIL_AFTER)
+    # (decision 140) a warning, but for the two findings PLAIN_FOUND has words of their own for
     "home_wall": (
         "The wall that closes this computer to the home network is not as its setting asks: not up, up "
-        "but not yet confirmed, holding other rules than the settings give, or loaded though switched off.",
-        "Nothing on the TV.",
+        "but not yet confirmed, holding other rules than the settings give, or loaded though switched off. "
+        "Or one the gateway put up shuts out ssh, or a program your home uses.",
+        "Nothing on the TV. You may not be able to reach this computer from another device.",
         "Run sudo tvgw home, which says where the wall stands. To put up a wall you switched on yourself, "
-        "run sudo tvgw home try, then, from a new ssh connection, sudo tvgw home confirm. If you switched it "
-        "off, or left it to the gateway, run the installer again: "
-        f"{_INSTALLER}.",
+        "run sudo tvgw home try, then, from a new ssh connection, sudo tvgw home confirm. If ssh or a "
+        "program is shut out, run sudo tvgw home refresh. If you switched the wall off, or left it to the "
+        f"gateway, run the installer again: {_INSTALLER}.",
     ),
     "dnsmasq_caps": (
         "The program that gives the TV its address kept a permission it does not need, "
@@ -3547,6 +3575,31 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "If your home internet was down, wait until it is back, then check again with sudo tvgw probe.",
     ),
 }
+# (decision 163) a finding with words of its own, by its detail; `in_plain_words()` says them in PLAIN's place
+_HOME_REFRESH = (
+    "The gateway renders the wall again by itself, and takes it down if it cannot. To do it now: sudo tvgw"
+    " home refresh."
+)
+PLAIN_FOUND: dict[str, tuple[str, str, str]] = {
+    homewall.SSH_SHUT: (
+        "The wall on the home side does not let ssh in on a port it listens on.",
+        "You may not be able to reach this computer over ssh.",
+        _HOME_REFRESH,
+    ),
+    homewall.KEPT_SHUT: (
+        "A program the home network uses on this computer is not reachable through the wall on the home"
+        " side.",
+        "A device at home may not reach it.",
+        _HOME_REFRESH,
+    ),
+}
+
+
+def in_plain_words(c: Check) -> tuple[str, str, str]:
+    """What a check found, what its owner notices and the fix, in plain words."""
+    return PLAIN_FOUND.get(c.detail) or PLAIN.get(c.name, ("", "", ""))
+
+
 # plain sentence -> the checks it stands for, in the order setup prints them (design 4.4). A check in
 # no group would vanish from setup's summary, so the test above fails on one
 GROUPS: dict[str, tuple[str, ...]] = {

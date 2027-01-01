@@ -30,6 +30,7 @@ remove | deconfigure)
 	systemctl disable tvgw-guard.service >/dev/null 2>&1 || true
 	# (home) the home-side wall comes down as `tvgw home off` takes it down (design decision 140): a wall
 	# left loaded would keep the home network out of a computer that no longer has the command to undo it
+	systemctl stop tvgw-home-refresh.timer tvgw-home-refresh.service >/dev/null 2>&1 || true # or it loads it again
 	! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home >/dev/null 2>&1 || true
 	rm -f /run/tvgw/home.tried /run/tvgw/home.applied /var/lib/tvgw/home.confirmed /var/lib/tvgw/home.used
 	systemctl disable --now tvgw-home.service >/dev/null 2>&1 || true

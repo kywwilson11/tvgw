@@ -163,6 +163,15 @@
 - **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway take the wall down again when it is in your way. A wall you put up yourself with `HOME_WALL=on` works as before.
 - For developers: `src/tvgw/homeauto.py` and `home.used`; `ports.HOME` in `walls.decided`; `wallnight.Env.home`; `guard.Heard.program` and `cgroup`; `home_auto` in `install.sh`; `tests/virtual/test_virtual_homeauto.py`; [design decision 162](docs/design-decisions.md#162-the-home-side-wall-counts-what-the-home-network-uses-on-this-computer-and-then-goes-up-by-itself-with-that-kept-open).
 
+### A new gateway closes itself to your home network, and never locks you out (2026-12-31)
+
+- **What went wrong.** The gateway could close itself to your home network by itself, but no gateway was told to. The wall did not follow ssh to another port, nor a program that was restarted. Both stayed shut out until the next night, and nothing told you of a program it refused.
+- **Now.** Every 10 minutes the gateway checks that its wall lets in ssh and each program your home uses. When it does not, the gateway builds the wall again at once. When that cannot let ssh in, or does not help, it takes the wall down for 30 days. `tvgw status` and the brief name a program that the wall refused, with the one command that opens it: `sudo tvgw home open PROGRAM`. With that in place, a new gateway has `HOME_WALL=auto`: it counts for two weeks, then closes the rest at night.
+- `home_wall` promoted: a wall the gateway put up does not let in ssh, or a program your home uses. Its other findings still only warn.
+- **Fixed on the way.** With the wall up, the gateway's own test client was shut out, so `tv_probe` failed every 10 minutes. The wall lets it in now. On a system with nft 1.1.2 or later, the check read a wall that had counted anything as changed by hand. It no longer does.
+- **What you must do.** Nothing on a new gateway. On one you already have, `sudo tvgw setup --automatic` switches it on. A wall you put up yourself with `HOME_WALL=on` has one rule more after this update: run `sudo tvgw home try`, then `sudo tvgw home confirm` from a new ssh connection, once.
+- For developers: `homeauto.misfit`, `refresh`, `tell`, `notes` and `open_`; `verify.PLAIN_FOUND`; `heal.Remedy.last`; `setup.LOCKED`; `updates.MENDED_ITSELF`; `tvgw-home-refresh.timer` and its service; the kernel's set `refused`; `watch.Watch.walled` reads the port walls only; [design decision 163](docs/design-decisions.md#163-the-home-side-wall-is-held-to-what-listens-now-every-10-minutes-and-comes-down-when-it-cannot-let-ssh-in).
+
 ### Installing tvgw is one page, read once (2027-01-01)
 
 - **What went wrong.** A typical owner had to read 7,826 words, over several pages, to install tvgw and reach the first day. Most of them explained choices the gateway now makes by itself. The hardest step was the filter's first-run page: a tunnel in a second terminal, a browser, and three answers about interfaces and ports.

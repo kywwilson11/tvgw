@@ -44,9 +44,9 @@ CEILINGS: Mapping[str, int] = {
     "docs/use/blocking.md": 3100,
     "docs/use/casting.md": 500,
     "docs/use/daily-brief.md": 5400,
-    "docs/use/home-side-wall.md": 1000,
+    "docs/use/home-side-wall.md": 1200,
     "docs/use/maintenance.md": 3200,
-    "docs/use/privacy.md": 3100,
+    "docs/use/privacy.md": 3200,
     "docs/use/receipt.md": 1900,
     "docs/use/troubleshooting.md": 8000,
 }

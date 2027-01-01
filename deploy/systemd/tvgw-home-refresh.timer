@@ -1,0 +1,12 @@
+[Unit]
+Description=tvgw: render the home-side wall again once the programs it keeps open have started
+
+[Timer]
+# tvgw-home.service loads the wall before the programs it keeps open have started, so it cannot name them yet
+# (design decision 163, tvgw.homeauto's AFTER_START). After this timer's own start, and not the computer's: an
+# install loads the wall again too. install.sh enables it with HOME_WALL=auto only
+OnActiveSec=180
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -177,7 +177,8 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # wall, strict or clock. Class A: what the TV may reach changed. And the home-side wall on auto, subject
     # home (design decision 162)
     "wall_up": ("A", 1, "port wall put up"),
-    # (design decision 161) and one opened again, by the watch ({"by": "watch"}) or with `tvgw ports --open`
+    # (design decision 161) and one opened again, by the watch ({"by": "watch"}) or with `tvgw ports --open`;
+    # the home-side wall by the gateway alone, when it could not be right (design decision 163)
     "wall_down": ("A", 1, "port wall taken down"),
 }
 # (decision 158) why the watch takes a block of the gateway's own back, as the brief says it after the name,
@@ -190,7 +191,7 @@ UNLISTED = "the list no longer refuses it"
 BY_WATCH = {"by": "watch"}
 HEALED = ("held", "failed")  # (heal) whether the check held after the fix, the last word of its spool line
 # (ports) the walls a `ports up <wall>` or `ports down <wall> <by>` spool line names, and who opened one
-PORT_WALLS, WALL_OPENERS = ("strict", "clock"), ("watch", "owner")
+PORT_WALLS, WALL_OPENERS = ("strict", "clock", "home"), ("watch", "owner")
 HOME_WALL_EVENTS = ("confirmed", "off", "unconfirmed")  # (home) the words of `tvgw home`'s spool lines
 GROUPS = {  # the brief's rows, by where the change acts
     "Gateway": (
@@ -397,9 +398,7 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
     if source == "heal" and len(rest) == 4 and rest[2].lstrip("-").isdigit() and rest[3] in HEALED:  # (heal)
         detail = {"command": rest[1], "exit": int(rest[2]), "held": rest[3] == HEALED[0]}
         return Change(t, "heal", "heal", rest[0], detail, t_precision=1.0)
-    if (
-        source == "ports" and len(rest) == 2 and rest[0] == "up" and rest[1] in (*PORT_WALLS, "home")
-    ):  # (ports)
+    if source == "ports" and len(rest) == 2 and rest[0] == "up" and rest[1] in PORT_WALLS:  # (ports)
         return Change(t, "ports", "wall_up", rest[1], t_precision=1.0)
     if (
         source == "ports" and len(rest) == 3 and rest[0] == "down"

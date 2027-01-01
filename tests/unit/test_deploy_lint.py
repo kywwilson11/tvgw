@@ -126,6 +126,7 @@ def test_the_oneshot_list_is_what_the_tree_holds():
         "tvgw-doh-update.service",
         "tvgw-guard.service",  # (guard)
         "tvgw-heal.service",  # (heal)
+        "tvgw-home-refresh.service",  # (home)
         "tvgw-home.service",  # (home)
         "tvgw-pause-fallback.service",  # (pause)
         "tvgw-prune.service",
@@ -356,6 +357,8 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
     "tvgw-heal.service": (sandbox("tvgw-verify.service"), {}),
     # (ports) the same apply as tvgw.service's (design decision 160)
     "tvgw-walls.service": (sandbox("tvgw.service"), {}),
+    # (home) what listens, and whose it is, read from every process's /proc, as tvgw-walls reads it
+    "tvgw-home-refresh.service": (sandbox("tvgw-walls.service"), {}),
     # (sandbox) the six jobs that read what the TV sent (design decision 150)
     "tvgw-analyze.service": (
         RECORD,

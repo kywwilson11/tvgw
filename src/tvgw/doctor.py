@@ -615,7 +615,7 @@ def execute(step: Step, s: Settings, env: Env) -> bool:
 def say_check(c: verify.Check, env: Env) -> None:
     env.say("")
     env.say(c.line())
-    what, notice, fix = verify.PLAIN.get(c.name, ("", "", ""))
+    what, notice, fix = verify.in_plain_words(c)
     for label, text in (("What it means", what), ("What you notice", notice), ("The fix", fix)):
         if text:
             env.say(f"  {label}: {text}")
