@@ -113,6 +113,9 @@ class Gateway:
             m.setattr(homewall, "Home", lambda **kw: self.home)
             read = {homewall.APPLIED: Path(self.home.applied).read_text(encoding="utf-8")}.get
             c = verify.home_wall_check(self.s, self.home.look, read)
+        if c.detail == verify.HOME_AUTO_DRIFTED:  # both listings, for whoever reads the run
+            self.net.save("homeauto/drifted-loaded.txt", read(homewall.APPLIED))
+            self.net.save("homeauto/drifted-live.txt", self.home.look(homeauto.LISTING))
         return c.detail if c.ok else f"FAIL {c.detail}"
 
     def table(self) -> str:
