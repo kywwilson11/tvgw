@@ -10,11 +10,10 @@ import json
 import ctr
 import pytest
 
-
 pytestmark = pytest.mark.container
 
-# the names are the guest's own files and unit (tvlive.EVENTS_FILE, watch.PLACE, watch.REQUEST, verify.WATCH_PATH):
-# the runner has no tvgw to import them from
+# the guest's own files and unit, as tvlive.EVENTS_FILE, watch.PLACE, watch.REQUEST and verify.WATCH_PATH
+# name them: the runner has no tvgw to import them from
 EVENTS = "/var/lib/tvgw/tvlive-events.log"
 PLACE, REQUEST = "/run/tvgw/watch.place", "/run/tvgw/watch.request"
 SHOW = "systemctl show tvgw-watch.service -p ActiveState,Result,InvocationID"
@@ -57,7 +56,7 @@ def write_line(t: float, **fields) -> str:
 
 
 def test_the_path_unit_runs_and_is_one_of_the_services_that_must(gw):
-    assert gw.sh(f"systemctl is-active tvgw-watch.path").stdout.strip() == "active"
+    assert gw.sh("systemctl is-active tvgw-watch.path").stdout.strip() == "active"
 
 
 def test_a_line_of_the_live_reading_starts_the_watch_which_ends_clean_with_nothing_to_do(gw):
