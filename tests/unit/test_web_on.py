@@ -24,7 +24,6 @@ PASSWORD = "correct horse battery"
 PEM = ssl.DER_cert_to_PEM_cert(b"2" * 64)
 NOW = 1_800_000_000.0
 UNIT, SOCKET = "tvgw-web.service", "tvgw-act.socket"
-ASKED = "May the page also"
 STOP = f"disable --now {UNIT} {SOCKET}"
 STARTED = ["daemon-reload", *(f"{verb} {unit}" for unit in (UNIT, SOCKET) for verb in ("enable", "restart"))]
 ANEW = "The page cannot use the certificate and key it has together, so both are made anew."
@@ -43,7 +42,7 @@ class Gateway:
         self.states = itertools.repeat("active")  # what systemd says of the page, one look after another
         self.heard = [("192.0.2.5", 8443), ("127.0.0.1", 8443)]  # who listens
         self.journal, self.slept = "", 0.0
-        self.made, self.ran, self.said, self.questions = [], [], [], []
+        self.made, self.ran, self.said = [], [], []
         self.tmp = tmp
 
     def settings(self) -> config.Settings:
@@ -77,19 +76,12 @@ class Gateway:
         self.ran.append(" ".join(args))
         return int(self.ran[-1] == self.failing)
 
-    def on(self, *, tty=True, reply="", **kw) -> int:
-        def answer(question):
-            self.questions.append(question)
-            if isinstance(reply, BaseException):
-                raise reply
-            return reply
-
+    def on(self, *, tty=True, **kw) -> int:
         self.said.clear()
         self.ran.clear()
         kw = {
             "euid": lambda: 0,
             "tty": lambda: tty,
-            "reply": answer,
             "ask": lambda prompt: PASSWORD,
             "openssl": self.openssl,
             "query": self.query,
@@ -162,39 +154,33 @@ def test_on_writes_only_the_keys_that_differ_and_keeps_the_rest_of_the_file(tmp_
     assert ("Wrote " in gw.text) is wrote and (" already has " in gw.text) is not wrote
 
 
+@pytest.mark.parametrize("tty", [True, False])
 @pytest.mark.parametrize(
-    ("had", "kw", "asked", "buttons"),
+    ("had", "flag", "buttons"),
     [
-        (False, {"reply": "y"}, True, True),
-        (False, {"reply": " YES "}, True, True),
-        (False, {"reply": ""}, True, False),
-        (False, {"reply": "n"}, True, False),
-        (False, {"reply": "maybe"}, True, False),
-        (False, {"reply": EOFError()}, True, False),
-        (False, {"tty": False}, False, False),
-        (False, {"tty": False, "actions": True}, False, True),
-        (False, {"actions": False, "reply": "y"}, False, False),
-        # buttons that are on stay on unless the owner says no: a second `web on` takes nothing away
-        (True, {"reply": ""}, True, True),
-        (True, {"reply": "maybe"}, True, True),
-        (True, {"reply": EOFError()}, True, True),
-        (True, {"reply": " No "}, True, False),
-        (True, {"tty": False}, False, True),
-        (True, {"tty": False, "actions": False}, False, False),
+        ("WEB_ACTIONS=on\n", None, True),  # as the template has it
+        ("WEB_ACTIONS=off\n", None, False),
+        ("", None, False),
+        ("WEB_ACTIONS=on\n", False, False),
+        ("", True, True),
     ],
 )
-def test_the_buttons_are_asked_for_at_a_terminal_only_and_default_to_what_is_set(gw, had, kw, asked, buttons):
-    """Before, the question's default was always no, so running `web on` a second time and pressing Enter,
-    or running it with no terminal, switched off buttons the owner had switched on."""
+def test_the_buttons_are_as_the_settings_say_without_a_question_and_the_end_says_so(
+    gw, monkeypatch, had, flag, buttons, tty
+):
+    """`web on` asked whether the page gets its buttons, with no as the default, so an owner who pressed
+    Enter had a page that could do nothing about an app that stopped working (design decision 155)."""
+    monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail(f"asked: {prompt}"))
     Path(gw.settings().web_password).write_text(webauth.hash_password(PASSWORD), encoding="utf-8")
-    if had:
-        gw.conf.write_text(gw.conf.read_text(encoding="utf-8") + "WEB_ACTIONS=on\n", encoding="utf-8")
-    assert gw.on(**kw) == 0
-    mark = "[Y/n] " if had else "[y/N] "
-    assert [q.startswith(ASKED) and q.endswith(mark) for q in gw.questions] == [True] * asked
+    gw.conf.write_text("WEB=off\n" + had, encoding="utf-8")
+    assert gw.on(tty=tty, actions=flag) == 0
+    assert gw.conf.read_text(encoding="utf-8").startswith("WEB=on\n" + had * (flag is None))
     assert gw.settings().web_actions == ("on" if buttons else "off")
     assert (f"enable {SOCKET}" in gw.ran) is buttons
     assert (f"disable --now {SOCKET}" in gw.ran) is not buttons
+    closing = gw.said[gw.said.index("") :]
+    assert ("The page has two buttons" in "\n".join(closing)) is buttons
+    assert ("The page only reads: it has no buttons." in closing) is not buttons
 
 
 def test_on_makes_what_is_missing_starts_the_page_and_ends_with_its_address(gw):
@@ -215,7 +201,7 @@ def test_on_makes_what_is_missing_starts_the_page_and_ends_with_its_address(gw):
     end = gw.said[gw.said.index("") + 1 :]
     assert end[0] == "Open the page at: https://192.0.2.5:8443/ or https://gw.local:8443/"
     assert end[1] == f"The certificate's SHA-256 fingerprint: {web.fingerprint(PEM)}"
-    assert "Add to Home Screen" in end[3] and end[4:] == ["QR(https://192.0.2.5:8443/)"]
+    assert "Add to Home Screen" in end[3] and end[5:] == ["QR(https://192.0.2.5:8443/)"]
     assert f"Enabled and started: {UNIT}." in gw.said and "home-side wall" not in gw.text
 
 

@@ -49,7 +49,7 @@ The install has five parts, each a section below. This is where each one leaves 
 ```sh
 echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
 sudo apt update
-sudo apt install -y tcpdump conntrack dnsmasq tshark wireshark-common nginx libnginx-mod-stream python3-venv python3-yaml git
+sudo apt install -y tcpdump conntrack dnsmasq tshark wireshark-common nginx libnginx-mod-stream python3-venv python3-yaml git unattended-upgrades
 ```
 
 **The filter.** Then install the filter tvgw sets up for the TV (AdGuard Home), from the release tvgw is tested with. The second line checks the download against the fingerprint tvgw expects. It must print `OK`; if it does not, stop and run the lines again later:
@@ -128,6 +128,7 @@ Does anything else in the house use this AdGuard Home? [y/N]:
 Pair the TV's LAN API now? [Y/n]:
 Write these changes to /etc/tvgw/tvgw.conf? [Y/n]:
 Run the installer to apply them now? [Y/n]:
+Put the gateway's page on your phone? [Y/n]:
 ```
 
 ### What each question means
@@ -140,6 +141,7 @@ Run the installer to apply them now? [Y/n]:
 6. **Pairing**, on an LG TV only. Say yes, and accept the prompt the TV then shows with the remote, within a minute. That prompt is not one of the TV's data agreements: leave those declined. [LG TVs](../tv/lg-webos.md#pair-the-tv) says more.
 7. **The changes.** Setup shows the lines it would write to the settings file, and asks before it writes them.
 8. **Apply.** Setup runs the installer again, which takes a few minutes, and then checks its own work.
+9. **The page on your phone.** Once everything works, setup offers the gateway's page. Say yes, choose a password, and open the address it shows on your phone. It shows whether everything works, and has one button for an app that stopped working.
 
 ### How setup ends
 
@@ -221,7 +223,7 @@ It says whether the protection held, what the TV tried to reach, what was refuse
 
 ## See it on your phone
 
-The gateway can show its daily brief as a page on your home network. On the gateway:
+Setup offers the gateway's page at its end. If you said no then, turn it on later. On the gateway:
 
 ```sh
 sudo tvgw web on

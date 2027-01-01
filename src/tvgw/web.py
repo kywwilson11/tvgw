@@ -1806,7 +1806,6 @@ def switch_on(
     actions: bool | None = None,
     euid: Callable[[], int] = os.geteuid,
     tty: Callable[[], bool] = lambda: sys.stdin.isatty(),
-    reply: Callable[[str], str] = input,
     ask: Callable[[str], str] | None = None,
     openssl: Callable[[list[str]], subprocess.CompletedProcess] | None = None,
     query: Runner = run_cmd,
@@ -1823,8 +1822,9 @@ def switch_on(
     now: float | None = None,
     out: Callable[[str], None] = print,
 ) -> int:
-    """`sudo tvgw web on`: a password and a certificate where there is no good one, the buttons as answered,
-    the settings, the units, and the page's address once it runs. Each step keeps what is already there."""
+    """`sudo tvgw web on`: a password and a certificate where there is no good one, the settings (the
+    buttons as they say, or as --actions and --no-actions do), the units, and the page's address once it
+    runs. Each step keeps what is already there."""
     from tvgw import setup, verify
 
     if euid() != 0:
@@ -1864,24 +1864,8 @@ def switch_on(
         if rc:
             return rc
 
-    if actions is None:
-        # what is set stays unless the owner says otherwise: a second `web on` must not take the buttons away
+    if actions is None:  # the settings file says, and nobody is asked (design decision 155)
         actions = s.web_actions == "on"
-        if tty():
-            try:
-                answer = reply(
-                    "May the page also pause the shared lists for 15 minutes and allow a name they refused?"
-                    f" {'[Y/n]' if actions else '[y/N]'} "
-                )
-            except EOFError:
-                answer = ""
-            word = answer.strip().lower()
-            actions = True if word in ("y", "yes") else False if word in ("n", "no") else actions
-    out(
-        "The page gets two buttons: pause the shared lists, and allow a name they refused."
-        if actions
-        else "The page only reads: it gets no buttons."
-    )
 
     try:
         with lock(out):
@@ -1928,6 +1912,11 @@ def switch_on(
     out(f"The certificate's SHA-256 fingerprint: {_cert_fingerprint(s.web_cert)}")
     out("Your browser warns once: go on only when the fingerprint on its warning page is this one.")
     out('To open it like an app, use your phone browser\'s "Add to Home Screen".')
+    out(
+        "The page has two buttons: pause the shared lists, and allow a name they refused."
+        if actions
+        else "The page only reads: it has no buttons."
+    )
     if s.web_bind == "loopback":
         out("It listens on this computer alone (WEB_BIND=loopback), so a phone needs a tunnel to it.")
     else:

@@ -97,6 +97,13 @@
 - **What you must do.** Nothing. The update restarts the capture and the other services that changed, a moment each, and the TV notices nothing.
 - For developers: `tests/container/test_container_confined_daemons.py`, `ctr.REFUSED`, `PACKET_PATH` in `tests/unit/test_deploy_lint.py`, `CEILINGS`; `test_capture_runs_as_the_capture_user_with_one_capability` in the hardware suite; [design decision 154](docs/design-decisions.md#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work).
 
+### A new gateway runs itself, and one command hands an older one over (2026-12-31)
+
+- **What went wrong.** The gateway could install its own updates, undo a firewall change that broke something, rejoin your Wi-Fi, test the TV's path and tell when an app failed to start. All of it was off on a new install, and the pages told you to switch each on in the settings file, some after weeks of reading reports. A switch you have to find first is easily never found. The page on your phone had to be found too, and its buttons were off unless you said yes to a question.
+- **Now.** A new gateway does all of it from the first day, and takes its own mistakes back: an update that breaks a check, and a firewall change after which its own test fails. It may restart its services, and itself, at night. Setup ends by offering the page on your phone, buttons included, and `sudo tvgw web on` no longer asks about them. The settings file says at its top that you should not need to open it. An upgrade changes none of your settings; `sudo tvgw doctor` says how many things an older gateway still leaves to you.
+- **What you must do.** Nothing on a new gateway. On one set up before 0.10.0: `sudo tvgw setup --automatic`, once.
+- For developers: `setup.DUTIES`, `setup.left_to_the_owner`, `Setup.automatic` and `Setup._offer_page`; `config.fitting_probe_ip`; `doctor.automatic_notes` in place of `doctor.web_notes`; `unattended-upgrades` in the package's `recommends`; [design decision 155](docs/design-decisions.md#155-a-new-gateway-does-by-itself-what-the-reference-gateway-proved-and-one-command-hands-an-older-one-over).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

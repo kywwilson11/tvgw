@@ -436,14 +436,12 @@ def lists_on(gw: ctr.Gateway) -> dict[str, bool]:
 
 
 def test_the_pages_helper_is_not_there_until_asked_for_and_then_answers_the_page_alone(gw):
-    """Neither install above turned the page's actions on, so the socket's unit is there, disabled, and its
-    socket is not. Started, the socket lets the page's user in and no other (its directory's and its own
+    """Neither install above turned the page on, so the socket's unit is there, disabled, and its socket is
+    not, though the template has WEB_ACTIONS=on. Started, the socket lets the page's user in and no other (its directory's and its own
     mode); root, whom no mode keeps out, is refused by the helper; and so is a line that is no request."""
     assert gw.sh("systemctl is-enabled tvgw-act.socket", check=False).stdout.strip() == "disabled"
     assert absent(gw, ACT_SOCKET)
-    gw.sh(
-        "printf 'WEB=on\\nWEB_ACTIONS=on\\n' >>/etc/tvgw/tvgw.conf && systemctl enable --now tvgw-act.socket"
-    )
+    gw.sh("printf 'WEB=on\\n' >>/etc/tvgw/tvgw.conf && systemctl enable --now tvgw-act.socket")
     modes = gw.sh(f"stat -c '%a %U:%G' {ACT_SOCKET} $(dirname {ACT_SOCKET})").stdout.splitlines()
     assert modes == ["660 root:tvgw-web", "750 root:tvgw-web"]
     word, said = ask_as(gw, "tvgw-web", "pause 60")
@@ -490,7 +488,7 @@ def test_a_pause_and_an_allow_from_the_page_are_done_under_the_helpers_sandbox(g
     assert gw.sh("stat -c '%a %U:%G' /etc/tvgw/local.rules").stdout.strip() == "640 root:adm"
     gw.sh(f"tvgw unallow {refused}")
 
-    gw.sh("sed -i '/^WEB=on$/d; /^WEB_ACTIONS=on$/d' /etc/tvgw/tvgw.conf")
+    gw.sh("sed -i '/^WEB=on$/d' /etc/tvgw/tvgw.conf")
     assert ask_as(gw, "tvgw-web", "pause")[0] == "refused"  # the setting counts before the installer runs
     gw.sh("systemctl disable --now tvgw-act.socket")
     assert absent(gw, ACT_SOCKET)

@@ -69,7 +69,7 @@ These decisions were made up to release 0.9.0 and moved, unchanged, to four page
 | 62 | [A TV gets a vendor profile only on evidence or its owner's answer; otherwise the general profile, which isolates, records, briefs and blocks only shared lists](history/design-decisions-1-95.md#62-a-tv-gets-a-vendor-profile-only-on-evidence-or-its-owners-answer-otherwise-the-general-profile-which-isolates-records-briefs-and-blocks-only-shared-lists) | in force |
 | 63 | [Behavior-changing deploys to the reference wait for a quiet window decided on the gateway; nothing the gateway prints where others can read it carries a home identifier; acceptance that needs systemd runs in a container tier](history/design-decisions-1-95.md#63-behavior-changing-deploys-to-the-reference-wait-for-a-quiet-window-decided-on-the-gateway-nothing-the-gateway-prints-where-others-can-read-it-carries-a-home-identifier-acceptance-that-needs-systemd-runs-in-a-container-tier) | changed by 83, 127 |
 | 64 | [The gate's second set is filled in the path of the answer, beside the passive feeder, and still only counts](history/design-decisions-1-95.md#64-the-gates-second-set-is-filled-in-the-path-of-the-answer-beside-the-passive-feeder-and-still-only-counts) | removed by 148 |
-| 65 | [A test client stands where the TV stands; an apply is probed before and after, and only reports what it would undo](history/design-decisions-1-95.md#65-a-test-client-stands-where-the-tv-stands-an-apply-is-probed-before-and-after-and-only-reports-what-it-would-undo) | changed by 105, 111 |
+| 65 | [A test client stands where the TV stands; an apply is probed before and after, and only reports what it would undo](history/design-decisions-1-95.md#65-a-test-client-stands-where-the-tv-stands-an-apply-is-probed-before-and-after-and-only-reports-what-it-would-undo) | changed by 105, 111, 155 |
 | 66 | [An upload budget with a ceiling set once, count-only, and the names of a TV that goes online while off](history/design-decisions-1-95.md#66-an-upload-budget-with-a-ceiling-set-once-count-only-and-the-names-of-a-tv-that-goes-online-while-off) | in force |
 | 67 | [The TV's own account of itself is the ground: sessions, a receipt and a replay keyed to the app in front; a live reading that never knocks blind; no rule yet](history/design-decisions-1-95.md#67-the-tvs-own-account-of-itself-is-the-ground-sessions-a-receipt-and-a-replay-keyed-to-the-app-in-front-a-live-reading-that-never-knocks-blind-no-rule-yet) | in force |
 | 68 | [A list's plain exception no longer lifts the profile's red-line blocks; the lists are scanned for lines that act on the TV's rules, each update is previewed against the TV's lookups, and a DoH list refresh that drops more than a set share is held back](history/design-decisions-1-95.md#68-a-lists-plain-exception-no-longer-lifts-the-profiles-red-line-blocks-the-lists-are-scanned-for-lines-that-act-on-the-tvs-rules-each-update-is-previewed-against-the-tvs-lookups-and-a-doh-list-refresh-that-drops-more-than-a-set-share-is-held-back) | in force |
@@ -80,7 +80,7 @@ These decisions were made up to release 0.9.0 and moved, unchanged, to four page
 | 73 | [The store refuses a newer version and commits durably; the gateway samples its own health; the QUIC refusal is watched; an encrypted copy leaves the box](history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box) | in force |
 | 75 | [The inventions not built are measured first: five report-only experiments, an evidence file chained by hash and kept local, request drafts tvgw never sends, and fail-closed drills in CI](history/design-decisions-1-95.md#75-the-inventions-not-built-are-measured-first-five-report-only-experiments-an-evidence-file-chained-by-hash-and-kept-local-request-drafts-tvgw-never-sends-and-fail-closed-drills-in-ci) | removed by 123 |
 | 76 | [The brief on your phone: a read-only page of its own on the home network, behind HTTPS and a password, closed to the TV and off by default](history/design-decisions-1-95.md#76-the-brief-on-your-phone-a-read-only-page-of-its-own-on-the-home-network-behind-https-and-a-password-closed-to-the-tv-and-off-by-default) | changed by 108 |
-| 77 | [The gateway installs its own security updates in the quiet window, checks each install and rolls back what it can](history/design-decisions-1-95.md#77-the-gateway-installs-its-own-security-updates-in-the-quiet-window-checks-each-install-and-rolls-back-what-it-can) | changed by 109, 127 |
+| 77 | [The gateway installs its own security updates in the quiet window, checks each install and rolls back what it can](history/design-decisions-1-95.md#77-the-gateway-installs-its-own-security-updates-in-the-quiet-window-checks-each-install-and-rolls-back-what-it-can) | changed by 109, 127, 155 |
 | 78 | [The uplink is judged passively from the gateway's own samples: no speed test, a warning at most, a plain line only when a person can act](history/design-decisions-1-95.md#78-the-uplink-is-judged-passively-from-the-gateways-own-samples-no-speed-test-a-warning-at-most-a-plain-line-only-when-a-person-can-act) | in force |
 | 79 | [A pause lifts only the shared tracker lists, for at most an hour, through the plan, ends on its own two ways, and then names what the lists were stopping](history/design-decisions-1-95.md#79-a-pause-lifts-only-the-shared-tracker-lists-for-at-most-an-hour-through-the-plan-ends-on-its-own-two-ways-and-then-names-what-the-lists-were-stopping) | in force |
 | 80 | [Threat and newly-registered-domain lists are downloaded and matched on the gateway, counted only; a red line when the filter answered a known-bad name](history/design-decisions-1-95.md#80-threat-and-newly-registered-domain-lists-are-downloaded-and-matched-on-the-gateway-counted-only-a-red-line-when-the-filter-answered-a-known-bad-name) | removed by 141 |
@@ -326,6 +326,45 @@ The report made when a pause ends was kept nowhere, so its first 20 names now st
 - The guest's tunnel is a stand-in, an interface with no VPN client behind it.
 - The units confined earlier that hold both `ProtectSystem=strict` and `ProtectProc=` do not name `/run`. That is a change of its own.
 - Not built: tighter sandboxes for the firewall's apply and the 10-minute check, and AdGuard Home without root. The updater stays open by design.
+
+## 155. A new gateway does by itself what the reference gateway proved, and one command hands an older one over
+
+*2026-12-31. Package AU0. It changes [decision 77](history/design-decisions-1-95.md#77-the-gateway-installs-its-own-security-updates-in-the-quiet-window-checks-each-install-and-rolls-back-what-it-can)'s note of 2026-11-13, which kept the installs off on a new gateway, [decision 65](history/design-decisions-1-95.md#65-a-test-client-stands-where-the-tv-stands-an-apply-is-probed-before-and-after-and-only-reports-what-it-would-undo)'s note of 2026-11-08, which kept undoing off until two weeks of reports named no false fail, and the question of [decision 153](#153-the-page-is-switched-on-in-one-step-and-its-address-is-shown-as-a-qr-code), item 1.*
+
+**Context.**
+
+- The owner, 2026-12-31: "This needs to be automated. It needs to be as easy to use as possible. If there are a million esoteric settings, no one will use it. ... Install it, set it up once, done." And: "Changes should be tested, verified ... Anything in doubt needs a watchdog, and it needs to be corrected immediately if it fails. But automatically. It should just fix itself."
+- The reference gateway has these switched on, each by hand and one at a time. A new install had every one of them off, and its owner was told to switch each on after weeks of reading reports:
+
+  | Key | Template before | Reference gateway | What the reference's record shows |
+  |---|---|---|---|
+  | `UPDATE_INSTALL` | `off` | `security` since 5 December | 7 installs, 2 put back (both in the drill of 6 December), 1 restart for an update, checked after |
+  | `UPLINK_REJOIN` | `off` | `on` since 6 December | no harm seen |
+  | `TV_PROBE` | `off` | `on` since 7 November | 4,445 timed runs to 23 December; 6 failed, all on 25 November and explained ([decision 111](history/design-decisions-96-125.md#111-a-renewal-that-moved-nothing-runs-no-apply-probe-runs-keep-seven-seconds-apart-and-a-recorded-failure-is-looked-at-once-more)); none since |
+  | `APPLY_CONFIRM` | absent: `off` | `report` since 8 November | 475 applies confirmed to 31 December: 465 passed, 10 could not tell (the home internet was down), none that an undo would have taken back |
+  | `REVERT_SUPPORTED` | absent: `no` | absent | two weeks of reports with no false fail were asked for; there have been seven |
+  | `ADMIT` | `off` | `report` since 17 November | it only reports |
+  | `LIVE_READING` | `off` | `on` since November | it says, to the second, that an app start failed |
+  | `WEB_ACTIONS` | `off` | absent | it needs `WEB=on`, and does nothing without it |
+
+- A setting a person must find, understand and switch on is one nobody switches on.
+
+**Decision.**
+
+1. **The template takes the eight values:** `UPDATE_INSTALL=all`, `UPLINK_REJOIN=on`, `TV_PROBE=on`, `APPLY_CONFIRM=revert`, `REVERT_SUPPORTED=yes`, `ADMIT=report`, `LIVE_READING=on`, `WEB_ACTIONS=on`. No default of `config.Settings` changes: [decision 53](history/design-decisions-1-95.md#53-releases-carry-a-hash-checked-bootstrap-for-two-architectures-with-provenance-under-immutable-releases-updates-are-checked-weekly-installed-only-by-the-user-judged-by-verify-and-rolled-back-a-new-settings-key-never-changes-the-meaning-of-an-old-keys-value), item 6, stands, and a file without a key means what it meant before.
+2. **The template is in three parts:** what setup fills in, what the gateway does by itself, and everything else, which needs no change. Its first line says that nobody should need to open it. Each of the eight says what the gateway does and what takes a mistake back.
+3. **`sudo tvgw setup --automatic`** writes the same eight into an older gateway's file, lists what changes, asks once, then runs the installer and the checks. A key its owner had set to a value in between is raised, and named as raised. `tvgw doctor` counts what a file still leaves to its owner and names the command.
+4. **The page at the end of setup.** Once the gateway holds, an attended setup offers the page on the phone and does what `tvgw web on` does. `tvgw web on` no longer asks about the buttons: they are as the settings say. An unattended setup names the command and switches nothing on, since the page's password is the owner's to choose.
+5. **What a first install met.** The test client's address fits the template's network alone, and the writer refuses a file whose test has no address; so setup writes `TV_PROBE_IP` with another `TV_NET`. The package recommends `unattended-upgrades`, and the install guide installs it. The doctor no longer warns of `WEB_ACTIONS=on` with the page off, which is now how every gateway starts. The live reading already ended well on a TV it cannot read, and the first firewall apply already went through: it has no test that passed before it, so nothing is kept to go back to, and nothing can undo or hold it.
+
+**Consequences.**
+
+- A new gateway may restart its services, and itself, at night, inside `DEPLOY_WINDOW`. It waits for a quiet TV, but for the system's security updates that have waited three days ([decision 127](history/design-decisions-126-136.md#127-a-security-update-waits-three-days-at-most-for-a-quiet-tv-then-the-systems-updates-install-in-the-window-with-the-tv-in-use)). `all` is more than the reference gateway ran: it had `security`.
+- An apply can now be undone, on gateways where that has only ever been reported. When it happens the rules from before hold, the same settings are not applied again, and `tvgw verify` fails `apply_held`, which names what is not in force, until the settings change or `sudo tvgw-apply --retry`. The namespace tier tests the undo; no live gateway has done one.
+- An edit of `TV_NET` by hand needs one of `TV_PROBE_IP` too. Without it the firewall loads with no test client and says so, and every command that writes the settings file refuses, naming the key.
+- The finer record of the app in front (`TV_EVENTS_DAYS`, 14 days) is now made on every gateway with a paired LG TV.
+- An upgrade alone changes nothing on a gateway that is set up, but for one line of the doctor's.
+- Not built: the port walls (`STRICT_PORTS`, `CLOCK_PORT`), the home-side wall and the analyst still wait for a person. They are packages AU2 to AU5.
 
 ## Owner decisions pending (2026-11-01)
 

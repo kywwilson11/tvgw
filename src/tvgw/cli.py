@@ -2076,6 +2076,11 @@ def build_parser() -> argparse.ArgumentParser:
     su.add_argument("--dry-run", action="store_true", help="print every change, change nothing")
     su.add_argument("--installer", metavar="PATH", help="install.sh to apply with (default: found)")
     su.add_argument("--no-ssdp", action="store_true", help="skip the SSDP search")
+    su.add_argument(
+        "--automatic",
+        action="store_true",
+        help="hand a gateway set up before 0.10.0 what a new one does by itself, and nothing else",
+    )
     su.set_defaults(fn=cmd_setup)
     # (guard) install.sh's co-tenant step: design decisions 42 and 129
     gd = sub.add_parser("guard", help="co-tenant filters against the TV subnet (install.sh runs this)")

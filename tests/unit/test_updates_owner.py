@@ -322,11 +322,14 @@ def test_the_timer_runs_only_when_a_setting_asks(tmp_path, settings, enabled):
     assert calls == [timer, "-q enable tvgw-update-boot.service"]
 
 
-def test_the_template_keeps_installs_off_and_the_check_on_for_new_installs_and_the_package_cleans_up():
+def test_a_new_gateway_has_what_installs_its_updates_and_the_package_cleans_up():
     example = (ROOT / "deploy" / "tvgw.conf.example").read_text(encoding="utf-8")
-    assert re.search(r"^UPDATE_INSTALL=off$", example, re.M) and re.search(
-        r"^UPDATE_CHECK=weekly$", example, re.M
-    )
+    assert {"UPDATE_INSTALL=all", "UPDATE_CHECK=weekly"} <= set(example.splitlines())
+    # apt installs what a package recommends unless the computer says otherwise, and get.sh asks it nothing
+    # else: without unattended-upgrades the system step would skip, and verify would warn on every new gateway
+    nfpm = (ROOT / "packaging" / "nfpm.yaml").read_text(encoding="utf-8")
+    assert re.search(r"^  - unattended-upgrades\b", nfpm.split("recommends:")[1].split("contents:")[0], re.M)
+    assert "recommends" not in (ROOT / "packaging" / "get.sh.in").read_text(encoding="utf-8").lower()
     postrm = (ROOT / "packaging" / "scripts" / "postrm").read_text(encoding="utf-8")
     assert f"rm -f {updates.APT_CONF}" in postrm and "tvgw-update.timer.d" in postrm
     assert "tvgw updates --configure" in INSTALL

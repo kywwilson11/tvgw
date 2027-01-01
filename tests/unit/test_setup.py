@@ -136,7 +136,12 @@ def test_writer_refuses_a_tv_side_install_sh_and_tvgw_apply_would_refuse(changes
     with pytest.raises(ValueError, match=why):
         config.update_conf(EXAMPLE, changes)
     moved = {"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.1", "TV_IP": "10.20.30.17"}
-    assert "TV_NET=10.20.30.0/24" in config.update_conf(EXAMPLE, moved)  # all three together: fine
+    with pytest.raises(
+        ValueError, match=r"TV_PROBE_IP=10\.10\.10\.30 in tvgw\.conf: must be a host address in TV_NET"
+    ):
+        config.update_conf(EXAMPLE, moved)  # the test client is on, and has no address there
+    moved["TV_PROBE_IP"] = "10.20.30.30"
+    assert "TV_NET=10.20.30.0/24" in config.update_conf(EXAMPLE, moved)  # all four together: fine
 
 
 @pytest.mark.skipif(not Path(config.BASH).exists(), reason="no bash to syntax-check with")
@@ -254,6 +259,7 @@ class Fake:
         self.now = 0.0
         self.key = tmp_path / "state" / "lgtv-keys.sqlite"
         self.installs = 0
+        self.web_rc = 0  # (web) what `tvgw web on` exits
         self.pair_ready_after = 1  # installer runs after which the LAN-API library is there
         # (adguard) what the take-over check finds in AdGuard Home here; the settings it was asked with
         self.takeover = None
@@ -317,7 +323,13 @@ class Fake:
             clock=lambda: self.now,
             dhcp_uplink=lambda iface: self.dhcp_asked.append(iface) or self.dhcp,  # (uplink)
             adguard_takeover=self._takeover,  # (adguard)
+            web_on=self._web_on,  # (web)
         )
+
+    def _web_on(self, st: config.Settings, conf: str) -> int:
+        assert not self.lock_held, "tvgw web on takes the install lock itself"
+        self.calls.append(("web_on", st.tv_ip, conf))
+        return self.web_rc
 
     def _takeover(self, st: config.Settings):
         self.takeover_asked.append(st)
@@ -366,7 +378,7 @@ S = setup.Step
 def test_first_install_guided_path_runs_every_step_in_order(tmp_path):
     fake = Fake(tmp_path)
     (tmp_path / "state").mkdir()
-    st, out, conf = make(tmp_path, fake, replies=["", "", "", "", "", "", "", ""])
+    st, out, conf = make(tmp_path, fake, replies=[""] * 9)
     assert st.run() == 0, out.getvalue()
     assert st.trail == [
         S.PREFLIGHT,
@@ -390,13 +402,13 @@ def test_first_install_guided_path_runs_every_step_in_order(tmp_path):
         ROUTER,
     )
     assert "# wired MAC of the TV" in conf.read_text(encoding="utf-8")  # the template's comments came along
-    assert fake.names() == ["discover", "pair", "secure", "lock", "installer", "verify"]
+    assert fake.names() == ["discover", "pair", "secure", "lock", "installer", "verify", "web_on"]
     assert fake.calls[0][3] is True  # root and not a dry run: SSDP allowed
     text = out.getvalue()
     assert "not one of the TV's user agreements" in text and "leave" in text
     assert "Live Plus (LG's viewing-data collection) is off" in text
     assert "Result: the gateway holds. All 2 checks passed" in text
-    assert "To see the gateway on your phone: sudo tvgw web on" in text
+    assert setup.PAGE_LATER not in text  # the page is on
     assert "\x1b[" not in text  # no colour codes: a bare SSH terminal reads it as it is
 
 
@@ -1616,3 +1628,214 @@ def test_a_dry_run_says_a_real_run_would_stop(tmp_path):
     assert st.run() == 0
     assert "(dry run) a real run would stop here: this AdGuard Home serves other devices" in out.getvalue()
     assert not conf.exists()
+
+
+# ---- the page at the end of setup, and what a gateway does by itself (design decision 155) -----------------
+PAGE_ASKED = (
+    "Put the gateway's page on your phone? It shows whether everything works, and has one button for an app"
+    " that stopped working. [Y/n]: "
+)
+SET_UP = config.update_conf(EXAMPLE, {"TV_MAC": MAC, "TV_IP": "10.10.10.12", "WAN_GW": ROUTER})
+
+
+@pytest.mark.parametrize(
+    ("replies", "web_rc", "asked", "turned_on", "later"),
+    [
+        ([""] * 7 + [""], 0, True, True, False),
+        ([""] * 7 + ["n"], 0, True, False, True),
+        ([""] * 7, 0, True, False, True),  # the end of input is no answer, and the gateway is set up
+        ([""] * 7 + [""], 1, True, True, False),
+        (None, 0, False, False, True),  # unattended: nobody to choose its password
+    ],
+    ids=["enter", "no", "end-of-input", "page-fails", "unattended"],
+)
+def test_setup_ends_with_the_page_on_the_phone(tmp_path, replies, web_rc, asked, turned_on, later):
+    fake = Fake(tmp_path, installed=True)
+    fake.web_rc = web_rc
+    st, out, conf = make(
+        tmp_path, fake, answers="SETUP_PAIR=no\nSETUP_APPLY=yes\n", replies=replies, conf_text=EXAMPLE
+    )
+    assert st.run() == 0, out.getvalue()
+    text = out.getvalue()
+    assert (PAGE_ASKED in text) is asked
+    assert (fake.calls[-1] == ("web_on", "10.10.10.12", str(conf))) is turned_on
+    assert (setup.PAGE_LATER in text) is later
+    assert ("The page is not on yet" in text) is bool(web_rc)
+
+
+@pytest.mark.parametrize(("web", "failing"), [("on", False), ("off", True)], ids=["on-already", "not-done"])
+def test_setup_does_not_ask_for_a_page_that_is_on_or_before_the_gateway_holds(tmp_path, web, failing):
+    fake = Fake(tmp_path, installed=True)
+    fake.result = Result(checks=[Check("ruleset", not failing)])
+    text = config.update_conf(SET_UP, {"WEB": web})
+    st, out, _ = make(tmp_path, fake, answers="SETUP_PAIR=no\n", replies=[""] * 8, conf_text=text)
+    assert st.run() == int(failing)
+    assert PAGE_ASKED not in out.getvalue() and "web_on" not in fake.names()
+
+
+@pytest.mark.parametrize(
+    ("settings", "address"),
+    [
+        ({}, None),  # the template's own network: the address stands as the template shows it
+        ({"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.1"}, "10.20.30.30"),
+        ({"TV_NET": "10.20.30.32/27", "GW_IP": "10.20.30.33"}, "10.20.30.62"),
+        ({"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.30"}, "10.20.30.21"),
+        ({"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.21", "TV_IP": "10.20.30.30"}, "10.20.30.22"),
+        (
+            {"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.1", "TV_PROBE_IP": "10.20.30.40"},
+            "10.20.30.40",
+        ),
+        ({"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.1", "TV_PROBE": "off"}, None),
+    ],
+)
+def test_the_test_client_gets_an_address_on_the_tvs_own_network(tmp_path, settings, address):
+    """The template switches the test on, and its address fits the template's network alone: an install on
+    another network was refused whole ("TV_PROBE_IP ... must be a host address in TV_NET")."""
+    net = settings.get("TV_NET", "10.10.10.0/24").rpartition(".")[0]
+    host = 47 if "/27" in settings.get("TV_NET", "") else 17
+    answers = {
+        "TV_MAC": MAC,
+        "TV_IP": f"{net}.{host}",
+        "SETUP_TV": "configured",
+        "SETUP_PAIR": "no",
+    } | settings
+    fake = Fake(tmp_path)
+    st, out, conf = make(tmp_path, fake, answers="".join(f"{k}={v}\n" for k, v in answers.items()))
+    assert st.run() == 0, out.getvalue()
+    assert config.parse_conf(conf.read_text(encoding="utf-8")).get("TV_PROBE_IP") == address
+    if config.load(conf).tv_probe == "on":
+        assert config.probe_side(config.load(conf))
+
+
+NEW = {k: new for d in setup.DUTIES for k, (new, _) in d.keys.items()}
+OLD = {k: old for d in setup.DUTIES for k, (_, old) in d.keys.items()}
+BEFORE = config.update_conf(SET_UP, OLD)
+
+
+def test_the_template_is_what_was_proven_and_a_file_without_a_key_still_means_off():
+    """Design decision 53: only the template's values changed, and no default of Settings."""
+    template = config.parse_conf(EXAMPLE)
+    assert (
+        {k: template.get(k) for k in NEW}
+        == NEW
+        == {
+            "UPDATE_INSTALL": "all",
+            "UPLINK_REJOIN": "on",
+            "TV_PROBE": "on",
+            "APPLY_CONFIRM": "revert",
+            "REVERT_SUPPORTED": "yes",
+            "ADMIT": "report",
+            "LIVE_READING": "on",
+            "WEB_ACTIONS": "on",
+        }
+    )
+    assert {k: getattr(config.Settings(), config.CONF_KEYS[k]) for k in OLD} == OLD
+    heads = [line.strip("# =") for line in EXAMPLE.splitlines() if line.startswith("# ====")]
+    assert heads == [
+        "Your TV and your network: sudo tvgw setup fills these in",
+        "What the gateway does by itself: leave these on",
+        "Everything else: nothing here needs changing",
+    ]
+    itself = EXAMPLE.split(heads[1])[1].split(heads[2])[0]
+    assert config.parse_conf(itself) == NEW | {"UPDATE_CHECK": "weekly"}
+
+
+def without(text: str, *keys: str) -> str:
+    return "".join(ln for ln in text.splitlines(keepends=True) if ln.split("=")[0] not in keys)
+
+
+@pytest.mark.parametrize(
+    ("text", "said", "raised"),
+    [
+        (BEFORE, [d.said for d in setup.DUTIES], ""),
+        (without(SET_UP, *NEW), [d.said for d in setup.DUTIES], ""),
+        # the reference gateway's own file
+        (
+            config.update_conf(
+                without(SET_UP, "REVERT_SUPPORTED", "WEB_ACTIONS"),
+                {"UPDATE_INSTALL": "security", "APPLY_CONFIRM": "report"},
+            ),
+            [setup.DUTIES[0].said, setup.DUTIES[1].said, setup.DUTIES[6].said],
+            "UPDATE_INSTALL from security to all, APPLY_CONFIRM from report to revert",
+        ),
+        (f"export ADMIT=off\n{without(SET_UP, 'ADMIT')}", [setup.DUTIES[4].said], ""),
+    ],
+    ids=["old-template", "no-lines", "the-reference", "exported"],
+)
+def test_automatic_hands_over_what_a_new_gateway_does_and_touches_nothing_else(tmp_path, text, said, raised):
+    fake = Fake(tmp_path, installed=True)
+    st, out, conf = make(tmp_path, fake, replies=[""], conf_text=text)
+    was = config.parse_conf(text)
+    assert st.automatic() == 0, out.getvalue()
+    lines = out.getvalue().splitlines()
+    first, last = (
+        lines.index("The gateway will now do these by itself:"),
+        lines.index("Nothing else in your settings changes."),
+    )
+    shown = [f"  {line}" for line in said]
+    assert lines[first + 1 : last] == shown + (
+        [f"This raises what was set before: {raised}."] if raised else []
+    )
+    assert lines[last + 1] == "Go ahead? [Y/n]: " and out.getvalue().count("[Y/n]") == 1
+    assert config.parse_conf(conf.read_text(encoding="utf-8")) == was | NEW
+    assert fake.names() == ["lock", "installer", "verify"] and fake.passes == [setup.APPLY_PASS]
+    # a second run finds nothing to do, and runs nothing
+    again, out, _ = make(tmp_path, fake, replies=[])
+    assert again.automatic() == 0
+    assert out.getvalue() == "This gateway already does everything by itself that it can.\n"
+    assert len(fake.calls) == 3
+
+
+def test_automatic_finds_the_test_client_an_address_on_another_network(tmp_path):
+    side = {"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.1", "TV_IP": "10.20.30.17"}
+    fake = Fake(tmp_path, installed=True)
+    st, out, conf = make(tmp_path, fake, conf_text=config.update_conf(BEFORE, side))  # --yes
+    assert st.automatic() == 0, out.getvalue()
+    assert config.probe_side(config.load(conf)) == "10.20.30.30"
+    assert "TV_PROBE_IP=10.20.30.30" in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("kw", "replies", "text", "rc", "why"),
+    [
+        ({"root": False}, [""], BEFORE, 1, "needs root"),
+        ({}, ["n"], BEFORE, 1, "nothing was written"),
+        ({}, [], BEFORE, 1, "no answer"),
+        ({}, [""], config.update_conf(EXAMPLE, OLD), 1, "not set up yet"),  # no TV named
+        ({}, [""], None, 1, "not set up yet"),
+        ({"dry_run": True, "root": False}, [""], BEFORE, 0, "(dry run) nothing was written"),
+    ],
+    ids=["not-root", "no", "end-of-input", "no-tv", "no-file", "dry-run"],
+)
+def test_automatic_that_does_not_go_ahead_changes_nothing(tmp_path, kw, replies, text, rc, why):
+    fake = Fake(tmp_path, root=kw.pop("root", True))
+    st, out, conf = make(tmp_path, fake, replies=replies, conf_text=text, **kw)
+    assert st.automatic() == rc and why in out.getvalue()
+    assert fake.calls == [] and (not conf.exists() if text is None else conf.read_text("utf-8") == text)
+
+
+@pytest.mark.parametrize(
+    ("installer_rc", "checks", "rc", "why"),
+    [
+        (0, [Check("ruleset", True)], 0, "Done. All 1 checks passed."),
+        (setup.APPLY_VERIFY_FAILED, [Check("ruleset", True)], 0, "Done. All 1 checks passed."),
+        (1, [Check("ruleset", True)], 1, "the installer stopped (exit 1)"),
+        (0, [Check("ruleset", False), Check("web", True)], 1, "1 of 2 checks failed"),
+    ],
+)
+def test_automatic_ends_with_what_the_checks_say(tmp_path, installer_rc, checks, rc, why):
+    fake = Fake(tmp_path, installed=True)
+    fake.installer_rc, fake.result = installer_rc, Result(checks=checks)
+    st, out, _ = make(tmp_path, fake, conf_text=BEFORE)
+    assert st.automatic() == rc and why in out.getvalue()
+
+
+def test_automatic_from_the_command_line_needs_a_terminal_or_yes(tmp_path, monkeypatch, capsys):
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text(BEFORE, encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    assert cli.main(["--conf", str(conf), "setup", "--automatic"]) == 1
+    assert "add --yes to go ahead without the question" in capsys.readouterr().out
+    assert cli.main(["--conf", str(conf), "setup", "--automatic", "--yes", "--dry-run"]) == 0
+    assert "(dry run) nothing was written" in capsys.readouterr().out
+    assert conf.read_text(encoding="utf-8") == BEFORE

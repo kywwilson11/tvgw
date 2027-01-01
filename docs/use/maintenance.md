@@ -4,14 +4,15 @@ You can look after a gateway that is already running here: see what it updates b
 
 ## Updates
 
-A new gateway does not install its own updates, and the system it runs on keeps its own schedule. Once a week it asks GitHub whether a newer tvgw exists, and the daily brief tells you.
+A new gateway installs its own updates. It does so at night, in the hours set aside for changes, while nobody is watching the TV. It may restart its services, and itself, in those hours. It installs:
 
-You can let it install updates for you. It then does so at night, in the hours set aside for changes, while nobody is watching the TV. With the security setting it installs:
+- the updates of its own system, and of the Raspberry Pi's own software where it runs on one;
+- newer fixes of AdGuard Home, the filter, for the version it runs;
+- newer tvgw releases, when tvgw came from the package. From a source install, [upgrade tvgw](#upgrade-tvgw) yourself: the daily brief tells you when a newer one exists.
 
-- the security updates of its own system, and of the Raspberry Pi's own software where it runs on one;
-- newer fixes of AdGuard Home, the filter, for the version it runs.
+A gateway set up before 0.10.0 may still leave this to you: see [hand over an older gateway](#hand-over-an-older-gateway).
 
-With the all setting it also installs the system's other updates and, when tvgw came from the package, newer tvgw releases. The system's updates need the package `unattended-upgrades`. When it is missing, `tvgw updates` says so, and `sudo apt install unattended-upgrades` adds it. Where `needrestart` is installed, the installer also tells it never to restart the gateway's own update run halfway through.
+The system's updates need the package `unattended-upgrades`, which the install adds. When it is missing, `tvgw updates` says so, and `sudo apt install unattended-upgrades` adds it. Where `needrestart` is installed, the installer also tells it never to restart the gateway's own update run halfway through.
 
 ### What happens after an install
 
@@ -43,7 +44,7 @@ tvgw updates
 
 It prints one line for tvgw, one for the filter and one for the system, then the last night's run. Each line that needs you names the command to run. The daily brief also says what was installed, in one line. Its New line names a newer tvgw once a week.
 
-If you turn the installs on, you can install now instead of waiting for the night, while nobody is watching the TV. Run the command below. The TV may lose its connection for a minute while services restart.
+You can install now instead of waiting for the night, while nobody is watching the TV. Run the command below. The TV may lose its connection for a minute while services restart.
 
 ```sh
 sudo tvgw updates --now
@@ -51,14 +52,31 @@ sudo tvgw updates --now
 
 ### Change what it installs
 
-To change what the gateway installs, edit the settings file, then run the installer again. With `off` the gateway installs nothing itself, and the sections below are how you update it by hand. A gateway set up with tvgw 0.4.0 had its installs turned on by its settings file, and an upgrade keeps that. To turn them off, put `off` on the first line below.
+To turn the installs off, change this line in [the settings file](../reference/settings.md) and run the installer again; the sections below are then how you update it by hand:
 
 ```sh
-sudoedit /etc/tvgw/tvgw.conf    # UPDATE_INSTALL=off, security or all; UPDATE_CHECK=weekly or off
-sudo /opt/tvgw/src/deploy/install.sh    # from the package: sudo /usr/lib/tvgw/deploy/install.sh
+UPDATE_INSTALL=off
 ```
 
 The gateway also asks GitHub once a week for tvgw's newest release, on new installs. What it sends, and to whom, is in [what leaves the gateway](../how-it-works/privacy-and-retention.md#updates).
+
+## Hand over an older gateway
+
+A new gateway does more by itself than one set up before 0.10.0. An upgrade never changes your settings, so an older gateway keeps leaving those things to you. `sudo tvgw doctor` says how many there are. To hand them over, on the gateway:
+
+```sh
+sudo tvgw setup --automatic
+```
+
+It lists what the gateway will do by itself from now on and asks once. Then it writes the settings, runs the installer and checks the gateway. Nothing else in your settings changes. Run it while nobody is watching the TV. From then on the gateway:
+
+- installs its own updates at night, and puts back one that breaks a check;
+- undoes a change to its firewall after which its own test fails, and says so in `sudo tvgw verify`;
+- rejoins your Wi-Fi when your router stops answering;
+- tests the TV's path every 10 minutes;
+- checks each change to the filter before it is made;
+- listens to which app is in front on a paired LG TV, so it can tell when one failed to start;
+- gives the page on your phone its two buttons, once the page is on.
 
 ## Upgrade tvgw
 

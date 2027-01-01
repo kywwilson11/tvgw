@@ -71,18 +71,17 @@ echo 'BRIEF_STYLE=plain' | sudo tee -a /etc/tvgw/tvgw.conf
 
 ## Read it on your phone
 
-You can read the brief in your phone's browser, at home, without a terminal. The gateway serves it as a page behind a password, and the TV cannot reach it. It is off until you turn it on. Once on, it only shows: nothing on it changes the gateway unless you also turn on [the page's actions](#when-an-app-stops-working).
+You can read the brief in your phone's browser, at home, without a terminal. The gateway serves it as a page behind a password, and the TV cannot reach it. Setup offers it at the end of an install. Nothing on it changes the gateway but [its two buttons](#when-an-app-stops-working).
 
-To turn it on, run one command on the gateway:
+To turn it on later, run one command on the gateway:
 
 ```sh
 sudo tvgw web on
 ```
 
 1. It asks for the page's password, at least 12 characters. The gateway keeps only a scrambled form of it.
-2. It asks whether the page may also have [two buttons](#when-an-app-stops-working). Press Enter for no the first time.
-3. It ends with the page's address and its fingerprint. Open the address on your phone, on your home Wi-Fi.
-4. Your browser warns once that it cannot check the certificate. Compare the fingerprint on the warning page with the one the command showed, never with one a page shows. When they are the same, go on and sign in.
+2. It ends with the page's address, its fingerprint and whether the page has its buttons. Open the address on your phone, on your home Wi-Fi.
+3. Your browser warns once that it cannot check the certificate. Compare the fingerprint on the warning page with the one the command showed, never with one a page shows. When they are the same, go on and sign in.
 
 To have the address as a code for your phone's camera, install one small tool and run the command again:
 
@@ -116,13 +115,7 @@ sudo tvgw web off   # keeps the password and the certificate
 
 ### When an app stops working
 
-The page can have two buttons for the evening an app stops working. They are off until you turn them on, on the gateway:
-
-```sh
-sudo tvgw web on --actions
-```
-
-Running `sudo tvgw web on` later asks about the buttons again, and Enter keeps what you chose. From then on:
+The page has two buttons for the evening an app stops working. For a page that only reads, run `sudo tvgw web on --no-actions` on the gateway. A gateway set up before 0.10.0 may have them off: `sudo tvgw web on --actions` gives them. When an app stops working:
 
 1. Press "Pause the shared lists for 15 minutes". The page first says what a pause lifts and what it keeps. Press the button there, and try the app.
 2. If the app works, wait until the pause is over. The lists come back on their own.

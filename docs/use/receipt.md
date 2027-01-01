@@ -76,13 +76,11 @@ Without exact times, a session under about two hours can be missing, and the hou
 
 ## Get exact times
 
-The gateway asks the TV which app is in front once an hour. An LG TV can also report the moment the app changes. It works only with a TV you have paired, and it only reads: it asks the TV to report changes and sends no commands. To turn it on, add one line to [the settings file](../reference/settings.md) and start the service again.
+The gateway asks the TV which app is in front once an hour. An LG TV can also report the moment the app changes. It works only with a TV you have paired, and it only reads: it asks the TV to report changes and sends no commands. A new gateway does this by itself once the TV is paired. On one set up before 0.10.0, run `sudo tvgw setup --automatic` once ([hand over an older gateway](maintenance.md#hand-over-an-older-gateway)).
 
-On the gateway:
+To see how it stands, on the gateway:
 
 ```sh
-sudoedit /etc/tvgw/tvgw.conf      # add the line LIVE_READING=on
-sudo systemctl restart tvgw-tvlive
 sudo tvgw tvlive --status         # the setting, the key, the attempts of the last hour
 ```
 

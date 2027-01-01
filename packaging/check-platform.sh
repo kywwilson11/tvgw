@@ -59,8 +59,8 @@ RING="PCAP_RING_FILES=$RING_FILES PCAP_RING_KB=$RING_KB"
 # (namebound) NAME_BINDING=count rides with headers, the other variant whose rules copy to NFLOG
 VARIANTS='default:
 vpn:UPLINK=vpn
-headers:CAPTURE_MODE=headers TV_PROBE=on NAME_BINDING=count
-open:BLOCK_QUIC=no STRICT_PORTS=yes DNSGATE=off ADTECH_PORT_WALL=no'
+headers:CAPTURE_MODE=headers NAME_BINDING=count
+open:BLOCK_QUIC=no STRICT_PORTS=yes DNSGATE=off ADTECH_PORT_WALL=no TV_PROBE=off'
 # The findings `systemd-analyze verify` may report on a tvgw file on one distribution, each with the reason
 # it is accepted there, one per line: <ID>-<VERSION_ID>|<the finding's text>|<why>
 ALLOWED="debian-12|Unknown key 'RestartSteps' in section [Service], ignoring.|systemd 252 predates RestartSteps (254): tvgw-dnsgate restarts every 5 s instead of backing off to 5 min

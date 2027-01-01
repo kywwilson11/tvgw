@@ -32,7 +32,7 @@ Each setting below keeps less of the record. The ones that cost nothing are alwa
 | Shorter logs | always on | The connection and filter logs keep up to 3 weeks instead of 12, and the TV readings 35 days instead of forever. | Less margin after a long outage. |
 | The system log's span | `JOURNAL_DAYS=14` | How many days the computer's system log keeps, for every service on it. It replaces a longer span you set yourself. | Older lines of every service go after 14 days. Set your old span, or `off`, to keep it. |
 | The detailed record | `DB_DAYS=365` | Rows older than this go at the next hourly run. | Nothing the brief needs: it looks back 14 days. 90 keeps every weekly report reproducible for a quarter. |
-| The app in front, to the second | `TV_EVENTS_DAYS=14` | Kept only when you turned the live reading on ([what the TV reached while each app was in front](receipt.md)). Older rows go at the next hourly run. | A receipt older than this is timed by the hourly readings again. |
+| The app in front, to the second | `TV_EVENTS_DAYS=14` | Kept on a gateway paired with an LG TV, unless you turn the live reading off ([what the TV reached while each app was in front](receipt.md)). Older rows go at the next hourly run. | A receipt older than this is timed by the hourly readings again. |
 | What a plain web request asked for | `URI_VALUES=keep` | `lengths` stores each value of a plain web request as its length only. | You can no longer read what such a request asked for. Nothing in tvgw needs it. |
 | Names that carry what you watch | `NAME_HMAC=off` | `on` stores the names of the free-channel services, which carry the show in the name, as a tag that cannot be read back, with a new key every 90 days. | The brief shows a tag instead of a show, and such a name can only be blocked as a whole service, by hand. |
 | The filter's own log | `QUERYLOG_DAYS=90` | How long the filter (AdGuard Home) keeps every lookup. tvgw reads it every hour and needs only a few days of it. | The log can hold up to twice this span. |
@@ -72,7 +72,9 @@ If you run a lookup service of your own, `sudo tvgw resolver set custom https://
 
 When you turn on the page that shows the brief on your phone ([read it on your phone](daily-brief.md#read-it-on-your-phone)), anyone on your home network who has its password can read what it shows. It shows each day's brief, a table of 14 days, and what the gateway has seen of a name. It says how many of your apps' privacy switches are not marked done, and never which app was in front, or when.
 
-The page is encrypted, so others on your Wi-Fi cannot read it on the way. It answers only addresses inside your home network, never the TV and never the internet. It keeps no record of who read it: the gateway notes only that someone signed in, or that a sign-in failed, and when. When you last looked is kept in your browser alone. The page is off unless you turn it on.
+The page is encrypted, so others on your Wi-Fi cannot read it on the way. It answers only addresses inside your home network, never the TV and never the internet. It keeps no record of who read it: the gateway notes only that someone signed in, or that a sign-in failed, and when. When you last looked is kept in your browser alone.
+
+The page is off until you say yes to it, at the end of setup or with `sudo tvgw web on`.
 
 The page changes nothing on the gateway unless you also turn on its two actions, a setting of their own ([the settings](../reference/settings.md)). Then whoever has its password may pause the shared tracker lists for 15 minutes, or allow one name those lists refused the TV, each at most 3 times in 24 hours.
 
@@ -154,7 +156,7 @@ The TV in `<room>` reaches the internet only through a small computer, the gatew
 
 - The names of the internet services the TV contacts, such as a streaming service or the TV maker's servers, and when.
 - How much data each connection moved, and when it started and ended.
-- Once an hour, whether the TV was on and which app was in front.
+- Once an hour, whether the TV was on and which app was in front. On a paired LG TV, also the moment either changes.
 - The TV's own settings, such as whether its viewing-data sharing (Live Plus) is off.
 
 **What is not recorded.** What was said in the room, what was typed into an app's search, passwords, or the picture on screen. The gateway cannot read encrypted traffic. Phones, laptops and other devices on the home network are not in the record, `<unless they use the gateway's filter as their DNS resolver: then the filter's own log keeps the names they look up for up to 180 days>`.
@@ -168,6 +170,7 @@ The TV in `<room>` reaches the internet only through a small computer, the gatew
 | Raw captures of the TV's traffic | 7 days once read, at most 14 |
 | The gateway's logs | up to 3 weeks |
 | The hourly on/off and app record | `<days of detail>` days; the log file 35 days |
+| The moments the app or the power changed, on a paired LG TV | 14 days, and up to 7 more in the copies kept for recovery |
 | The TV's settings history, its ZIP code and device name among them | with no limit, even after `tvgw forget`: the gateway checks it |
 | The computer's system log | `<days of system log>` days |
 | The daily summaries | until deleted |

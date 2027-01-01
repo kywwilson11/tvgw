@@ -749,12 +749,17 @@ def moved_path_note(key: str, value: str, what: str, default: str) -> str:
     )
 
 
-def web_notes(s: Settings) -> list[str]:
-    """(web) WEB_ACTIONS=on needs WEB=on. A note and no refusal of the settings file: turning the page off is
-    one line, and must not stop every other command until the other line is off too."""
-    if s.web_actions == "on" and s.web != "on":
-        return ["WEB_ACTIONS=on needs WEB=on: with the page off, nothing can ask for its two actions."]
-    return []
+def automatic_notes(conf_text: str) -> list[str]:
+    """(automatic) One sentence for a settings file that still leaves to its owner what a new gateway does by
+    itself, with the command that hands it over (design decision 155). None for a file that cannot be read."""
+    left = setup.left_to_the_owner(config.parse_conf(conf_text)) if conf_text else 0
+    if not left:
+        return []
+    things = "1 thing" if left == 1 else f"{left} things"
+    return [
+        f"This gateway was set up before version 0.10.0 and leaves {things} to you"
+        " that a new one does by itself. To hand them over, run sudo tvgw setup --automatic."
+    ]
 
 
 CGROUP_CONTROLLERS = "/sys/fs/cgroup/cgroup.controllers"
@@ -877,7 +882,7 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
         notes=lambda: [
             *retired_notes(verify.read_file(conf)),
             *export_notes(verify.read_file(conf)),
-            *web_notes(s),
+            *automatic_notes(verify.read_file(conf)),
             *apparmor_notes(s.pcap_dir),
             *kernel_notes(),
         ],

@@ -766,6 +766,23 @@ def probe_side(s: Settings) -> str:
     return str(ip)
 
 
+# the host the template gives the test client; where the gateway or the TV has it, the first free one above
+# the DHCP pool. GW_IP and TV_IP are two addresses, so one of these three is always free
+PROBE_HOSTS = (30, DHCP_POOL[1] + 1, DHCP_POOL[1] + 2)
+
+
+def fitting_probe_ip(s: Settings) -> str:
+    """TV_PROBE_IP as it is when the probe may use it, else the first of PROBE_HOSTS in TV_NET that it may.
+    ValueError, as tv_side gives it, when the TV's side itself does not hold together."""
+    net = tv_side(s, with_tv_ip=False).network
+    for ip in (s.tv_probe_ip, *(str(net.network_address + n) for n in PROBE_HOSTS)):
+        try:
+            return probe_side(replace(s, tv_probe_ip=ip))
+        except ValueError:
+            continue
+    raise ValueError(f"TV_NET={net} in tvgw.conf: no address is free for the probe")
+
+
 # ---- writing the settings file (tvgw setup) -------------------------------------------------------
 # (setup) The writer edits the owner's file in place: comments, blank lines, order, keys it does not
 # know and lines it cannot parse all stay as they were, and only the value of a changed key moves.

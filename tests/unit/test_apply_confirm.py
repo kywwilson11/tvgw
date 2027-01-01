@@ -633,6 +633,21 @@ def test_an_apply_never_waits_for_the_probe_when_the_path_is_not_known_whole(tmp
     assert "tvgw: applied (uplink=direct" in out.stdout and [row[0] for row in spool(tmp_path)] == ["apply"]
 
 
+def test_the_first_apply_of_a_new_install_goes_through_and_the_next_can_be_undone(tmp_path):
+    """(design decision 155) The template undoes an apply whose test fails after it. The first apply of an
+    install has no test that passed before it, no last-good and no rules for the test client yet: it is made
+    at once, holds nothing back, and no failure can undo it. Once a test has passed, the next one can be."""
+    template = config.parse_conf((ROOT / "deploy" / "tvgw.conf.example").read_text(encoding="utf-8"))
+    conf = CONF + "".join(f"{k}={template[k]}\n" for k in ("TV_PROBE", "APPLY_CONFIRM", "REVERT_SUPPORTED"))
+    first = run_confirm(tmp_path, conf, last=None, post="fail path", revert=False)
+    assert first.returncode == 0 and "tvgw: applied (uplink=direct" in first.stdout, first.stderr
+    assert "this apply starts at once and is not confirmed" in first.stderr
+    assert tvgw_calls(tmp_path) == [] and held(tmp_path) == []
+    assert not (tmp_path / "state" / "last-good").exists()
+    later = run_confirm(tmp_path, conf, post="fail path", revert=False)
+    assert later.returncode == 3 and held(tmp_path)[1:3] == ["reverted", "path"], later.stderr
+
+
 def test_an_apply_waits_eight_seconds_for_the_verdict_before_and_no_longer(tmp_path):
     silent = TVGW.replace('[ -n "$PRE" ] || exit 4', "sleep 60")
     started = time.monotonic()

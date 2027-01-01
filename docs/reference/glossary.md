@@ -216,7 +216,7 @@ The owner's site rules: the file the `LOCAL_RULES` setting names, `/etc/tvgw/loc
 
 ### live reading
 
-(app in front) `tvgw-tvlive.service`, off unless `LIVE_READING=on`: one read-only session to an LG TV that reports each change of its power state and of the app in front, so sessions are timed to the second. It connects only under [its connection rules](../how-it-works/app-in-front.md#before-every-connection), and stands down (stops until `sudo tvgw tvlive --resume`) when it would cost the hourly reading an answer.
+(app in front) `tvgw-tvlive.service`, which runs with `LIVE_READING=on`, as a new gateway has it: one read-only session to an LG TV that reports each change of its power state and of the app in front, so sessions are timed to the second. It connects only under [its connection rules](../how-it-works/app-in-front.md#before-every-connection), and stands down (stops until `sudo tvgw tvlive --resume`) when it would cost the hourly reading an answer.
 
 ## M
 

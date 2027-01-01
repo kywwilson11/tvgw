@@ -10,6 +10,9 @@ install so a deploy cannot read a half-made decision.
 
 The flow is a small state machine (`Step`), and everything that touches the system is a field of `Env`,
 so the unit tests drive every path with fakes: no network, no root, no Pi.
+
+`tvgw setup --automatic` is the same class without the steps: it writes DUTIES into the settings file of a
+gateway set up before 0.10.0 and runs the installer (design decision 155).
 """
 
 from __future__ import annotations
@@ -125,6 +128,51 @@ RESOLVER_EXPLAINED = (
     "home's internet address. None of these filters anything itself. Pressing Enter keeps the one now."
 )
 RESOLVER_TRIES = 3  # choices that did not answer before an attended run stops
+
+# (web) the last question of an attended setup; where nobody can answer, the command that does the same
+PROMPT_PAGE = (
+    "Put the gateway's page on your phone? It shows whether everything works, and has one button for an app"
+    " that stopped working."
+)
+PAGE_LATER = "To see the gateway on your phone: sudo tvgw web on"
+
+
+# ---- what a new gateway does by itself (design decision 155) ----------------------------------------------
+@dataclass(frozen=True)
+class Duty:
+    """One thing the gateway does by itself: what `tvgw setup --automatic` says of it, and the keys that
+    switch it on, each with the template's value and the one the template gave it before 0.10.0, which is
+    also what a file without the key means."""
+
+    said: str
+    keys: dict[str, tuple[str, str]]  # key -> (new, old)
+
+
+DUTIES = (
+    Duty(
+        "installing its own updates at night, and putting back one that breaks a check",
+        {"UPDATE_INSTALL": ("all", "off")},
+    ),
+    Duty(
+        "undoing a firewall change after which its own test fails",
+        {"APPLY_CONFIRM": ("revert", "off"), "REVERT_SUPPORTED": ("yes", "no")},
+    ),
+    Duty("rejoining your Wi-Fi when your router stops answering", {"UPLINK_REJOIN": ("on", "off")}),
+    Duty("testing the TV's path every 10 minutes", {"TV_PROBE": ("on", "off")}),
+    Duty("checking each change to the filter before it is made", {"ADMIT": ("report", "off")}),
+    Duty(
+        "listening to which app is in front, so it can tell when one failed to start",
+        {"LIVE_READING": ("on", "off")},
+    ),
+    Duty("the page's two buttons, once the page is on", {"WEB_ACTIONS": ("on", "off")}),
+)
+AUTOMATIC_DONE = "This gateway already does everything by itself that it can."
+
+
+def left_to_the_owner(conf: dict[str, str]) -> int:
+    """How many of DUTIES these settings leave to a person: one of its keys is absent or at its old value. A
+    key somebody set to a value in between (UPDATE_INSTALL=security) is a choice, and is not counted."""
+    return sum(any((conf.get(k) or old) == old for k, (_, old) in d.keys.items()) for d in DUTIES)
 
 
 class SetupError(Exception):
@@ -367,6 +415,8 @@ class Env:
     resolver_test: Callable[[tuple[str, ...], str], list[tuple[str, str]]] = lambda urls, name: []
     # (resolver) `tvgw resolver set NAME [URLS]` on the settings file once the installer ran: (exit, lines)
     resolver_set: Callable[[str, str, str], tuple[int, list[str]]] = lambda conf, name, urls: (0, [])
+    # (web) `tvgw web on` with the settings just written: its exit status
+    web_on: Callable[[config.Settings, str], int] = lambda st, conf: 0
 
 
 def default_route(run: Callable[[list[str]], str] | None = None, tv_if: str = "eth0") -> tuple[str, str]:
@@ -594,7 +644,14 @@ def live_env(s: config.Settings) -> Env:
         adguard_takeover=adguard_takeover,
         resolver_test=_resolver_test,
         resolver_set=_resolver_set,
+        web_on=_web_on,
     )
+
+
+def _web_on(st: config.Settings, conf_path: str) -> int:
+    from tvgw import web
+
+    return web.switch_on(st, conf_path)
 
 
 def _resolver_test(urls: tuple[str, ...], name: str) -> list[tuple[str, str]]:
@@ -1018,8 +1075,25 @@ class Setup:
         for key, value in given.items():
             want.setdefault(key, value)
         self._take_over(cur, want)  # (adguard)
+        if "TV_PROBE_IP" not in given:  # one the answers name is the owner's, and the writer judges it
+            want.update(self._probe_address({**cur, **want}))
         self.plan.changes = {k: v for k, v in want.items() if cur.get(k) != v}
         return Step.PAIR
+
+    def _probe_address(self, target: dict[str, str]) -> dict[str, str]:
+        """(probe) TV_PROBE_IP for the settings `target`, when they switch the test on and its address does
+        not fit their TV_NET: the template's fits the template's net alone, and the writer refuses a file
+        whose test has no address. Nothing when it fits, or when the TV's side itself is wrong, which the
+        writer says."""
+        if target.get("TV_PROBE") != "on":
+            return {}
+        keys = ("TV_IP", "TV_NET", "GW_IP", "TV_PROBE_IP")
+        st = dataclasses.replace(self.s, **{config.CONF_KEYS[k]: target[k] for k in keys if target.get(k)})
+        try:
+            fits = config.fitting_probe_ip(st)
+        except ValueError:
+            return {}
+        return {} if fits == st.tv_probe_ip else {"TV_PROBE_IP": fits}
 
     def _take_over(self, cur: dict[str, str], want: dict[str, str]) -> None:
         """(adguard) When the AdGuard Home here is not tvgw's and may serve more than the TV, ask whether
@@ -1443,7 +1517,28 @@ class Setup:
             self.ui.say("  " + c.line())
         self.ui.say("")
         self._summary(r)
+        if r.ok and self._installed_ok() and self._page_to_offer():
+            self._offer_page(s2)
         return Step.DONE
+
+    def _page_to_offer(self) -> bool:
+        """(web) Somebody can answer, and the page is not on already. A page needs a password of the owner's
+        own, so an unattended setup switches none on and names the command instead."""
+        return not self.ui.unattended and self.ui.ask is not None and self.current().get("WEB") != "on"
+
+    def _offer_page(self, s2: config.Settings) -> None:
+        """(web) The page on the owner's phone, switched on here, on their yes, as `tvgw web on` does it."""
+        self.ui.say("")
+        try:
+            wanted = self.ui.yes_no(PROMPT_PAGE, True)
+        except SetupError:  # no answer: the gateway is set up, and only the page waits
+            wanted = False
+        if not wanted:
+            self.ui.say(PAGE_LATER)
+        elif self.env.web_on(s2, self.conf_path) != 0:
+            self.ui.say(
+                "The page is not on yet; the gateway works without it. Try again with: sudo tvgw web on"
+            )
 
     def _verify(self, s2: config.Settings):
         try:
@@ -1475,6 +1570,83 @@ class Setup:
             self.env.sleep(SETTLE_EVERY)
             r = self._verify(s2)
 
+    # ---- an older gateway handed over (design decision 155) ----
+    def automatic(self) -> int:
+        """`tvgw setup --automatic`: DUTIES written into the settings file of a gateway set up before 0.10.0,
+        then the installer and the checks, as after any other write of setup's. One question."""
+        try:
+            return self._automatic()
+        except SetupError as e:
+            self.ui.say(f"tvgw setup: {e}")
+            return 1
+        except KeyboardInterrupt:
+            self.ui.say("\ntvgw setup: interrupted; run `sudo tvgw setup --automatic` again to finish")
+            return 130
+
+    def _automatic(self) -> int:
+        if not self.env.is_root() and not self.dry_run:
+            raise SetupError("it changes the settings and needs root: run `sudo tvgw setup --automatic`")
+        cur = self.current()
+        if not os.path.exists(self.conf_path) or not has_identity(cur):
+            raise SetupError("this gateway is not set up yet: run `sudo tvgw setup`")
+        said, raised = [], []
+        for duty in DUTIES:
+            changed = {k: new for k, (new, _) in duty.keys.items() if cur.get(k) != new}
+            if changed:
+                said.append(duty.said)
+                self.plan.changes |= changed
+            raised += [
+                f"{k} from {cur[k]} to {new}"
+                for k, new in changed.items()
+                if cur.get(k) not in (None, "", duty.keys[k][1])
+            ]
+        if not said:
+            self.ui.say(AUTOMATIC_DONE)
+            return 0
+        address = self._probe_address({**cur, **self.plan.changes})
+        self.plan.changes |= address
+        self.ui.say("The gateway will now do these by itself:")
+        for line in said:
+            self.ui.say(f"  {line}")
+        if raised:
+            self.ui.say(f"This raises what was set before: {', '.join(raised)}.")
+        if address:
+            self.ui.say(
+                f"Its test client gets an address on your TV's network: TV_PROBE_IP={address['TV_PROBE_IP']}."
+            )
+        self.ui.say("Nothing else in your settings changes.")
+        if self.dry_run:
+            self.ui.say("(dry run) nothing was written")
+            return 0
+        installer = self._installer()  # before the question: without one nothing can be handed over
+        if not self.ui.yes_no("Go ahead?", True):
+            raise SetupError("nothing was written")
+        with self.env.lock() as fd:
+            try:
+                config.save_conf(self.conf_path, self.plan.changes, plain=True)
+            except ValueError as e:
+                raise SetupError(f"refused, nothing written: {e}") from None
+            self.ui.say(f"wrote {self.conf_path}")
+            self.ui.say(f"running {installer}...")
+            self.plan.installer_rc = self.env.run_installer(installer, fd, APPLY_PASS)
+        if not self._installed_ok():
+            raise SetupError(
+                f"the installer stopped (exit {self.plan.installer_rc}); its output above says why"
+            )
+        s2 = config.load(self.conf_path)
+        r = self.plan.verified = self._settle(s2, self._verify(s2))
+        fails = [c for c in r.checks if not c.ok]
+        for c in fails:
+            self.ui.say("  " + c.line())
+        if fails:
+            self.ui.say(
+                f"The settings are written, and {len(fails)} of {len(r.checks)} checks failed."
+                " To see what is wrong and fix it: sudo tvgw doctor"
+            )
+        else:
+            self.ui.say(f"Done. All {len(r.checks)} checks passed.")
+        return self._exit_code()
+
     def _summary_dry(self) -> None:
         n = len(self.plan.changes)
         self.ui.say(
@@ -1491,7 +1663,8 @@ class Setup:
                 "through the gateway, its DNS goes through the filter, and the services are running.\n"
                 "Read the first brief tomorrow with `tvgw brief`."
             )
-            self.ui.say("To see the gateway on your phone: sudo tvgw web on")
+            if not self._page_to_offer():
+                self.ui.say(PAGE_LATER)
             if self.plan.dhcp_uplink:  # (uplink) a moved address cuts every stream the TV has open
                 self.ui.say(RESERVE)
             self._summary_resolver()
@@ -1550,8 +1723,12 @@ def main(a, s: config.Settings, env: Env | None = None, out: TextIO | None = Non
     interactive = sys.stdin.isatty() and not a.yes
     if not interactive and not a.yes:
         print(
-            "tvgw setup: no terminal to ask on; give the answers with --answers FILE --yes "
-            "(or --yes alone to take every default)",
+            "tvgw setup: no terminal to ask on; "
+            + (
+                "add --yes to go ahead without the question"
+                if a.automatic
+                else "give the answers with --answers FILE --yes (or --yes alone to take every default)"
+            ),
             file=out,
         )
         return 1
@@ -1566,7 +1743,7 @@ def main(a, s: config.Settings, env: Env | None = None, out: TextIO | None = Non
         ex = Path(found).with_name("tvgw.conf.example")
         with contextlib.suppress(OSError):
             template = ex.read_text(encoding="utf-8")
-    return Setup(
+    flow = Setup(
         s,
         a.conf,
         env or live_env(s),
@@ -1575,4 +1752,5 @@ def main(a, s: config.Settings, env: Env | None = None, out: TextIO | None = Non
         dry_run=a.dry_run,
         installer=installer,
         template=template,
-    ).run()
+    )
+    return flow.automatic() if a.automatic else flow.run()

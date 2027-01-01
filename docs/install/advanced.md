@@ -59,7 +59,7 @@ The package needs the filter installed first, with its first-run page done, and 
     On a new gateway the install stops on purpose before it loads the firewall, because the TV is not known yet. It prints `installed but not finished`, and the package is installed.
 4. Set the uplink in the settings file the install created:
     ```sh
-    sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW; TV_IF, TV_NET, GW_IP only if not eth0 and 10.10.10.0/24
+    sudoedit /etc/tvgw/tvgw.conf      # WAN_IF, WAN_GW; TV_IF, TV_NET, GW_IP, TV_PROBE_IP only if not eth0 and 10.10.10.0/24
     ```
 5. Cable the TV, make it forget its Wi-Fi networks, switch it on, and run the package's installer. It finds the TV, finishes the install and ends with `tvgw verify`:
     ```sh
@@ -119,7 +119,7 @@ The TV is always a device setup found on the cable, never one the file makes up:
 | A real `TV_MAC` | It names the TV, as `SETUP_TV` does. Setup must find that device; when it does not, setup looks again until `SETUP_WAIT` runs out, then stops. When `SETUP_TV` names a device too, the two must agree. |
 | `TV_MAC=00:00:00:00:00:00`, the template's placeholder | It names no TV, and the template's `PROFILE=generic-tv` names no brand, so a copy of the template lets setup pick the TV and its profile. |
 | `TV_IP` | Used only when the answers name the TV, with `TV_MAC` or `SETUP_TV`. Otherwise setup says it is not used. |
-| Any other key of [the settings](../reference/settings.md) | Written to the settings file. |
+| Any other key of [the settings](../reference/settings.md) | Written to the settings file. With another `TV_NET`, setup also writes a `TV_PROBE_IP` that fits it. |
 | A `SETUP_` key | Steers the run and is never written. The keys are below. |
 
 | Key | Values | Default | What it does |
@@ -145,6 +145,8 @@ UPLINK=direct
 ```
 
 `--yes` without `--answers` takes every default. An unattended run never installs a guess. It stops when several devices could be the TV. It also stops when the gateway has no default route to read the uplink from and the answers do not give it. Run without a terminal and without `--yes`, setup stops and says how to run it unattended.
+
+It switches no page on, since the page's password is yours to choose: it names `sudo tvgw web on` instead.
 
 Exit status: 0 when the gateway holds; 1 on a stop, a failed install or any `FAIL`; 130 when interrupted.
 
@@ -189,6 +191,8 @@ Run it again after a fix, after replacing the TV, or to pair a TV you skipped th
 ```sh
 sudoedit /etc/tvgw/tvgw.conf
 ```
+
+On a gateway set up before 0.10.0, `sudo tvgw setup --automatic` switches on what a new gateway does by itself, and asks none of setup's questions ([hand over an older gateway](../use/maintenance.md#hand-over-an-older-gateway)).
 
 ## What setup does not do
 

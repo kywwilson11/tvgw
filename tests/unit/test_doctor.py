@@ -17,7 +17,6 @@ from conftest import ROOT, pin_paths
 from test_verify import S as VERIFY_S
 
 from tvgw import cli, config, doctor, verify
-from tvgw.config import Settings
 from tvgw.verify import Check, Result
 
 # a gateway that knows its TV (a documentation MAC); a computer that does not is tested on its own below
@@ -344,11 +343,33 @@ def test_a_retired_key_set_to_its_old_default_is_not_told_and_set_to_anything_el
     assert doctor.retired_notes(f"{key}=other\n") == [f"{key} is no longer read: {doctor.RETIRED[key]}."]
 
 
-@pytest.mark.parametrize(("web", "web_actions"), [("off", "on"), ("on", "on"), ("off", "off")])
-def test_the_pages_actions_without_the_page_are_a_note_and_never_a_refused_settings_file(web, web_actions):
-    notes = doctor.web_notes(Settings(web=web, web_actions=web_actions))
-    said = "WEB_ACTIONS=on needs WEB=on: with the page off, nothing can ask for its two actions."
-    assert notes == ([said] if (web, web_actions) == ("off", "on") else [])
+TEMPLATE = (ROOT / "deploy" / "tvgw.conf.example").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("text", "things"),
+    [
+        (TEMPLATE, None),  # a new gateway, its page off and WEB_ACTIONS=on waiting for it
+        ("", None),  # a file that cannot be read says nothing of its owner's choices
+        ("WEB=off\n", "7 things"),
+        (re.sub(r"^REVERT_SUPPORTED=yes$", "REVERT_SUPPORTED=no", TEMPLATE, flags=re.M), "1 thing"),
+        (re.sub(r"^(ADMIT|WEB_ACTIONS)=.*\n", "", TEMPLATE, flags=re.M), "2 things"),
+        # a value in between is the owner's choice, and is not what an old file left off
+        (re.sub(r"^UPDATE_INSTALL=all$", "UPDATE_INSTALL=security", TEMPLATE, flags=re.M), None),
+    ],
+)
+def test_the_doctor_says_once_what_an_older_settings_file_leaves_to_its_owner(tmp_path, lg, text, things):
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text(text, encoding="utf-8")
+    notes = doctor.live_env(S, lg, str(conf)).notes()
+    assert [n for n in notes if "--automatic" in n or "WEB_ACTIONS" in n] == (
+        [
+            f"This gateway was set up before version 0.10.0 and leaves {things} to you that a new one does by"
+            " itself. To hand them over, run sudo tvgw setup --automatic."
+        ]
+        if things
+        else []
+    )
 
 
 def test_each_finding_is_explained_in_plain_words_then_asked(lg):

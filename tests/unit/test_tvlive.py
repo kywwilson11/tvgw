@@ -17,7 +17,8 @@ import pytest
 from conftest import ROOT, UNITS, counting_lgtv, fake_lgtv, pin_paths, write_lgtv_keys
 from test_tvprobe import Conn, FakeTv, run
 
-from tvgw import appeval, appfront, cli, config, db, forget, ingest, lgkeys, lgwebos, tvlive
+from tvgw import appeval, appfront, cli, config, db, forget, ingest, lgkeys, lgwebos, tvlive, verify
+from tvgw.profile import bundled_names
 from tvgw.tvlive import (
     CONFLICT,
     FAILED,
@@ -1535,10 +1536,16 @@ def test_forget_takes_the_finer_record_and_the_attempt_times_and_keeps_the_stood
         assert forget.classify(name, forget.STATE_ENTRIES)[0] == policy, name
 
 
-def test_the_service_does_nothing_unless_it_is_switched_on_for_an_lg(tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("switch", "name"),
+    [("off", tvlive.PROFILE), *(("on", p) for p in bundled_names() if p != tvlive.PROFILE)],
+)
+def test_the_service_does_nothing_unless_it_is_switched_on_for_an_lg(tmp_path, capsys, switch, name):
+    """(design decision 155) The template switches it on for every TV: where there is no reader it ends well,
+    so systemd calls its unit neither failed nor wanted again, and no check asks for it to run."""
     key_file = str(tmp_path / "state" / "lgtv-keys.sqlite")
-    assert tvlive.main(settings(tmp_path), key_file) == 0
-    assert tvlive.main(settings(tmp_path, live_reading="on", profile="samsung-tizen"), key_file) == 0
+    assert tvlive.main(settings(tmp_path, live_reading=switch, profile=name), key_file) == 0
+    assert "tvgw-tvlive" not in (*verify.SERVICES, *verify.JOBS)
     assert "nothing to do" in capsys.readouterr().out
     assert os.listdir(tmp_path / "state") == []  # no events file, no attempts file: nothing was made
 

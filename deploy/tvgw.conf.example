@@ -1,8 +1,11 @@
+# You should not need to open this file. sudo tvgw setup writes it, and the gateway looks after the rest.
+#
 # tvgw settings. Copied to /etc/tvgw/tvgw.conf on first install; run `sudo tvgw-apply` after
 # changing firewall settings, `sudo ./install.sh` after changing the TV identity lines. The shell
 # scripts source this file: quote a value with a space in it ("Mon 04:10"), or the shell runs the
 # rest of the line as a command and the script stops there.
 
+# ======== Your TV and your network: sudo tvgw setup fills these in ========
 # ---- the TV (site-specific; never commit real values) ----
 TV_MAC=00:00:00:00:00:00   # wired MAC of the TV, pinned by DHCP; leave the placeholder and the installer finds the TV (tvgw discover)
 TV_IP=10.10.10.17          # its fixed address on the gateway's TV subnet (inside TV_NET, not GW_IP)
@@ -15,14 +18,6 @@ TV_IF=eth0                 # the port the TV is cabled to; never WAN_IF
 TV_NET=10.10.10.0/24       # the TV subnet: private, /16 to /27, one the home network does not use; DHCP hands out its 10th to 20th hosts
 GW_IP=10.10.10.1           # the gateway's address on it, outside that pool; AdGuard Home must listen here
 
-# (guard) The Pi's other services, which never talk to the TV: each one installed gets a systemd drop-in
-# with IPAddressDeny=TV_NET (and the [Socket] one when its socket unit is active), so it is closed to the
-# TV whatever nftables holds; avahi-daemon also gets deny-interfaces=TV_IF. Installed instances of
-# qbittorrent-nox@ are matched as well. Names that are not installed are skipped. `none` for none.
-# dnsmasq, nginx, AdGuardHome and tvgw's own units serve the TV and are refused here. Quoted: it has
-# spaces. Re-run install.sh after a change (design decision 42).
-CO_TENANT_UNITS="smbd nmbd xrdp shairport-sync nqptp avahi-daemon ssh jupyterhub"
-
 # ---- uplink toward the home router ----
 WAN_IF=wlan0
 WAN_GW=192.168.1.1
@@ -31,6 +26,42 @@ WAN_GW=192.168.1.1
 # written, for an older release to read). sudo tvgw setup writes auto when the router gives this
 # computer its address. After a change: sudo tvgw-apply
 # WAN_GW_MODE=literal
+
+# ======== What the gateway does by itself: leave these on ========
+# The gateway installs its own updates at night while nobody watches: its system's, the filter's and its
+# own. After each it runs its checks, and puts back an update that broke one. all | security | off.
+UPDATE_INSTALL=all
+# weekly: ask GitHub once a week whether a newer tvgw exists, for the brief; off: never ask.
+UPDATE_CHECK=weekly
+# When your router stops answering, the gateway rejoins your Wi-Fi by itself, once an hour at most. Never
+# on a cable. on | off.
+UPLINK_REJOIN=on
+# Every 10 minutes the gateway tests the TV's path with a test client of its own, which is not the TV and
+# never contacts the TV's maker. on | off.
+TV_PROBE=on
+# The gateway runs that test before and after every change to its firewall, and undoes a change after which
+# the test fails. revert | report (only say what it would have undone) | off.
+APPLY_CONFIRM=revert
+# yes: the undo above is in force.
+REVERT_SUPPORTED=yes
+# Before every change to the filter the gateway asks what the filter would answer afterwards for the names
+# your TV needs, and writes down what it finds. report | off.
+ADMIT=report
+# While the TV is on, the gateway listens to which app is in front, read only, so it can tell when an app
+# failed to start. Only for a TV it can read. on | off.
+LIVE_READING=on
+# When the page on your phone is on, it has two buttons: pause the shared lists for 15 minutes, and allow a
+# name they refused. on | off (the page only reads).
+WEB_ACTIONS=on
+
+# ======== Everything else: nothing here needs changing ========
+# (guard) The Pi's other services, which never talk to the TV: each one installed gets a systemd drop-in
+# with IPAddressDeny=TV_NET (and the [Socket] one when its socket unit is active), so it is closed to the
+# TV whatever nftables holds; avahi-daemon also gets deny-interfaces=TV_IF. Installed instances of
+# qbittorrent-nox@ are matched as well. Names that are not installed are skipped. `none` for none.
+# dnsmasq, nginx, AdGuardHome and tvgw's own units serve the TV and are refused here. Quoted: it has
+# spaces. Re-run install.sh after a change (design decision 42).
+CO_TENANT_UNITS="smbd nmbd xrdp shairport-sync nqptp avahi-daemon ssh jupyterhub"
 
 # direct: TV traffic exits via WAN_IF to the router (streaming-friendly)
 # vpn:    TV traffic exits via the VPN tunnel (VPN_IF); it is blackholed if the VPN drops
@@ -189,26 +220,10 @@ ADGUARD_LISTEN=gateway
 # them, and tvgw rules --local lists them (docs/use/blocking.md#your-own-rules).
 # The file does not exist until the first of those commands. Never the same file as AUTO_RULES.
 # LOCAL_RULES=/etc/tvgw/local.rules
-# The admission check (docs/how-it-works/adguard.md#the-admission-check). report: every apply of AdGuard
-# Home's settings first asks what the filter would answer before and after the change, for the names the TV
-# needs and the names it used in the last 14 days, and writes what it would refuse the change for to the
-# change ledger and the brief. It refuses nothing: the apply goes on as before. off, also what a file
-# without this line means: nothing is asked. The next apply reads it.
-ADMIT=off
-# One try an hour to rejoin this computer's Wi-Fi while the home router answers nothing
-# (docs/reference/verify-checks.md#the-checks). on: a 10-minute check that finds the router silent in it and
-# in the check before, or the Wi-Fi up with no address from the router, brings the Wi-Fi connection up again
-# through NetworkManager, at most once an hour, and writes the try to the change ledger. off, also what a file without this line means: nothing runs.
-# Never on a cable, and never without NetworkManager. The next check reads it.
-UPLINK_REJOIN=off
 
 # ---- data retention ----
 DB_DAYS=365        # rows in /var/lib/tvgw/tvgw.db
-# (app in front) An LG TV can tell the gateway the moment its power state or the app in front changes.
-# on: tvgw-tvlive holds one read-only session to the paired TV while it is on (docs/how-it-works/app-in-front.md);
-# off: nothing connects, and `tvgw receipt` uses the hourly readings. The finer record is kept TV_EVENTS_DAYS.
-LIVE_READING=off
-# TV_EVENTS_DAYS=14  # days of that record (1 to 365)
+# TV_EVENTS_DAYS=14  # days LIVE_READING's record is kept (1 to 365)
 PCAP_DAYS=7        # raw pcaps are evidence only once ingested
 PCAP_MAX_GB=1.5
 QUERYLOG_DAYS=90   # days of AdGuard's own query log (querylog.interval), 1 to 365; the ingest reads it hourly
@@ -235,33 +250,17 @@ NAME_HMAC=off
 #        without this line means.
 BRIEF_STYLE=plain
 
-# ---- updates (docs/use/maintenance.md#updates; design decision 77) ----
-# What the gateway installs on its own, only in DEPLOY_WINDOW and only while the TV is quiet, each install
-# checked with tvgw verify afterwards and put back where it can be (AdGuard Home, tvgw's own package):
-# all:      the system's updates, AdGuard Home's patch releases and tvgw's own releases.
-# security: the system's security updates (and Raspberry Pi's own archive) and AdGuard Home's patch releases
-# off:      nothing, which is also what a settings file without this line means. New installs use it, and
-#           docs/use/maintenance.md#updates says why and how to turn the installs on.
-# sudo tvgw updates says what waits and what was installed; re-run install.sh after a change.
-UPDATE_INSTALL=off
-# weekly: ask GitHub once a week whether a newer tvgw exists, for the brief; off: never ask.
-UPDATE_CHECK=weekly
+# ---- updates: where and when (docs/use/maintenance.md#updates; design decision 77) ----
 # UPDATE_REPO=kywwilson11/tvgw       # the GitHub repository, owner/name, those requests ask about
 # The hours, in the gateway's local time, when an install of the gateway's own may run and when
 # sudo tvgw tv quiet says a deploy that changes how the gateway treats the TV may, each only while the
 # TV is quiet. The line shows the default, which is also what a file without it means.
 # DEPLOY_WINDOW=03:30-05:30          # HH:MM-HH:MM; a window may cross midnight
 
-# ---- A test from the TV's position (docs/how-it-works/architecture.md#the-probe-from-the-tvs-position) ----
-# Off unless you turn it on. With TV_PROBE=on, sudo tvgw probe makes a test connection the way the TV
-# makes its connections, and the gateway runs that test every 10 minutes. It never connects to the TV's
-# maker: four times a day it connects to a server that has nothing to do with the TV.
-TV_PROBE=off                         # on: the test exists; it needs sudo tvgw-apply once after the change
+# ---- The test client of TV_PROBE (docs/how-it-works/architecture.md#the-probe-from-the-tvs-position) ----
 # TV_PROBE_IP=10.10.10.30            # the test's own address: in TV_NET, outside .10 to .20, not the TV's
 # TV_PROBE_TARGET=                   # the server its one connection out goes to; empty: where a blocklist
 #                                    # is fetched from. Never a server of the TV's maker
-# APPLY_CONFIRM=off                  # report: each firewall apply is tested before and after, and says
-#                                    # what it would undo; revert: a failed apply is undone (needs TV_PROBE=on)
 
 # ---- The gateway's own lookups while the VPN's tunnel is down (docs/reference/settings.md) ----
 # Off unless you turn it on, and only for a gateway with a VPN client (VPN_IF not none). With it on, this
@@ -280,16 +279,8 @@ BACKUP_RECIPIENT=
 # ---- The brief on your phone (docs/use/daily-brief.md#read-it-on-your-phone) ----
 # Off until you decide. on: this computer serves a read-only page with the daily brief, over HTTPS, on its
 # home-network address, behind a password; the TV can never reach it, and nothing on it changes anything
-# unless WEB_ACTIONS=on says so.
+# but the two buttons of WEB_ACTIONS, above.
 # To turn it on: sudo tvgw web on (it sets the password and the certificate, writes WEB and starts the page).
 WEB=off
 # WEB_PORT=8443                      # its port: 1024 to 65535
 # WEB_BIND=uplink                    # uplink: WAN_IF's address; loopback: 127.0.0.1 only, for an SSH tunnel
-# on, with WEB=on: whoever is signed in to the page may also ask for two things and no third: pause the
-# shared tracker lists for 15 minutes, and allow one name those lists refused the TV in the last 7 days.
-# Each at most 3 times in 24 hours, and at most 10 names at one time; never a name your TV's profile or your own
-# rules block. The page itself still changes nothing: a separate helper decides and does it. Off: the page
-# only reads, and has no button. Run the installer after a change.
-WEB_ACTIONS=off
-# REVERT_SUPPORTED=no                # yes lets revert undo an apply here; leave no until two weeks of
-#                                    # report showed no working apply as one it would have undone
