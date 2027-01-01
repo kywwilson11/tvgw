@@ -81,7 +81,11 @@ from tvgw import adguardcfg
 path = "{FILTER}/AdGuardHome.yaml"
 doc = adguardcfg.load_yaml(path)
 doc["user_rules"] = []
-open(path, "w", encoding="utf-8").write(yaml.safe_dump(doc))
+# in place, and without asking to create it: the file is the filter's own user's in a directory that user may
+# write (design decision 165), where the kernel refuses root a creating open (fs.protected_regular)
+with open(path, "r+", encoding="utf-8") as fh:
+    fh.truncate()
+    fh.write(yaml.safe_dump(doc))
 """
 
 
