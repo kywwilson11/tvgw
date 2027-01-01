@@ -990,7 +990,7 @@ def test_the_unit_holds_nothing_back_and_is_sandboxed():
         "SystemCallArchitectures=native",
         "RestrictRealtime=yes",
         "MemoryMax=128M",
-        "CapabilityBoundingSet=CAP_NET_ADMIN",
+        "CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH",  # the second: the query log is AdGuard Home's user's
         "AmbientCapabilities=CAP_NET_ADMIN",
         "RuntimeDirectoryMode=0750",
     ):
