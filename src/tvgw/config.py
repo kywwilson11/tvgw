@@ -325,7 +325,11 @@ MODES = {
     "WEB_ACTIONS": ("off", "on"),  # (web) read by tvgw act and install.sh
     "ADMIT": ("off", "report"),  # (admit) read by every apply of AdGuardHome.yaml; nothing refuses
     "UPLINK_REJOIN": ("off", "on"),  # (decision 114) read by tvgw verify --record
-    "HOME_WALL": ("off", "on"),  # (home) read by install.sh and tvgw home; install.sh refuses it as here
+    "HOME_WALL": (
+        "off",
+        "on",
+        "auto",
+    ),  # (home) read by install.sh and tvgw home; install.sh refuses it as here
 }
 # (web) the page's port: no capability in its unit, so at least 1024
 WEB_PORTS = range(1024, 65536)

@@ -92,11 +92,15 @@ A row read more than 180 days ago says `may have moved`, because a service can r
 
 The list is short on purpose. A switch is in it only when it was read on the service's own help or privacy page on the day it was written. A service whose pages could not be read has no rows, so an empty answer means "not recorded", never "nothing to switch off".
 
+## What the gateway notes of your home network
+
+Your phones and laptops are not in the gateway's record. One setting notes something of them. With [the home-side wall](home-side-wall.md) left to the gateway, it keeps a short list of its own programs that your home network used. Each line holds the port, the program's name and the day it was last used. It never holds which device it was.
+
 ## Forget the viewing record
 
 `sudo tvgw forget` deletes the gateway's record of what your household watched, and keeps the gateway itself working. Use it when someone in the household asks, after guests, or before the gateway or its card changes hands. It is all or nothing: there is no way to delete one day or one name. The marks you made with `tvgw privacy` stay.
 
-The blocks and allows the gateway made by itself stay too, each with its day alone: the time, the app and the reason go.
+The blocks and allows the gateway made by itself stay too, each with its day alone: the time, the app and the reason go. So does the list of its programs that your home network used, without the days.
 
 ### What goes, and what stays
 

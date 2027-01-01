@@ -22,6 +22,9 @@ it stays only once the owner has shown that ssh still gets in:
 Each loads the bytes it hashed, through nft's standard input, so the SHA-256 kept is that of exactly what
 the kernel was given, and then keeps nft's listing of the table in `APPLIED`, as tvgw-guard.service keeps
 the guard's: `tvgw verify`'s `home_wall` compares the live table with it.
+
+With `HOME_WALL=auto` none of this is asked of the owner: homeauto.py counts and puts the wall up by itself
+(design decision 162), from the same rendering and through the same Home.
 """
 
 from __future__ import annotations
@@ -49,6 +52,10 @@ UNIT = "tvgw-home.service"
 REVERT = "tvgw-home-revert"  # the transient timer and service `try` arms
 WINDOW = 180  # seconds the wall stands after a try unless confirmed
 TVGW = "/usr/local/bin/tvgw"
+AUTO = "auto"  # the third value of HOME_WALL (homeauto.py)
+ASKED = "asked"  # with AUTO, the set of what the home network asked for: in the table while it counts
+USED = "/var/lib/tvgw/home.used"  # with AUTO: what the home network used here, and since when it is counted
+CGROUPS = "/sys/fs/cgroup"  # where nft looks up the control group a rule names
 SSHD = "sshd"  # the start of the name of the process that holds an ssh connection (sshd, sshd-session)
 
 # the sentences `tvgw home` says; a refusal goes to stderr with status 1
@@ -93,6 +100,8 @@ class Home:
     confirmed: str = CONFIRMED
     proc: str = "/proc"
     applied: str = APPLIED
+    used: str = USED
+    cgroups: str = CGROUPS
     run: Runner = seal.run_nft  # any command, with its standard input
     look: guard.Runner = guard.run_cmd  # a command's output: ss, nft's listing
     boot_clock: Callable[[], float] = seal.boot_clock
@@ -197,12 +206,15 @@ def tell_refused(s: Settings, home: Home, text: str | None = None) -> None:
         print(REFUSED, *lines, KEEP_ONE, sep="\n")
 
 
-def _keep_listing(home: Home) -> None:
+def keep_listing(home: Home, *more: str) -> None:
     """nft's listing of the table just loaded, for verify's comparison (APPLIED); a failed write changes
-    nothing but that comparison, which then has no baseline."""
+    nothing but that comparison, which then has no baseline. `more` is nft's: `-t` leaves out what a set
+    holds."""
     with contextlib.suppress(OSError):
         os.makedirs(os.path.dirname(home.applied), mode=0o755, exist_ok=True)
-        durable.replace(home.applied, home.look(["nft", "-s", "list", "table", "inet", TABLE]), mode=0o644)
+        durable.replace(
+            home.applied, home.look(["nft", "-s", *more, "list", "table", "inet", TABLE]), mode=0o644
+        )
 
 
 def ssh_start(home: Home) -> float | None:
@@ -247,7 +259,7 @@ def try_(s: Settings, home: Home) -> int:
         # this try loaded nothing: its timer would take down a wall confirmed before, and its confirmation
         home.run(["systemctl", "stop", f"{REVERT}.timer"], None)
         return _say(f"tvgw home: nft did not load {home.rules}: {err}")
-    _keep_listing(home)
+    keep_listing(home)
     # after the load: a connection opened between the load and this moment is refused, never one opened
     # before the wall went up taken for proof
     os.makedirs(os.path.dirname(home.tried), mode=0o755, exist_ok=True)
@@ -321,7 +333,7 @@ def boot(home: Home) -> int:
     rc, err = home.run(["nft", "-f", "-"], text)
     if rc != 0:
         return _say(f"tvgw home: nft did not load {home.rules}: {err}")
-    _keep_listing(home)
+    keep_listing(home)
     return 0
 
 

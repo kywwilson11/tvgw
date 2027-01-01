@@ -1657,13 +1657,16 @@ def cmd_seal(a, s, prof) -> int:
 
 def cmd_home(a, s, prof) -> int:
     """(home) `tvgw home [try|confirm|off|boot]`: the home-side wall, src/tvgw/homewall.py (design decision
-    140). Root only: each action loads, deletes or reads what only root may."""
+    140), and with HOME_WALL=auto src/tvgw/homeauto.py (design decision 162). Root only: each action loads,
+    deletes or reads what only root may."""
     from tvgw import homewall
 
     if os.geteuid() != 0:
         print("tvgw home: the home-side wall is root's: run it with sudo", file=sys.stderr)
         return 2
     home = homewall.Home(spool=ledger.spool_path(s))
+    if s.home_wall == homewall.AUTO and not a.timer:  # the timer is that of a try made before
+        return _home_auto(a.action, s, home)
     if a.action is None:
         print(homewall.state(s, home))
         if s.home_wall == "on":  # what the wall refuses, or would once up
@@ -1679,6 +1682,25 @@ def cmd_home(a, s, prof) -> int:
     if a.action == "off":
         return homewall.off(home, timer=a.timer)
     return homewall.boot(home)
+
+
+def _home_auto(action: str | None, s, home) -> int:
+    """(home) The same actions on auto, where only `off` is a person's."""
+    from tvgw import homeauto
+
+    if action == "boot":
+        return homeauto.boot(s, home)
+    if action == "off":
+        return homeauto.off(s, home)
+    if action is not None:
+        print(homeauto.NOT_TRIED, file=sys.stderr)
+        return 1
+
+    def days_up(begin: float) -> int:
+        return homeauto.days_up(_ro(s), begin)
+
+    print(*homeauto.state(s, home, days_up), sep="\n")
+    return 0
 
 
 def _record_backup(db_path: str, why: str | None) -> None:

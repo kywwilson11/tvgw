@@ -76,15 +76,19 @@ CLEAN, USES_IT, TAKEN_DOWN = "counted clean", "the TV uses it", "taken down"
 BY_HAND, UNDONE, UNTESTED, TEST_FAILED = (
     "taken down by hand", "its apply was undone", "its test did not pass", "its test failed",
 )  # fmt: skip
+COUNTED = "counted"  # the home-side wall's reason for being up (design decision 162)
 HELD_OFF = frozenset({TAKEN_DOWN, BY_HAND, TEST_FAILED})
 HELD_OFF_DAYS = 30  # a wall that is HELD_OFF is not put up again for this long
 UNDONE_NIGHTS = 3  # nights on which a wall's apply was undone, after which the gateway stops trying
 UP = {"strict": "yes", "clock": "none"}  # the value in force while the wall refuses
 DOWN = {"strict": "no", "clock": "any"}
 KIND = {"strict": "oddport", "clock": "clock"}  # each wall's key in walls.KINDS
+# (design decision 162) the home-side wall on auto keeps its decision in the same file, and no apply builds it
+HOME, HOME_UP, HOME_OPEN = "home", "up", "open"
+_VALUES = {wall: (UP[wall], DOWN[wall]) for wall in UP} | {HOME: (HOME_UP, HOME_OPEN)}
 _DECIDED = re.compile(
     rf"(\S+) (\S+) (\d{{1,11}}) "
-    rf"({'|'.join((CLEAN, USES_IT, TAKEN_DOWN, BY_HAND, UNDONE, UNTESTED, TEST_FAILED))})(?: (\d))?"
+    rf"({'|'.join((CLEAN, USES_IT, TAKEN_DOWN, BY_HAND, UNDONE, UNTESTED, TEST_FAILED, COUNTED))})(?: (\d))?"
 )
 UNWATCHED = "This TV cannot be watched, so the gateway closes nothing by itself."
 CANNOT_TEST = (
@@ -401,7 +405,7 @@ def read_decided(state_dir: str) -> dict[str, Decided]:
     out: dict[str, Decided] = {}
     for line in verify.read_file(os.path.join(state_dir, DECIDED)).splitlines():
         m = _DECIDED.fullmatch(line)
-        if m and m[1] in UP and m[2] in (UP[m[1]], DOWN[m[1]]):
+        if m and m[2] in _VALUES.get(m[1], ()):
             out.setdefault(m[1], Decided(m[2], float(m[3]), m[4], int(m[5] or 0)))
     return out
 
@@ -432,7 +436,7 @@ def midnight(t: float) -> float:
 def taken_down(wall: str, now: float, why: str = TAKEN_DOWN) -> Decided:
     """The line of a wall opened today, by the watch or with BY_HAND: the second would say when the TV was in
     use, and `tvgw forget` keeps this file."""
-    return Decided(DOWN[wall], midnight(now), why)
+    return Decided(_VALUES[wall][1], midnight(now), why)
 
 
 def closed_by_itself(s: Settings) -> dict[str, Decided]:

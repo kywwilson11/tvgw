@@ -217,6 +217,12 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("threat", KEEP, "(threats) the public threat and newly-registered-domain lists and their manifest"),
     ("cast", KEEP, "(cast) the TV's own AirPlay record, which it announces itself: no viewing in it"),
     ("home.confirmed", KEEP, "(home) the owner's confirmation of the home-side wall: a SHA-256 and a time"),
+    (
+        "home.used",
+        KEEP,
+        "(home) the ports and programs of this computer that the home network used: the home-side wall is"
+        " built from them. No address, and the day each was last used goes",
+    ),
     (".doh4.*", KEEP, "the DoH list being written"),
     ("doh4.held", KEEP, "(listguard) a DoH list refresh held back: counts of public addresses, and when"),
     (
@@ -521,6 +527,7 @@ def run(
                     _compact(conn, s, out)
                 _forget_files(s, out)
             _machine_rules(s, dry_run, out)
+            _home_used(s, dry_run, out)
         finally:
             if conn is not None:
                 conn.close()
@@ -697,6 +704,25 @@ def _machine_rules(s, dry_run: bool, out: Result) -> None:
             out.warnings.append(f"{path}: the rules were being changed, so the apps in it stay; run it again")
     except (OSError, ValueError) as e:  # ValueError: not UTF-8
         out.warnings.append(f"{path}: {e}")
+
+
+def _home_used(s, dry_run: bool, out: Result) -> None:
+    """(design decision 162) What the home network used on this computer: the days go, and the ports and the
+    programs stay, since the home-side wall is built from them."""
+    from tvgw import homeauto, homewall, ledger  # at the call, as `_forget_store` reads ports
+
+    path = os.path.join(s.state_dir, os.path.basename(homewall.USED))
+    home = homewall.Home(spool=ledger.spool_path(s), used=path)
+    count = homeauto.read_used(home)
+    if count is None:
+        return
+    try:
+        lines = sum(1 for u in count.used if u.day)
+        out.steps.append(Step("cut", path, lines, why="the day each port was last used: the ports stay"))
+        if not dry_run:
+            homeauto.forget(s, home)
+    except OSError as e:
+        out.warnings.append(f"{path}: {e.strerror or e}")
 
 
 def _empty(path: str) -> None:

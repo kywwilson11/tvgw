@@ -582,6 +582,42 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - The reference gateway's walls are written `yes` and `none`, so nothing changes there but a new path unit.
 - Not built: opening one port and not the others, and any judgment of a failure that is not a failed start.
 
+## 162. The home-side wall counts what the home network uses on this computer, and then goes up by itself with that kept open
+
+*2026-12-31. Package AU5a. It adds to [design decision 140](history/design-decisions-137-148.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection) and leaves `HOME_WALL=on` as it is. It lands dark: the template still says `off`.*
+
+**Context.**
+
+- The owner, on 2026-12-31: "Install it, set it up once, done. ... Consider the firewall."
+- Decision 140's wall asks for a try and for a confirmation from a new ssh connection. That is right for a wall that can lock its owner out, and no typical owner will do it. So every program on a new gateway, the filter's own port among them, stays open to the whole home network.
+- The gateway cannot know which of the owner's other programs people at home use, such as a file share or a remote desktop.
+- Some programs, such as music receivers, listen on ports that change with each session or each start. A list of ports learned once goes stale.
+
+**Decision.**
+
+- **`HOME_WALL` takes `auto`.** The installer then has `tvgw-home.service` load the table, at once and at every start.
+- **Count first.** In the counting form, the wall's last rule accepts where it would drop. A rule before it remembers the protocol and the port of each connection attempt that no earlier rule accepted, in the kernel's set `asked`, for 14 days after the last one (`COUNT_DAYS`, src/tvgw/homeauto.py). Nothing is refused, so nothing can be locked out. No address of a home device is kept, in the set, in a line or in a file.
+- **What was used is kept across restarts** in `/var/lib/tvgw/home.used`: the protocol, the port, the program that listens there, and the day it was last asked for. `tvgw-walls.service` writes it each night. A port that nothing listens on is not kept. `tvgw forget` takes the days and leaves the ports and programs, which the wall is built from, and empties the set.
+- **The wall goes up** when the count has run 14 days and the gateway was on for 7 of the last 14 (`UP_DAYS`), which its own checks in the record show. It stays open for ssh, for what `on` opens, and for each program that was listening on a port a home device asked for. `walls.decided` keeps the decision as `home up <since> counted`. A wall that was taken down is not put up again for 30 days, as the port walls are not.
+- **The program, not the port.** Each kept program gets a rule for the ports it has now, and a rule that matches its control group (`socket cgroupv2`), so a port it opens later is reached too. A program that a login started is its user's slice. A port that the kernel itself or systemd holds is kept as a port. When `nft -c` refuses the control group, the ports stand alone, and `tvgw home` says so.
+- **Two checks before it loads**: `nft -c`, and a reading of the rules themselves, in which every port sshd listens on, and every port `sshd -T` names, must be accepted before the last rule. When no sshd is seen listening, nothing is loaded. A failure leaves the count running, and `tvgw home` says why.
+- **Only at night**, inside the deploy window, under the lock the port walls take. It does not wait for a quiet TV, since nothing of the TV's goes through this table. Each later night renders the wall again with the programs' ports of that night. The ledger has `wall_up` with the subject `home`.
+- **`tvgw home off` on `auto`** opens the wall at once and leaves it open for 30 days, while the count goes on. `try` and `confirm` have nothing to do there, and say so.
+
+**Measured.**
+
+- The virtual tier ran on a Linux 6.12 kernel built without `CONFIG_NFT_SOCKET`. There `nft -c` refuses the control group's rule, for a listening TCP socket and for a bound UDP socket alike. So only the ports were seen to work there, and the new port opened after the next night. The same test holds on a kernel that can match, and its artifacts say which way each went.
+- A control group that is removed and made again has another number, and nft looks the number up when the rule is loaded. So the rule of a program that was restarted no longer names it.
+
+**Consequences.**
+
+- For its first two weeks a new gateway is as open to the home network as it was.
+- A program that nobody used in those weeks is closed afterwards. Until the next package, nothing tells the owner, and `HOME_PORTS` is the way to open it.
+- A device that tries every port while the gateway counts keeps every listening program open. That is the price of not asking a person. The wall is against what is exposed without anyone's knowing, not against an attacker who is in the home already.
+- A program that is restarted and takes another port is not reached on it until the next night. After a restart of the gateway that holds for every program, since the wall loads before they start.
+- ssh's port changed by day is the same case: the new port is closed until the next night or the next start. Nothing takes the wall down again by itself yet, so no gateway is given `auto` before something does.
+- Not built: a proof that ssh gets in from outside, which takes a person or a second computer; taking the wall down when ssh is locked out; a line that tells of a refused attempt; the template's own `auto`.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

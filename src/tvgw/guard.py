@@ -455,6 +455,8 @@ class Heard:
     proto: str  # tcp or udp
     port: str
     device: str  # the interface it is bound to (`0.0.0.0%eth0:67`), "" for none
+    program: str = ""  # the process's own name (`sshd`); "" when ss names none
+    cgroup: str = ""  # the control group it runs in (`/system.slice/ssh.service`); "" when none is read
 
 
 def _home_side(local: str, gw_ip: str) -> bool:
@@ -470,22 +472,29 @@ def _home_side(local: str, gw_ip: str) -> bool:
         return host == "*"
 
 
-def _service_of(cgroup: str) -> str | None:
-    """The system service `/proc/PID/cgroup` puts a process in (the unified hierarchy's line, or the
-    systemd one of the legacy layout), None for a user's process, a scope or the kernel's."""
-    for line in cgroup.splitlines():
+def _cgroup_of(text: str) -> str:
+    """The control group `/proc/PID/cgroup` puts a process in: the unified hierarchy's line, or the systemd
+    one of the legacy layout."""
+    for line in text.splitlines():
         hierarchy, _, path = line.partition(":")[2].partition(":")
-        if hierarchy in ("", "name=systemd") and not path.startswith("/user.slice"):
-            last = path.rsplit("/", 1)[-1]
-            return last if last.endswith(".service") else None
-    return None
+        if hierarchy in ("", "name=systemd"):
+            return path
+    return ""
+
+
+def _service_of(cgroup: str) -> str | None:
+    """The system service of a control group, None for a user's process, a scope or the kernel's."""
+    last = cgroup.rsplit("/", 1)[-1]
+    return last if last.endswith(".service") and not cgroup.startswith("/user.slice") else None
 
 
 def home_listeners(run: Runner, read: Callable[[str], str], gw_ip: str, proc: str = "/proc") -> list[Heard]:
     """Every socket listening on an address that is neither loopback nor GW_IP (`ss -H -tulpn`), once for
     each process that holds it, with the service `<proc>/<pid>/cgroup` puts that process in. verify's
-    `listeners` judges the services (decision 129), and `tvgw home try` names those the home-side wall
-    would refuse (decision 140): one reading for both."""
+    `listeners` judges the services (decision 129), `tvgw home try` names those the home-side wall would
+    refuse (decision 140), and the wall on auto keeps those that were used (decision 162): one reading for
+    all. A socket ss names no process of, one of the kernel's own (a file share's) or any that this process
+    may not look into, is heard once with no service."""
     heard: list[Heard] = []
     for line in run(["ss", "-H", "-tulpn"]).splitlines():
         fields = line.split()
@@ -493,8 +502,9 @@ def home_listeners(run: Runner, read: Callable[[str], str], gw_ip: str, proc: st
             continue
         address, _, port = fields[4].rpartition(":")
         device = address.partition("%")[2].rstrip("]")
-        for pid in re.findall(r"\bpid=(\d+)", line):
-            heard.append(Heard(_service_of(read(f"{proc}/{pid}/cgroup")), fields[0], port, device))
+        for program, pid in re.findall(r'\("([^"]*)",pid=(\d+)', line) or [("", "")]:
+            cgroup = _cgroup_of(read(f"{proc}/{pid}/cgroup")) if pid else ""
+            heard.append(Heard(_service_of(cgroup), fields[0], port, device, program, cgroup))
     return heard
 
 

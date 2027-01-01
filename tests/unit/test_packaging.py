@@ -684,7 +684,7 @@ def test_removal_takes_the_home_side_wall_down_as_tvgw_home_off_does(tmp_path):
     """(home) The removal left the home-side wall loaded and its unit enabled: the home network stayed shut
     out of a computer that no longer had the command to let it back in."""
     kept = [tmp_path / "run" / "tvgw" / "home.tried", tmp_path / "run" / "tvgw" / "home.applied"]
-    kept += [tmp_path / "var" / "lib" / "tvgw" / "home.confirmed"]
+    kept += [tmp_path / "var" / "lib" / "tvgw" / name for name in ("home.confirmed", "home.used")]
     for path in kept:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("x\n", encoding="utf-8")

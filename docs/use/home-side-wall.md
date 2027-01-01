@@ -6,6 +6,8 @@ This page shows how to close the gateway computer to the rest of your home netwo
 
 Out of the box, every device on your home network can reach every program on the gateway computer. A device there that someone else controls, such as a cheap camera, could try each of them. The home-side wall lets your home network reach only ssh and what you list, and refuses the rest.
 
+There are two ways to put it up. You can let the gateway do it, or do it yourself.
+
 ## What stays reachable
 
 - ssh, on every port the ssh server listens on.
@@ -17,7 +19,33 @@ Out of the box, every device on your home network can reach every program on the
 
 Everything else from your home network is refused.
 
-## Put it up
+## Let the gateway put it up
+
+The gateway can find out by itself which of its programs your home uses. Set this in the settings file, and run the installer:
+
+```sh
+sudoedit /etc/tvgw/tvgw.conf              # set HOME_WALL=auto
+sudo /opt/tvgw/src/deploy/install.sh      # from the package: sudo /usr/lib/tvgw/deploy/install.sh
+```
+
+For two weeks it refuses nothing, and notes which ports your home network asks for. Then it closes everything else, at night. These stay open:
+
+- ssh, always.
+- Each program that somebody at home used in those weeks, also when it changes its port. Some computers cannot tell programs apart. There, a program that changed its port is reachable again after the next night.
+- Everything in the list above.
+
+It notes the port and the program, and never which device asked. `sudo tvgw home` says where the wall stands and what it keeps open.
+
+Know this before you choose it:
+
+- In the first two weeks, this computer is as open as it was.
+- A program nobody used in those weeks is closed afterwards, and nothing tells you yet. To open one, list its port in the settings file, as in step 1 below, and run the installer.
+- A program that is restarted and takes another port is reachable again after the next night.
+- If you change the port of ssh, the new one may stay closed until the next night. Restarting the gateway opens it too.
+
+If the wall is in your way, `sudo tvgw home off` opens it for 30 days. With ssh closed to you, run that at the gateway's own keyboard.
+
+## Put it up yourself
 
 1. Open the settings file. List your other programs' ports, then switch the wall on:
 
@@ -53,7 +81,7 @@ This takes it down at once:
 sudo tvgw home off
 ```
 
-To keep it off, switch it off in the settings file and run the installer again:
+A wall the gateway put up then stays down for 30 days. To keep it off, switch it off in the settings file and run the installer again:
 
 ```sh
 sudoedit /etc/tvgw/tvgw.conf              # set HOME_WALL=off
@@ -69,4 +97,4 @@ Removing tvgw also takes the wall down.
 - Any device on your home network can still reach ssh, and the page when it is on. Keep a strong password or a key.
 - A program you started by hand, rather than as a service, is shut out without being named.
 - It does not choose which devices may connect. Every device on your home network is treated alike.
-- It is never on unless you switch it on. The [settings reference](../reference/settings.md) lists both settings.
+- It is never on unless you switch it on or leave it to the gateway. The [settings reference](../reference/settings.md) lists both settings.

@@ -156,6 +156,13 @@
 - **What you must do.** Nothing on a new gateway. On one you already have, `sudo tvgw setup --automatic` switches it on. Ports you closed yourself stay closed.
 - For developers: `watch.refusing`, `Watch.walls_behind` and `Watch.take_down`; `ports.waits`, `put_decided`, `closed_by_itself` and the words of `walls.decided`; `wallnight.run`, `_open` and `open_by_hand`; `tvgw-walls.path`; the ledger's `wall_down`; `forget._cut_auto_rules`; the two cases in `tests/container/test_container_watch.py`; [design decision 161](docs/design-decisions.md#161-a-port-wall-the-gateway-put-up-is-taken-down-the-moment-an-app-fails-to-start-behind-it-and-a-new-gateways-walls-are-on-auto).
 
+### The gateway can close itself to your home network by itself, once you let it (2026-12-31)
+
+- **What went wrong.** Every program on the gateway is open to every device in your home. The wall that closes it asked you to list your programs' ports, try it, and confirm it from a second ssh connection. Almost nobody does that, so it stayed open.
+- **Now.** `HOME_WALL` takes a new value, `auto`. The gateway then counts which of its programs your home network uses, and refuses nothing while it counts. After two weeks it closes everything else at night. ssh stays open, and so does each program that was used, also when it changes its port. It notes ports and program names, never which device asked. `sudo tvgw home` says where the wall stands and what it keeps open, and `sudo tvgw home off` opens it for 30 days.
+- **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway take the wall down again when it is in your way. A wall you put up yourself with `HOME_WALL=on` works as before.
+- For developers: `src/tvgw/homeauto.py` and `home.used`; `ports.HOME` in `walls.decided`; `wallnight.Env.home`; `guard.Heard.program` and `cgroup`; `home_auto` in `install.sh`; `tests/virtual/test_virtual_homeauto.py`; [design decision 162](docs/design-decisions.md#162-the-home-side-wall-counts-what-the-home-network-uses-on-this-computer-and-then-goes-up-by-itself-with-that-kept-open).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

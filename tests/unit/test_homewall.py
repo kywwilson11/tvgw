@@ -128,13 +128,13 @@ def test_a_bad_home_ports_entry_is_refused_by_name_alike_by_install_and_python(t
 
 
 @pytest.mark.parametrize("value", ["On", "yes", "true", "offf"])
-def test_home_wall_is_exactly_off_or_on_where_cast_is_refused(tmp_path, value):
+def test_home_wall_is_exactly_off_on_or_auto_where_cast_is_refused(tmp_path, value):
     conf = tmp_path / "tvgw.conf"
     conf.write_text(f"HOME_WALL={value}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=f"HOME_WALL='{value}' in tvgw.conf: expected one of off, on"):
+    with pytest.raises(ValueError, match=f"HOME_WALL='{value}' in tvgw.conf: expected one of off, on, auto"):
         config.load(conf)
     rc, err, _ = install(tmp_path, "", HOME_WALL=value)
-    assert rc == 1 and err == "tvgw: HOME_WALL must be off or on\n"
+    assert rc == 1 and err == "tvgw: HOME_WALL must be off, on or auto\n"
 
 
 def test_a_file_without_the_settings_has_no_wall_and_lists_no_port(tmp_path):
@@ -202,7 +202,8 @@ def test_with_the_wall_off_the_installer_takes_every_part_of_it_away(tmp_path, l
 
 def test_the_installer_renders_the_wall_after_the_guard_and_never_enables_its_unit():
     assert INSTALL.index("\nguard_load\n") < INSTALL.index("\nhome_wall ") < INSTALL.index("\ntv_lan\n")
-    assert "enable tvgw-home" not in INSTALL.replace("disable tvgw-home", "")
+    own = INSTALL[INSTALL.index("\nhome_auto() {") : INSTALL.index("\nhome_wall() {")]  # HOME_WALL=auto's
+    assert "enable tvgw-home" not in INSTALL.replace(own, "").replace("disable tvgw-home", "")
     assert INSTALL.index("# ---- (home) begin") < INSTALL.index("# ---- (guard) begin")
 
 

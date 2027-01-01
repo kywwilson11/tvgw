@@ -7,6 +7,8 @@
 # and leaves it out otherwise, and writes the result to /etc/tvgw/home.nft. It never loads it: only
 # `tvgw home try` does, after it has armed the timer that takes it down again, and tvgw-home.service
 # loads it at boot only once `tvgw home confirm` has recorded its SHA-256 (deploy/nftables/README.md#the-home-side-wall).
+# With HOME_WALL=auto nobody does either: src/tvgw/homeauto.py loads this with the last rule accepting while
+# the gateway counts, and then with a rule before it for each program that was used. Keep that rule last.
 #
 # One transaction, as the guard's: `add` keeps the table and chain, `flush chain` empties the chain, and
 # a failure changes nothing. Priority filter + 20 runs after inet tvgw (filter - 10) and the guard

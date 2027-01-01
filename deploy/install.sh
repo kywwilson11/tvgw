@@ -351,7 +351,7 @@ fi
 # is written, as config.load refuses them. home_ports turns HOME_PORTS into HOME_TCP and HOME_UDP, each the
 # ports of one protocol as nft lists a set's elements, in the order given and once each ----
 : "${HOME_WALL:=off}" "${HOME_PORTS:=}"
-[[ $HOME_WALL =~ ^(off|on)$ ]] || die "HOME_WALL must be off or on"
+[[ $HOME_WALL =~ ^(off|on|auto)$ ]] || die "HOME_WALL must be off, on or auto"
 home_ports() { # sets HOME_TCP and HOME_UDP, or HOME_ERR naming the first entry that is not a port
 	local entry var
 	HOME_TCP='' HOME_UDP=''
@@ -468,10 +468,13 @@ guard_load() { # checked by nft first; loaded only when it changed, drifted or i
 }
 # (home) The home-side wall (design decision 140): rendered and checked here, never loaded. Only `tvgw home
 # try` loads it, after arming the timer that takes it down again, and tvgw-home.service loads it at boot only
-# when its SHA-256 is the one `tvgw home confirm` recorded. Off, everything of it goes
+# when its SHA-256 is the one `tvgw home confirm` recorded. With auto the same unit loads it here and at every
+# start, refusing nothing until the gateway has counted what the home network uses (design decision 162,
+# src/tvgw/homeauto.py). Off, everything of it goes
 HOME_NFT=/etc/tvgw/home.nft
 HOME_CONFIRMED=/var/lib/tvgw/home.confirmed
 HOME_TRIED=/run/tvgw/home.tried
+HOME_USED=/var/lib/tvgw/home.used
 ssh_ports() { # every port sshd listens on, as `sshd -T` prints them, for nft's set; 22 when it says none
 	local ports
 	ports=$(sshd -T 2>/dev/null | awk '$1 == "port" { printf "%s%s", sep, $2; sep = ", " }' || true)
@@ -488,9 +491,16 @@ render_home() { # the wall with this gateway's ports, by render_guard's conventi
 	sed -e "$web" -e "$cast" -e "$tcp" -e "$udp" -e "s|__TV_IF__|$TV_IF|g; s|__SSH_PORTS__|$(ssh_ports)|g" \
 		-e "s|__WEB_PORT__|${WEB_PORT:-8443}|g; s|__HOME_TCP__|$HOME_TCP|g; s|__HOME_UDP__|$HOME_UDP|g" nftables/home.nft.template
 }
+home_auto() { # HOME_WALL=auto: loaded by its unit, now and at every start; never fails the install
+	systemctl stop tvgw-home-revert.timer 2>/dev/null || true # a try of HOME_WALL=on that still stood
+	rm -f "$HOME_CONFIRMED" "$HOME_TRIED"
+	if ! { systemctl -q enable tvgw-home.service && systemctl restart tvgw-home.service; }; then
+		echo "tvgw: WARNING: tvgw-home.service did not start (journalctl -u tvgw-home.service); this computer stays open to your home network" >&2
+	fi
+}
 home_wall() { # HOME_WALL=on: rendered and checked, and the owner told when what is loaded is not it
-	if [ "$HOME_WALL" != on ]; then
-		rm -f "$HOME_NFT" "$HOME_CONFIRMED" "$HOME_TRIED"
+	if [ "$HOME_WALL" = off ]; then
+		rm -f "$HOME_NFT" "$HOME_CONFIRMED" "$HOME_TRIED" "$HOME_USED"
 		! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home
 		systemctl -q disable tvgw-home.service 2>/dev/null || true
 		systemctl stop tvgw-home-revert.timer 2>/dev/null || true
@@ -499,6 +509,15 @@ home_wall() { # HOME_WALL=on: rendered and checked, and the owner told when what
 	render_home >"$HOME_NFT.new"
 	nft -c -f "$HOME_NFT.new" || { rm -f "$HOME_NFT.new"; die "nft rejected the rendered home-side wall (nftables/home.nft.template)"; }
 	chmod 644 "$HOME_NFT.new" && mv -f "$HOME_NFT.new" "$HOME_NFT"
+	if [ "$HOME_WALL" = auto ]; then
+		home_auto
+		return 0
+	fi
+	if [ -e "$HOME_USED" ]; then # it was on auto: what the gateway loaded by itself is not what `on` asks for
+		rm -f "$HOME_USED"
+		! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home
+		systemctl -q disable tvgw-home.service 2>/dev/null || true
+	fi
 	local confirmed
 	confirmed=$(cut -d ' ' -f 1 "$HOME_CONFIRMED" 2>/dev/null || true)
 	if [ -z "$confirmed" ]; then
@@ -756,7 +775,7 @@ mv -f /etc/systemd/system/tvgw-web.service.d/not-from-tv.conf.new /etc/systemd/s
 # (guard) the Pi closed to the TV before the TV side comes up, and the co-tenants' own wall
 guard_load
 guard_cotenants
-home_wall # (home) rendered, never loaded here (design decision 140)
+home_wall # (home) rendered; loaded here only on auto (design decisions 140 and 162)
 
 # (packaging) NetworkManager may have come with the package minutes ago, held from starting by the
 # installer's policy-rc.d (apt's hooks ask it; systemctl does not), or be installed and stopped: every

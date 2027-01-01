@@ -466,6 +466,7 @@ def test_a_line_with_export_is_made_plain_so_the_shell_and_tvgw_read_the_same(
         ("WEB_BIND=loopback\n", "https://127.0.0.1:8443/", False, "needs a tunnel"),
         ("WEB_PORT=9000\n", "https://192.0.2.5:9000/ or https://gw.local:9000/", True, ""),
         ("HOME_WALL=on\n", "https://192.0.2.5:8443/ or", True, "sudo tvgw home try"),
+        ("HOME_WALL=auto\n", "https://192.0.2.5:8443/ or", True, "and let it run the installer."),
     ],
 )
 def test_the_end_gives_only_an_address_a_browser_can_open(tmp_path, settings, open_at, qr, also):

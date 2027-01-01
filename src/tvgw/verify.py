@@ -1331,6 +1331,25 @@ HOME_NOT_UP = f"HOME_WALL=on but the home-side wall is not up: {homewall.TRY}"
 HOME_UNCONFIRMED = "the home-side wall is up but not confirmed: it comes down by itself"
 HOME_DRIFTED = f"the home-side wall's rules are not the ones in {homewall.RULES}: {homewall.TRY}"
 HOME_LOADED_OFF = "HOME_WALL is off but the home-side wall is loaded: run the installer again"
+# (design decision 162) the same on auto, where a start and an install load what was decided
+HOME_AUTO_NOT_LOADED = "HOME_WALL=auto but the home-side wall is not loaded: run the installer again"
+HOME_AUTO_DRIFTED = "the home-side wall's rules are not the ones the gateway loaded: run the installer again"
+
+
+def _home_auto(run: Runner, read: Callable[[str], str]) -> tuple[str, str]:
+    live, kept = (
+        [line for line in text.strip().splitlines() if "socket cgroupv2" not in line]
+        for text in (
+            run(["nft", "-s", "-t", "list", "table", "inet", homewall.TABLE]),
+            read(homewall.APPLIED),
+        )
+    )
+    if not live:
+        return WARN, HOME_AUTO_NOT_LOADED
+    if kept and kept != live:
+        return WARN, HOME_AUTO_DRIFTED
+    counts = any(f"set {homewall.ASKED} " in line for line in live)
+    return OK, "counting what the home network uses" if counts else "up, but for what was used"
 
 
 def home_wall_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Check:
@@ -1339,7 +1358,11 @@ def home_wall_check(s: Settings, run: Runner, read: Callable[[str], str]) -> Che
     rendering's SHA-256 against the confirmed one (a changed setting, a new ssh port), and the live table
     against the listing `tvgw home` kept when it loaded it, as guard_present compares the guard's (a hand
     edit). No listing kept is no drift, as for the guard. A WARN at most, for good (FAIL_AFTER): the wall
-    keeps the home network out, and nothing of the TV's path turns on it."""
+    keeps the home network out, and nothing of the TV's path turns on it. With `auto` (design decision 162):
+    loaded, counting or closed, and as `tvgw home` loaded it, but for the rules that name a program's control
+    group, which nft lists otherwise once the program has ended."""
+    if s.home_wall == homewall.AUTO:
+        return Check("home_wall", *held("home_wall", *_home_auto(run, read)))
     listing = run(["nft", "-s", "list", "table", "inet", homewall.TABLE]).strip()
     if s.home_wall != "on":
         level, detail = (WARN, HOME_LOADED_OFF) if listing else (OK, "off")
@@ -3341,8 +3364,9 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "The wall that closes this computer to the home network is not as its setting asks: not up, up "
         "but not yet confirmed, holding other rules than the settings give, or loaded though switched off.",
         "Nothing on the TV.",
-        "Run sudo tvgw home, which says where the wall stands. To put it up, run sudo tvgw home try, then, "
-        "from a new ssh connection, sudo tvgw home confirm. If you switched it off, run the installer again: "
+        "Run sudo tvgw home, which says where the wall stands. To put up a wall you switched on yourself, "
+        "run sudo tvgw home try, then, from a new ssh connection, sudo tvgw home confirm. If you switched it "
+        "off, or left it to the gateway, run the installer again: "
         f"{_INSTALLER}.",
     ),
     "dnsmasq_caps": (

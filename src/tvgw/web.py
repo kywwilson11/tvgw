@@ -1905,6 +1905,11 @@ def switch_on(
             "The home-side wall is on. If your phone cannot reach the page, run sudo tvgw setup, let it run"
             " the installer, then run sudo tvgw home try."
         )
+    elif s.home_wall == "auto" and s.web_bind == "uplink":  # the installer loads it with the page let in
+        out(
+            "The home-side wall may be up. If your phone cannot reach the page, run sudo tvgw setup, and let"
+            " it run the installer."
+        )
 
     url = f"https://{address}:{s.web_port}/"
     out("")

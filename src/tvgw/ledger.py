@@ -174,7 +174,8 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # says whether the routing changed
     "heal": ("B", 1, "fix the gateway ran itself"),
     # (ports) a port wall on auto the gateway put up after two clean weeks (design decision 160): subject the
-    # wall, strict or clock. Class A: what the TV may reach changed
+    # wall, strict or clock. Class A: what the TV may reach changed. And the home-side wall on auto, subject
+    # home (design decision 162)
     "wall_up": ("A", 1, "port wall put up"),
     # (design decision 161) and one opened again, by the watch ({"by": "watch"}) or with `tvgw ports --open`
     "wall_down": ("A", 1, "port wall taken down"),
@@ -396,7 +397,9 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
     if source == "heal" and len(rest) == 4 and rest[2].lstrip("-").isdigit() and rest[3] in HEALED:  # (heal)
         detail = {"command": rest[1], "exit": int(rest[2]), "held": rest[3] == HEALED[0]}
         return Change(t, "heal", "heal", rest[0], detail, t_precision=1.0)
-    if source == "ports" and len(rest) == 2 and rest[0] == "up" and rest[1] in PORT_WALLS:  # (ports)
+    if (
+        source == "ports" and len(rest) == 2 and rest[0] == "up" and rest[1] in (*PORT_WALLS, "home")
+    ):  # (ports)
         return Change(t, "ports", "wall_up", rest[1], t_precision=1.0)
     if (
         source == "ports" and len(rest) == 3 and rest[0] == "down"

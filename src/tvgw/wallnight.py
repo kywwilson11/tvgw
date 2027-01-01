@@ -1,5 +1,5 @@
-"""(ports) The night run that puts a port wall on auto up (design decision 160), and the apply that opens one
-again (design decision 161).
+"""(ports) The night run that puts a port wall on auto up (design decision 160), the apply that opens one
+again (design decision 161), and the home-side wall's own night (design decision 162).
 
 `tvgw-walls.timer` starts `tvgw ports --decide` once a night inside DEPLOY_WINDOW. With no wall on auto it
 does nothing. Otherwise it takes the install lock, reads both walls as `tvgw ports` does, and writes what
@@ -23,6 +23,9 @@ earlier undone apply set aside. The watch's unit cannot load firewall rules, so 
 `tvgw-walls.path` watches: this unit's run then does that and nothing else. A run that finds a wall still
 standing that the file says is open, because that apply failed, opens it too.
 
+With HOME_WALL=auto the same night, under the same lock, then goes on to the home-side wall (homeauto.night),
+which no apply builds and which changes nothing of the TV's, so it does not wait for a quiet TV.
+
 Every way this module touches the gateway is a field of Env, so the tests run nothing.
 """
 
@@ -36,7 +39,20 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from tvgw import config, db, doctor, ledger, ports, probe, setup, since, updates, verify
+from tvgw import (
+    config,
+    db,
+    doctor,
+    homeauto,
+    homewall,
+    ledger,
+    ports,
+    probe,
+    setup,
+    since,
+    updates,
+    verify,
+)
 from tvgw.config import Settings
 from tvgw.profile import Profile
 
@@ -50,6 +66,7 @@ KEPT = "/var/lib/tvgw/last-good/attempt"  # what tvgw-apply writes once its test
 CLOSED = {
     "strict": "the gateway closed the ports the TV never used",
     "clock": "the gateway closed the clock port, which the TV never used",
+    ports.HOME: "the gateway closed itself to your home network, but for what was used from it",
 }
 GAVE_UP = {
     "strict": "the gateway tried three nights to close ports the TV never used, and its own test failed each"
@@ -76,6 +93,8 @@ class Env:
     requested: Callable[[], list[str]]  # the walls ports.REQUEST names, which is gone then; [] without one
     spool: Callable[[list[str]], None]  # a line for the change ledger
     log: Callable[[list[since.Event]], None]  # lines for `tvgw status`
+    # homeauto.night: its exit code, and whether the home-side wall went up
+    home: Callable[[], tuple[int, bool]] = lambda: (0, False)
     say: Callable[[str], None] = print
     clock: Callable[[], float] = time.time
 
@@ -96,17 +115,41 @@ def night(s: Settings, env: Env) -> int:
     the TV in use, by a held lock or by its own test is no failure."""
     if not ports.on_auto(s):
         # a wall set back to auto later starts from no decision, and counts again (design decision 161)
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(os.path.join(s.state_dir, ports.DECIDED))
+        found = ports.read_decided(s.state_dir)
+        if kept := _home_line(s, found):
+            if kept != found:
+                ports.write_decided(s.state_dir, kept)
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(os.path.join(s.state_dir, ports.DECIDED))
         env.say("tvgw ports: no port wall is on auto, so there is nothing to decide")
-        return 0
+        if s.home_wall != homewall.AUTO:
+            return 0
     with contextlib.ExitStack() as held:
         try:
             held.enter_context(env.lock())
         except (setup.SetupError, OSError) as e:
             env.say(f"tvgw ports: {e}; nothing was changed tonight")
             return 0
-        return _decide(s, env)
+        code = _decide(s, env) if ports.on_auto(s) else 0
+        return max(code, _home(env)) if s.home_wall == homewall.AUTO else code
+
+
+def _home_line(s: Settings, found: dict[str, ports.Decided]) -> dict[str, ports.Decided]:
+    """The home-side wall's line of the file, which the port walls' night leaves as it is, while that wall is
+    on auto."""
+    return {w: d for w, d in found.items() if w == ports.HOME and s.home_wall == homewall.AUTO}
+
+
+def _home(env: Env) -> int:
+    """The home-side wall's night, and its line in the change ledger and in `tvgw status` when it went up."""
+    code, up = env.home()
+    if up:
+        said = CLOSED[ports.HOME]
+        _note(
+            env, said, ["ports", "up", ports.HOME], [since.Event(env.clock(), since.WALL, ports.HOME, said)]
+        )
+    return code
 
 
 def _decide(s: Settings, env: Env) -> int:
@@ -125,6 +168,7 @@ def _decide(s: Settings, env: Env) -> int:
     # until a wall is up the file says of it what it said before, unless that was "up" too, and not so
     standing = {wall: d for wall, d in decided.items() if wall not in rising}
     standing |= {wall: was[wall] for wall in rising if wall in was and not _up(wall, was)}
+    standing |= _home_line(s, found)
     if standing != found:
         ports.write_decided(s.state_dir, standing)
     # a wall the file says is open and the firewall still builds: the apply that was to open it failed
@@ -286,6 +330,14 @@ def live_env(s: Settings, profile: Profile) -> Env:
             os.unlink(path)
         return walls
 
+    def home() -> tuple[int, bool]:
+        def days_up(begin: float) -> int:
+            with contextlib.closing(db.connect(s.db_path, readonly=True)) as conn:
+                return homeauto.days_up(conn, begin)
+
+        wall = homewall.Home(spool=ledger.spool_path(s))
+        return homeauto.night(s, wall, updates.window_open(s, time.time()), days_up)
+
     return Env(
         read=read,
         applied=applied,
@@ -298,4 +350,5 @@ def live_env(s: Settings, profile: Profile) -> Env:
         requested=requested,
         spool=lambda fields: ledger.append_spool(ledger.spool_path(s), fields),
         log=since.add,
+        home=home,
     )
