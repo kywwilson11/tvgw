@@ -631,7 +631,7 @@ One line may never be crossed, and it is the one the page holds for a person: on
 **Decision.**
 
 - **The check.** With `auto` and the wall up, `home_wall` reads the loaded table and what listens now (`misfit`, src/tvgw/homeauto.py). It fails when a port sshd listens on is not let in, and then when a program of `home.used` listens on a port that is not. A port is let in by a rule for it, or by a rule for the control group its program has now. nft lists such a rule by the group's path while that path still has the number the kernel holds, and by the number alone after that. These two findings are a `FAIL` at once, and every other finding of the check stays a warning. No update is put back for them, since an update restarts programs.
-- **The fix, `tvgw home refresh`.** It renders the wall again from `home.used` and what listens now, runs decision 162's two checks, loads it, and reads the loaded table once more for ssh. A program that is not running at that moment keeps the ports it had. It holds the install lock, which `tvgw heal` takes for it.
+- **The fix, `tvgw home refresh`.** It renders the wall again from `home.used` and what listens now, runs decision 162's two checks, loads it, and reads the loaded table once more for ssh. ssh's ports are those sshd listens on and those its settings name, whether it is running at that moment or not. A program that is not running at that moment keeps the ports it had. It holds the install lock, which `tvgw heal` takes for it.
 - **The way down.** When the rendering cannot let ssh in, or cannot be loaded, the wall comes down: the counting form is loaded first, then `walls.decided` says `home open <day> taken down`, which holds the wall off for 30 days. The ledger has `wall_down` with the subject `home`. Where the counting form does not load either, the table is deleted.
 - **When the fix does not help.** After three tries, or after six fixes in a day, `tvgw heal` takes the wall down the same way (`Remedy.last`, src/tvgw/heal.py). Every other check then waits for a person. Here that person may be the one locked out.
 - **After a start.** `tvgw-home-refresh.timer` runs the refresh 180 seconds (`AFTER_START`) after each start of the gateway, and after each install.
@@ -647,7 +647,7 @@ One line may never be crossed, and it is the one the page holds for a person: on
 **Consequences.**
 
 - After sshd moves, or a kept program restarts on another port, up to 10 minutes pass before the wall fits again. For those minutes the home network is refused ssh on the new port, or that program. The port walls and the TV are not touched.
-- A computer whose ssh server is not sshd never gets this wall. One whose sshd is stopped loses it at the next refresh, for 30 days.
+- A computer whose ssh server is not sshd never gets this wall. One whose sshd is stopped at a refresh keeps the wall, with the ports sshd's settings name let in, as at a start; it loses the wall, for 30 days, only when those settings name no port either.
 - A program nobody used during the count is closed, and its owner reads one line.
 - On a kernel that cannot match by program, a kept program is followed by its ports alone. One that takes a new port more than six times in a day brings the wall down for 30 days.
 - An owner who switched off `tvgw-heal.path` has the check's word and no fix. The refresh after a start and the night's rendering still run.

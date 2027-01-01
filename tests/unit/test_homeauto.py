@@ -872,6 +872,14 @@ def test_a_refresh_renders_the_wall_for_what_listens_now_and_keeps_what_does_not
     )
 
 
+def test_sshd_stopped_at_a_refresh_keeps_the_wall_with_the_ports_its_settings_name(up, capsys):
+    decided = up.decided()
+    del up.listens[0]
+    assert up.refresh() == 0
+    assert capsys.readouterr().out == "tvgw home: the gateway rendered the wall on its home side again\n"
+    assert ("tcp", "22") in homewall.admitted(up.loaded) and up.form() == "closed" and up.decided() == decided
+
+
 @pytest.mark.parametrize("loads", [True, False], ids=["it counts again", "nothing is loaded"])
 @pytest.mark.parametrize(
     ("fault", "why"),
@@ -890,6 +898,7 @@ def test_a_wall_that_cannot_be_right_comes_down_at_once_and_for_thirty_days(
 ):
     if fault == "no sshd":
         del up.listens[0]
+        up.sshd_t = ""
     elif fault == "nft":
         up.refuses = "445"
     elif fault == "load":
