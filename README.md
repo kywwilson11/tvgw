@@ -43,7 +43,7 @@ A small computer between your smart TV and the internet. It blocks the TV's trac
 
 Every day the gateway writes a short brief: whether the protection held, what the TV tried to reach, what was refused, and anything you should do. You read it in a terminal on the gateway with `tvgw brief`, or on your phone, on a page you switch on. Between briefs, `tvgw status` says in three lines whether the protection holds now, and the page says what changed since you last looked and whether anything needs you.
 
-The gateway looks after itself. It installs its own updates, fixes a failed check where it can, and takes back a change of its own that broke something.
+The gateway looks after itself. It installs its own updates, fixes a failed check where it can, and takes back a change of its own that broke something ([what it does by itself](docs/use/by-itself.md)).
 
 <div class="tv-figure" markdown>
 
@@ -56,13 +56,17 @@ The gateway looks after itself. It installs its own updates, fixes a failed chec
 
 </div>
 
+</div>
+
+<div class="tv-pair" markdown>
+
 With its rules complete, the LG CX the project was built on was measured for 65 days. It asked for known advertising, tracking and fingerprinting services 193,452 times. Every one was refused, and none led to a connection.
 
 What went through was the streaming itself, 97% of what the TV downloaded, LG's own services, and names the profile does not classify ([the measurements](docs/tv/lg-cx-measured.md)).
 
 </div>
 
-<div class="tv-beside" markdown>
+<div class="tv-start" markdown>
 
 ## Get started
 
@@ -79,14 +83,14 @@ You need no networking knowledge: you copy each command as it is written. The [i
 
 </div>
 
-</div>
-
 <div class="tv-steps" markdown>
 
 1. **[Prepare the gateway](docs/install/README.md#prepare-the-gateway).** Put the system on a Raspberry Pi 5, and connect to it from your own computer.
 2. **[Connect the TV](docs/install/README.md#connect-the-tv).** Run one cable from the TV to the gateway, and turn the TV's Wi-Fi off.
 3. **[Install tvgw and run setup](docs/install/README.md#install-tvgw-and-run-setup).** One line installs everything. Setup then finds the TV, asks a few questions, and says whether the gateway holds.
 4. **[Read the brief](docs/use/daily-brief.md).** The first one is ready the next morning.
+
+</div>
 
 </div>
 

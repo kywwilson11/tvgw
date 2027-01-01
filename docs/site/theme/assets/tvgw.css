@@ -1,10 +1,11 @@
 /* The look of the documentation site, laid over the theme (mkdocs.yml: theme.custom_dir and extra_css).
-   The colours are the figures' own (docs/diagrams/diagram.css), so a page and the figure on it read as one
-   thing: cool neutrals, one loud cobalt for what the reader follows, brick only for what is refused.
+   It is the figures' look (docs/diagrams/diagram.css), so a page and the figure on it read as one thing: light
+   falls from above, a surface has a lit top edge and one long soft shadow, one thick line is the path, brick is
+   only for what is refused, and one thing on a page is large while the rest stays calm.
    Fonts are the system's and nothing is fetched (docs/site/check_site.py). 1rem is 20 px here.
 
    Contents: tokens, the page's width, header and tabs, sidebars, type, code, tables, lists, callouts, figures,
-   the front page, footer, touch.
+   the front page, the page index, footer, touch.
 
    Four kinds of screen (a media query's em is 16 px whatever the page's rem is):
      phone            under 37.5em (600 px)     one column
@@ -16,54 +17,96 @@
 
 /* ---------- Tokens ---------- */
 
-/* One scheme that follows the reader's system, as the figures' <picture> elements do. */
+/* One scheme that follows the reader's system, as the figures' <picture> elements do. The names and the values
+   are diagram.css's, light and then dark. */
 [data-md-color-scheme="tvgw"] {
   color-scheme: light;
-  --tv-bg: #ffffff;
+  --tv-bg: #f3f6fb;          /* the ground, a step under a surface, so that surfaces stand on it */
+  --tv-bg-hi: #ffffff;       /* where the light falls on it, at the top of a page */
   --tv-surface: #ffffff;
-  --tv-surface-2: #f6f7f9;
-  --tv-surface-3: #eef0f3;
-  --tv-border: #e3e6eb;
-  --tv-border-strong: #cfd4dc;
-  --tv-ink: #101828;
-  --tv-ink-2: #3f4a5c;
-  --tv-ink-3: #667085;
-  --tv-accent: #2e56d6;
-  --tv-accent-ink: #2346b5;
-  --tv-accent-wash: #eef2fd;
-  --tv-accent-edge: #c9d5f7;
+  --tv-surface-lo: #f8fafd;
+  --tv-surface-2: #ebf0f7;   /* a well: inline code, the search box, a table's head */
+  --tv-surface-3: #e1e8f2;
+  --tv-border: #dbe2ec;
+  --tv-border-strong: #bfcadb;
+  --tv-ink: #0e1a30;
+  --tv-ink-2: #45526a;
+  --tv-ink-3: #5b6881;
+  --tv-accent: #0b66e4;
+  --tv-accent-hi: #2476ec;
+  --tv-accent-core: #5ea8ff;
+  --tv-accent-ink: #0850bd;
+  --tv-accent-wash: #e3eefd;
+  --tv-accent-edge: #b4d1f8;
   --tv-on-accent: #ffffff;
-  --tv-ok: #3b6a51;
-  --tv-ok-wash: #edf4f0;
-  --tv-ok-edge: #cfe0d6;
-  --tv-stop: #b2463a;
-  --tv-amber: #835f17;
-  --tv-shadow: 0 1px 1px rgba(16, 24, 40, 0.04), 0 2px 6px rgba(16, 24, 40, 0.05);
+  --tv-glow: rgba(11, 102, 228, 0.26);
+  --tv-thru-hi: #f0f6ff;
+  --tv-thru-lo: #dbe9fc;
+  --tv-ok: #1d6b49;
+  --tv-ok-hi: #f1faf5;
+  --tv-ok-lo: #dcf0e5;
+  --tv-ok-edge: #b3dcc8;
+  --tv-stop: #c8412c;
+  --tv-stop-glow: rgba(200, 65, 44, 0.2);
+  --tv-rim: #ffffff;
+  --tv-outline: rgba(36, 60, 104, 0.1);
+  --tv-contact: rgba(30, 50, 90, 0.07);
+  --tv-fall: rgba(30, 50, 90, 0.22);
+  --tv-figure-shadow: drop-shadow(0 14px 18px rgba(30, 50, 90, 0.13));
 }
 @media (prefers-color-scheme: dark) {
   [data-md-color-scheme="tvgw"] {
     color-scheme: dark;
-    --tv-bg: #0d1117;
-    --tv-surface: #151b24;
-    --tv-surface-2: #151b24;
-    --tv-surface-3: #212935;
-    --tv-border: #2a3340;
-    --tv-border-strong: #3a4554;
-    --tv-ink: #e8ecf2;
-    --tv-ink-2: #bcc5d2;
-    --tv-ink-3: #8b96a7;
-    --tv-accent: #7d9cff;
-    --tv-accent-ink: #a9bcff;
-    --tv-accent-wash: #18213a;
-    --tv-accent-edge: #2f3f6e;
-    --tv-on-accent: #0d1117;
-    --tv-ok: #97c7ab;
-    --tv-ok-wash: #15231c;
-    --tv-ok-edge: #284535;
-    --tv-stop: #ec8577;
-    --tv-amber: #e0bf78;
-    --tv-shadow: none;
+    --tv-bg: #0b111f;
+    --tv-bg-hi: #16213c;
+    --tv-surface: #1a243b;
+    --tv-surface-lo: #151e33;
+    --tv-surface-2: #212c46;
+    --tv-surface-3: #26324d;
+    --tv-border: #2a3652;
+    --tv-border-strong: #43527a;
+    --tv-ink: #eef3fb;
+    --tv-ink-2: #abb8ce;
+    --tv-ink-3: #8f9db6;
+    --tv-accent: #5aaeff;
+    --tv-accent-hi: #7cc0ff;
+    --tv-accent-core: #e4f3ff;
+    --tv-accent-ink: #9fd0ff;
+    --tv-accent-wash: #152c4f;
+    --tv-accent-edge: #2c5691;
+    --tv-on-accent: #081226;
+    --tv-glow: rgba(90, 174, 255, 0.5);
+    --tv-thru-hi: #1b3a68;
+    --tv-thru-lo: #14294b;
+    --tv-ok: #82dcb4;
+    --tv-ok-hi: #163a32;
+    --tv-ok-lo: #102b27;
+    --tv-ok-edge: #23594a;
+    --tv-stop: #f4705a;
+    --tv-stop-glow: rgba(255, 112, 88, 0.42);
+    --tv-rim: rgba(206, 224, 255, 0.3);
+    --tv-outline: rgba(160, 190, 240, 0.14);
+    --tv-contact: rgba(0, 0, 0, 0.3);
+    --tv-fall: rgba(0, 0, 0, 0.75);
+    --tv-figure-shadow: drop-shadow(0 16px 20px rgba(0, 0, 0, 0.45));
   }
+}
+
+/* Depth, from the tokens: a standing surface is a face that falls off downwards, a lit top edge, an outline, its
+   contact with the ground, and one long fall. */
+[data-md-color-scheme="tvgw"] {
+  --tv-face: linear-gradient(var(--tv-surface), var(--tv-surface-lo));
+  --tv-low: inset 0 1px 0 var(--tv-rim), 0 0 0 1px var(--tv-outline), 0 1px 2px var(--tv-contact);
+  --tv-shadow: inset 0 1px 0 var(--tv-rim), 0 0 0 1px var(--tv-outline), 0 2px 4px var(--tv-contact), 0 18px 36px -18px var(--tv-fall);
+  --tv-raised: inset 0 1px 0 var(--tv-rim), 0 0 0 1px var(--tv-accent-edge), 0 2px 4px var(--tv-contact), 0 24px 40px -18px var(--tv-fall);
+  --tv-sunk: inset 0 1px 2px var(--tv-outline), inset 0 0 0 1px var(--tv-outline);
+  /* the path: a line with a hot centre and the glow it throws */
+  --tv-path: linear-gradient(var(--tv-accent) 30%, var(--tv-accent-core) 30% 70%, var(--tv-accent) 70%);
+  --tv-r: 0.7rem;
+  --tv-r-s: 0.5rem;
+  /* the gateway's glass, dark in both schemes, as in the figures: what you type goes in here */
+  --tv-glass: linear-gradient(#141d33, #0b1222);
+  --tv-glass-rim: inset 0 1px 0 rgba(206, 224, 255, 0.22), inset 0 0 0 1px rgba(160, 190, 240, 0.12), 0 2px 4px var(--tv-contact), 0 16px 30px -16px var(--tv-fall);
 }
 
 /* The theme's variables, from the tokens */
@@ -71,9 +114,9 @@
   --md-default-fg-color: var(--tv-ink);
   --md-default-fg-color--light: var(--tv-ink-3);
   --md-default-fg-color--lighter: var(--tv-border-strong);
-  --md-default-fg-color--lightest: var(--tv-surface-3);
+  --md-default-fg-color--lightest: var(--tv-surface-2);
   --md-default-bg-color: var(--tv-bg);
-  --md-default-bg-color--light: color-mix(in srgb, var(--tv-bg) 86%, transparent);
+  --md-default-bg-color--light: color-mix(in srgb, var(--tv-bg-hi) 82%, transparent);
   --md-default-bg-color--lighter: color-mix(in srgb, var(--tv-bg) 40%, transparent);
   --md-default-bg-color--lightest: color-mix(in srgb, var(--tv-bg) 15%, transparent);
   --md-primary-fg-color: var(--tv-accent);
@@ -92,7 +135,7 @@
   --md-code-bg-color: var(--tv-surface-2);
   --md-code-bg-color--light: var(--tv-surface-2);
   --md-code-bg-color--lighter: transparent;
-  /* Commands are read, not admired: one ink, with strings, options and comments set apart quietly. */
+  /* Code is read, not admired: one ink, with strings, options and comments set apart quietly. */
   --md-code-hl-color: var(--tv-accent);
   --md-code-hl-color--light: var(--tv-accent-wash);
   --md-code-hl-keyword-color: var(--tv-accent-ink);
@@ -100,7 +143,7 @@
   --md-code-hl-function-color: var(--tv-ink);
   --md-code-hl-name-color: var(--tv-ink);
   --md-code-hl-number-color: var(--tv-ink);
-  --md-code-hl-special-color: var(--tv-amber);
+  --md-code-hl-special-color: var(--tv-ink);
   --md-code-hl-string-color: var(--tv-ok);
   --md-code-hl-variable-color: var(--tv-ink);
   --md-code-hl-operator-color: var(--tv-ink-3);
@@ -111,54 +154,62 @@
 body {
   --md-text-font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --md-code-font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  background: linear-gradient(var(--tv-bg-hi), var(--tv-bg) 34rem) no-repeat var(--tv-bg);
 }
 
 /* ---------- The page's width ---------- */
 
-/* Header, tabs, page and footer share one width, so their edges line up. A page with a table of five columns or
-   more gets a wider one on a wide screen: its text keeps its measure, and the table has the room. */
+/* Header, tabs, page and footer share one width, so their edges line up, and it is the same on every page, so
+   they stay where they are from one page to the next. */
 body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
 @media screen and (min-width: 37.5em) { body { --tv-gutter: 1.2rem; } }
 @media screen and (min-width: 76.25em) { body { --tv-page: min(62rem, 100vw - 2rem); --tv-gutter: 1rem; } }
 @media screen and (min-width: 90em) {
   body { --tv-page: 64rem; }
-  body:has(.md-content__inner table:not([class]) th:nth-child(5)) { --tv-page: min(80rem, 100vw - 2.4rem); }
 }
 @media screen and (min-width: 100em) { body { --tv-page: 62rem; } }
 @media screen and (min-width: 125em) { body { --tv-page: 65rem; } }
 .md-grid { max-width: var(--tv-page); }
+/* A page with a table of five columns or more grows on a wide screen, to the right only: the header, the menu and
+   the text stay in place, and "on this page" moves out to give the table the room. */
+@media screen and (min-width: 90em) {
+  .md-main__inner:has(.md-content__inner table:not([class]) th:nth-child(5)) { max-width: none; margin-left: calc((100% - var(--tv-page)) / 2); margin-right: max(1.2rem, (100% - var(--tv-page)) / 2 - 12rem); }
+}
 
 /* Running text keeps to under 80 characters a line; tables, commands and figures may use the whole column. */
 .md-typeset { --tv-measure: 35.5em; }
-.md-content__inner:not(:has(.tv-hero)) > :is(p:not(:has(> picture)), ul, ol, .tv-must, .tv-never, details, blockquote) { max-width: var(--tv-measure); }
+.md-content__inner:not(:has(.tv-hero, .tv-index)) > :is(p:not(:has(> picture)), ul, ol, .tv-must, .tv-never, details, blockquote) { max-width: var(--tv-measure); }
 
 /* On a tablet and a small laptop the column is centred, unless a table of five columns wants the room. */
 @media screen and (min-width: 45em) and (max-width: 76.234375em) {
-  [dir] .md-main .md-content .md-content__inner:not(:has(.tv-hero, table:not([class]) th:nth-child(5))) { max-width: 36rem; margin-inline: auto; }
+  [dir] .md-main .md-content .md-content__inner:not(:has(.tv-hero, .tv-index, table:not([class]) th:nth-child(5))) { max-width: 36rem; margin-inline: auto; }
 }
-/* Just over 1440 px such a page has room for the table and both lists only when the lists are narrower. */
+/* Just over 1440 px such a page has room for the table and both lists only when the second list is narrower. */
 @media screen and (min-width: 90em) and (max-width: 99.984375em) {
-  .md-main__inner:has(.md-content__inner table:not([class]) th:nth-child(5)) .md-sidebar { width: 10rem; }
-  .md-main__inner:has(.md-content__inner table:not([class]) th:nth-child(5)) .md-sidebar__inner { padding-right: 0; }
+  .md-main__inner:has(.md-content__inner table:not([class]) th:nth-child(5)) .md-sidebar--secondary { width: 10rem; }
+  .md-main__inner:has(.md-content__inner table:not([class]) th:nth-child(5)) .md-sidebar--secondary .md-sidebar__inner { padding-right: 0; }
 }
 
 /* ---------- Header and tabs ---------- */
 
-.md-header { background-color: var(--md-default-bg-color--light); -webkit-backdrop-filter: blur(0.6rem) saturate(1.4); backdrop-filter: blur(0.6rem) saturate(1.4); }
-.md-header--shadow { box-shadow: 0 1px 0 var(--tv-border); }
+.md-header { background-color: var(--md-default-bg-color--light); -webkit-backdrop-filter: blur(0.8rem) saturate(1.5); backdrop-filter: blur(0.8rem) saturate(1.5); }
+.md-header--shadow { box-shadow: 0 1px 0 var(--tv-outline), 0 10px 24px -16px var(--tv-fall); }
 .md-header__button.md-logo { margin-right: 0; padding-right: 0.1rem; }
-.md-header__button.md-logo img { height: 1.3rem; }
+.md-header__button.md-logo img { height: 1.3rem; filter: drop-shadow(0 3px 5px var(--tv-glow)); }
 /* The wordmark: the project's name set beside its mark; the page's title takes its place on scroll. */
 .md-header__title { font-size: 0.8rem; }
-.md-header__topic:first-child { font-size: 0.95rem; font-weight: 700; letter-spacing: -0.035em; color: var(--tv-ink); }
+.md-header__topic:first-child { font-size: 1rem; font-weight: 750; letter-spacing: -0.04em; color: var(--tv-ink); }
+.md-search__button { color: var(--tv-ink-3); background: var(--tv-surface-2); border-radius: 0.5rem; box-shadow: var(--tv-sunk); }
 .md-tabs__item { padding: 0 0.55rem; }
 .md-tabs__link { font-size: 0.68rem; font-weight: 500; color: var(--tv-ink-2); opacity: 1; }
 .md-tabs__link:hover, .md-tabs__link:focus { color: var(--tv-ink); }
-.md-tabs__item--active { border-bottom: 0.1rem solid var(--tv-accent); }
-.md-tabs__item--active .md-tabs__link { color: var(--tv-ink); }
+/* the tab being read stands on a piece of the path */
+.md-tabs__item { position: relative; }
+.md-tabs__item--active::after { position: absolute; right: 0.55rem; bottom: 0; left: 0.55rem; height: 0.18rem; content: ""; background: var(--tv-accent); border-radius: 0.1rem 0.1rem 0 0; box-shadow: 0 0 0.5rem var(--tv-glow); }
+.md-tabs__item--active .md-tabs__link { font-weight: 600; color: var(--tv-ink); }
 .md-header__source { width: auto; max-width: none; }
-.tv-source { display: flex; gap: 0.35rem; align-items: center; padding: 0.3rem 0.5rem; margin-right: 0.4rem; font-size: 0.65rem; font-weight: 500; color: var(--tv-ink-2); border: 1px solid var(--tv-border); border-radius: 0.4rem; }
-.tv-source:hover { color: var(--tv-ink); border-color: var(--tv-border-strong); }
+.tv-source { display: flex; gap: 0.35rem; align-items: center; padding: 0.3rem 0.6rem; margin-right: 0.4rem; font-size: 0.65rem; font-weight: 550; color: var(--tv-ink-2); background: var(--tv-face); border-radius: 0.5rem; box-shadow: var(--tv-low); }
+.tv-source:hover { color: var(--tv-ink); box-shadow: var(--tv-raised); }
 .tv-source svg { width: 0.8rem; height: 0.8rem; fill: currentcolor; }
 .md-nav__source { padding: 0.6rem 0.8rem; background: none; }
 .md-nav__source .tv-source { display: inline-flex; }
@@ -196,50 +247,77 @@ body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
 .md-typeset { font-size: 0.8rem; line-height: 1.7; letter-spacing: 0; }
 @media screen and (min-width: 90em) { .md-typeset { font-size: 0.84rem; } }
 .md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset strong { color: var(--tv-ink); }
-.md-typeset h1 { margin-bottom: 0.6em; font-size: clamp(1.4rem, 1.15rem + 1.3vw, 2rem); font-weight: 700; line-height: 1.18; letter-spacing: -0.028em; text-wrap: balance; }
+/* One thing large: the page's title. The sections under it are set apart by space, not by rules. */
+.md-typeset h1 { margin-bottom: 0.45em; font-size: clamp(1.6rem, 1.2rem + 1.8vw, 2.5rem); font-weight: 720; line-height: 1.1; letter-spacing: -0.034em; text-wrap: balance; }
 /* the paragraph under the title says what the page is for: the page's lede */
-.md-typeset h1 + p { margin-bottom: 1.8em; font-size: 0.9rem; line-height: 1.6; color: var(--tv-ink-3); }
-.md-typeset h2 { padding-top: 1.1em; margin: 2em 0 0.6em; font-size: 1.12rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.018em; border-top: 1px solid var(--tv-border); }
-.md-typeset h3 { margin: 1.8em 0 0.5em; font-size: 0.88rem; font-weight: 650; line-height: 1.4; letter-spacing: -0.008em; }
+.md-typeset h1 + p { margin-top: 0; margin-bottom: 1.8em; font-size: 0.96rem; line-height: 1.55; color: var(--tv-ink-2); }
+.md-typeset h2 { margin: 2.3em 0 0.6em; font-size: 1.3rem; font-weight: 680; line-height: 1.25; letter-spacing: -0.024em; }
+.md-typeset h3 { margin: 2em 0 0.5em; font-size: 0.94rem; font-weight: 650; line-height: 1.4; letter-spacing: -0.01em; }
 .md-typeset h2 + h3 { margin-top: 1em; }
 .md-typeset p { text-wrap: pretty; }
 .md-typeset strong { font-weight: 650; }
 .md-typeset a { text-decoration-color: color-mix(in srgb, currentcolor 35%, transparent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 .md-typeset a:hover { text-decoration-color: currentcolor; }
 .md-typeset .headerlink { text-decoration: none; }
+/* the link sign takes no room of its own, or a title that fills its line gets an empty one under it */
+.md-typeset :is(h1, h2) .headerlink { position: absolute; }
 
 /* ---------- Code: something to type, and what comes back ---------- */
 
-.md-typeset code { font-size: 0.86em; border-radius: 0.22rem; }
-/* An inline command moves to the next line whole; it wraps inside only when it is longer than a line. */
-.md-typeset :not(pre) > code { display: inline-block; max-width: 100%; line-height: 1.45; overflow-wrap: anywhere; word-break: normal; white-space: normal; padding: 0.12em 0.36em; color: var(--tv-ink); box-shadow: inset 0 0 0 1px var(--tv-border); }
+.md-typeset code { font-size: 0.86em; border-radius: 0.25rem; }
+/* An inline command is part of its line: the comma or the full stop after it stays with it, and one longer than
+   the line breaks at a space, each piece with its own edge. */
+.md-typeset :not(pre) > code { padding: 0.14em 0.36em; color: var(--tv-ink); overflow-wrap: anywhere; word-break: normal; white-space: normal; box-shadow: inset 0 0 0 1px var(--tv-outline); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .md-typeset a > code { color: inherit; }
 .md-typeset pre { line-height: 1.65; }
-.md-typeset pre > code { padding: 0.75rem 1rem; font-size: 0.66rem; border-radius: 0.5rem; box-shadow: inset 0 0 0 1px var(--tv-border); }
+/* What comes back, and a file's text: paper */
+.md-typeset pre > code { padding: 0.8rem 1rem; font-size: 0.64rem; background: var(--tv-face); border-radius: var(--tv-r-s); box-shadow: var(--tv-low); }
+@media screen and (min-width: 45em) {
+  /* a long line of output goes on under itself rather than out of sight */
+  .md-typeset .language-text pre > code { overflow-wrap: anywhere; white-space: pre-wrap; }
+}
 @media screen and (max-width: 44.984375em) {
   [dir] .md-content__inner > .highlight { margin: 1em 0; }
-  [dir] .md-content__inner > .highlight > .highlighttable, [dir] .md-content__inner > .highlight code { border-radius: 0.5rem; }
+  [dir] .md-content__inner > .highlight > .highlighttable, [dir] .md-content__inner > .highlight code { border-radius: var(--tv-r-s); }
 }
-/* A command block wears a prompt in a gutter of its own. It is drawn, so a copy never carries it. */
-.md-typeset .language-sh pre > code { padding-left: 2.6rem; background-color: var(--tv-surface); box-shadow: inset 0 0 0 1px var(--tv-border-strong), var(--tv-shadow); }
-.md-typeset .language-sh pre::before { position: absolute; top: 1px; bottom: 1px; left: 1px; z-index: 1; width: 1.8rem; padding-top: 0.75rem; font: 600 0.66rem/1.65 var(--md-code-font-family); color: var(--tv-accent-ink); text-align: center; content: "$"; background: var(--tv-accent-wash); border-radius: 0.45rem 0 0 0.45rem; }
+/* What you type goes into the gateway: its dark glass in both schemes, with a lit prompt in a gutter of its own.
+   The prompt is drawn, so a copy never carries it. */
+.md-typeset .language-sh {
+  --md-default-fg-color--lighter: #8796b0;
+  --md-code-hl-string-color: #82dcb4;
+  --md-code-hl-keyword-color: #9fd0ff;
+  --md-code-hl-operator-color: #8796b0;
+  --md-code-hl-punctuation-color: #8796b0;
+  --md-code-hl-comment-color: #8f9db6;
+  --md-code-hl-constant-color: #eef3fb;
+  --md-code-hl-function-color: #eef3fb;
+  --md-code-hl-name-color: #eef3fb;
+  --md-code-hl-number-color: #eef3fb;
+  --md-code-hl-special-color: #eef3fb;
+  --md-code-hl-variable-color: #eef3fb;
+}
+.md-typeset .language-sh pre > code { padding: 0.9rem 1rem 0.9rem 2.5rem; font-size: 0.68rem; color: #eef3fb; background: var(--tv-glass); box-shadow: var(--tv-glass-rim); scrollbar-color: #43527a transparent; }
+.md-typeset .language-sh pre::before { position: absolute; top: 1px; left: 0; z-index: 1; width: 2.5rem; padding-top: 0.9rem; font: 650 0.68rem/1.65 var(--md-code-font-family); color: #5aaeff; text-align: center; text-shadow: 0 0 0.5rem rgba(90, 174, 255, 0.8); content: "$"; }
+/* a long command scrolls under the copy button, not through it */
+.md-typeset .language-sh .md-code__nav { background: #121a2f; border-radius: 0.3rem; box-shadow: -0.6rem 0 0.6rem #121a2f; }
 
 /* ---------- Tables ---------- */
 
-.md-typeset table:not([class]) { display: table; font-size: 0.68rem; line-height: 1.55; border: 1px solid var(--tv-border); border-radius: 0.5rem; }
-.md-typeset table:not([class]) th { min-width: 0; padding: 0.55rem 0.7rem; font-size: 0.62rem; font-weight: 600; color: var(--tv-ink-3); vertical-align: bottom; background: var(--tv-surface-2); }
+.md-typeset table:not([class]) { display: table; font-size: 0.68rem; line-height: 1.55; background: var(--tv-face); border: 0; border-radius: var(--tv-r-s); }
+.md-typeset table:not([class]) th { min-width: 0; padding: 0.55rem 0.7rem; font-size: 0.62rem; font-weight: 600; color: var(--tv-ink-3); vertical-align: bottom; background: var(--tv-surface-lo); }
 .md-typeset table:not([class]) td { padding: 0.55rem 0.7rem; vertical-align: top; border-top: 1px solid var(--tv-border); }
 .md-typeset table:not([class]) td:first-child { color: var(--tv-ink); }
 /* a key or a command in a cell breaks at a space, never inside the word */
 .md-typeset table:not([class]) code { overflow-wrap: break-word; word-break: normal; }
 .md-typeset table:not([class]):not(:has(th:nth-child(3))) th:first-child { width: 36%; }
 .md-typeset table:not([class]) tbody tr:hover { background: none; }
-.md-typeset__scrollwrap { margin: 1.2em 0; }
+/* the depth is the frame's, since the frame is what scrolls */
+.md-typeset__scrollwrap { margin: 1.4em 0; border-radius: var(--tv-r-s); box-shadow: var(--tv-shadow); }
 .md-typeset__table { display: block; padding: 0; margin: 0; }
 /* Below the wide screen, a table of five columns takes the width of the page's contents list; one wider still
    scrolls inside its own frame, and the page never does. */
 .md-typeset table:not([class]):has(th:nth-child(5)) td:nth-child(n + 2) { min-width: 6.5rem; }
-.md-typeset table:not([class]):has(th:nth-child(5)) td:nth-child(n + 2) code { display: inline; overflow-wrap: anywhere; }
+.md-typeset table:not([class]):has(th:nth-child(5)) td:nth-child(n + 2) code { overflow-wrap: anywhere; }
 @media screen and (min-width: 76.25em) and (max-width: 89.984375em) {
   .md-main__inner:has(.md-typeset table:not([class]) th:nth-child(5)) .md-sidebar--secondary { display: none; }
 }
@@ -248,7 +326,7 @@ body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
   .md-typeset table:where(:not([class]):has(th:nth-child(3))) { width: max-content; max-width: none; }
   .md-typeset table:where(:not([class]):has(th:nth-child(3))) :is(th, td) { max-width: 13rem; }
   .md-typeset table:not([class]):has(th:nth-child(5)) :is(td:nth-child(3), td:nth-child(4)) { min-width: 15rem; max-width: 18rem; }
-  .md-typeset table:where(:not([class]):has(th:nth-child(3))) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; max-width: 7.5rem; background: var(--tv-surface-2); box-shadow: 1px 0 0 var(--tv-border); }
+  .md-typeset table:where(:not([class]):has(th:nth-child(3))) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; max-width: 7.5rem; background: var(--tv-surface-lo); box-shadow: 1px 0 0 var(--tv-border); }
 }
 
 /* ---------- Lists: a numbered list is a procedure ---------- */
@@ -256,31 +334,35 @@ body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
 .md-typeset ul { list-style-type: disc; }
 .md-typeset ul > li::marker { color: var(--tv-ink-3); }
 [dir] :is(.md-content__inner, .tv-steps) > ol { padding: 0; margin-left: 0; list-style: none; }
-[dir] :is(.md-content__inner, .tv-steps) > ol > li { position: relative; padding-left: 1.9rem; margin: 0 0 0.75em; }
-:is(.md-content__inner, .tv-steps) > ol > li::before { position: absolute; top: 0.1rem; left: 0; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; font-size: 0.62rem; font-weight: 650; line-height: 1; color: var(--tv-accent-ink); content: counter(list-item); background: var(--tv-accent-wash); border-radius: 50%; box-shadow: inset 0 0 0 1px var(--tv-accent-edge); }
+[dir] :is(.md-content__inner, .tv-steps) > ol > li { position: relative; padding-left: 2rem; margin: 0 0 0.85em; }
+:is(.md-content__inner, .tv-steps) > ol > li::before { position: absolute; top: 0.08rem; left: 0; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; font-size: 0.62rem; font-weight: 700; line-height: 1; color: var(--tv-on-accent); content: counter(list-item); background: linear-gradient(var(--tv-accent-hi), var(--tv-accent)); border-radius: 50%; box-shadow: 0 2px 6px var(--tv-glow); }
 
 /* ---------- Callouts: a quotation in Markdown, so GitHub shows it as one ---------- */
 
-[dir] .md-typeset blockquote { padding: 0.75rem 1rem; margin: 1.4em 0; color: var(--tv-ink-2); background: var(--tv-surface-2); border: 1px solid var(--tv-border); border-radius: 0.5rem; }
+[dir] .md-typeset blockquote { padding: 0.9rem 1.1rem; margin: 1.6em 0; color: var(--tv-ink-2); background: var(--tv-face); border: 0; border-radius: var(--tv-r); box-shadow: var(--tv-low); }
 .md-typeset blockquote > :first-child { margin-top: 0; }
 .md-typeset blockquote > :last-child { margin-bottom: 0; }
-[dir] .md-typeset :is(.tv-must, .tv-never) blockquote { position: relative; padding-left: 2.9rem; }
-.md-typeset :is(.tv-must, .tv-never) blockquote strong:first-child { display: block; }
-.md-typeset :is(.tv-must, .tv-never) blockquote::before { position: absolute; top: 0.8rem; left: 1rem; width: 1.15rem; height: 1.15rem; content: ""; background: currentcolor; -webkit-mask: var(--tv-icon) center / contain no-repeat; mask: var(--tv-icon) center / contain no-repeat; }
-[dir] .md-typeset .tv-must blockquote { background: var(--tv-accent-wash); border-color: var(--tv-accent-edge); }
-.md-typeset .tv-must blockquote::before { --tv-icon: var(--tv-icon-cable); color: var(--tv-accent-ink); }
-[dir] .md-typeset .tv-never blockquote { background: var(--tv-ok-wash); border-color: var(--tv-ok-edge); }
-.md-typeset .tv-never blockquote::before { --tv-icon: var(--tv-icon-shield); color: var(--tv-ok); }
-/* Lucide's circle-alert and shield-check (ISC licence, docs/diagrams/icons.svg) */
+/* Two kinds stand out, each a lit surface tinted with what it says, its lead set as its title */
+[dir] .md-typeset :is(.tv-must, .tv-never) blockquote { position: relative; padding: 1.1rem 1.3rem 1.2rem 4rem; }
+.md-typeset :is(.tv-must, .tv-never) blockquote p:first-child > strong:first-child { display: block; margin-bottom: 0.25rem; font-size: 1.18em; line-height: 1.35; letter-spacing: -0.014em; }
+.md-typeset :is(.tv-must, .tv-never) blockquote::before { position: absolute; top: 1.05rem; left: 1.2rem; width: 1.8rem; height: 1.8rem; content: ""; background: var(--tv-tint); border-radius: 50%; }
+.md-typeset :is(.tv-must, .tv-never) blockquote::after { position: absolute; top: 1.45rem; left: 1.6rem; width: 1rem; height: 1rem; content: ""; background: var(--tv-on-accent); -webkit-mask: var(--tv-icon) center / contain no-repeat; mask: var(--tv-icon) center / contain no-repeat; }
+.md-typeset .tv-must { --tv-icon: var(--tv-icon-cable); --tv-tint: linear-gradient(var(--tv-accent-hi), var(--tv-accent)); }
+.md-typeset .tv-never { --tv-icon: var(--tv-icon-shield); --tv-tint: var(--tv-ok); }
+[dir] .md-typeset .tv-must blockquote { background: linear-gradient(var(--tv-thru-hi), var(--tv-thru-lo)); box-shadow: var(--tv-shadow), inset 0 0 0 1px var(--tv-accent-edge); }
+[dir] .md-typeset .tv-never blockquote { background: linear-gradient(var(--tv-ok-hi), var(--tv-ok-lo)); box-shadow: var(--tv-shadow), inset 0 0 0 1px var(--tv-ok-edge); }
+/* Lucide's circle-alert, arrow-right and shield-check (ISC licence, docs/diagrams/icons.svg) */
 :root {
   --tv-icon-cable: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4M12 16h.01'/%3E%3C/svg%3E");
+  --tv-icon-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.250' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M12 5l7 7-7 7'/%3E%3C/svg%3E");
   --tv-icon-shield: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13c0 5-3.500 7.500-7.660 8.950a1 1 0 0 1-.670-.010C7.500 20.500 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.500-1.200 6.240-2.720a1.170 1.170 0 0 1 1.520 0C14.510 3.810 17 5 19 5a1 1 0 0 1 1 1z'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E");
 }
 
-/* ---------- Figures: the picture's ground is the page's, its caption the line under it ---------- */
+/* ---------- Figures: a lit panel on the page, its caption the line under it ---------- */
 
-/* A figure is drawn on 960 px and never shown wider. */
-.md-typeset picture img { display: block; width: 100%; max-width: 960px; height: auto; }
+/* A figure is drawn on 960 px and never shown wider. Its panel has round, transparent corners, so its shadow is
+   cast by what is drawn and not by the image's box. */
+.md-typeset picture img { display: block; width: 100%; max-width: 960px; height: auto; filter: var(--tv-figure-shadow); }
 .md-typeset p:has(> picture) { margin: 1.6em 0 0.4em; }
 /* On a phone a figure keeps a width its labels can be read at, and scrolls in its place; the pictures that
    say it without their labels fit the screen. */
@@ -292,100 +374,143 @@ body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
 
 /* ---------- The front page ---------- */
 
-/* It is a page to land on, not one to look things up in: no sidebars, and the whole width. Each wrapper is a
-   <div> in README.md, which GitHub keeps and shows as nothing: .tv-hero and .tv-beside hold text and one
-   .tv-figure, .tv-three, .tv-steps, .tv-pair, .tv-stops and .tv-links lay their items in columns. */
-.md-main__inner:has(.tv-hero) .md-sidebar--secondary, .md-content__inner:has(.tv-hero) .md-content__button { display: none; }
-[dir] .md-main .md-content .md-content__inner:has(.tv-hero) { margin-inline: var(--tv-gutter); }
+/* It is a page to land on, not one to look things up in: no sidebars, and the whole width. So is the page index
+   (below). Each wrapper is a <div> in README.md, which GitHub keeps and shows as nothing: .tv-hero and .tv-beside
+   hold text and one .tv-figure, .tv-start the first steps, .tv-three, .tv-steps, .tv-pair, .tv-stops and .tv-links
+   lay their items in columns. */
+.md-main__inner:has(.tv-hero, .tv-index) .md-sidebar--secondary, .md-content__inner:has(.tv-hero, .tv-index) .md-content__button { display: none; }
+[dir] .md-main .md-content .md-content__inner:has(.tv-hero, .tv-index) { margin-inline: var(--tv-gutter); }
 @media screen and (min-width: 64em) and (max-width: 76.234375em) { [dir] .md-main .md-content .md-content__inner:has(.tv-hero) { max-width: 960px; margin-inline: auto; } }
-@media screen and (min-width: 76.25em) { .md-main__inner:has(.tv-hero) .md-sidebar--primary { display: none; } }
+@media screen and (min-width: 76.25em) { .md-main__inner:has(.tv-hero, .tv-index) .md-sidebar--primary { display: none; } }
 
-/* The hero: centred over its figure on a phone and a tablet */
-.md-typeset .tv-hero { padding: 1rem 0 0.4rem; text-align: center; }
-.md-typeset .tv-hero h1 { margin: 0 0 0.5rem; font: 600 0.72rem/1 var(--md-code-font-family); letter-spacing: 0; color: var(--tv-accent-ink); }
-.md-typeset .tv-hero h1 + p { margin: 0; font-size: clamp(1.65rem, 1.1rem + 2.9vw, 2.5rem); line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
-.md-typeset .tv-hero h1 + p strong { font-weight: 700; color: var(--tv-ink); }
-.md-typeset .tv-hero h1 + p + p { max-width: 32rem; margin: 1rem auto 0; font-size: clamp(0.85rem, 0.75rem + 0.5vw, 1rem); line-height: 1.6; color: var(--tv-ink-2); text-wrap: pretty; }
-[dir] .md-typeset .tv-hero ul { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; padding: 0; margin: 1.5rem 0 0; list-style: none; }
+/* The hero: the headline is the one large thing; centred over its figure on a phone and a tablet */
+.md-typeset .tv-hero { padding: 0.8rem 0 0.4rem; text-align: center; }
+.md-typeset .tv-hero h1 { margin: 0 0 0.7rem; font: 650 0.74rem/1 var(--md-code-font-family); letter-spacing: 0; color: var(--tv-accent-ink); }
+.md-typeset .tv-hero h1 + p { margin: 0; font-size: clamp(1.95rem, 1.3rem + 3.3vw, 3.15rem); line-height: 1.02; letter-spacing: -0.04em; text-wrap: balance; }
+.md-typeset .tv-hero h1 + p strong { font-weight: 760; color: var(--tv-ink); }
+.md-typeset .tv-hero h1 + p + p { max-width: 32rem; margin: 1.1rem auto 0; font-size: clamp(0.85rem, 0.78rem + 0.4vw, 0.98rem); line-height: 1.55; color: var(--tv-ink-2); text-wrap: pretty; }
+[dir] .md-typeset .tv-hero ul { display: flex; flex-wrap: wrap; gap: 0.7rem; justify-content: center; padding: 0; margin: 1.6rem 0 0; list-style: none; }
 [dir] .md-typeset .tv-hero li { margin: 0; }
-.md-typeset .tv-hero li a { display: block; padding: 0.55rem 1.1rem; font-size: 0.75rem; text-decoration: none; border: 1px solid var(--tv-border-strong); border-radius: 0.45rem; }
-.md-typeset .tv-hero li a strong { font-weight: 600; color: inherit; }
-.md-typeset .tv-hero li:first-child a { color: var(--tv-on-accent); background: var(--tv-accent); border-color: var(--tv-accent); }
-.md-typeset .tv-hero li:first-child a:hover { background: var(--tv-accent-ink); }
+.md-typeset .tv-hero li a { display: block; padding: 0.6rem 1.15rem; font-size: 0.78rem; line-height: 1.5; text-decoration: none; background: var(--tv-face); border-radius: 0.6rem; box-shadow: var(--tv-shadow); }
+.md-typeset .tv-hero li a strong { font-weight: 620; color: inherit; }
+.md-typeset .tv-hero li:first-child a { color: var(--tv-on-accent); background: linear-gradient(var(--tv-accent-hi), var(--tv-accent)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 4px var(--tv-contact), 0 12px 26px -8px var(--tv-glow); }
 .md-typeset .tv-hero li:last-child a { color: var(--tv-ink); }
-.md-typeset .tv-hero li:last-child a:hover { background: var(--tv-surface-2); }
+.md-typeset .tv-hero li a:hover { filter: brightness(1.06); }
 /* the release line under the buttons */
-.md-typeset .tv-hero > ul + p { margin: 1rem 0 0; font-size: 0.65rem; color: var(--tv-ink-3); }
+.md-typeset .tv-hero > ul + p { margin: 1.3rem 0 0; font-size: 0.65rem; color: var(--tv-ink-3); }
 .md-typeset .tv-hero > ul + p strong { font-weight: 500; color: inherit; }
 .md-typeset .tv-figure { max-width: 960px; margin-inline: auto; }
-/* a caption starts where the drawing does, inside the canvas's empty edge */
-.md-typeset .tv-figure p:last-child { padding-inline: 3%; margin-bottom: 0; }
-.md-typeset .tv-beside, .md-typeset .tv-steps, .md-typeset .tv-pair, .md-typeset .tv-stops { margin-bottom: 1.6em; }
+/* a caption starts where the panel's contents do */
+.md-typeset .tv-figure p:last-child { padding-inline: 1.5%; margin-bottom: 0; }
+.md-typeset .tv-beside, .md-typeset .tv-start, .md-typeset .tv-steps, .md-typeset .tv-pair, .md-typeset .tv-stops { margin-bottom: 1.6em; }
 
+/* the front page names two short commands, which stay whole */
+.md-content__inner:has(.tv-hero) p > code { white-space: nowrap; }
 /* Running text on the front page, where it stands in no column of its own */
 .md-content__inner:has(.tv-hero) > p, .md-typeset .tv-beside > p { max-width: 42rem; }
 
-/* What it does, in three items: a table of three columns on GitHub */
-.md-typeset .tv-three { margin: 2.4rem 0 2rem; }
-.md-typeset .tv-three table:not([class]) { display: grid; font-size: 1em; border: 0; border-radius: 0; }
-.md-typeset .tv-three :is(thead, tbody) { display: contents; }
-.md-typeset .tv-three table:not([class]) tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 2rem; }
-.md-typeset .tv-three table:not([class]) th { padding: 0.8rem 0 0.2rem; font-size: 1.1em; font-weight: 650; color: var(--tv-ink); background: none; border-top: 2px solid var(--tv-accent); }
-.md-typeset .tv-three table:not([class]) td { padding: 0; color: var(--tv-ink-2); border: 0; }
-
+/* What it does, in three items, a table of three columns on GitHub: three stops on the figures' one thick line,
+   the first in the colour of what is refused. Down the side on a phone and a tablet, across on a wider screen. */
+.md-typeset .tv-three { position: relative; margin: 2.6rem 0 1.6rem; }
+.md-typeset .tv-three .md-typeset__scrollwrap { overflow: visible; border-radius: 0; box-shadow: none; }
+.md-typeset .tv-three::before { position: absolute; top: 0.7rem; bottom: 0.5rem; left: 0.5rem; width: 0.28rem; content: ""; background: linear-gradient(90deg, var(--tv-accent) 30%, var(--tv-accent-core) 30% 70%, var(--tv-accent) 70%); border-radius: 0.2rem; box-shadow: 0 0 0.9rem var(--tv-glow); }
+.md-typeset .tv-three::after { position: absolute; bottom: 0; left: 0.14rem; width: 1rem; height: 0.9rem; content: ""; background: var(--tv-accent); -webkit-clip-path: polygon(0 0, 100% 0, 50% 100%); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.md-typeset .tv-three table:not([class]) { display: grid; grid-template-columns: 1fr; width: 100%; overflow: visible; font-size: 1em; background: none; border-radius: 0; }
+.md-typeset .tv-three :is(thead, tbody), .md-typeset .tv-three table:not([class]) tr { display: contents; }
+.md-typeset .tv-three table:not([class]) :is(th, td) { position: relative; max-width: none; padding: 0 0 0 2.2rem; background: none; border: 0; box-shadow: none; }
+.md-typeset .tv-three table:not([class]) th { padding-bottom: 0.25rem; font-size: 1.2em; font-weight: 680; line-height: 1.4; letter-spacing: -0.016em; color: var(--tv-ink); }
+.md-typeset .tv-three table:not([class]) td { padding-bottom: 1.6rem; color: var(--tv-ink-2); }
+.md-typeset .tv-three th::before { position: absolute; top: 0.1rem; left: 0; width: 1.28rem; height: 1.28rem; content: ""; background: var(--tv-surface); border: 0.3rem solid var(--tv-stop-c, var(--tv-accent)); border-radius: 50%; box-shadow: 0 0 0.8rem var(--tv-stop-g, var(--tv-glow)); }
+.md-typeset .tv-three th:first-child { --tv-stop-c: var(--tv-stop); --tv-stop-g: var(--tv-stop-glow); }
 @media screen and (max-width: 63.984375em) {
   /* one item after another, each heading over its own text: a cell's place is its column's */
-  .md-typeset .tv-three table:not([class]) tr { display: contents; }
-  .md-typeset .tv-three table:not([class]) { grid-template-columns: 1fr; width: 100%; }
-  .md-typeset .tv-three table:not([class]) :is(th, td) { position: static; max-width: none; background: none; box-shadow: none; }
-  .md-typeset .tv-three table:not([class]) td { padding-bottom: 1.4rem; }
   .md-typeset .tv-three :is(th, td):nth-child(1) { order: 1; }
   .md-typeset .tv-three :is(th, td):nth-child(2) { order: 2; }
   .md-typeset .tv-three :is(th, td):nth-child(3) { order: 3; }
-  .md-typeset .tv-three { margin-bottom: 0.6rem; }
 }
-@media screen and (min-width: 37.5em) and (max-width: 63.984375em) {
-  /* two side by side, and the third under them across both */
-  .md-typeset .tv-three table:not([class]) { grid-template-columns: 1fr 1fr; column-gap: 1.6rem; }
-  .md-typeset .tv-three td:is(:nth-child(1), :nth-child(2)) { order: 2; }
-  .md-typeset .tv-three th:nth-child(2) { order: 1; }
-  .md-typeset .tv-three :is(th, td):nth-child(3) { grid-column: 1 / -1; }
+@media screen and (min-width: 64em) {
+  .md-typeset .tv-three::before { top: 0.5rem; right: 0.5rem; bottom: auto; left: 0; width: auto; height: 0.28rem; background: var(--tv-path); }
+  .md-typeset .tv-three::after { top: 0.14rem; right: 0; bottom: auto; left: auto; width: 0.9rem; height: 1rem; -webkit-clip-path: polygon(0 0, 100% 50%, 0 100%); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  .md-typeset .tv-three table:not([class]) { grid-template-columns: repeat(3, 1fr); column-gap: 2.4rem; }
+  .md-typeset .tv-three table:not([class]) th { padding: 2rem 0 0.25rem; }
+  .md-typeset .tv-three table:not([class]) td { padding: 0; }
+  .md-typeset .tv-three th::before { top: 0; }
+}
+
+/* Where it stands: the one line a visitor must not miss, on a surface of its own */
+.md-typeset .tv-three + p { max-width: none; padding: 0.9rem 1.2rem; margin-top: 2rem; background: var(--tv-face); border-radius: var(--tv-r); box-shadow: var(--tv-low); }
+
+/* The first steps are told once on each screen: on a phone and a tablet by the list, as four cards, and from a
+   laptop by the figure, under each card of which the list leaves its link. */
+.md-typeset .tv-start .tv-steps { margin: 0; }
+@media screen and (max-width: 63.984375em) {
+  .md-typeset .tv-start .tv-figure { display: none; }
+  [dir] .md-typeset .tv-steps > ol { display: grid; gap: 0.8rem; margin: 1.2rem 0 0; }
+  [dir] .md-typeset .tv-steps > ol > li { padding: 1rem 1.1rem 1rem 3.1rem; margin: 0; background: var(--tv-face); border-radius: var(--tv-r); box-shadow: var(--tv-shadow); }
+  .md-typeset .tv-steps > ol > li::before { top: 1rem; left: 1.1rem; }
 }
 @media screen and (min-width: 37.5em) {
-  .md-typeset .tv-steps ol { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem 1.6rem; }
+  [dir] .md-typeset .tv-steps > ol { grid-template-columns: 1fr 1fr; }
   .md-typeset .tv-links ul { columns: 2; column-gap: 2rem; }
   .md-typeset .tv-links li { break-inside: avoid; }
 }
 @media screen and (min-width: 64em) {
-  .md-typeset .tv-steps ol { grid-template-columns: repeat(4, 1fr); }
+  .md-typeset .tv-start .tv-figure { display: contents; }
+  .md-typeset .tv-start { display: grid; grid-template-columns: minmax(0, 960px); }
+  .md-typeset .tv-start .tv-figure p:has(> picture) { order: 1; margin: 1rem 0 0; }
+  .md-typeset .tv-start .tv-steps { order: 2; }
+  .md-typeset .tv-start .tv-figure p:last-child { order: 3; margin-top: 1rem; }
+  /* the figure's four cards: 24 px from its edge and 16 px apart, of 960 */
+  [dir] .md-typeset .tv-steps > ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.667%; padding: 0 2.5%; margin: 0.9rem 0 0; }
+  /* only the link is shown; the words beside it are the figure's, and a screen reader still has them here */
+  [dir] .md-typeset .tv-steps > ol > li { display: flex; padding: 0; margin: 0; font-size: 0; }
+  .md-typeset .tv-steps > ol > li::before { display: none; }
+  .md-typeset .tv-steps li strong { display: flex; flex-grow: 1; font-size: 0; }
+  .md-typeset .tv-steps li a { display: flex; flex-grow: 1; gap: 0.4rem; align-items: center; justify-content: space-between; padding: 0.55rem 0.8rem; font-size: 0.68rem; line-height: 1.35; text-decoration: none; background: var(--tv-face); border-radius: 0.55rem; box-shadow: var(--tv-low); }
+  .md-typeset .tv-steps li a::after { flex: none; width: 0.8rem; height: 0.8rem; content: ""; background: var(--tv-accent); -webkit-mask: var(--tv-icon-arrow) center / contain no-repeat; mask: var(--tv-icon-arrow) center / contain no-repeat; }
+  .md-typeset .tv-steps li a:hover { box-shadow: var(--tv-raised); }
   .md-typeset .tv-pair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; }
-  .md-typeset .tv-pair > div > :first-child { margin-top: 0; }
+  .md-typeset .tv-pair > p { margin: 0; }
   .md-typeset .tv-links ul { columns: 3; }
 }
+.md-typeset .tv-links ul { padding: 1.2rem 1.4rem; margin-inline: 0; background: var(--tv-face); border-radius: var(--tv-r); box-shadow: var(--tv-shadow); }
+
 /* Side by side: the text on the left, its figure on the right over all the text's rows, the last of which
-   takes up what the figure has over. The figure hangs out by the empty edge its canvas has. */
+   takes up what the figure has over. */
 @media screen and (min-width: 76.25em) {
-  .md-typeset :is(.tv-hero, .tv-beside) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(64%, 960px)); column-gap: 1.6rem; }
+  .md-typeset :is(.tv-hero, .tv-beside) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(64%, 960px)); column-gap: 2.2rem; }
   .md-typeset :is(.tv-hero, .tv-beside) > * { grid-column: 1; }
-  .md-typeset :is(.tv-hero, .tv-beside) > .tv-figure { grid-column: 2; grid-row: 1 / -1; width: 100%; margin-right: -1rem; }
+  .md-typeset :is(.tv-hero, .tv-beside) > .tv-figure { grid-column: 2; grid-row: 1 / -1; width: 100%; }
   .md-typeset .tv-figure p:has(> picture) { margin-top: 0; }
-  .md-typeset .tv-hero { grid-template-rows: 1fr repeat(5, auto) 1.6fr; padding: 0.6rem 0 1rem; text-align: left; }
+  .md-typeset .tv-hero { grid-template-rows: 1fr repeat(5, auto) 1.6fr; padding: 0 0 1rem; text-align: left; }
   .md-typeset .tv-hero h1 { grid-row: 2; }
   .md-typeset .tv-hero h1 + p { grid-row: 3; }
   .md-typeset .tv-hero h1 + p + p { grid-row: 4; margin-inline: 0; }
   [dir] .md-typeset .tv-hero > ul { grid-row: 5; justify-content: flex-start; }
   .md-typeset .tv-hero > ul + p { grid-row: 6; }
-  .md-typeset .tv-beside { grid-template-rows: repeat(3, auto) 1fr; padding-top: 2.4rem; margin-top: 2.4rem; border-top: 1px solid var(--tv-border); }
-  .md-typeset .tv-beside h2 { padding: 0; margin: 0 0 0.6em; font-size: 1.5rem; line-height: 1.2; border: 0; }
+  .md-typeset .tv-beside { grid-template-rows: repeat(4, auto) 1fr; margin-top: 4.5rem; }
+  .md-typeset :is(.tv-beside, .tv-start) h2, .md-content__inner:has(.tv-hero) > h2 { font-size: 1.9rem; line-height: 1.12; letter-spacing: -0.034em; }
+  .md-typeset :is(.tv-beside, .tv-start) h2 { margin: 0 0 0.6em; }
+  .md-content__inner:has(.tv-hero) > h2 { margin-top: 2.6em; }
   .md-typeset .tv-beside > p { margin-top: 0; }
-  .md-content__inner:has(.tv-hero) > h2 { font-size: 1.5rem; }
+  /* the steps' figure keeps its full size, and the text takes what is left beside it */
+  .md-typeset .tv-start { grid-template-rows: auto 1fr auto auto; grid-template-columns: minmax(11.5rem, 1fr) minmax(0, 960px); column-gap: 1.8rem; margin-top: 4.5rem; }
+  .md-typeset .tv-start > * { grid-column: 1; }
+  .md-typeset .tv-start > p { margin-top: 0; }
+  .md-typeset .tv-start .tv-figure p:has(> picture) { grid-row: 1 / 3; grid-column: 2; margin: 0; }
+  .md-typeset .tv-start .tv-steps { grid-row: 3; grid-column: 2; }
+  .md-typeset .tv-start .tv-figure p:last-child { grid-row: 4; grid-column: 2; }
   /* what you must do and what it never does, side by side over the three facts */
-  .md-typeset .tv-stops { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.4rem 2rem; }
+  .md-typeset .tv-stops { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.6rem 2rem; }
   .md-typeset .tv-stops > * { grid-column: span 3; margin: 0; }
   .md-typeset .tv-stops > .tv-never { grid-row: 1; grid-column: 4 / -1; }
   .md-typeset .tv-stops blockquote { height: 100%; margin: 0; }
-  [dir] .md-typeset .tv-stops > ul { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0; list-style: none; }
-  [dir] .md-typeset .tv-stops > ul > li { grid-column: span 2; padding-top: 0.8rem; margin: 0; border-top: 2px solid var(--tv-border-strong); }
+  [dir] .md-typeset .tv-stops > ul { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0.4rem 0; list-style: none; }
+  [dir] .md-typeset .tv-stops > ul > li { position: relative; grid-column: span 2; padding-top: 1rem; margin: 0; }
+  /* each fact under a short piece of line: refused, still open, and its price */
+  .md-typeset .tv-stops > ul > li::before { position: absolute; top: 0; left: 0; width: 2.4rem; height: 0.28rem; content: ""; background: var(--tv-border-strong); border-radius: 0.2rem; }
+  .md-typeset .tv-stops > ul > li:first-child::before { background: var(--tv-stop); box-shadow: 0 0 0.7rem var(--tv-stop-glow); }
+  .md-typeset .tv-stops > ul > li:nth-child(2)::before { background: var(--tv-path); box-shadow: 0 0 0.7rem var(--tv-glow); }
 }
 
 /* The support table and the limits: rows become cards on a phone, each fact with its column's question */
@@ -396,10 +521,11 @@ body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
 }
 @media screen and (max-width: 44.984375em) {
   .md-main__inner { margin-top: 0; }
-  .md-typeset :is(.tv-support, .tv-limits) table:not([class]) { display: block; width: 100%; border: 0; }
+  .md-typeset :is(.tv-support, .tv-limits) table:not([class]) { display: block; width: 100%; overflow: visible; background: none; }
+  .md-typeset :is(.tv-support, .tv-limits) .md-typeset__scrollwrap { overflow: visible; box-shadow: none; }
   .md-typeset :is(.tv-support, .tv-limits) thead { display: none; }
   .md-typeset :is(.tv-support, .tv-limits) :is(tbody, tr) { display: block; }
-  .md-typeset :is(.tv-support, .tv-limits) tr { padding: 0.8rem 1rem; margin-bottom: 0.6rem; border: 1px solid var(--tv-border); border-radius: 0.5rem; }
+  .md-typeset :is(.tv-support, .tv-limits) tr { padding: 0.8rem 1rem; margin-bottom: 0.6rem; background: var(--tv-face); border-radius: var(--tv-r); box-shadow: var(--tv-low); }
   .md-typeset :is(.tv-support, .tv-limits) table:not([class]) td { position: static; display: block; max-width: none; padding: 0; margin: 0 0 0.5rem; background: none; border: 0; box-shadow: none; }
   .md-typeset :is(.tv-support, .tv-limits) td:last-child { margin: 0 !important; }
   .md-typeset :is(.tv-support, .tv-limits) td:first-child { margin-bottom: 0.15rem !important; font-size: 0.78rem; font-weight: 650; }
@@ -411,12 +537,56 @@ body { --tv-page: 62rem; --tv-gutter: 0.8rem; }
   .md-typeset .tv-limits td:nth-child(3)::before { content: "What you can do"; }
 }
 
+/* ---------- The page index ---------- */
+
+/* docs/README.md, "All the pages": on GitHub each section is a table of two columns, the page and what it is read
+   for. Here a row is a card, the whole of which is its link, and the first section's are the large ones. */
+.md-typeset .tv-index { margin-top: 2.6rem; }
+.md-typeset .tv-index h2 { margin: 0 0 0.5rem; }
+.md-typeset .tv-index .md-typeset__scrollwrap { margin: 1rem 0 0; overflow: visible; border-radius: 0; box-shadow: none; }
+.md-typeset .tv-index table:not([class]) { display: block; overflow: visible; background: none; border-radius: 0; }
+.md-typeset .tv-index thead { display: none; }
+.md-typeset .tv-index tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr)); gap: 0.8rem; }
+.md-typeset .tv-index table:not([class]) tr { position: relative; display: block; padding: 0.9rem 2.2rem 1rem 1.1rem; background: var(--tv-face); border-radius: var(--tv-r); box-shadow: var(--tv-shadow); transition: box-shadow 0.15s, transform 0.15s; }
+.md-typeset .tv-index table:not([class]) td { display: block; padding: 0; line-height: 1.5; text-wrap: pretty; color: var(--tv-ink-2); border: 0; }
+.md-typeset .tv-index table:not([class]) td:first-child { margin-bottom: 0.25rem; font-size: 0.8rem; font-weight: 650; line-height: 1.35; letter-spacing: -0.01em; text-wrap: balance; }
+/* the table's column says "Read it to", and a card stands alone */
+.md-typeset .tv-index td:last-child::first-letter { text-transform: uppercase; }
+.md-typeset .tv-index td:first-child a { color: var(--tv-ink); text-decoration: none; }
+.md-typeset .tv-index td:first-child a::after { position: absolute; inset: 0; content: ""; border-radius: var(--tv-r); }
+.md-typeset .tv-index td:first-child a:focus-visible { outline: none; }
+.md-typeset .tv-index td:first-child a:focus-visible::after { outline: 2px solid var(--tv-accent); outline-offset: 2px; }
+.md-typeset .tv-index tr::after { position: absolute; top: 1.05rem; right: 0.9rem; width: 0.8rem; height: 0.8rem; content: ""; background: var(--tv-ink-3); -webkit-mask: var(--tv-icon-arrow) center / contain no-repeat; mask: var(--tv-icon-arrow) center / contain no-repeat; opacity: 0.55; }
+.md-typeset .tv-index table:not([class]) tbody tr:hover { background: var(--tv-face); box-shadow: var(--tv-raised); transform: translateY(-2px); }
+.md-typeset .tv-index tr:hover::after { background: var(--tv-accent); opacity: 1; }
+/* what most people need first, lit */
+.md-typeset .tv-first table:not([class]) tr, .md-typeset .tv-first table:not([class]) tbody tr:hover { padding: 1.3rem 2.6rem 1.4rem 1.3rem; background: linear-gradient(var(--tv-thru-hi), var(--tv-thru-lo)); }
+.md-typeset .tv-first table:not([class]) tr { box-shadow: var(--tv-shadow), inset 0 0 0 1px var(--tv-accent-edge); }
+.md-typeset .tv-first table:not([class]) td { font-size: 0.74rem; }
+.md-typeset .tv-first table:not([class]) td:first-child { margin-bottom: 0.4rem; font-size: 1.08rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.024em; }
+.md-typeset .tv-first tr::after { top: 1.4rem; right: 1.2rem; width: 1rem; height: 1rem; background: var(--tv-accent); opacity: 1; }
+@media screen and (min-width: 76.25em) {
+  /* a section's name on the left, its pages on the right */
+  .md-typeset .tv-index:not(.tv-first) { display: grid; grid-template-columns: 11rem minmax(0, 1fr); column-gap: 2rem; padding-top: 1.2rem; }
+  .md-typeset .tv-index:not(.tv-first) > * { grid-column: 1; }
+  .md-typeset .tv-index:not(.tv-first) > h2 { font-size: 1.3rem; }
+  .md-typeset .tv-index:not(.tv-first) > p { margin: 0; font-size: 0.72rem; line-height: 1.55; color: var(--tv-ink-3); }
+  .md-typeset .tv-index:not(.tv-first) > .md-typeset__scrollwrap { grid-row: 1 / span 9; grid-column: 2; margin: 0; }
+  .md-typeset .tv-first tbody { grid-template-columns: repeat(4, 1fr); }
+  .md-typeset .tv-paths { margin-top: 4rem; }
+}
+@media screen and (min-width: 45em) { .md-content__inner:has(.tv-index) > :is(h1 + p, p) { max-width: 42rem; } }
+
 /* ---------- Footer ---------- */
 
-.md-footer { margin-top: 2rem; border-top: 1px solid var(--tv-border); }
-.md-footer__title { font-size: 0.75rem; font-weight: 600; }
+.md-footer { margin-top: 3rem; }
+.md-footer__inner { padding-inline: var(--tv-gutter); }
+/* the page before and the page after, as things to press */
+.md-footer__link { padding: 0.6rem 1rem; margin: 0.6rem 0 1.4rem; background: var(--tv-face); border-radius: var(--tv-r); box-shadow: var(--tv-low); opacity: 1; }
+.md-footer__link:hover { box-shadow: var(--tv-raised); }
+.md-footer__title { margin: 0; font-size: 0.75rem; font-weight: 600; color: var(--tv-ink); }
 .md-footer__direction { font-weight: 400; color: var(--tv-ink-3); opacity: 1; }
-.md-footer-meta { background: var(--tv-surface-2); }
+.md-footer-meta { background: none; border-top: 1px solid var(--tv-border); }
 .md-copyright { font-size: 0.62rem; color: var(--tv-ink-3); }
 .md-copyright__highlight { color: inherit; }
 
