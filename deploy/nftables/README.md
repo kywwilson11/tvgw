@@ -307,6 +307,7 @@ The table is one transaction with one chain, `input`, at priority `filter + 20`,
 |---|---|---|
 | `iifname "lo" accept` | none | The gateway's own connections to itself. |
 | `iifname "eth0" accept` | none | The TV's side is `inet tvgw`'s and the guard's. |
+| `iifname "tvgw-probe" accept` | none | The gateway's own test client, which stands beside the TV's port ([the probe](../../docs/how-it-works/architecture.md#the-probe-from-the-tvs-position)). Its lookups come in by this interface, and `inet tvgw` holds it to what the TV may reach. Without this rule a wall that is up fails `tv_probe` every 10 minutes. |
 | `ct state established,related accept` | none | Replies to what the gateway opened, and connections already open. |
 | `ct state invalid counter drop` | `home: invalid` | |
 | `icmp type echo-request limit rate 5/second accept` | none | Pings, as the guard allows them. |

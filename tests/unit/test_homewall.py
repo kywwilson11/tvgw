@@ -54,6 +54,7 @@ def wanted(web: bool, cast: bool, tcp: str, udp: str, ssh: str = "22") -> list[s
     return [
         'iifname "lo" accept',
         'iifname "eth0" accept',
+        'iifname "tvgw-probe" accept',  # the gateway's own test client, beside the TV's port
         "ct state established,related accept",
         'ct state invalid counter drop comment "home: invalid"',
         "icmp type echo-request limit rate 5/second accept",

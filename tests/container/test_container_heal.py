@@ -164,6 +164,15 @@ def test_the_home_side_wall_is_loaded_at_a_start_under_its_units_sandbox(walled)
     assert not ctr.REFUSED.search(said), said
 
 
+def test_the_gateways_own_test_client_passes_with_the_home_side_wall_up(walled):
+    """Its lookups come in by an interface of its own, which is neither the TV's port nor the loopback. A
+    wall that refused them would fail `tv_probe` every 10 minutes and leave every apply unconfirmed."""
+    assert 'iifname "tvgw-probe" accept' in walled.sh(HOME_TABLE).stdout
+    probed = walled.sh("tvgw probe", check=False, timeout=300)
+    walled.keep("home-wall-probe.txt", probed.stdout + probed.stderr)
+    assert probed.returncode == 0, (probed.stdout + probed.stderr)[-2000:]
+
+
 def test_a_wall_that_shuts_ssh_out_of_its_new_port_is_rendered_again_by_the_gateway(walled):
     gw = walled
     ssh_listens_on(gw, 2222)
