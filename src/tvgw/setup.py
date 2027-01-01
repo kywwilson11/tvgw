@@ -1519,6 +1519,7 @@ class Setup:
         self._summary(r)
         if r.ok and self._installed_ok() and self._page_to_offer():
             self._offer_page(s2)
+            self._summary_resolver()  # still said last, after the page's own lines
         return Step.DONE
 
     def _page_to_offer(self) -> bool:
@@ -1663,11 +1664,13 @@ class Setup:
                 "through the gateway, its DNS goes through the filter, and the services are running.\n"
                 "Read the first brief tomorrow with `tvgw brief`."
             )
-            if not self._page_to_offer():
+            offered = self._page_to_offer()  # then the page is offered next, and its lines come first
+            if not offered:
                 self.ui.say(PAGE_LATER)
             if self.plan.dhcp_uplink:  # (uplink) a moved address cuts every stream the TV has open
                 self.ui.say(RESERVE)
-            self._summary_resolver()
+            if not offered:
+                self._summary_resolver()
             return
         self.ui.say(
             f"Result: NOT done. {len(fails)} of {len(r.checks)} checks failed"

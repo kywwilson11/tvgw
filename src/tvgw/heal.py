@@ -152,6 +152,7 @@ PERSON: dict[str, str] = {
     "tv_paths": "only the TV's menus",
     "adguard_version": "an update, not a fix",
     "list_sentinels": "no command; the filter retries",
+    "machine_rules_live": _WARNS,  # and the analyst's run settles it (machine.settle)
     "names_tap": _WARNS,
     "guard_quiet": _WARNS,
     "cotenants_denied": _WARNS,
