@@ -3,7 +3,9 @@ starts the service when the live reading writes a line and when the hourly job l
 with no block of its own has nothing to do. Then the two things it is for, done by the service under its sandbox
 with a real filter: a block of the gateway's own is taken back the moment an app fails to start behind it, and a
 name a shared list refused is allowed when an app fails to start, and kept once the app starts (design decision
-159). What the watch decides is the unit tests' (tests/unit/test_watch.py)."""
+159). Last, a port wall the gateway put up by itself: the watch has it opened when an app fails to start behind
+it, through a second path unit, and the night run puts one up that counted clean (design decisions 160 and 161).
+What each decides is the unit tests' (tests/unit/test_watch.py, test_wallnight.py)."""
 
 from __future__ import annotations
 
@@ -25,7 +27,40 @@ SHOW = "systemctl show tvgw-watch.service -p ActiveState,Result,InvocationID"
 OWN_RULES, FILTER = "/var/lib/tvgw/auto.rules", "/opt/AdGuardHome/AdGuardHome.yaml"
 HOME = "com.webos.app.home"
 # one app for each test: two quick exits of one app within ten minutes count as one failure that came twice
-BREAKS, REPAIRED = "com.example.first", "com.example.second"
+BREAKS, REPAIRED, WALLED = "com.example.first", "com.example.second", "com.example.third"
+# the gateway's own port walls, as ports.DECIDED, the apply's record and the change ledger's spool name them
+DECIDED, APPLIED = "/var/lib/tvgw/walls.decided", "/run/tvgw/settings.applied"
+SPOOL = "/var/lib/tvgw/changes.spool"
+WALLS_SHOW = "systemctl show tvgw-walls.service -p ActiveState,Result,InvocationID"
+ODD_PORT = 5222
+REFUSES, COUNTS = "STRICT_PORTS: only web, NTP and DNS", "STRICT_PORTS=no: count only"
+# The kernel keeps the log of a container's own firewall from everybody: a network namespace that is not the
+# host's logs nothing (net.netfilter.nf_log_all_netns). So the one line the wall would have logged is added to
+# what the real journalctl prints, which still has to be able to read the journal under the unit's sandbox
+KERNEL_LINES = "/run/tvgw-container/kernel.txt"
+JOURNALCTL = f"""#!/bin/sh
+/usr/bin/journalctl "$@"
+code=$?
+case "$*" in *_TRANSPORT=kernel*) cat {KERNEL_LINES} 2>/dev/null ;; esac
+exit $code
+"""
+# two weeks of a count with nothing in it, and the TV online on each of their days (ports.strict_readiness); and
+# no sample of the TV port's bytes, so the night run measures them itself (quiet.decide)
+COUNTED_CLEAN = f"""
+import time
+from tvgw import config, db
+conn = db.connect(config.load().db_path, timeout=60)
+now = time.time()
+conn.execute("DELETE FROM fw_counters WHERE rule LIKE 'STRICT_PORTS%'")
+conn.execute("DELETE FROM oddport")
+conn.execute("DELETE FROM gw_samples")
+for day in range(15, -1, -1):
+    t = now - day * 86400 - 60
+    conn.execute("INSERT INTO fw_counters(t, rule, packets, bytes) VALUES (?, '{COUNTS}', 0, 0)", (t,))
+    conn.execute("INSERT INTO flows(t_start, t_end, proto, dst, dport) VALUES (?, ?, 'tcp', '203.0.113.10', 443)",
+                 (t, t + 1))
+conn.commit()
+"""
 # names that have an address, so that an answer is told from a refusal: one for the gateway's own block, one for
 # the shared list
 BLOCKED, LISTED = f"api.{OUTSIDE}", f"gist.{OUTSIDE}"
@@ -163,14 +198,15 @@ def seen(gw) -> ctr.Gateway:
     assert ctr.poll(lambda: tv_gets(gw, LISTED) == REFUSAL, timeout=120), "the list does not refuse the name"
     # the record of the lists' ids; it exits 1 for a finding in a list, which is not this test's
     gw.sh("tvgw lists --scan", check=False)
-    gw.py(SEEN_WORKING, BREAKS, REPAIRED)
+    gw.py(SEEN_WORKING, BREAKS, REPAIRED, WALLED)
     starts_it(gw, write_line(time.time(), kind="app", appId=HOME, tx=1000, rx=1000))
     looked(gw)
     return gw
 
 
-def test_the_path_unit_runs_and_is_one_of_the_services_that_must(gw):
-    assert gw.sh("systemctl is-active tvgw-watch.path").stdout.strip() == "active"
+@pytest.mark.parametrize("unit", ["tvgw-watch.path", "tvgw-walls.path"])
+def test_the_path_unit_runs_and_is_one_of_the_services_that_must(gw, unit):
+    assert gw.sh(f"systemctl is-active {unit}").stdout.strip() == "active"
 
 
 def test_a_line_of_the_live_reading_starts_the_watch_which_ends_clean_with_nothing_to_do(gw):
@@ -245,3 +281,92 @@ def test_a_name_a_shared_list_refused_is_allowed_on_trial_and_kept_once_the_app_
     assert re.fullmatch(r"! made \S+, kept", rules[rules.index(rule) - 1]), journal
     assert REPAIRED not in "\n".join(rules)  # which app it was for is not kept longer than it matters
     assert not ctr.REFUSED.search(journal), journal
+
+
+# ---- a port wall of the gateway's own ---------------------------------------------------------------------
+def packets(gw: ctr.Gateway, comment: str) -> int | None:
+    """What the loaded rules with this comment counted, None when none is loaded."""
+    found = re.findall(
+        rf'counter packets (\d+) .*comment "{re.escape(comment)}"', gw.sh("nft list table inet tvgw").stdout
+    )
+    return sum(map(int, found)) if found else None
+
+
+def tries_the_odd_port(gw: ctr.Gateway, comment: str) -> None:
+    """The TV opens a connection to an unusual port, and the rules with this comment see it."""
+    before = packets(gw, comment)
+    assert before is not None, f"no rule is loaded with the comment {comment}"
+    gw.tv_connects(gw.outside_address(), ODD_PORT, timeout=3)
+    assert packets(gw, comment) > before
+
+
+def walls_run(gw: ctr.Gateway) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in gw.sh(WALLS_SHOW).stdout.splitlines())
+
+
+def walls_said(gw: ctr.Gateway, since: str) -> str:
+    text = gw.sh(
+        f"journalctl --sync; journalctl -u tvgw-walls.service -o cat --no-pager --since @{since}"
+    ).stdout
+    gw.keep("walls.txt", text)
+    return text
+
+
+def test_a_port_wall_behind_an_app_that_fails_to_start_is_opened_at_once_by_the_second_path_unit(seen):
+    """The wall goes up as the night run writes it down. The watch may not load firewall rules, so it asks."""
+    gw = seen
+    gw.write("/usr/local/bin/journalctl", JOURNALCTL, mode="0755")
+    since = clock(gw)
+    gw.write(DECIDED, f"strict yes {int(float(since)) - 1} counted clean\n")
+    gw.sh("/usr/local/sbin/tvgw-apply")
+    assert "STRICT_PORTS=auto" in gw.read(APPLIED) and "STRICT_PORTS_USED=yes" in gw.read(APPLIED)
+    before = walls_run(gw)["InvocationID"]
+
+    in_front(gw, WALLED, 1_000_000)
+    tries_the_odd_port(gw, REFUSES)
+    line = f"gw kernel: tvgw-oddport: IN={ctr.TV_IF} DST=203.0.113.5 PROTO=TCP SPT=40000 DPT={ODD_PORT}"
+    gw.write(KERNEL_LINES, f"{float(clock(gw)):.6f} {line}\n")
+    gw.sh("sleep 20")
+    in_front(gw, HOME, 1_004_000)
+
+    down = ctr.poll(lambda: " taken down" in gw.read(DECIDED), timeout=300)
+    looked(gw)
+    journal = said(gw, since)
+    assert down is not None, journal
+    assert "while the gateway was refusing an unusual port, so it opens those ports again" in journal
+    assert not ctr.REFUSED.search(journal) and "could not be read" not in journal, journal
+    midnight = gw.sh("date -d 'today 00:00' +%s").stdout.strip()
+    assert gw.read(DECIDED) == f"strict no {midnight} taken down\n"  # its day, and no time of it
+
+    opened = ctr.poll(lambda: "STRICT_PORTS_USED=no" in gw.read(APPLIED), timeout=300)
+    ended = ctr.poll(lambda: walls_run(gw)["ActiveState"] in ("inactive", "failed"), timeout=300)
+    last, journal = walls_run(gw), walls_said(gw, since)
+    assert opened is not None and ended is not None, journal
+    assert last["InvocationID"] != before and last["Result"] == "success", journal
+    assert "these ports are open again" in journal and not ctr.REFUSED.search(journal), journal
+    assert re.search(r"^\d+\tports\tdown\tstrict\twatch$", gw.read(SPOOL), re.M)
+    tries_the_odd_port(gw, COUNTS)
+
+
+def test_the_night_run_puts_up_a_wall_that_counted_two_clean_weeks_under_its_unit(seen):
+    """Everything the run asks before it closes anything: the count, a TV that is read, a gateway that tests its
+    applies, a quiet TV inside the window, and a test that passed just before."""
+    gw = seen
+    gw.py(COUNTED_CLEAN)
+    gw.sh(f"rm -f {DECIDED} {KERNEL_LINES}")
+    window = gw.sh("echo $(date -d '3 hours ago' +%H:%M)-$(date -d '3 hours' +%H:%M)").stdout.strip()
+    gw.sh(
+        f"sed -i '/^DEPLOY_WINDOW=/d' /etc/tvgw/tvgw.conf; echo DEPLOY_WINDOW={window} >>/etc/tvgw/tvgw.conf"
+    )
+    gw.sh("/usr/local/sbin/tvgw-apply")
+    assert "STRICT_PORTS_USED=no" in gw.read(APPLIED)
+    gw.sh("sleep 10; tvgw probe", timeout=300)  # the 10-minute check's, whose timer is stopped here
+    since = clock(gw)
+    gw.sh("systemctl start tvgw-walls.service", check=False, timeout=900)
+    journal = walls_said(gw, since)
+    assert walls_run(gw)["Result"] == "success", journal
+    assert "the gateway closed the ports the TV never used" in journal, journal
+    assert not ctr.REFUSED.search(journal), journal
+    assert re.fullmatch(r"strict yes \d+ counted clean\n", gw.read(DECIDED))
+    assert "STRICT_PORTS_USED=yes" in gw.read(APPLIED)
+    tries_the_odd_port(gw, REFUSES)

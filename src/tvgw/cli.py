@@ -1314,15 +1314,17 @@ def cmd_cast(a, s, prof) -> int:
 def cmd_ports(a, s, prof) -> int:
     """(ports) The two port walls' readiness from the store, read-only: STRICT_PORTS's odd-port count and
     the clock port's NTP count over the last two weeks, each with its one-line verdict (ports.py). `--decide`
-    is tvgw-walls.service's run, which puts a wall on auto up (wallnight.py)."""
+    is tvgw-walls.service's run, which puts a wall on auto up or opens one again, and `--open` opens by hand
+    the walls the gateway put up (wallnight.py)."""
     from tvgw import ports
 
-    if a.decide:
+    if a.decide or a.open:
         from tvgw import wallnight
 
+        flag, job = ("--open", wallnight.open_by_hand) if a.open else ("--decide", wallnight.run)
         if os.geteuid() != 0:
-            sys.exit("tvgw ports --decide: it changes the firewall and needs root (sudo tvgw ports --decide)")
-        return wallnight.night(s, wallnight.live_env(s, prof))
+            sys.exit(f"tvgw ports {flag}: it changes the firewall and needs root (sudo tvgw ports {flag})")
+        return job(s, wallnight.live_env(s, prof))
     if a.ntp_seen:  # what tvgw-apply reads before it closes the clock port (design decision 71)
         if not os.path.exists(s.db_path):  # no record yet: nothing says the TV uses NTP
             print("ntp_requests=0\nntp_record=none")
@@ -1346,10 +1348,10 @@ def cmd_ports(a, s, prof) -> int:
     conn = _ro(s)
     now = time.time()
     readings = ports.report(conn, now, prof, s, applied)
-    decided = ports.read_decided(s.state_dir)
+    decided, waits = ports.read_decided(s.state_dir), ports.waits(conn, s, now)
     for r in readings:
         if r.wall in ports.on_auto(s):
-            ports.say_auto(conn, r, decided.get(r.wall), now)
+            ports.say_auto(conn, r, decided.get(r.wall), now, waits)
     if a.json:
         print(json.dumps({"now": now, "walls": [r.as_dict() for r in readings]}, indent=1))
         return 0
@@ -2088,6 +2090,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--decide",
         action="store_true",
         help="tvgw-walls.service's run: put up a wall on auto that counted clean, if the TV is quiet (root)",
+    )
+    po.add_argument(  # design decision 161
+        "--open",
+        action="store_true",
+        help="open now the ports the gateway closed by itself, and leave them open for 30 days (root)",
     )
     po.set_defaults(fn=cmd_ports)
     # (cast) design decision 126

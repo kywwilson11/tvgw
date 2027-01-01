@@ -198,7 +198,7 @@ ingest.run(
 | `test_localrules.py` | Site rules: the owner's own allow and block rules, their lint, the commands that write them, and where they sit in AdGuard's plan. |
 | `test_logtail.py` | Incremental reading across copytruncate and rename rotation. |
 | `test_machine.py` | The gateway's own blocks: the gate in code, the second asking, the add, the take-back, and the settle that makes the filter and the record follow one file; and its allows, with the line they never cross. |
-| `test_watch.py` | The watch over those blocks: stays and quick exits from the live reading's lines, which block was behind one, the live look and the hourly question, the repair and each end of its trial, and the units that start it. |
+| `test_watch.py` | The watch over those blocks: stays and quick exits from the live reading's lines, which block was behind one, the live look and the hourly question, the repair and each end of its trial, the port wall behind a failed start, and the units that start it. |
 | `test_minimize.py` | Minimization at ingest: kernel lines without host name and MAC header, query values as their lengths, title-bearing names as keyed tags. |
 | `test_msgtap.py` | The message tap: messages rebuilt from the headers of the TV's packets, the fixed test of a steady beat, the pcap reader, and `tvgw experiment-tap`. |
 | `test_namebound.py` | Stage 1 of design decision 70 on hand-seeded stores: the answer record from the query log and its lifetime, the backfill newest first and its coverage, the prune, forget's keys. |
@@ -277,7 +277,7 @@ ingest.run(
 | `test_vpn_boundary.py` | The VPN boundary in the brief: the Pi's own lookups that left by the uplink, counted by tvgw-apply's post_leaks chain, as a red line of their own. |
 | `test_virtual_dnsprobe.py` | The virtual suite's DNS probe (tests/virtual/dnsprobe.py) without root: the question it sends and how it reads the three answers the strip test judges, from hand-built messages. |
 | `test_virtual_harness.py` | The virtual gateway's own parts that need no root: the matrix file, the conf, the variants, the counter parser, and the probes and services of tests/virtual/agent.py over loopback. |
-| `test_wallnight.py` | The night run of design decision 160: a ready wall goes up with one apply, and the file and the firewall are as before when that did not hold. |
+| `test_wallnight.py` | The night run of design decision 160: a ready wall goes up with one apply, and the file and the firewall are as before when that did not hold. And of 161: what it asks before, when it stops trying, and a wall opened again at once. |
 | `test_walls.py` | What the firewall refused, in `tvgw refused`. |
 | `test_web.py` | The page on the home network: its server, its pages against a store built from the fake gateway, its headers, its limits, and its refusals. |
 | `test_web_front.py` | (web) The front page's cards, each there only while it is true; the page's two actions: who may ask, for which names, and the two lines the page can send the helper; the privacy and receipt pages; the manifest and the icon. |

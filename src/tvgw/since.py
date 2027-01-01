@@ -8,7 +8,7 @@ The kinds: a check that failed (`check-failed`) or holds again after failing (`c
 (`update`), the router note `tvgw status` reads appearing or clearing (`uplink`), and the change ledger's rows
 of a kind that is not routine (`ledger`: one line per kind with its count, never a row's subject or detail).
 Two more come through add(): (decision 156) a fix the gateway tried by itself, from `tvgw heal` (`heal`), and
-(decision 160) a port wall it put up, from `tvgw ports --decide` (`wall`).
+(decision 160) a port wall it put up, or gave up putting up, from `tvgw ports --decide` (`wall`).
 What the run before saw is read from the log's own lines, the notes file and the store verify already
 writes: no store table, no new state file. Over ROTATE_AT lines the log is rewritten whole with its newest
 KEEP_LINES.
@@ -81,6 +81,8 @@ ROUTINE = frozenset(
 BY_WATCH = "machine_rule_failed"
 # (decision 159) and its kind for an allow that did not help: one no longer needed is among the other ones
 NO_HELP = "machine_allow_failed"
+# (decision 161) and its kinds for a port wall opened again, before the wall's name: by the watch, or by hand
+WALL_FAILED, WALL_OPENED = "wall_failed_", "wall_opened_"
 
 
 def _times(one: str) -> tuple[str, str]:
@@ -120,6 +122,10 @@ LEDGER_WORDS: dict[str, tuple[str, str]] = {
         "a rule the gateway added passed its trial",
         "{n} rules the gateway added passed their trial",
     ),
+    WALL_FAILED + "strict": _times("the gateway opened the unusual ports again after an app failed to start"),
+    WALL_FAILED + "clock": _times("the gateway opened the clock port again after an app failed to start"),
+    WALL_OPENED + "strict": _times("the unusual ports were opened again by hand"),
+    WALL_OPENED + "clock": _times("the clock port was opened again by hand"),
     "owner_rule_change": ("1 change to your own rules", "{n} changes to your own rules"),
     "owner_pause": _times("the shared lists were paused"),
     "apply_would_revert": (
@@ -395,12 +401,14 @@ def _ledger(conn: sqlite3.Connection, r: verify.Result) -> list[Event]:
     if b is None or now is None or now <= b:
         return []
     at = "COALESCE(CASE WHEN kind = 'pia_down' THEN t_end END, t)"
+    by_watch = json.dumps(ledger.BY_WATCH)
     rows = conn.execute(
-        "SELECT CASE WHEN detail IS NOT ? THEN kind WHEN kind = 'machine_rule_reverted' THEN ?"
+        "SELECT CASE WHEN kind = 'wall_down' THEN CASE WHEN detail IS ? THEN ? ELSE ? END || subject"
+        " WHEN detail IS NOT ? THEN kind WHEN kind = 'machine_rule_reverted' THEN ?"
         " WHEN kind = 'machine_allow_reverted' THEN ? ELSE kind END AS what,"
         f" COUNT(*) FROM changes WHERE t > ? AND {at} > ? AND {at} <= ?"
         " AND NOT (kind = 'owner_pause' AND subject = 'end') GROUP BY what ORDER BY what",
-        (json.dumps(ledger.BY_WATCH), BY_WATCH, NO_HELP, b - WEEK, b, now),
+        (by_watch, WALL_FAILED, WALL_OPENED, by_watch, BY_WATCH, NO_HELP, b - WEEK, b, now),
     ).fetchall()
     return [
         Event(r.t, LEDGER, kind, ledger_words(kind, n))

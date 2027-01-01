@@ -531,7 +531,15 @@ AT = localrules._stamp(NOW)
     [
         ("||beacon.example^", None),
         ("@@||start.example^", None),
-        ("! 2026-10-26 blocked by the gateway: It waits for nobody.", None),
+        (
+            "! 2026-10-26 blocked by the gateway: The player waits for nobody.",
+            "! 2026-10-26 blocked by the gateway",
+        ),
+        (
+            f"! 2026-10-26 allowed by the gateway: {localrules.ALLOW_REASON}",
+            "! 2026-10-26 allowed by the gateway",
+        ),
+        ("! 2026-10-26 blocked by the gateway", None),
         ("! 2026-10-26 taken back: beacon.example", None),
         (f"! made {AT}, on trial for com.example.player", "! made 2026-10-26, on trial"),
         (f"! made {AT}, kept", "! made 2026-10-26, kept"),
@@ -539,10 +547,12 @@ AT = localrules._stamp(NOW)
         (f"! {AT} allow taken back: a.example", "! 2026-10-26 allow taken back: a.example"),
         ("! made 2026-10-26T20:15:03Z, on trial for for", "! made 2026-10-26, on trial"),
         # as an older version wrote its notes
-        ("! 2026-10-26 03:50 2026-10-25: a.example", "! 2026-10-26 2026-10-25: a.example"),
+        ("! 2026-10-26 03:50 2026-10-25: a.example", "! 2026-10-26 blocked by the gateway"),
     ],
 )
-def test_forget_takes_the_app_and_the_time_of_day_out_of_a_line_of_the_machines_file(site, line, left):
+def test_forget_takes_the_app_the_reason_and_the_time_of_day_out_of_a_line_of_the_machines_file(
+    site, line, left
+):
     localrules._write_machine(site.auto_rules, [line])
     changes = left is not None
     assert localrules.viewing_lines(site.auto_rules) == changes
@@ -550,6 +560,13 @@ def test_forget_takes_the_app_and_the_time_of_day_out_of_a_line_of_the_machines_
         assert localrules.forget_viewing(site.auto_rules, site.state_dir)
         assert localrules._machine_lines(site.auto_rules) == [left or line]
     assert localrules.viewing_lines(site.auto_rules) == 0
+
+
+def test_a_note_without_its_reason_still_dates_its_rule(site):
+    localrules.add_machine_rule(site.auto_rules, "||beacon.example^", "It waits for nobody.", NOW)
+    assert localrules.forget_viewing(site.auto_rules, site.state_dir)
+    (entry,) = localrules.machine_entries(site.auto_rules)
+    assert (entry.rule, entry.since, entry.reason) == ("||beacon.example^", "2026-10-26", "")
 
 
 @pytest.mark.parametrize(("held_for", "done"), [(0, True), (2, True), (9, False)])

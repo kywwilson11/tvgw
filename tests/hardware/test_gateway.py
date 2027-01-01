@@ -71,6 +71,7 @@ ENABLED = (
     "tvgw-pause-fallback.timer",  # (pause)
     "tvgw-heal.path",  # (heal)
     "tvgw-watch.path",  # (watch)
+    "tvgw-walls.path",  # (ports)
 )
 # rules whose text must be in the live table, as `nft list table` prints them; the deploy lint checks
 # each against tvgw-apply's text with the gateway address as $TV_ADDR

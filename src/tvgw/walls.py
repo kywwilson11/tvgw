@@ -192,6 +192,27 @@ KINDS = (
     ),
 )
 BY_KEY = {k.key: k for k in KINDS}
+# (design decision 161) the same three things, Kind.what, Kind.fix and Kind.note, of a wall the gateway put
+# up by itself: nobody set the setting, and the gateway opens it when it sees an app fail behind it
+BY_ITSELF = {
+    "oddport": (
+        "the gateway, which closed every port but the web, the clock and DNS after two weeks in which the TV"
+        " used no other",
+        "The gateway closed these ports by itself. If an app stopped working, open the app once more: the"
+        " gateway opens them again when it sees the app fail. To open them now: sudo tvgw ports --open.",
+        "only the web, the clock and DNS pass",
+    ),
+    "clock": (
+        "the gateway, which closed the clock port after two weeks in which the TV never used it",
+        "The gateway closed the clock port by itself. If an app stopped working, open the app once more: the"
+        " gateway opens it again when it sees the app fail. To open it now: sudo tvgw ports --open.",
+        BY_KEY["clock"].note,
+    ),
+}
+REOPENED = {
+    "oddport": "nothing to do: the gateway has opened these ports again",
+    "clock": "nothing to do: the gateway has opened the clock port again",
+}
 
 
 @dataclass(frozen=True)
@@ -235,6 +256,8 @@ class Wall:
     before: int = 0  # (a wall counted, not sampled) what it refused in the HISTORY_DAYS before the count
     company: str | None = None
     domain: str = ""  # what first sight was judged on, in words
+    by_itself: bool = False  # (design decision 161) a wall on auto, which the gateway put up and nobody set
+    reopened: bool = False  # and has opened again since
 
     @property
     def kind(self) -> Kind:
@@ -268,7 +291,18 @@ class Wall:
 
     @property
     def fix(self) -> str:
+        if self.by_itself:
+            return REOPENED[self.key] if self.reopened else BY_ITSELF[self.key][1]
         return self.kind.fix
+
+    @property
+    def what(self) -> str:
+        """What refused it, in plain words."""
+        return BY_ITSELF[self.key][0] if self.by_itself else self.kind.what
+
+    @property
+    def note(self) -> str:
+        return BY_ITSELF[self.key][2] if self.by_itself else self.kind.note
 
 
 # ---- reading the gateway --------------------------------------------------------------------------------

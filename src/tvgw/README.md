@@ -59,7 +59,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `listguard.py` | What a subscribed blocklist can do to the TV's own rules, and what each update of one changed. | `ingest`, `queries`, `cli`, `policy` |
 | `logtail.py` | Reads new complete lines from a growing log and survives `copytruncate` and rename rotation. | `ingest` |
 | `machine.py` | The gateway's own blocks and allows: which it may add, how one goes in and how one comes out. | `analyst`, `cli`, `localrules` (the record of an allow), `verify`, `watch` |
-| `watch.py` | The watch over those blocks: the live reading's lines as stays, which is a quick exit, which block was behind it, and the two looks that take it back, or allow the name a shared list refused. | `cli` (`tvgw watch`), which `tvgw-watch.service` runs |
+| `watch.py` | The watch over those blocks: the live reading's lines as stays, which is a quick exit, which block or port wall of the gateway's own was behind it, and the two looks that take it back or down, or allow the name a shared list refused. | `cli` (`tvgw watch`), which `tvgw-watch.service` runs |
 | `minimize.py` | What ingest keeps of a row, and `IdMask`, which withholds identifier-shaped runs from what the analyst sends and puts them back in the answer. | `ingest` |
 | `msgtap.py` | The message tap's kernel: what the TV sends inside one connection, rebuilt from packet headers alone. | `msgtaprun` |
 | `msgtaprun.py` | `tvgw experiment-tap`: the message tap's shadow run. | `cli` |
@@ -73,8 +73,8 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `pcaps.py` | The pcap directory as a store: which files the capture has finished with, and which may go. | `ingest`, `cli` |
 | `plain.py` | The plain brief: one day in plain words, for a reader who gives it five seconds. | `cli`, `refused` |
 | `policy.py` | One check of effects at the one place every change of the TV's DNS policy passes. | `adguardcfg` (through its hook), `analyst`, `cli`, `localrules`, `listpause`, `resolver` |
-| `ports.py` | `tvgw ports`: is each port wall ready to refuse? And, for a wall on `auto`, what is in force and why (`walls.decided`). | `cli` (`tvgw ports`, the brief), `forget`, `ingest`, `wallnight` |
-| `wallnight.py` | The night run that puts a port wall on `auto` up, through `tvgw-apply`, and puts the file back when that did not hold. | `cli` (`tvgw ports --decide`), which `tvgw-walls.service` runs |
+| `ports.py` | `tvgw ports`: is each port wall ready to refuse? And, for a wall on `auto`, what is in force and why (`walls.decided`). | `cli` (`tvgw ports`, the brief), `forget`, `ingest`, `refused`, `wallnight`, `watch` |
+| `wallnight.py` | The night run that puts a port wall on `auto` up, through `tvgw-apply`, and puts the file back when that did not hold; and the apply that opens one again. | `cli` (`tvgw ports --decide` and `--open`), which `tvgw-walls.service` runs |
 | `profile.py` | TV profiles: everything vendor-specific, loaded from a TOML file and its companion `.rules` file. | every command; `ingest`, `queries`, `adguardcfg`, `analyst`, `verify` |
 | `protected.py` | The names the TV must always reach, each with the reason, which the admission check judges every change of the TV's DNS policy against. | `policy` |
 | `queries.py` | Read-side queries over the store: the daily brief and the questions an operator asks most. | `cli`, `analyst`, `msgtaprun` |

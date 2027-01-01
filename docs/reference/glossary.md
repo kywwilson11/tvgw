@@ -328,7 +328,7 @@ The SQLite file that holds everything tvgw records. The report commands open it 
 
 ### STRICT_PORTS
 
-The setting that turns odd-port counting into rejection, which stays off until two clean weeks under [design decision 17](../history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks). With `auto` the gateway switches it itself ([design decision 160](../design-decisions.md#160-the-port-walls-put-themselves-up-after-two-clean-weeks)). See [STRICT_PORTS](../use/blocking.md#strict_ports).
+The setting that turns odd-port counting into rejection, which stays off until two clean weeks under [design decision 17](../history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks). With `auto`, the template's value, the gateway switches it itself ([design decision 160](../design-decisions.md#160-the-port-walls-put-themselves-up-after-two-clean-weeks)), and back when an app fails to start behind it ([design decision 161](../design-decisions.md#161-a-port-wall-the-gateway-put-up-is-taken-down-the-moment-an-app-fails-to-start-behind-it-and-a-new-gateways-walls-are-on-auto)). See [STRICT_PORTS](../use/blocking.md#strict_ports).
 
 ### session (app in front)
 

@@ -99,6 +99,9 @@ if [ "$1" = remove ] && [ -n "$(stood_aside)" ]; then
 fi
 if [ "$1" = purge ]; then
 	rm -rf /etc/tvgw /var/log/tvgw
+	# (ports) what the gateway decided for its port walls goes with the settings that asked it to: kept, an old
+	# decision would close ports at a reinstall's first apply, with nothing counted (design decision 161)
+	rm -f /var/lib/tvgw/walls.decided
 	command -v nmcli >/dev/null && nmcli con delete tv-lan >/dev/null 2>&1 || true
 	ids=$(stood_aside)
 	if [ -n "$ids" ]; then

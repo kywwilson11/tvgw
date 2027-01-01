@@ -464,6 +464,13 @@ def gfts_summary(conn: sqlite3.Connection, since: float, until: float | None = N
     return sorted(((k[0], k[1], v[0], v[1]) for k, v in agg.items()), key=lambda r: (r[0], -r[2]))
 
 
+def tv_read_since(conn: sqlite3.Connection, t: float) -> bool:
+    """Whether the store holds a reading of the TV's state since `t`: one that says something of it, so a TV
+    the gateway cannot ask anything of has none."""
+    sql = "SELECT 1 FROM tvstate WHERE t >= ? AND COALESCE(power, '') NOT IN (?, ?) LIMIT 1"
+    return conn.execute(sql, (t, *NO_POWER)).fetchone() is not None
+
+
 def tvstate(conn: sqlite3.Connection, since: float, until: float | None = None) -> list[tuple]:
     return conn.execute(
         "SELECT t, power, COALESCE(app,'') FROM tvstate WHERE t >= ? AND t < ? ORDER BY t",

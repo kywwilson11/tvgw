@@ -6,7 +6,9 @@ You can go from a symptom, such as "the TV has no internet", to its fix here. St
 
 The gateway checks itself every 10 minutes and fixes by itself what it can: a firewall rule that went missing, a service that stopped, a setting of the filter that changed. That includes the filter and the TV's address service. You need to do nothing for those. `tvgw status` names each check it fixed. What is left for you is a check that `tvgw status` names with `it needs you`, or one it sends you to the doctor for.
 
-An app that stops opening is also the gateway's to fix, when it can tell why. If one of its own blocks was behind it, it takes that block out. If a shared blocklist refused a name the app needs, it allows that one name, and takes the allow back if the app still fails. Open the app two or three times, a minute apart. If it still does not open, go to [if an app stopped working](#if-an-app-stopped-working).
+An app that stops opening is also the gateway's to fix, when it can tell why. If one of its own blocks was behind it, it takes that block out. If a shared blocklist refused a name the app needs, it allows that one name, and takes the allow back if the app still fails. If a port it closed by itself refused something the app sent, it opens that port again.
+
+Open the app two or three times, a minute apart. If it still does not open, go to [if an app stopped working](#if-an-app-stopped-working).
 
 What is left to you is an app the gateway has not seen working before, a name your TV's profile or your own rules block, and a fault inside an app that does open. The gateway must be able to read which app is in front, so on other TVs all of it is left to you.
 
@@ -68,6 +70,9 @@ On the gateway:
 1. Run `sudo tvgw refused`. It reads what the filter refused the TV in the last 10 minutes. It changes nothing.
 2. If its first line starts with `Most likely cause:`, it names a name the TV needs, or one the filter never refused before. It is never a tracker. Read why it is first, then run the command on its `Fix:` line.
 3. Wait a minute, then try the app again. The TV keeps a refusal for up to a minute.
+
+    If the fix says that the gateway closed the ports by itself, open the app once more. The gateway sees it fail and opens the ports again. `sudo tvgw ports --open` opens them at once.
+
 4. If the first line says nothing new, or nothing likely to break an app, was refused, the filter probably did not cause it. Run `sudo tvgw doctor`, which checks the rest of the gateway. To be sure the blocklists are not the cause, [pause them for a few minutes](#pause-the-blocklists-for-a-few-minutes).
 
 ```sh

@@ -27,7 +27,9 @@ With STRICT_PORTS=auto or CLOCK_PORT=auto (design decision 160), `decide()` turn
 in force and why, and `walls.decided` in the state directory keeps it, one line a wall: a wall goes up when
 its reading is ready, and one the TV uses stays open, with that said once. tvgw-apply reads the file and
 builds what it says; a wall the file says nothing of refuses nothing. wallnight.py is the night run that
-writes it and applies it.
+writes it and applies it. (design decision 161) It closes nothing that it could not open again: the gateway
+must read the TV's state, which is how watch.py sees an app fail behind a wall, and must be able to test the
+apply and undo it (`waits`).
 
 A command and not a line of the daily brief: the decision is taken once, and needs a fortnight's window
 the daily brief does not read; the brief's daily lines (`Unexpected ports`, `Clock port open`) are the
@@ -63,12 +65,32 @@ NTP_ROWS = f"rule IN ({', '.join('?' * len(queries.NTP_LET_THROUGH))})"
 READY, WAITING, BLOCKED, ON, NOT_COUNTED = "ready", "waiting", "blocked", "on", "not_counted"
 # ---- a wall on auto (design decision 160) ----
 AUTO = "auto"
-DECIDED = "walls.decided"  # in STATE_DIR, root's: `<wall> <in force> <since, epoch> <why>`, one line a wall
+# in STATE_DIR, root's, one line a wall: `<wall> <in force> <since, epoch> <why>`, and the nights so far on
+# which its apply was undone, when there were any
+DECIDED = "walls.decided"
+# (design decision 161) beside verify.STATUS: the walls the watch took down, one a line, for tvgw-walls.path
+REQUEST = "walls.request"
 CLEAN, USES_IT, TAKEN_DOWN = "counted clean", "the TV uses it", "taken down"
-HELD_OFF_DAYS = 30  # a wall taken down because an app failed behind it is not put up again for this long
+# (design decision 161) opened with `tvgw ports --open`; put up and undone, or not tried for want of a test
+# that passed, which is said of one night; and given up after UNDONE_NIGHTS of the first
+BY_HAND, UNDONE, UNTESTED, TEST_FAILED = (
+    "taken down by hand", "its apply was undone", "its test did not pass", "its test failed",
+)  # fmt: skip
+HELD_OFF = frozenset({TAKEN_DOWN, BY_HAND, TEST_FAILED})
+HELD_OFF_DAYS = 30  # a wall that is HELD_OFF is not put up again for this long
+UNDONE_NIGHTS = 3  # nights on which a wall's apply was undone, after which the gateway stops trying
 UP = {"strict": "yes", "clock": "none"}  # the value in force while the wall refuses
 DOWN = {"strict": "no", "clock": "any"}
-_DECIDED = re.compile(rf"(\S+) (\S+) (\d{{1,11}}) ({CLEAN}|{USES_IT}|{TAKEN_DOWN})")
+KIND = {"strict": "oddport", "clock": "clock"}  # each wall's key in walls.KINDS
+_DECIDED = re.compile(
+    rf"(\S+) (\S+) (\d{{1,11}}) "
+    rf"({'|'.join((CLEAN, USES_IT, TAKEN_DOWN, BY_HAND, UNDONE, UNTESTED, TEST_FAILED))})(?: (\d))?"
+)
+UNWATCHED = "This TV cannot be watched, so the gateway closes nothing by itself."
+CANNOT_TEST = (
+    "The gateway waits: it cannot test a change to its firewall here, so it closes nothing by itself."
+)
+TEST_DID_NOT_PASS = "The gateway waits: its own test did not pass last night."
 
 
 @dataclass
@@ -363,8 +385,9 @@ class Decided:
     """What is in force for one wall on auto, since when, and why: a line of DECIDED."""
 
     value: str
-    since: float
-    why: str  # CLEAN, USES_IT or TAKEN_DOWN
+    since: float  # the day alone, its local midnight, where the second would say when the TV was in use
+    why: str  # CLEAN, USES_IT or one of the words below them
+    nights: int = 0  # on which its apply was undone, until UNDONE_NIGHTS
 
 
 def on_auto(s: Settings) -> frozenset[str]:
@@ -379,29 +402,83 @@ def read_decided(state_dir: str) -> dict[str, Decided]:
     for line in verify.read_file(os.path.join(state_dir, DECIDED)).splitlines():
         m = _DECIDED.fullmatch(line)
         if m and m[1] in UP and m[2] in (UP[m[1]], DOWN[m[1]]):
-            out.setdefault(m[1], Decided(m[2], float(m[3]), m[4]))
+            out.setdefault(m[1], Decided(m[2], float(m[3]), m[4], int(m[5] or 0)))
     return out
 
 
 def write_decided(state_dir: str, decided: Mapping[str, Decided]) -> None:
     """DECIDED, whole. Any account may read it: it holds no address and no name."""
-    text = "".join(f"{wall} {d.value} {d.since:.0f} {d.why}\n" for wall, d in sorted(decided.items()))
+    text = "".join(
+        f"{wall} {d.value} {d.since:.0f} {d.why}{f' {d.nights}' if d.nights else ''}\n"
+        for wall, d in sorted(decided.items())
+    )
     durable.replace(os.path.join(state_dir, DECIDED), text, mode=0o644)
 
 
+def put_decided(state_dir: str, wall: str, d: Decided | None) -> None:
+    """One wall's line written, or taken out with None, and the other's left as it is now: the night run, the
+    watch and a person each write this file."""
+    now = read_decided(state_dir)
+    left = {w: x for w, x in now.items() if w != wall} | ({wall: d} if d is not None else {})
+    if left != now:
+        write_decided(state_dir, left)
+
+
+def midnight(t: float) -> float:
+    """The start of `t`'s local day."""
+    return datetime.fromtimestamp(t).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def taken_down(wall: str, now: float, why: str = TAKEN_DOWN) -> Decided:
+    """The line of a wall opened today, by the watch or with BY_HAND: the second would say when the TV was in
+    use, and `tvgw forget` keeps this file."""
+    return Decided(DOWN[wall], midnight(now), why)
+
+
+def closed_by_itself(s: Settings) -> dict[str, Decided]:
+    """The walls on auto that the gateway put up, each with its line. One the owner wrote is never here."""
+    return {
+        wall: d for wall, d in read_decided(s.state_dir).items() if wall in on_auto(s) and d.value == UP[wall]
+    }
+
+
 def held_off_until(d: Decided | None) -> float:
-    """When a wall that was taken down may go up again; 0 for any other."""
-    return d.since + HELD_OFF_DAYS * 86400 if d is not None and d.why == TAKEN_DOWN else 0.0
+    """When a wall that was taken down, or whose test failed, may go up again; 0 for any other."""
+    return d.since + HELD_OFF_DAYS * 86400 if d is not None and d.why in HELD_OFF else 0.0
+
+
+def can_test(s: Settings) -> bool:
+    """(design decision 161) An apply is tested before and after, and undone when the test after it fails."""
+    return (s.tv_probe, s.apply_confirm, s.revert_supported) == ("on", "revert", "yes")
+
+
+def watched(conn: sqlite3.Connection, now: float) -> bool:
+    """(design decision 161) The gateway reads the TV's state, so the watch can see an app fail behind a
+    wall."""
+    return queries.tv_read_since(conn, now - READY_DAYS * 86400)
+
+
+def waits(conn: sqlite3.Connection, s: Settings, now: float) -> str:
+    """Why no wall on auto goes up on this gateway, whatever was counted; "" when nothing stands in the
+    way."""
+    return UNWATCHED if not watched(conn, now) else "" if can_test(s) else CANNOT_TEST
 
 
 def decide(
-    readings: Iterable[Readiness], was: Mapping[str, Decided], now: float, clock_held: bool = False
+    readings: Iterable[Readiness],
+    was: Mapping[str, Decided],
+    now: float,
+    clock_held: bool = False,
+    watched: bool = True,
 ) -> dict[str, Decided]:
     """What DECIDED should say of each wall read, from what it says now (`was`): a wall it has decided nothing
     of is left out, and still counts. `clock_held` is tvgw-apply's own hold of the clock port, where a forget
     took the samples and kept their number (ntp_seen_kept): the reading looks clean, and the apply would
-    leave the port open."""
-    found = {r.wall: _decide(r, was.get(r.wall), now, clock_held and r.wall == "clock") for r in readings}
+    leave the port open. Not `watched`, no wall goes up, since nothing could take it down again."""
+    found = {
+        r.wall: _decide(r, was.get(r.wall), now, not watched or (clock_held and r.wall == "clock"))
+        for r in readings
+    }
     return {wall: d for wall, d in found.items() if d is not None}
 
 
@@ -427,20 +504,31 @@ def uses_it_line(conn: sqlite3.Connection, wall: str, t: float) -> str:
 
 
 def brief_lines(conn: sqlite3.Connection, s: Settings, a: float, b: float) -> list[str]:
-    """(brief) The end of a wall's count, on the day it was decided: the TV uses what it would refuse."""
-    return [
-        uses_it_line(conn, wall, d.since)
-        for wall, d in read_decided(s.state_dir).items()
-        if wall in on_auto(s) and d.why == USES_IT and a <= d.since < b
-    ]
+    """(brief) The end of a wall's count, on the day it was decided: the TV uses what it would refuse. And
+    (design decision 161) a wall the watch took down, on that day, which is all its line says of when."""
+    out = []
+    for wall, d in read_decided(s.state_dir).items():
+        if wall not in on_auto(s):
+            continue
+        if d.why == USES_IT and a <= d.since < b:
+            out.append(uses_it_line(conn, wall, d.since))
+        elif d.why == TAKEN_DOWN and midnight(a) <= d.since < b:
+            out.append(FAILED_BEHIND[wall])
+    return out
 
 
+FAILED_BEHIND = {
+    "strict": "An app failed to start while the gateway was refusing an unusual port. The gateway opened"
+    f" those ports again, and leaves them open for {HELD_OFF_DAYS} days.",
+    "clock": "An app failed to start while the gateway was refusing the clock port. The gateway opened it"
+    f" again, and leaves it open for {HELD_OFF_DAYS} days.",
+}
 NAMES = {"strict": ("these ports", "them"), "clock": ("the clock port", "it")}
 
 
-def say_auto(conn: sqlite3.Connection, r: Readiness, d: Decided | None, now: float) -> None:
+def say_auto(conn: sqlite3.Connection, r: Readiness, d: Decided | None, now: float, waits: str = "") -> None:
     """`r` of a wall on auto in the words for one nobody has to switch: which state it is in, since when, and
-    what the gateway does next."""
+    what the gateway does next, or what it `waits` for (design decision 161)."""
     wall, it = NAMES[r.wall]
     if r.state == ON:
         r.how = r.how[:1]  # where to see what it refuses; not how to switch it
@@ -451,21 +539,30 @@ def say_auto(conn: sqlite3.Connection, r: Readiness, d: Decided | None, now: flo
                 f" never used {it}. It refused {_times(r.refused, what)} in the last {READY_DAYS} days."
             )
     elif d is not None and now < held_off_until(d):
-        r.line = (
-            f"The gateway opened {wall} again on {_date(d.since, now)}, and leaves {it} open until"
-            f" {_date(held_off_until(d), now)}."
-        )
+        until = _date(held_off_until(d), now)
+        r.line = {
+            TAKEN_DOWN: f"The gateway opened {wall} again on {_date(d.since, now)}, and leaves {it} open"
+            f" until {until}.",
+            BY_HAND: f"You opened {wall} again on {_date(d.since, now)}, and the gateway leaves {it} open"
+            f" until {until}.",
+            TEST_FAILED: f"The gateway tried {UNDONE_NIGHTS} nights to close {wall}, and its own test failed"
+            f" each time, so it leaves {it} open until {until}.",
+        }[d.why]
         r.how = []
     elif d is not None and d.why == USES_IT:
         r.line = uses_it_line(conn, r.wall, d.since)
         r.how = [
-            f"Decided on {_date(d.since, now)}. The gateway looks again each night, and closes {wall} after"
-            f" {READY_DAYS} clean days."
+            waits
+            or f"Decided on {_date(d.since, now)}. The gateway looks again each night, and closes {wall}"
+            f" after {READY_DAYS} clean days."
         ]
     else:
+        if d is not None and d.why == UNTESTED:
+            waits = waits or TEST_DID_NOT_PASS
         r.how = [
-            f"The gateway counts by itself, and closes {wall} after {READY_DAYS} clean days, on a night when"
-            " the TV is quiet."
+            waits
+            or f"The gateway counts by itself, and closes {wall} after {READY_DAYS} clean days, on a night"
+            " when the TV is quiet."
         ]
 
 

@@ -314,6 +314,11 @@ def decided(tmp_path, text: str | None) -> Path:
         (BOTH_UP, "yes", "none"),
         ("strict yes 1767200000 counted clean\n", "yes", "any"),
         ("clock any 1767200000 the TV uses it\nstrict no 1767200000 the TV uses it\n", "no", "any"),
+        (
+            "clock any 1767200000 taken down by hand\nstrict no 1767200000 its apply was undone 2\n",
+            "no",
+            "any",
+        ),
         ("clock none\nstrict yes\n", "no", "any"),  # a torn file
         ("clock none soon counted clean\nstrict yes soon counted clean\n", "no", "any"),
         ("clock no 1767200000 counted clean\nstrict none 1767200000 counted clean\n", "no", "any"),

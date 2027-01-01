@@ -1,6 +1,8 @@
 """The watch over the gateway's own blocks (design decision 158): the moment an app fails to start while one
 of them was refusing something, that block is taken back, for good. And the repair (design decision 159): when
 it was a shared list that refused something, that one name is allowed, and the allow stays only if it helped.
+Between the two (design decision 161) stands a port wall the gateway put up by itself: one that refused
+something as the app failed is taken down.
 
 `machine.py` puts a block in force with nobody asked. What breaks an app is a name it needed, so there is one
 question, asked for as long as the block stands: did an app fail to start while it was refusing something? How
@@ -25,7 +27,14 @@ did not fail because it was left within a minute.
 An app that failed for another reason in the same minutes takes a good block back too. That costs one block;
 the other way round costs the owner's evening.
 
-With AUTO_ALLOW=on a failed start with none of the gateway's blocks behind it is repaired (`Watch.repair`).
+A start with no such block behind it is the port walls' next (`Watch.walls_behind`). What one refused is in
+the kernel log, as samples with their times (walls.py); a sample in the start's minutes, by a wall on auto
+that `walls.decided` says the gateway put up, takes that wall down for ports.HELD_OFF_DAYS. The watch only
+writes that down: its unit cannot load firewall rules, so it leaves ports.REQUEST, and `tvgw-walls.path` has
+the firewall built without the wall at once (wallnight.py). A wall the owner wrote in the settings file is not
+looked at.
+
+With AUTO_ALLOW=on a failed start with neither behind it is repaired (`Watch.repair`).
 What was refused in its minutes is ranked as `didit` ranks causes, and the first name `machine.may_allow`
 passes is allowed: one for each failed start, never one the profile or the owner blocks. A strong cause
 (`didit.Cause.strong`) is allowed at once, and a name only refused for the first time when the app has failed
@@ -45,8 +54,9 @@ import functools
 import json
 import os
 import sqlite3
+import subprocess
 import time
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 
 from tvgw import appfront, db, durable, later, localrules, names, queries, tvlive
@@ -58,10 +68,13 @@ adguard = later.module("tvgw.adguard")
 adguardcfg = later.module("tvgw.adguardcfg")
 aghinstall = later.module("tvgw.aghinstall")
 didit = later.module("tvgw.didit")
+ingest = later.module("tvgw.ingest")
 ledger = later.module("tvgw.ledger")
 machine = later.module("tvgw.machine")
+ports = later.module("tvgw.ports")
 receipt = later.module("tvgw.receipt")
 refused = later.module("tvgw.refused")
+walls = later.module("tvgw.walls")
 
 # no name: the journal dates the line to the second, which the brief and the page never do
 TOOK_BACK = (
@@ -74,6 +87,12 @@ ALLOWED = (
 )
 NO_ALLOW = "tvgw watch: an app failed to start, and the name it may need was not allowed"  # with the refusal
 ALLOW_OUT = "tvgw watch: an allow of the gateway's own is out; sudo tvgw machine names it"
+OPENED = {  # (decision 161) by the wall
+    "strict": "tvgw watch: an app failed to start while the gateway was refusing an unusual port, so it opens"
+    " those ports again",
+    "clock": "tvgw watch: an app failed to start while the gateway was refusing the clock port, so it opens"
+    " it again",
+}
 RUN = "/run/tvgw"  # where verify.STATUS lies, whose module a run has no other use for
 REQUEST = "watch.request"  # in RUN: the hourly job asks for `settled`
 PLACE = "watch.place"  # in RUN: how far the live reading's lines were read
@@ -194,6 +213,18 @@ def behind(stay: Stay, refusals: Iterable[adguard.DnsRecord], rules: Iterable[st
     return [rule for rule in rules if rule in found]
 
 
+def refusing(samples: Iterable[walls.Sample], up: Mapping[str, float], lo: float, hi: float) -> list[str]:
+    """(decision 161) Which of the walls `up`, each with the time it went up, refused something from `lo` to
+    `hi`. The same samples are logged while a wall only counts, so one from before it went up is no
+    refusal."""
+    found = {(x.prefix, x.t) for x in samples if lo <= x.t <= hi}
+    return [
+        wall
+        for wall, since in up.items()
+        if any(prefix == walls.BY_KEY[ports.KIND[wall]].prefix and t >= since for prefix, t in found)
+    ]
+
+
 # ---- where the last look stopped ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Place:
@@ -251,11 +282,13 @@ def size(path: str) -> int:
 class System:
     """Every call that leaves this module, each replaceable. `machine` gives what writes the filter's rules,
     asked for only when they change; `refusals` the filter's records of the TV from a moment on, and the
-    moment they reach; `store` opens the record, which is only read."""
+    moment they reach; `store` opens the record, which is only read; `samples` what the port walls logged
+    from a moment on, and raises when the kernel's log cannot be read."""
 
     machine: Callable[[], machine.System]
     refusals: Callable[[float], tuple[list[adguard.DnsRecord], float]]
     store: Callable[[], sqlite3.Connection]
+    samples: Callable[[float], list[walls.Sample]]
     now: Callable[[], float] = time.time
     say: Callable[[str], None] = print
 
@@ -282,7 +315,12 @@ def live(s: Settings, prof: Profile) -> System:
     def store() -> sqlite3.Connection:
         return db.connect(s.db_path, readonly=True, timeout=machine.STORE_WAIT)
 
-    return System(functools.cache(lambda: machine.live(s, prof)), refusals, store)
+    def samples(since: float) -> list[walls.Sample]:
+        prefixes = "|".join(walls.BY_KEY[key].prefix for key in ports.KIND.values())
+        lines = ingest.journal_kernel_lines(f"@{int(since)}", f"({prefixes}): ")
+        return walls.parse_samples(lines, since, float("inf"))
+
+    return System(functools.cache(lambda: machine.live(s, prof)), refusals, store, samples)
 
 
 @dataclass(frozen=True)
@@ -320,18 +358,23 @@ class Watch:
 
     def judged(self, stay: Stay) -> bool:
         """The stay needs no second look: it was no quick exit and ended no trial, or what was behind it is
-        taken back or allowed. False while the filter has not written its minutes down, for LOG_WAIT at most,
-        and while something else holds the filter's rules."""
+        taken back, taken down or allowed. False while the filter has not written its minutes down, for
+        LOG_WAIT at most, and while something else holds the filter's rules."""
         standing = localrules.machine_entries(self.s.auto_rules)
         blocks = [e.rule for e in standing if not localrules.is_allow(e.rule)]
         trial = next((e for e in standing if e.trial == stay.app and e.made <= stay.start), None)
         if trial is not None and started(stay):
             return machine.keep(self.s, trial.rule, self.system.machine())
-        if not (blocks or trial or self.repairs()) or not quick_exit(stay):
+        if not (blocks or trial or self.repairs() or self.on_auto()) or not quick_exit(stay):
+            return True
+        shut = self.walls_behind(stay.start - didit.SLACK, stay.end + didit.SLACK, self.walls_up())
+        if not (blocks or trial or self.repairs() or shut):
             return True
         path = os.path.join(self.s.state_dir, tvlive.EVENTS_FILE)
         first, times = episode(stay, stays(ln.decode("utf-8", "replace") for ln in read_lines(path, 0)))
-        for left in reversed(range(LOG_TRIES)):
+        refusals, rules, over = [], [], True
+        # with no block of its own that could answer for the start, a wall need not wait for the filter's log
+        for left in reversed(range(LOG_TRIES if blocks or not shut else 0)):
             refusals, until = self.system.refusals(first - didit.SLACK)
             rules = behind(stay, refusals, blocks)
             over = until >= stay.end or self.system.now() - stay.end > LOG_WAIT
@@ -347,9 +390,12 @@ class Watch:
                 return True
             # the whole episode's refusals, as the record judges them: a name first refused at its first exit
             found = didit.of_records(refusals, lo, hi)
-            causes = [] if rules else didit.judge(conn, self.prof, found, lo, stay.app, pictures)
+            causes = [] if rules or shut else didit.judge(conn, self.prof, found, lo, stay.app, pictures)
         if rules:
             return self.take_back(rules)
+        if shut:
+            self.take_down(shut)
+            return True
         then = {r.name for r in found if r.t >= stay.start - didit.SLACK}
         seen = [
             (names.normalize(r.qname), r.filter_id)
@@ -357,6 +403,33 @@ class Watch:
             if r.blocked and r.filter_id and lo <= r.t <= hi
         ]
         return self.repair(stay.app, stay.start, causes, times, then, seen)
+
+    def on_auto(self) -> bool:
+        """(decision 161) A port wall is the gateway's to put up and take down."""
+        return "auto" in (self.s.strict_ports, self.s.clock_port)
+
+    def walls_up(self) -> dict[str, float]:
+        """The walls the gateway put up by itself, each with the time it did."""
+        return {w: d.since for w, d in ports.closed_by_itself(self.s).items()} if self.on_auto() else {}
+
+    def walls_behind(self, lo: float, hi: float, up: Mapping[str, float]) -> list[str]:
+        """Which of the walls `up` refused something from `lo` to `hi`. None when the kernel's log cannot be
+        read, which is said."""
+        if not up:
+            return []
+        try:
+            return refusing(self.system.samples(lo), up, lo, hi)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+            self.system.say(f"tvgw watch: what the port walls refused could not be read: {e}"[:300])
+            return []
+
+    def take_down(self, shut: Iterable[str]) -> None:
+        """Write each wall down as taken down, and ask for the firewall to be built without it."""
+        shut = list(shut)
+        for wall in shut:
+            ports.put_decided(self.s.state_dir, wall, ports.taken_down(wall, self.system.now()))
+            self.system.say(OPENED[wall])
+        durable.replace(beside(ports.REQUEST), "".join(f"{wall}\n" for wall in shut), mode=0o600)
 
     def repair(
         self,
@@ -367,11 +440,11 @@ class Watch:
         then: Collection[str],
         seen: Iterable[tuple[str, int]] = (),
     ) -> bool:
-        """(decision 159) One failed start with no block of the gateway's own behind it: the allow on trial
-        for the app did not help and goes, and the first of the causes the gateway may allow is allowed.
-        `times` is how often the app failed in the episode, `then` the names refused in this start's own
-        minutes, `seen` the lists' refusals the store may not hold yet. False when something else holds the
-        filter's rules."""
+        """(decision 159) One failed start with no block or wall of the gateway's own behind it: the allow
+        on trial for the app did not help and goes, and the first of the causes the gateway may allow is
+        allowed. `times` is how often the app failed in the episode, `then` the names refused in this
+        start's own minutes, `seen` the lists' refusals the store may not hold yet. False when something
+        else holds the filter's rules."""
         allows = localrules.machine_allows(self.s.auto_rules)
         trial = next((e for e in allows if e.trial == app), None)
         if trial is not None:
@@ -410,12 +483,13 @@ class Watch:
 
     def settled(self) -> None:
         """The same question to the record: every failed start since the last time, shown to the owner or not,
-        takes back each block that refused something in its minutes, and one with none behind it is repaired.
+        takes back each block that refused something in its minutes, one with none behind it takes down a wall
+        of the gateway's that did, and one with neither is repaired.
         The time is kept only once no block it found stands, so the same minutes are asked about again until
         then."""
         self.settle()
         now, standing = self.system.now(), localrules.machine_rules(self.s.auto_rules)
-        if not standing and not self.repairs():
+        if not standing and not self.repairs() and not self.walls_up():
             return
         kept = os.path.join(self.s.state_dir, ASKED)
         try:
@@ -437,7 +511,8 @@ class Watch:
     ) -> bool:
         """(decision 159) What the record says of each app's starts, in the order they came: the first after
         an allow was made ends its trial. A block of the gateway's own, also one taken back on that day or
-        since, answers for the starts behind it, and an app that worked since needs no new allow."""
+        since, answers for the starts behind it, and so does a wall (decision 161); an app that worked since
+        needs no new allow."""
         back = localrules.machine_taken_back(self.s.auto_rules)
         done = True
         for t, app, start in sorted(
@@ -451,11 +526,23 @@ class Watch:
                 continue
             day = time.strftime("%Y-%m-%d", time.localtime(t))
             own = {*blocks, *(f"||{name}^" for name, when in back.items() if when >= day)}
-            if not own & {c.rule for c in start.causes}:
+            if not own & {c.rule for c in start.causes} and not self.walled(start.window, t):
                 then = {c.name for c in start.causes}
                 since = any(a == app and at > t for a, at in working)
                 done &= self.repair(app, t, [] if since else start.causes, start.times, then)
         return done
+
+    def walled(self, window: tuple[float, float], t: float) -> bool:
+        """(decision 161) A wall of the gateway's refused something in `window`, and is taken down for it, or
+        was taken down on the day of the start, `t`, or since, which the record goes on showing for hours."""
+        if shut := self.walls_behind(*window, self.walls_up()):
+            self.take_down(shut)
+            return True
+        if not self.on_auto():
+            return False
+        day, decided = ports.midnight(t), ports.read_decided(self.s.state_dir)
+        gone = {w: day for w, d in decided.items() if d.why == ports.TAKEN_DOWN and d.since >= day}
+        return bool(self.walls_behind(*window, gone))
 
     def expired(self, now: float) -> bool:
         """(decision 159) The allows nothing proved in machine.UNPROVEN_DAYS go, and so do the kept ones no

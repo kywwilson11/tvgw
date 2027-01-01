@@ -123,6 +123,7 @@ SERVICES = (
     "tvgw-analyst-weekly.timer",
     "tvgw-pause-fallback.timer",  # (pause) the pause's second way back
     "tvgw-walls.timer",  # (ports) puts a wall on auto up after two clean weeks (decision 160)
+    "tvgw-walls.path",  # and opens it again at once when an app fails behind it (decision 161)
     WATCH_PATH,
     HEAL_PATH,
 )

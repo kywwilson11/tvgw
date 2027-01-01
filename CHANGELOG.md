@@ -149,6 +149,13 @@
 - **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway open a port again when an app fails behind it.
 - For developers: `ports.decide`, `ports.Decided` and `walls.decided`; `src/tvgw/wallnight.py`, `tvgw-walls.service` and `tvgw-walls.timer`; `STRICT_PORTS_USED` in `settings.applied` and `config.strict_used`; `wall_decided` in `tvgw-apply`; `setup.Duty.beyond`; the ledger's `wall_up`; [design decision 160](docs/design-decisions.md#160-the-port-walls-put-themselves-up-after-two-clean-weeks).
 
+### A new gateway closes the ports your TV never uses, and opens them again the moment an app fails behind one (2026-12-31)
+
+- **What went wrong.** The gateway could close the ports your TV never uses after two weeks of counting, but that was switched off. Nothing would have opened them again for an app you use once a month.
+- **Now.** The gateway watches for an app that fails to start while it is refusing a port it closed by itself. It opens those ports again at once, leaves them open for 30 days, and your brief says so that day. With that in place, a new gateway closes unusual ports and the clock port by itself after two quiet weeks. It does so only where it can read your TV and can test and undo the change. After three nights on which its own test failed, it stops trying. `sudo tvgw refused` says so when the gateway closed a port by itself, and `sudo tvgw ports --open` opens such ports by hand. `sudo tvgw forget` now also takes out why the gateway made each of its own rules, and the time it made them.
+- **What you must do.** Nothing on a new gateway. On one you already have, `sudo tvgw setup --automatic` switches it on. Ports you closed yourself stay closed.
+- For developers: `watch.refusing`, `Watch.walls_behind` and `Watch.take_down`; `ports.waits`, `put_decided`, `closed_by_itself` and the words of `walls.decided`; `wallnight.run`, `_open` and `open_by_hand`; `tvgw-walls.path`; the ledger's `wall_down`; `forget._cut_auto_rules`; the two cases in `tests/container/test_container_watch.py`; [design decision 161](docs/design-decisions.md#161-a-port-wall-the-gateway-put-up-is-taken-down-the-moment-an-app-fails-to-start-behind-it-and-a-new-gateways-walls-are-on-auto).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

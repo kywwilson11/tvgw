@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from conftest import DNS_BLOCKED, FLOW_TCP, NOW, ROOT, fake_extract, fake_oddport
 
-from tvgw import backup, cli, config, db, forget, ingest, listpause, localrules, pcaps, ports, queries
+from tvgw import backup, cli, config, db, forget, ingest, ledger, listpause, localrules, pcaps, ports, queries
 
 CANARY = "zz-forget-canary-7f3a.example"
 FORMS = [CANARY.encode(), b"\x15zz-forget-canary-7f3a\x07example", CANARY.upper().encode()]
@@ -287,11 +287,11 @@ def test_the_gateways_own_rules_stay_and_the_apps_and_times_beside_them_go(ruled
     before = path.read_text(encoding="utf-8")
     assert before.count("com.example.player") == 2 and before.count("T") > 2
     steps = forget.run(ruled, dry_run=dry_run, live=live(ruled), lock=False).steps
-    assert [(st.action, st.count) for st in steps if st.what == str(path)] == [("keep", 1), ("cut", 3)]
-    allowed = f"! 2026-10-26 allowed by the gateway: {localrules.ALLOW_REASON}"
+    assert [(st.action, st.count) for st in steps if st.what == str(path)] == [("keep", 1), ("cut", 6)]
+    allowed = "! 2026-10-26 allowed by the gateway"
     after = [
         localrules.MACHINE_HEADER,
-        "! 2026-10-25 blocked by the gateway: It reports use.",
+        "! 2026-10-25 blocked by the gateway",
         "||beacon.example^",
         *(allowed, "! made 2026-10-26, on trial", "@@||trial.example^"),
         *(allowed, "! made 2026-10-26, kept", "@@||kept.example^"),
@@ -299,6 +299,35 @@ def test_the_gateways_own_rules_stay_and_the_apps_and_times_beside_them_go(ruled
         "! 2026-10-26 allow taken back: dropped.example",
     ]
     assert path.read_text(encoding="utf-8") == (before if dry_run else "\n".join(after) + "\n")
+
+
+def test_the_store_keeps_the_gateways_own_rules_with_their_days_and_no_reason(ruled):
+    """(decision 161) The store kept the second an allow was made or a block taken back, which is when an app
+    failed to start, and why a block was made, which is a model's text and can name an app."""
+    rows = [
+        ("||beacon.example^", NOW - 86400, None, None, "com.example.player asked for it", "agreed"),
+        ("||back.example^", NOW - 86400, NOW, "reverted", ledger.FAILED_BEHIND, None),
+        ("@@||kept.example^", NOW - 3600, NOW, "kept", localrules.ALLOW_REASON, None),
+    ]
+    with db.connect(ruled.db_path) as conn:
+        conn.execute("DELETE FROM auto_rules")
+        sql = "INSERT INTO auto_rules(rule, added_t, decided_t, verdict, reason, verifier_reason) VALUES (?,?,?,?,?,?)"
+        conn.executemany(sql, rows)
+        conn.execute("INSERT INTO judgments(name, kind, t, reason) VALUES ('a.example', 'x', 1, 'an app')")
+    conn.close()
+    forget.run(ruled, live=live(ruled), lock=False)
+    with db.connect(ruled.db_path, readonly=True) as conn:
+        left = conn.execute(
+            "SELECT rule, added_t, decided_t, verdict, reason, verifier_reason FROM auto_rules"
+        )
+        day = ports.midnight(NOW)
+        assert left.fetchall() == [
+            ("||beacon.example^", ports.midnight(NOW - 86400), None, None, None, None),
+            ("||back.example^", ports.midnight(NOW - 86400), day, "reverted", None, None),
+            ("@@||kept.example^", ports.midnight(NOW - 3600), day, "kept", None, None),
+        ]
+        assert conn.execute("SELECT COUNT(*) FROM judgments").fetchone() == (0,)
+    conn.close()
 
 
 @pytest.mark.parametrize("fault", ["busy", "not text"])
@@ -436,7 +465,7 @@ def test_the_dry_run_counts_the_lines_of_the_gateways_own_file(ruled, monkeypatc
     monkeypatch.setattr(forget, "run", _with_live(forget.run, live(ruled)))
     assert cli.main(["forget", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert re.search(rf"^lines +{re.escape(ruled.auto_rules)} +3\b", out, re.MULTILINE), out
+    assert re.search(rf"^lines +{re.escape(ruled.auto_rules)} +6\b", out, re.MULTILINE), out
     assert "player" not in out
 
 
@@ -673,7 +702,9 @@ def test_the_command_the_guard_asks_adds_what_a_forget_kept(evenings, monkeypatc
     conn.close()
     forget.run(s, live=live(s), lock=False, now=lambda: NOW)
     monkeypatch.setattr(cli.time, "time", lambda: NOW + 60)
-    assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True, "decide": False})(), s, None) == 0
+    assert (
+        cli.cmd_ports(type("Asked", (), {"ntp_seen": True, "decide": False, "open": False})(), s, None) == 0
+    )
     assert capsys.readouterr().out == f"ntp_requests={before}\nntp_record=counted\n"
 
 
@@ -939,7 +970,9 @@ def test_the_guards_command_stops_adding_the_kept_count_when_it_no_longer_vouche
     s, _day0, _watched = evenings
     forget.run(s, live=live(s), lock=False, now=lambda: NOW)
     monkeypatch.setattr(cli.time, "time", lambda: NOW + ports.READY_DAYS * 86400)
-    assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True, "decide": False})(), s, None) == 0
+    assert (
+        cli.cmd_ports(type("Asked", (), {"ntp_seen": True, "decide": False, "open": False})(), s, None) == 0
+    )
     # the open rule's one total, folded to the forget's time, is still a count of the TV's NTP, of none
     assert capsys.readouterr().out == "ntp_requests=0\nntp_record=counted\n"
 

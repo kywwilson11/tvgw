@@ -46,7 +46,7 @@ from datetime import datetime
 
 import yaml
 
-from tvgw import adguard, adguardcfg, aghinstall, companies, db, minimize, namecheck, plain, walls
+from tvgw import adguard, adguardcfg, aghinstall, companies, db, minimize, namecheck, plain, ports, walls
 from tvgw.config import Settings
 from tvgw.names import is_public_name, registrable_domain
 from tvgw.profile import HARMLESS_QTYPES, Profile, covers
@@ -518,7 +518,7 @@ def _run(s, prof, since, now, ask, page, admin, firewall) -> Outcome:
     try:
         out = _report(s, prof, cfg, log, groups, rep, conn, newest, oldest, store_error, ask, page, admin)
         if out.report is not None:  # (ports) the firewall's half, beside the names
-            _firewall(out.report, conn if out.report.used_store else None, firewall)
+            _firewall(out.report, s, conn if out.report.used_store else None, firewall)
             out.code = out.report.code
         return out
     finally:
@@ -622,7 +622,18 @@ def _report(s, prof, cfg, log, groups, rep, conn, newest, oldest, store_error, a
     return Outcome(rep.code, report=rep)
 
 
-def _firewall(rep: Report, conn: sqlite3.Connection | None, read: Callable) -> None:
+def _by_itself(s: Settings, found: list[walls.Wall]) -> list[walls.Wall]:
+    """(design decision 161) The lines of a wall the gateway put up by itself say so, and no setting to
+    edit."""
+    mine = {ports.KIND[wall]: wall for wall in ports.on_auto(s)}
+    closed = ports.closed_by_itself(s) if mine else {}
+    for w in found:
+        w.by_itself = w.key in mine
+        w.reopened = w.by_itself and mine[w.key] not in closed
+    return found
+
+
+def _firewall(rep: Report, s: Settings, conn: sqlite3.Connection | None, read: Callable) -> None:
     """(ports) What the firewall refused in the window, ranked with the names, and what weakens it."""
     reading = read(rep.since, rep.until)
     if reading is None:  # no firewall on this computer: nothing to say
@@ -631,6 +642,7 @@ def _firewall(rep: Report, conn: sqlite3.Connection | None, read: Callable) -> N
         rep.walls, start = walls.judge(reading, conn, rep.since, rep.until)
     except sqlite3.Error:
         rep.walls, start = walls.judge(reading, None, rep.since, rep.until)
+    _by_itself(s, rep.walls)
     rep.firewall_read = reading.counters_read
     rep.notes += walls.note(reading)
     if reading.counters_read and start is None:
@@ -657,7 +669,7 @@ def _firewall_alone(
     finally:
         if conn is not None:
             conn.close()
-    found = sorted(found, key=rank_key)
+    found = sorted(_by_itself(s, found), key=rank_key)
     lines = ["", f"What the firewall itself refused the TV in the last {span(since, now)}:"]
     if not found:
         lines.append(
@@ -735,13 +747,14 @@ def wall_why(w: walls.Wall, now: float) -> str:
     record holds."""
     if w.needed:
         return w.needed
+    by = "the gateway" if w.by_itself else "STRICT_PORTS=yes"
     if w.key == "oddport" and w.let_through is not None:
         return (
             f"the TV used {w.domain} on {day(w.let_through, now)}, when unusual ports were let through;"
-            " STRICT_PORTS=yes refuses it now"
+            f" {by} refuses it now"
         )
     if w.key == "oddport":
-        return f"the record holds no earlier use of {w.domain}, and STRICT_PORTS=yes refuses it"
+        return f"the record holds no earlier use of {w.domain}, and {by} refuses it"
     if w.key == "gate":
         return (
             "none of the TV's lookups returned the address, and the gateway had refused nothing to it before"
@@ -786,7 +799,7 @@ def refused_by(n: Name | walls.Wall) -> str:
     """Why a name that is no likely cause is refused, in plain words: on purpose, and so unlikely to
     break an app, or by whose rule."""
     if isinstance(n, walls.Wall) and not n.on_purpose:
-        return f"Refused by {n.kind.what}" if n.kind.what else "Refused by the firewall"
+        return f"Refused by {n.what}" if n.what else "Refused by the firewall"
     if n.on_purpose:
         return f"{ON_PURPOSE_WORDS}, {UNLIKELY}"
     return REFUSED_BY.get(n.source.kind if n.source else "", "Refused")
@@ -819,14 +832,14 @@ def _counted(n: Name | walls.Wall) -> str:
 
 def _what(n: Name | walls.Wall) -> str:
     """What the refused thing is, in the profile's words for a name, the wall's for the firewall."""
-    return n.kind.note if isinstance(n, walls.Wall) else n.kind
+    return n.note if isinstance(n, walls.Wall) else n.kind
 
 
 def _detail(n: Name | walls.Wall, indent: str) -> list[str]:
     """The lines `tvgw check` prints for a blocked name, in the order the reader acts on them, with what
     the TV needs it for when the profile says."""
     if isinstance(n, walls.Wall):  # (ports)
-        lines = [f"{indent}Refused by: {n.kind.what}"] if n.kind.what else []
+        lines = [f"{indent}Refused by: {n.what}"] if n.what else []
         lines += [f"{indent}Fix: {n.fix}"] if n.fix else []
         return lines + ([f"{indent}Company: {n.company}"] if n.company else [])
     lines = [f"{indent}Needed for: {n.needed_for}"] if n.needed_for else []

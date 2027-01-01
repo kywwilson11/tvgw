@@ -455,7 +455,8 @@ MACHINE_HEADER = "! rules added by tvgw itself (design decision 20); delete this
 # (decision 157) the line that stays for good where a block was taken back: the gateway's memory of it, in the
 # file and not in the store, so a store lost or restored cannot bring the block back
 _TAKEN_BACK = re.compile(r"! (\d{4}-\d{2}-\d{2}) taken back: (\S+)")
-_NOTE = re.compile(r"! (\d{4}-\d{2}-\d{2}) (?:(?:blocked|allowed) by the gateway: )?(.*)")
+# a note's reason is gone after a `tvgw forget`
+_NOTE = re.compile(r"! (\d{4}-\d{2}-\d{2}) (?:(?P<verb>blocked|allowed) by the gateway(?:: |$))?(.*)")
 # (decision 159) an allow of the gateway's own: the rule, why it was made, the line between that note and the
 # rule, and the line left where one that did not help was taken back. The app is named only while it matters
 _MACHINE_ALLOW = re.compile(r"@@\|\|([a-z0-9_.-]+)\^")
@@ -551,7 +552,7 @@ def machine_entries(path: str) -> list[MachineRule]:
         if ln.startswith("!"):
             above, state = None if _is_memory(ln) else _NOTE.fullmatch(ln), None
             continue
-        since, reason = above.groups() if above else ("", "")
+        since, reason = above.group(1, 3) if above else ("", "")
         made, on_trial, app = (
             (_time(state[1]), bool(state[2]), state["app"] or "") if state else (0.0, False, "")
         )
@@ -669,10 +670,13 @@ def remove_machine_rule(path: str, rule: str, taken_back: float | None = None) -
 
 
 def _without_viewing(line: str) -> str:
-    """A line of the machine's file with no app in it, and each time cut to its day."""
+    """A line of the machine's file with no app in it, no reason (a block's is the analyst's free text,
+    which can name an app), and each time cut to its day."""
     if not line.startswith("!"):
         return line
     line = _TIME_OF_DAY.sub("", line)
+    if not _is_memory(line) and (note := _NOTE.fullmatch(line)):
+        return f"! {note[1]} {note['verb'] or 'blocked'} by the gateway"
     m = _STATE.fullmatch(line) or _DROPPED.fullmatch(line)
     return line.removesuffix(f" for {m['app']}") if m and m["app"] else line
 
@@ -685,9 +689,10 @@ def viewing_lines(path: str) -> int:
 def forget_viewing(
     path: str, state_dir: str, wait: float = LOCK_WAIT, sleep: Callable[[float], None] = time.sleep
 ) -> bool:
-    """(decision 159) Take out of the machine's file which app was opened, and when: every rule stays, and
-    every line that keeps one from being made again. False when something else held the rules lock for `wait`
-    seconds. The filter holds the same rules before and after, so nothing is applied."""
+    """(decision 159) Take out of the machine's file which app was opened, and when, and (decision 161) why
+    each rule was made: every rule stays, and every line that keeps one from being made again. False when
+    something else held the rules lock for `wait` seconds. The filter holds the same rules before and after,
+    so nothing is applied."""
     deadline = time.monotonic() + wait
     while True:
         with exclusive(state_dir) as free:

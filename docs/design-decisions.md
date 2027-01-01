@@ -509,6 +509,8 @@ One line may never be crossed, and it is the one the page holds for a person: on
 
 *Note, 2026-12-31 (package AU3b).* The gateway's own file held the app an allow was made for and the second it was made, and the same for an allow that did not help. That is which app was opened, and when, and `tvgw forget` kept the file whole. A forget now takes every app out of the file and cuts every time to its day (`localrules.forget_viewing`), under the lock every rule change takes, and leaves the rules and the filter as they are. Every rule stays, and every line that keeps one from being made again. An allow that was on trial is then on trial for no app: no start is counted for it, and it goes once `UNPROVEN_DAYS` have passed since its day. An allow that did not help is then held off for every app until its 30 days are over. Left as it was: the store's `auto_rules` rows, which name no app and still hold the second each rule was added and decided.
 
+*Note, 2026-12-31 (package AU4b).* Two things a forget had left are gone. The store's `auto_rules` rows are cut as the file is: `added_t` and `decided_t` to their day, since for an allow that second is a moment the TV was in use. And the reasons go, in the store and in the file: a block's reason is the analyst's free text and can name an app. A rule, its date and `blocked by the gateway` stay. `judgments` was emptied whole already.
+
 ## 160. The port walls put themselves up after two clean weeks
 
 *2026-12-31. Package AU4a. It changes [decision 17](history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks), which kept `STRICT_PORTS` off until its owner had read two clean weeks of briefs, and [decision 71](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall)'s "the owner decides when".*
@@ -540,6 +542,45 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - A wall whose apply is undone is tried again the next quiet night.
 - A wall set by hand is not touched, and the reference gateway's two are. There the timer runs, and does nothing.
 - Not built: a list of ports learned as allowed, and a wall that goes up while the TV is in use.
+
+*Note, 2026-12-31 (package AU4b).* Four of these are put right, and what was dark is switched on by [design decision 161](#161-a-port-wall-the-gateway-put-up-is-taken-down-the-moment-an-app-fails-to-start-behind-it-and-a-new-gateways-walls-are-on-auto).
+
+- **A wall goes up only where the gateway can test it.** It went up with `APPLY_CONFIRM` off as well, and with no test before the apply. Now it needs `TV_PROBE=on`, `APPLY_CONFIRM=revert` and `REVERT_SUPPORTED=yes`, a test that passed in the last 15 minutes, and, after the apply, the state `tvgw-apply` keeps only once its own test before it passed. A wall whose apply went ahead without that is taken down again the same night. `tvgw ports` says which of the two it waits for.
+- **A wall whose apply is undone is not tried every night.** The file counts the nights. After the third (`ports.UNDONE_NIGHTS`) it says `its test failed`, `tvgw status` says so once, and the wall is held off for 30 days as one taken down is.
+- **An old decision does not come back.** With no wall on `auto` the night run removes the file, and a purge of the package does too.
+- **`tvgw refused` names no setting for such a wall.** It says that the gateway opens it when it sees the app fail. `sudo tvgw ports --open` opens it at once, and it stays open for 30 days.
+
+## 161. A port wall the gateway put up is taken down the moment an app fails to start behind it, and a new gateway's walls are on auto
+
+*2026-12-31. Package AU4b. It switches on what [design decision 160](#160-the-port-walls-put-themselves-up-after-two-clean-weeks) left dark.*
+
+**Context.**
+
+- The owner, on 2026-12-31: "Anything in doubt needs a watchdog, and it needs to be corrected immediately if it fails. But automatically."
+- Decision 160 lets a port wall put itself up after two clean weeks. It landed switched off, because nothing took a wall down again. Two clean weeks cannot cover an app the owner opens once a month.
+- The watch of [design decision 158](#158-a-block-of-the-gateways-own-is-watched-for-as-long-as-it-stands-and-taken-back-the-moment-an-app-fails-to-start-behind-it) already knows, to the second, that an app failed to start.
+
+**Decision.**
+
+- **The watch answers for the walls too.** For a failed start of an app the gateway has seen working, in both of its looks, the order is: a block of the gateway's own behind it, then a wall the gateway put up, then an allow ([design decision 159](#159-an-app-that-fails-to-start-behind-a-shared-lists-refusal-gets-that-one-name-allowed-by-the-gateway-and-the-allow-stays-only-if-the-app-then-starts)). A start that one of the first two answers for gets nothing from the later ones, also when the record shows it again in the hours after.
+- **What ties a wall to a start** is its own sample in the kernel's log, `tvgw-oddport` or `tvgw-ntp`, inside the start's minutes (`didit.SLACK` either side) and since the wall went up. The same line is logged while a wall only counts, so an older one is no refusal. One sample is enough.
+- **Only a wall `walls.decided` says the gateway put up.** One the owner wrote as `yes` or `none` is never touched.
+- **Taking it down.** The watch writes the wall down in `walls.decided` as `taken down`, with the day and no time, since the second would say when the TV was in use and a forget keeps the file. Its unit cannot load firewall rules and is not given that: it leaves `/run/tvgw/walls.request`, which the new `tvgw-walls.path` watches. `tvgw-walls.service` then applies at once, whatever the TV is doing and without the install lock. The rule about a quiet TV is for putting a wall up. An apply that fails fails the job, and the next night tries again.
+- **The wall stays down for 30 days** (`ports.HELD_OFF_DAYS`), and then the count decides again.
+- **No wall goes up that nothing could take down.** `ports.decide` read only the counters, so on a TV the gateway cannot read it would have put a wall up with no watch behind it. It now asks for a reading of the TV's state in the last 14 days, as [design decision 157](#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file) does for a block. Without one, `tvgw ports` says: "This TV cannot be watched, so the gateway closes nothing by itself."
+- **What is told.** The brief says it on the day. `tvgw status` says it with no name, counted as the watch's other lines are. The ledger has the kind `wall_down`.
+- **A new gateway's walls are on `auto`.** The template says `STRICT_PORTS=auto` and `CLOCK_PORT=auto`, in the part on what the gateway does by itself. `tvgw setup --automatic` hands both to an older gateway, and leaves a file that says `yes` or `none` as it is.
+
+**Consequences.**
+
+- A new gateway closes the ports its TV never uses after two weeks, and nobody edits a setting.
+- A wall comes down when an app fails for another reason in the minutes the wall refused something, and then stays down for 30 days. That is the cheaper mistake.
+- The log takes at most six samples a minute for each wall. A refusal past that is not seen.
+- A failure that is not a failed start is not seen: one feature inside an app that opens, or a cast that does not begin. `sudo tvgw ports --open` is the way back.
+- A TV with hourly readings alone is watched to the hour, not the second. A TV the gateway cannot read keeps counting, and its walls stay open.
+- For the rest of a day on which a wall came down, a start that used the same port is taken for that wall's by the hourly question, and gets no allow from it. The look at once is not affected.
+- The reference gateway's walls are written `yes` and `none`, so nothing changes there but a new path unit.
+- Not built: opening one port and not the others, and any judgment of a failure that is not a failed start.
 
 ## Owner decisions pending (2026-11-01)
 

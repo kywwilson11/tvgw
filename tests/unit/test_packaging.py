@@ -745,7 +745,12 @@ WRITTEN = [
     "etc/systemd/system/tvgw-cast.service.d/tv.conf",
     "etc/avahi/services/tvgw-cast.service",
 ]
-KEPT_ON_REMOVE = ["etc/tvgw/tvgw.conf", "var/log/tvgw/flows.log", "var/lib/tvgw/tvgw.db"]
+KEPT_ON_REMOVE = [
+    "etc/tvgw/tvgw.conf",
+    "var/log/tvgw/flows.log",
+    "var/lib/tvgw/tvgw.db",
+    "var/lib/tvgw/walls.decided",
+]
 NOT_OURS = [
     "etc/systemd/system/AdGuardHome.service.d/workdir.conf",
     "etc/systemd/system/nginx.service.d/other.conf",
@@ -776,7 +781,8 @@ def test_removal_takes_away_what_install_wrote_and_nothing_of_anyone_else(tmp_pa
     assert all((tmp_path / rel).exists() for rel in NOT_OURS)
     assert (tmp_path / "etc" / "nginx" / "nginx.conf").read_text(encoding="utf-8") == "events {}\nhttp {}\n"
     assert (tmp_path / "var" / "lib" / "tvgw" / "tvgw.db").exists(), "the store outlives even a purge"
-    for rel in ("etc/tvgw/tvgw.conf", "var/log/tvgw/flows.log"):
+    # (ports) with the store kept, a reinstall would otherwise close ports on a decision of months ago
+    for rel in ("etc/tvgw/tvgw.conf", "var/log/tvgw/flows.log", "var/lib/tvgw/walls.decided"):
         assert (tmp_path / rel).exists() == (arg == "remove"), rel
     assert "systemctl daemon-reload" in calls(tmp_path)
     if arg == "purge":

@@ -177,6 +177,12 @@ DUTIES = (
         " it did not help",
         {"AUTO_ALLOW": ("on", "off")},
     ),
+    Duty(
+        "closing the ports the TV never uses after two weeks of counting, and opening them again if an app"
+        " fails to start",
+        {"STRICT_PORTS": ("auto", "no"), "CLOCK_PORT": ("auto", "profile")},
+        beyond={"STRICT_PORTS": ("yes",), "CLOCK_PORT": ("none",)},
+    ),
 )
 AUTOMATIC_DONE = "This gateway already does everything by itself that it can."
 

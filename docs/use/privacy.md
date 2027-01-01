@@ -96,6 +96,8 @@ The list is short on purpose. A switch is in it only when it was read on the ser
 
 `sudo tvgw forget` deletes the gateway's record of what your household watched, and keeps the gateway itself working. Use it when someone in the household asks, after guests, or before the gateway or its card changes hands. It is all or nothing: there is no way to delete one day or one name. The marks you made with `tvgw privacy` stay.
 
+The blocks and allows the gateway made by itself stay too, each with its day alone: the time, the app and the reason go.
+
 ### What goes, and what stays
 
 **What goes:** the detailed record, every capture, every report and proposal, the copies kept for recovery, and the gateway's logs of the TV. With `--querylog`, the filter's own log of lookups goes too.

@@ -76,7 +76,10 @@ It lists what the gateway will do by itself from now on and asks once. Then it w
 - tests the TV's path every 10 minutes;
 - checks each change to the filter before it is made;
 - listens to which app is in front on a paired LG TV, so it can tell when one failed to start;
-- gives the page on your phone its two buttons, once the page is on.
+- gives the page on your phone its two buttons, once the page is on;
+- blocks a tracker Claude finds, and takes the block back when an app fails behind it;
+- allows a name a shared list refused when an app fails to start behind it, and takes that back if it did not help;
+- closes the ports the TV never uses after two weeks of counting, and opens them again if an app fails to start.
 
 ## Upgrade tvgw
 

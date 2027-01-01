@@ -14,7 +14,7 @@ remove | deconfigure)
 	# (watch) the same: it applies the filter's rules, and a run under way ends before the filter's stand-in
 	systemctl stop tvgw-watch.path tvgw-watch.service >/dev/null 2>&1 || true
 	# (ports) and the same: its run applies the firewall
-	systemctl stop tvgw-walls.timer tvgw-walls.service >/dev/null 2>&1 || true
+	systemctl stop tvgw-walls.path tvgw-walls.timer tvgw-walls.service >/dev/null 2>&1 || true
 	for unit in /usr/lib/tvgw/deploy/systemd/*.timer; do
 		[ -e "$unit" ] && systemctl disable --now "${unit##*/}" >/dev/null 2>&1 || true
 	done

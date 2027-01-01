@@ -223,16 +223,6 @@ def _days_looked_up(conn: sqlite3.Connection, name: str, now: float) -> int:
     ).fetchone()[0]
 
 
-def _watchable(conn: sqlite3.Connection, now: float) -> bool:
-    """The store holds a reading of the TV's state from the last RECENT_DAYS. The hourly job writes `unknown`
-    for a TV it could not ask anything of, which is no reading."""
-    found = conn.execute(
-        "SELECT 1 FROM tvstate WHERE t >= ? AND COALESCE(power, '') NOT IN (?, ?) LIMIT 1",
-        (now - RECENT_DAYS * DAY, *queries.NO_POWER),
-    )
-    return found.fetchone() is not None
-
-
 def _added_today(conn: sqlite3.Connection, now: float, allows: bool = False) -> int:
     """The blocks, or the allows, the gateway added in the last 24 hours."""
     sql = "SELECT COUNT(*) FROM auto_rules WHERE added_t >= ? AND (rule LIKE '@@%') = ?"
@@ -278,7 +268,7 @@ def gate(
     back = localrules.machine_taken_back(s.auto_rules)
     if days := [day for n, day in back.items() if n == name or n.endswith("." + name)]:
         return no(f"the gateway took this block back on {max(days)}")
-    if not _watchable(conn, now):
+    if not queries.tv_read_since(conn, now - RECENT_DAYS * DAY):
         return no("this TV cannot be watched, so the gateway does not block on its own")
     if _added_today(conn, now) >= PER_DAY:
         return Gate(ONE_A_DAY, margins)

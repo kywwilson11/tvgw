@@ -10,12 +10,14 @@ through `walls.read_live`)."""
 from __future__ import annotations
 
 import json
+import os
+from dataclasses import replace
 
 import pytest
 from conftest import NOW, READ_LIVE
 from test_refused import WINDOW_START, Lookup, report, site  # noqa: F401  (site is a fixture)
 
-from tvgw import db, forget, refused, walls
+from tvgw import db, forget, ports, refused, walls
 
 QUIC = "QUIC: force TCP+TLS so SNI is visible"
 STRICT_ON = "STRICT_PORTS: only web, NTP and DNS"
@@ -281,6 +283,53 @@ def test_an_unusual_port_is_the_most_likely_cause_when_the_filter_refused_nothin
     )
     doc = refused.as_json(done.report)
     assert doc["firewall_read"] and doc["firewall"][0]["wall"] == "oddport" and doc["firewall"][0]["likely"]
+
+
+@pytest.mark.parametrize("log", ["read", "unreadable"])
+@pytest.mark.parametrize(
+    ("wall", "why", "fix"),
+    [
+        (
+            "strict",
+            ports.CLEAN,
+            "  Fix: The gateway closed these ports by itself. If an app stopped working, open the app once more:"
+            " the gateway opens them again when it sees the app fail. To open them now: sudo tvgw ports --open.",
+        ),
+        (
+            "clock",
+            ports.CLEAN,
+            "  Fix: The gateway closed the clock port by itself. If an app stopped working, open the app once"
+            " more: the gateway opens it again when it sees the app fail. To open it now: sudo tvgw ports --open.",
+        ),
+        ("strict", ports.TAKEN_DOWN, "  Fix: nothing to do: the gateway has opened these ports again"),
+    ],
+)
+def test_a_wall_the_gateway_put_up_by_itself_names_no_setting_to_edit(site, lg, wall, why, fix, log):  # noqa: F811
+    """(decision 161) It told a person to set STRICT_PORTS=no, which nobody had set."""
+    auto = replace(site.s, strict_ports="auto", clock_port="auto")
+    value = (ports.UP if why == ports.CLEAN else ports.DOWN)[wall]
+    os.makedirs(auto.state_dir, exist_ok=True)
+    ports.write_decided(auto.state_dir, {wall: ports.Decided(value, NOW - 86400, why)})
+    if wall == "strict":
+        found = reading(
+            {STRICT_ON: 1}, [line(WINDOW_START + 300, "tvgw-oddport", "203.0.113.5")], reloads=PAIR
+        )
+    else:
+        found = reading(
+            {CLOSED: 1}, [line(WINDOW_START + 300, "tvgw-ntp", "203.0.113.5", "UDP", 123)], reloads=PAIR
+        )
+    if log == "read":
+        site.lookups = [Lookup(WINDOW_START + 30, "api.netflix.com")]
+        site.write()
+        rep = refused.Report(WINDOW_START, NOW)
+        refused._firewall(rep, auto, None, lambda since, until: found)
+        lines = refused.render(rep)
+    else:
+        lines = [
+            x.replace("    ", "  ", 1)
+            for x in refused._firewall_alone(auto, WINDOW_START, NOW, lambda a, b: found)[1]
+        ]
+    assert fix in lines and "STRICT_PORTS" not in "\n".join(lines) and "/etc/tvgw" not in "\n".join(lines)
 
 
 def test_the_clock_port_ranks_with_the_names_the_tv_needs_and_walls_on_purpose_below_trackers(site, lg):  # noqa: F811

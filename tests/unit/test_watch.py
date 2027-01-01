@@ -28,9 +28,11 @@ from tvgw import (
     ledger,
     localrules,
     machine,
+    ports,
     since,
     tvlive,
     verify,
+    walls,
     watch,
 )
 
@@ -155,6 +157,7 @@ class Bench:
         self.reaches: float | None = None  # where the filter's log ends; None: now
         self.read_from: list[float] = []
         self.opened = 0
+        self.kernel: list[walls.Sample] = []  # what the port walls logged
         self.said: list[str] = []
 
     def refusals(self, since: float):
@@ -169,7 +172,12 @@ class Bench:
     @property
     def watch(self) -> watch.Watch:
         system = watch.System(
-            lambda: self.w.filter.system, self.refusals, self.store, lambda: self.now, self.said.append
+            lambda: self.w.filter.system,
+            self.refusals,
+            self.store,
+            lambda since: [x for x in self.kernel if x.t >= since],
+            lambda: self.now,
+            self.said.append,
         )
         return watch.Watch(self.w.s, self.w.prof, system)
 
@@ -670,10 +678,150 @@ def test_while_something_else_changes_the_rules_the_repair_waits_for_the_next_lo
     assert r.state() == [(STRONG, "")]
 
 
+# ---- a port wall the gateway put up (design decision 161) -------------------------------------------------
+WALL_UP = T - 3600  # when the night's run put them up
+
+
+class Walled(Repair):
+    """The same gateway with both port walls on auto, and put up by the gateway."""
+
+    def __init__(self, w: World, **more):
+        super().__init__(w)
+        w.s = w.filter.s = dataclasses.replace(w.s, strict_ports="auto", clock_port="auto", **more)
+        for wall, value in ports.UP.items():
+            ports.put_decided(w.s.state_dir, wall, ports.Decided(value, WALL_UP, ports.CLEAN))
+
+    def refuses(self, *walls_: str, at: float = T + 2) -> None:
+        self.kernel += [walls.Sample(at, PREFIX[wall], "udp", "203.0.113.5", 5222) for wall in walls_]
+
+    def up(self) -> list[str]:
+        """The walls that stand, and each that does not is down by the watch's word, dated by its day."""
+        found = ports.read_decided(self.w.s.state_dir)
+        down = {w: d for w, d in found.items() if d.value != ports.UP[w]}
+        assert all(d == ports.taken_down(w, self.now) for w, d in down.items())
+        return sorted(found.keys() - down.keys())
+
+    def asked_for(self) -> list[str]:
+        """The walls tvgw-walls.service is asked to open."""
+        return watch.read_text(watch.beside(ports.REQUEST)).split()
+
+
+PREFIX = {"strict": "tvgw-oddport", "clock": "tvgw-ntp"}
+
+
+@pytest.fixture
+def wd(w, tmp_path, monkeypatch) -> Walled:
+    (tmp_path / "run").mkdir()
+    monkeypatch.setattr(watch, "RUN", str(tmp_path / "run"))
+    bench = Walled(w)
+    bench.look(line(T - 600, "session.up"), front(T - 600, HOME, 1))
+    return bench
+
+
+@pytest.mark.parametrize("hourly", [False, True])
+@pytest.mark.parametrize("shut", [("strict",), ("clock",), ("clock", "strict")])
+def test_a_wall_that_refused_something_as_an_app_failed_to_start_is_taken_down_and_nothing_is_allowed(
+    wd, shut, hourly
+):
+    """A shared list refused a name the app uses in the same minutes, which alone would be allowed at once."""
+    wd.refuses(*shut)
+    wd.recorded(T, 15, STRONG)
+    assert (wd.asked_at(T + 4 * 3600) if hourly else wd.fails(STRONG)) == []
+    assert wd.up() == sorted({"clock", "strict"} - set(shut)) and sorted(wd.asked_for()) == list(shut)
+    assert sorted(wd.said) == sorted(watch.OPENED[wall] for wall in shut)
+    wd.look()
+    for hours in (5, 6):  # the record shows the same start for hours
+        assert wd.asked_at(T + hours * 3600) == []
+    assert len(wd.said) == len(shut)
+
+
+@pytest.mark.parametrize("hourly", [False, True])
+def test_a_block_of_the_gateways_own_behind_the_same_start_goes_alone_and_the_wall_stays(wd, hourly):
+    localrules.add_machine_rule(wd.w.s.auto_rules, RULE, "x", T - DAY)
+    wd.w.settle()
+    wd.refuses("strict")
+    wd.recorded(T, 15, NAME, own=RULE)
+    wd.log = [refused(T + 2)]
+    assert (wd.asked_at(T + 4 * 3600) if hourly else wd.fails()) == []
+    assert wd.up() == ["clock", "strict"] and wd.said == [watch.TOOK_BACK] and wd.asked_for() == []
+
+
+@pytest.mark.parametrize(
+    ("at", "stands"),
+    [
+        (T - didit.SLACK, False),
+        (T - didit.SLACK - 0.1, True),
+        (T + 15 + didit.SLACK, False),
+        (T + 15 + didit.SLACK + 0.1, True),
+    ],
+)
+def test_only_what_a_wall_refused_in_the_starts_minutes_counts(wd, at, stands):
+    wd.refuses("strict", at=at)
+    wd.fails()
+    assert ("strict" in wd.up()) is stands
+
+
+def test_a_sample_from_before_the_wall_went_up_was_let_through(wd):
+    """The same line is logged while the wall only counts."""
+    ports.put_decided(wd.w.s.state_dir, "strict", ports.Decided("yes", T + 3, ports.CLEAN))
+    wd.refuses("strict", at=T + 2)
+    wd.fails()
+    assert wd.up() == ["clock", "strict"]
+
+
+@pytest.mark.parametrize("app", [NEW_APP, SETTINGS])
+def test_an_app_never_seen_working_takes_no_wall_down(wd, app):
+    wd.refuses("strict")
+    wd.fails(app=app)
+    assert wd.up() == ["clock", "strict"]
+
+
+@pytest.mark.parametrize("owners", [{"strict_ports": "yes"}, {"strict_ports": "yes", "clock_port": "none"}])
+def test_a_wall_the_owner_wrote_is_never_taken_down(wd, owners):
+    """The same start is then repaired as it would be without a wall."""
+    wd.w.s = wd.w.filter.s = dataclasses.replace(wd.w.s, **owners)
+    wd.refuses("strict")
+    wd.recorded(T, 15, STRONG)
+    before = ports.read_decided(wd.w.s.state_dir)
+    assert wd.fails(STRONG) == wd.asked_at(T + 4 * 3600) == [allow(STRONG)]
+    assert ports.read_decided(wd.w.s.state_dir) == before and wd.asked_for() == []
+
+
+def test_with_no_repair_and_no_block_a_wall_goes_down_without_waiting_for_the_filters_log(wd):
+    wd.w.s = wd.w.filter.s = dataclasses.replace(wd.w.s, auto_allow="off")
+    wd.refuses("strict")
+    wd.fails()
+    assert wd.up() == ["clock"] and wd.read_from == [] and wd.w.filter.slept == []
+
+
+def test_a_kernel_log_that_cannot_be_read_is_said_and_the_start_is_repaired(wd):
+    def unreadable(since):
+        raise RuntimeError("journalctl rc=1: no journal")
+
+    wd.kernel = type("Unreadable", (), {"__iter__": lambda self: unreadable(0)})()
+    assert wd.fails(STRONG) == [allow(STRONG)] and wd.up() == ["clock", "strict"]
+    assert wd.said[0] == (
+        "tvgw watch: what the port walls refused could not be read: journalctl rc=1: no journal"
+    )
+
+
+def test_the_real_system_reads_both_walls_samples_from_the_kernels_log(w, monkeypatch):
+    asked = []
+
+    def journal(since, pattern):
+        asked.append((since, pattern))
+        return [f"{T + 2:.6f} gw kernel: tvgw-ntp: IN=eth0 DST=203.0.113.9 PROTO=UDP SPT=1 DPT=123"]
+
+    monkeypatch.setattr(watch.ingest, "journal_kernel_lines", journal)
+    (sample,) = watch.live(w.s, w.prof).samples(T + 0.5)
+    assert (sample.t, sample.prefix) == (T + 2, "tvgw-ntp")
+    assert asked == [(f"@{int(T)}", "(tvgw-oddport|tvgw-ntp): ")]
+
+
 def test_an_app_that_worked_is_judged_without_reading_what_only_a_failed_start_needs(tmp_path):
     """The path unit starts this at every change of the app in front."""
     conf, run = tmp_path / "tvgw.conf", tmp_path / "run"
-    conf.write_text(f"AUTO_ALLOW=on\nAUTO_RULES={tmp_path}/auto.rules\n", encoding="utf-8")
+    conf.write_text(f"AUTO_ALLOW=on\nSTRICT_PORTS=auto\nAUTO_RULES={tmp_path}/auto.rules\n", encoding="utf-8")
     run.mkdir()
     lines = [front(T - 9, HOME, 1), *quick(T, seconds=1200, down=50 * MB)]
     (tmp_path / tvlive.EVENTS_FILE).write_text("".join(lines), encoding="utf-8")
@@ -692,9 +840,41 @@ def test_an_app_that_worked_is_judged_without_reading_what_only_a_failed_start_n
         check=True,
         env=os.environ,
     )
-    heavy = {"machine", "analyst", "policy", "listguard", "adguardcfg", "aghinstall", "didit", "verify"}
+    heavy = {
+        "machine",
+        "analyst",
+        "policy",
+        "listguard",
+        "adguardcfg",
+        "aghinstall",
+        "didit",
+        "verify",
+        "ports",
+    }
     assert not heavy & set(done.stdout.split()) and "watch" in done.stdout.split()
     assert json.loads((run / watch.PLACE).read_text())["at"] == len("".join(lines[:2]).encode())
+
+
+def test_tvgw_status_says_who_opened_a_port_wall_again(w):
+    """(decision 161) Counted with the change ledger's rows, and dated by no second of the TV's use."""
+    told = (("strict", "watch"), ("clock", "watch"), ("clock", "owner"), ("clock", "nobody"))
+    rows = [
+        ledger._spool_row([f"{NOW + i}", "ports", "down", *words], w.s, None) for i, words in enumerate(told)
+    ]
+    assert rows.pop() is None
+    with closing(db.connect(w.s.db_path)) as conn, conn:
+        ledger.write(conn, rows)
+    for t in (NOW - 100, NOW + 100):
+        w.sql("INSERT INTO ingest_runs(t, seconds, warnings) VALUES (?, 1, '[]')", t)
+    w.sql("INSERT INTO verify(t, ok) VALUES (?, 1)", NOW - 50)
+    with closing(db.connect(w.s.db_path)) as conn:
+        found = since._ledger(conn, verify.Result(t=NOW + 200))
+    assert [e.words for e in found] == [
+        "the gateway opened the clock port again after an app failed to start",
+        "the gateway opened the unusual ports again after an app failed to start",
+        "the clock port was opened again by hand",
+    ]
+    assert all(since.parse(since.line_of(e)) == e for e in found)
 
 
 def test_the_watchs_folder_is_the_recorded_runs():

@@ -64,7 +64,10 @@ TABLES: dict[str, tuple[str, str]] = {
     "tvsettings": (KEEP, "the TV's configuration and its changes; the Live Plus and radio red lines read it"),
     "oddport": (FORGET, "connections to unexpected ports"),
     "gate": (FORGET, "connections to addresses no lookup returned"),
-    "auto_rules": (KEEP, "the rules the gateway added on its own: policy, not viewing"),
+    "auto_rules": (
+        KEEP,
+        "the rules the gateway added on its own: policy, not viewing. Why, and the time of day, go",
+    ),
     "judgments": (FORGET, "the analyst's verdict on each name it was shown"),
     "hosts": (FORGET, "every name ever seen, with first and last sighting"),
     "rules": (KEEP, "the policy's history"),
@@ -234,7 +237,7 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
         "(listguard) a copy of each subscribed blocklist, public text, for the next update's preview",
     ),
     ("lgtv-keys.sqlite", KEEP, "the LAN-API pairing key"),
-    ("auto.rules", KEEP, "the machine's rules, with no app named and each time cut to its day"),
+    ("auto.rules", KEEP, "the machine's rules, with no app named, no reason, and each time cut to its day"),
     ("auto.rules.tmp", KEEP, "the machine's rules being written"),
     (".unit-stamps", KEEP, "what each long-running unit started with"),
     (".ingest.lock", KEEP, "the ingest lock"),
@@ -243,7 +246,8 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     (
         "walls.decided",
         KEEP,
-        "(ports) what the gateway decided for each port wall on auto, since when and why",
+        "(ports) what the gateway decided for each port wall on auto, since when and why: the day alone,"
+        " where an app failed behind one",
     ),
     ("rules.lock", KEEP, "the lock every change to AdGuard's rules is made under"),
     ("deploy-deferred", KEEP, "(deploy window) the commit a CI deploy waited for the quiet window with"),
@@ -587,6 +591,7 @@ def _forget_store(
             conn.execute("UPDATE fw_counters SET t = ?", (t,))
         conn.executemany("DELETE FROM meta WHERE key=?", [(k,) for k in META_FORGET])
         listpause.forget_reached(conn)  # (pause) the names of its report; the pause itself stays
+        _cut_auto_rules(conn)
         db.set_meta(conn, FLOOR_KEY, repr(t))
         cursors = (*CURSORS, QUERYLOG_CURSOR) if querylog else CURSORS
         conn.executemany("DELETE FROM ingest_state WHERE source=?", [(c,) for c in cursors])
@@ -605,6 +610,20 @@ def _forget_store(
             )
         db.set_meta(conn, PCAPS_KEY, json.dumps(_open_pcaps(s.pcap_dir, live)))
         ports.keep_ntp_seen(conn, t, recorded)
+
+
+def _cut_auto_rules(conn: sqlite3.Connection) -> None:
+    """(design decision 161) The record of the gateway's own rules, as their file
+    (localrules.forget_viewing): an allow was made, and a block taken back, the second an app failed to
+    start, and why a block was made is the analyst's free text, which can name an app."""
+    from tvgw import ports  # at the call, as `_forget_store` reads it
+
+    rows = conn.execute("SELECT rowid, added_t, decided_t FROM auto_rules").fetchall()
+    conn.executemany(
+        "UPDATE auto_rules SET added_t = ?, decided_t = ?, reason = NULL, verifier_reason = NULL"
+        " WHERE rowid = ?",
+        [(ports.midnight(a), None if d is None else ports.midnight(d), rowid) for rowid, a, d in rows],
+    )
 
 
 def _without_reading_times(failures: str) -> str:
@@ -672,7 +691,7 @@ def _machine_rules(s, dry_run: bool, out: Result) -> None:
     if not os.path.isfile(path):
         return
     try:
-        why = "which app each allow was for, and the time: the rules stay"
+        why = "which app each allow was for, the time, and why each rule was made: the rules stay"
         out.steps.append(Step("cut", path, localrules.viewing_lines(path), why=why))
         if not dry_run and not localrules.forget_viewing(path, s.state_dir):
             out.warnings.append(f"{path}: the rules were being changed, so the apps in it stay; run it again")

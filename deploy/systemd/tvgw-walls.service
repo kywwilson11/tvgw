@@ -1,5 +1,5 @@
 [Unit]
-Description=LG TV gateway: put up a port wall on auto that counted two clean weeks, while the TV is quiet
+Description=LG TV gateway: close a port the TV never used, while it is quiet, or open one an app failed behind
 After=tvgw.service
 
 [Service]
@@ -7,7 +7,7 @@ After=tvgw.service
 Environment=PYTHONUTF8=1
 Type=oneshot
 # two minutes of watching the TV's port, then at most two applies for each of the two walls, each to its own
-# limit (tvgw.wallnight's APPLY_LIMIT); one usually takes under a minute
+# limit (tvgw.wallnight's APPLY_LIMIT), and one more that opens a wall; one usually takes under a minute
 TimeoutStartSec=30min
 ExecStart=/usr/local/bin/tvgw ports --decide
 Nice=10

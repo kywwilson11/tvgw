@@ -1,0 +1,11 @@
+[Unit]
+Description=LG TV gateway: open a port the gateway closed by itself, when an app failed to start behind it
+
+[Path]
+# the watch's request (design decision 161): its own unit cannot load firewall rules. Changed and not Exists, as
+# for the watch's own request: one left where it is must not start the service again at once. One written while
+# the service runs is taken before that run ends
+PathChanged=/run/tvgw/walls.request
+
+[Install]
+WantedBy=paths.target

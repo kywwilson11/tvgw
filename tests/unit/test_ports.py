@@ -253,6 +253,9 @@ def reading(
     )
 
 
+CLOSED_CLOCK = ports.Decided("none", NOW, ports.CLEAN)
+
+
 def decided(wall: str, days_ago: float, why: str) -> ports.Decided:
     value = ports.UP[wall] if why == ports.CLEAN else ports.DOWN[wall]
     return ports.Decided(value, NOW - days_ago * DAY, why)
@@ -277,6 +280,10 @@ def decided(wall: str, days_ago: float, why: str) -> ports.Decided:
         (ports.READY, {}, (29.9, ports.TAKEN_DOWN), (29.9, ports.TAKEN_DOWN)),
         (ports.BLOCKED, {"counted": 4}, (29.9, ports.TAKEN_DOWN), (29.9, ports.TAKEN_DOWN)),
         (ports.READY, {}, (30, ports.TAKEN_DOWN), (0, ports.CLEAN)),
+        *((ports.READY, {}, (29.9, why), (29.9, why)) for why in (ports.BY_HAND, ports.TEST_FAILED)),
+        *((ports.READY, {}, (30, why), (0, ports.CLEAN)) for why in (ports.BY_HAND, ports.TEST_FAILED)),
+        (ports.READY, {}, (1, ports.UNDONE), (0, ports.CLEAN)),  # tried again the next night
+        (ports.WAITING, {"online": 6}, (1, ports.UNDONE), (1, ports.UNDONE)),
         (ports.ON, {}, (40, ports.CLEAN), (40, ports.CLEAN)),
         (ports.ON, {"counted": 4}, None, None),  # closed by hand before the setting said auto
     ],
@@ -302,6 +309,41 @@ def test_the_clock_wall_is_not_decided_up_while_the_apply_would_hold_the_port_op
     }
 
 
+@pytest.mark.parametrize(
+    ("state", "was", "now"),
+    [
+        (ports.READY, None, None),
+        (ports.READY, (20, ports.USES_IT), (20, ports.USES_IT)),
+        (ports.BLOCKED, None, (0, ports.USES_IT)),
+        (ports.ON, (40, ports.CLEAN), (40, ports.CLEAN)),
+    ],
+)
+def test_no_wall_goes_up_on_a_tv_nothing_watches(state, was, now):
+    """(decision 161) The watch is what takes a wall down again, and it reads which app is in front."""
+    before = {"strict": decided("strict", *was)} if was else {}
+    assert ports.decide([reading("strict", state)], before, NOW, watched=False) == (
+        {"strict": decided("strict", *now)} if now else {}
+    )
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "power", "tests", "waits"),
+    [
+        (13, "Active", True, ""),
+        (13, "Active", False, ports.CANNOT_TEST),
+        (15, "Active", True, ports.UNWATCHED),
+        (13, "unknown", True, ports.UNWATCHED),
+        (15, "Active", False, ports.UNWATCHED),
+    ],
+)
+def test_a_gateway_that_cannot_watch_or_cannot_test_says_why_it_closes_nothing(
+    conn, days_ago, power, tests, waits
+):
+    conn.execute("INSERT INTO tvstate(t, power) VALUES (?, ?)", (NOW - days_ago * DAY, power))
+    s = replace(AUTO, tv_probe="on", apply_confirm="revert", revert_supported="yes" if tests else "no")
+    assert ports.waits(conn, s, NOW) == waits
+
+
 def test_what_was_decided_is_read_back_and_a_line_that_is_not_whole_decides_nothing(tmp_path):
     both = {"strict": decided("strict", 3, ports.CLEAN), "clock": decided("clock", 1, ports.USES_IT)}
     ports.write_decided(str(tmp_path), both)
@@ -317,6 +359,21 @@ def test_what_was_decided_is_read_back_and_a_line_that_is_not_whole_decides_noth
     assert ports.read_decided(str(tmp_path)) == {"clock": ports.Decided("none", 5.0, ports.CLEAN)}
     path.unlink()
     assert ports.read_decided(str(tmp_path)) == {}
+
+
+def test_one_walls_line_is_written_beside_the_others(tmp_path):
+    here, tried = str(tmp_path), ports.Decided("no", NOW, ports.UNDONE, 2)
+    for wall, d in (("clock", CLOSED_CLOCK), ("strict", tried)):
+        ports.put_decided(here, wall, d)
+    assert (tmp_path / ports.DECIDED).read_text().endswith(f"strict no {NOW:.0f} its apply was undone 2\n")
+    assert ports.read_decided(here) == {"clock": CLOSED_CLOCK, "strict": tried}
+    ports.put_decided(here, "strict", None)
+    assert (
+        ports.read_decided(here)
+        == ports.closed_by_itself(replace(AUTO, state_dir=here))
+        == {"clock": CLOSED_CLOCK}
+    )
+    assert ports.closed_by_itself(replace(AUTO, state_dir=here, clock_port="none")) == {}  # the owner's
 
 
 STRICT_COUNTS = "The gateway counts by itself, and closes these ports after 14 clean days, on a night when the TV is quiet."
@@ -354,6 +411,29 @@ STRICT_COUNTS = "The gateway counts by itself, and closes these ports after 14 c
         ("strict", ports.READY, (30, ports.TAKEN_DOWN), "as read", [STRICT_COUNTS]),
         (
             "clock",
+            ports.READY,
+            (3, ports.BY_HAND),
+            "You opened the clock port again on 23 October, and the gateway leaves it open until 22 November.",
+            [],
+        ),
+        (
+            "strict",
+            ports.READY,
+            (3, ports.TEST_FAILED),
+            "The gateway tried 3 nights to close these ports, and its own test failed each time, so it leaves"
+            " them open until 22 November.",
+            [],
+        ),
+        (
+            "strict",
+            ports.READY,
+            (0, ports.UNTESTED),
+            "as read",
+            ["The gateway waits: its own test did not pass last night."],
+        ),
+        ("strict", ports.READY, (0, ports.UNDONE), "as read", [STRICT_COUNTS]),
+        (
+            "clock",
             ports.BLOCKED,
             (3, ports.USES_IT),
             "The TV sets its clock over the clock port, so the gateway leaves it open.",
@@ -378,6 +458,57 @@ def test_a_wall_on_auto_says_its_state_and_never_which_setting_to_edit(conn, wal
     r = replace(reading(wall, state), line="as read", refused=2, how=["where to look", "edit the settings"])
     ports.say_auto(conn, r, decided(wall, *was) if was else None, NOW)
     assert (r.line, r.how) == (line, how)
+
+
+@pytest.mark.parametrize("waits", [ports.CANNOT_TEST, ports.UNWATCHED])
+@pytest.mark.parametrize(
+    ("state", "why", "said"),
+    [
+        (ports.READY, None, True),
+        (ports.READY, ports.UNTESTED, True),
+        (ports.BLOCKED, ports.USES_IT, True),
+        (ports.ON, ports.CLEAN, False),
+        (ports.READY, ports.TAKEN_DOWN, False),
+    ],
+)
+def test_an_open_wall_says_what_the_gateway_waits_for(conn, state, why, said, waits):
+    r = replace(reading("strict", state), how=["where to look"])
+    ports.say_auto(conn, r, decided("strict", 0, why) if why else None, NOW, waits)
+    assert (r.how == [waits]) is said and (waits in r.how) is said
+
+
+@pytest.mark.parametrize(
+    ("wall", "line"),
+    [
+        (
+            "strict",
+            "An app failed to start while the gateway was refusing an unusual port. The gateway opened those ports"
+            " again, and leaves them open for 30 days.",
+        ),
+        (
+            "clock",
+            "An app failed to start while the gateway was refusing the clock port. The gateway opened it again,"
+            " and leaves it open for 30 days.",
+        ),
+    ],
+)
+def test_the_brief_says_a_wall_was_taken_down_on_its_day_and_the_file_keeps_no_time_of_it(
+    conn, tmp_path, wall, line
+):
+    """The second would say when the TV was in use, and a forget keeps the file."""
+    here = replace(AUTO, state_dir=str(tmp_path))
+    d, today = ports.taken_down(wall, NOW), ports.midnight(NOW)
+    assert d == ports.Decided(ports.DOWN[wall], today, "taken down") and today < NOW
+    ports.write_decided(here.state_dir, {wall: d})
+    for a, b, told in (
+        (today, today + DAY, [line]),
+        (NOW - 60, NOW, [line]),  # a window that began later that day
+        (today - DAY, today, []),
+        (today + DAY, today + 2 * DAY, []),
+    ):
+        assert ports.brief_lines(conn, here, a, b) == told
+    ports.write_decided(here.state_dir, {wall: ports.taken_down(wall, NOW, ports.BY_HAND)})
+    assert ports.brief_lines(conn, here, today, NOW) == []  # the owner knows
 
 
 def test_the_brief_says_the_end_of_a_count_on_the_day_it_was_decided_and_the_command_since(
@@ -410,6 +541,7 @@ def test_the_brief_says_the_end_of_a_count_on_the_day_it_was_decided_and_the_com
     out = capsys.readouterr().out
     assert out.startswith(f"Unusual ports (STRICT_PORTS=auto, open; counted since 6 October):\n  {line}\n")
     assert "Clock port (NTP open to any server, as CLOCK_PORT=auto says; counted since 6 October):" in out
+    assert out.count(f"  {ports.UNWATCHED}\n") == 2  # no reading of this TV's state
     assert "To switch" not in out and "/etc/tvgw/tvgw.conf" not in out
     day = datetime.fromtimestamp(NOW - DAY).strftime("%Y-%m-%d")
     for style, said in (("--plain", f"\n  {line}\n"), ("--full", f"\n{line}\n")):

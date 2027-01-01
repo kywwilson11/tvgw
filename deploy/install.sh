@@ -1026,6 +1026,11 @@ elif systemctl enable tvgw-watch.path && systemctl restart tvgw-watch.path; then
 else
 	echo "tvgw: WARNING: tvgw-watch.path did not start (journalctl -u tvgw-watch.path); nothing takes back a block of the gateway's own" >&2
 fi
+# (ports) What opens a port wall of the gateway's own again at once when an app fails behind it (design decision
+# 161). Part of the walls as their timer is, so it is switched on at every install. Never fails the install
+if ! { systemctl enable tvgw-walls.path && systemctl restart tvgw-walls.path; }; then
+	echo "tvgw: WARNING: tvgw-walls.path did not start (journalctl -u tvgw-walls.path); a port an app needs is opened again only at night" >&2
+fi
 # (reliability) With VPN_DNS_SEAL=on, tvgw-vpnseal holds this computer's own plain lookups off the uplink
 # when the VPN client stops (design decision 73); with it off, its start and its stop remove that table.
 # Restarted on every install, so a changed setting takes effect now; it never stops the install

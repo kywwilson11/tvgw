@@ -60,7 +60,7 @@ TIMER_LANES = {
     # (updates) off unless a setting asks, and then inside the deploy window only (design decision 77); the
     # figure has no room for a ninth lane without moving its axis
     "tvgw-update": None,
-    # (ports) nothing to draw unless a port wall is on auto, and then once (design decision 160)
+    # (ports) it looks each night and acts once or twice in a gateway's life (design decisions 160 and 161)
     "tvgw-walls": None,
     # (cast) enabled only with CAST=airplay (design decision 126), and off the axis's room as tvgw-update is
     "tvgw-cast": None,
