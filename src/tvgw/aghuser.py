@@ -6,6 +6,8 @@ capability its port 53 needs and a sandbox (`dropin_text`), and restarts it. AdG
 resolver, so the move is proven in the same run: the process runs as USER, a must-allow name resolves through
 it and a name the profile blocks is refused. What does not prove itself within PROOF_WAIT seconds is undone in
 the same run, and the reason is kept (RECORD), so the next try is the next version's, not the next install's.
+RECORD says that a move is under way before anything changes, so one that a power cut ends before its proof is
+found by the next install or by `tvgw verify`, whose fix is this same command: it is proven then, or undone.
 
 Who owns what in AdGuard Home's directory is one table (`_wanted`), and `own()` is the one function that puts
 it right: the move, the way back, `tvgw adguard install` and the gateway's own fix all call it. `wrong()`
@@ -27,7 +29,7 @@ import stat
 import subprocess
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from tvgw import __version__, dnsq, durable
@@ -37,16 +39,23 @@ from tvgw.profile import Profile
 USER = "tvgw-agh"
 UNIT = "AdGuardHome"
 DROPIN = "/etc/systemd/system/AdGuardHome.service.d/30-tvgw-user.conf"
-RECORD = "adguard-user.json"  # in STATE_DIR: {"at": epoch, "why": ..., "tried": [[tvgw, AdGuard Home], ...]}
+# in STATE_DIR: {"at": epoch, "why": ..., "tried": [[tvgw, AdGuard Home], ...], "moving": bool}
+RECORD = "adguard-user.json"
 CAPABILITIES = 1 << 10  # CAP_NET_BIND_SERVICE alone, as /proc/<pid>/status shows a set
 PROOF_WAIT = 30.0  # seconds a restarted AdGuard Home has to prove itself, as adguardcfg.dns_ready gives it
+MOVE_TIME = 180.0  # seconds in which a move ends, its way back too: one under way for longer was cut short
+TOOK_BACK = 5  # `tvgw adguard user`'s exit status when the move failed and AdGuard Home runs as before
 
 BINARY, SETTINGS, DATA = "AdGuardHome", "AdGuardHome.yaml", "data"
 OTHERS = 0o005  # what the directory lets every other account do stays as it is: this is about AdGuard Home's
 
 
 class MoveError(RuntimeError):
-    """The move to a user of its own failed: AdGuard Home runs as before, and the reason is on record."""
+    """A step of the move to a user of its own failed."""
+
+
+class TookBack(MoveError):
+    """The move failed: AdGuard Home runs as before, and the reason is on record."""
 
 
 def dropin_text(home: str) -> str:
@@ -126,7 +135,8 @@ def _wanted(rel: str, st: os.stat_result, ids: Ids) -> Was | None:
     """The table: what the path `rel` of AdGuard Home's directory must be for an AdGuard Home that runs as
     `ids`; None for a path no rule names (a license, a backup of the settings, tvgw's lock)."""
     if rel == "":  # it makes files here and renames its settings; the sticky bit keeps it off root's files
-        return Was(0, ids.gid, (0o700 if ids == ROOT else 0o1770) | (st.st_mode & OTHERS))
+        others = st.st_mode & OTHERS  # and root's own group gets as much as they do, when it is root's again
+        return Was(0, ids.gid, (0o700 | others << 3 if ids == ROOT else 0o1770) | others)
     if rel == BINARY:  # root's, always: root runs it to check a configuration
         return Was(0, 0, 0o755)
     if rel == SETTINGS:  # 0600 exactly, or AdGuard Home sets out at each start to mend every mode it finds
@@ -207,11 +217,19 @@ def wrong(home: str, ids: Ids) -> list[str]:
 
 @dataclass(frozen=True)
 class Record:
-    """The last move that failed: when, why, and each pair of versions a move failed with."""
+    """The last move that failed: when, why, and each pair of versions a move failed with. While `moving`, a
+    move is under way, and `at` is when it began."""
 
     at: float = 0.0
     why: str = ""
     tried: tuple[tuple[str, str], ...] = ()
+    moving: bool = False
+
+    def cut_short(self, now: float, booted: float) -> bool:
+        """Whether a move began and never ended, on a computer that started at `booted`. One that began later
+        than `now` did so before the clock went back, as it does where a power cut stops a computer that keeps
+        no time."""
+        return self.moving and not max(booted, now - MOVE_TIME) < self.at <= now
 
     def holds(self, tvgw: str, adguard: str) -> bool:
         """Whether another try waits: a move has failed with this tvgw and with this AdGuard Home, so neither
@@ -225,13 +243,13 @@ def read_record(state_dir: str) -> Record:
         with open(os.path.join(state_dir, RECORD), encoding="utf-8") as fh:
             doc = json.load(fh)
         tried = tuple((str(t), str(a)) for t, a in doc["tried"])
-        return Record(float(doc["at"]), str(doc["why"]), tried)
+        return Record(float(doc["at"]), str(doc["why"]), tried, doc.get("moving") is True)
     except (OSError, ValueError, KeyError, TypeError):
         return Record()
 
 
 def write_record(state_dir: str, record: Record) -> None:
-    doc = {"at": int(record.at), "why": record.why, "tried": record.tried}
+    doc = {"at": int(record.at), "why": record.why, "tried": record.tried, "moving": record.moving}
     durable.replace(os.path.join(state_dir, RECORD), json.dumps(doc) + "\n", mode=0o640)
 
 
@@ -424,7 +442,10 @@ def ensure(s: Settings, prof: Profile, host: Host | None = None) -> str:
     already say so, or this version's try has failed before, the move is made (`_move`). An AdGuard Home that
     does not answer as it is now is left alone and nothing is recorded: the next install tries.
 
-    Returns a one-line account. Raises MoveError when the move failed and was undone, adguardcfg.Deferred
+    A move that the record says is under way was cut short, since the lock is free: it is made again whatever
+    was tried before. With its drop-in in place, AdGuard Home need not answer first, as it may be unable to.
+
+    Returns a one-line account. Raises TookBack when the move failed and was undone, adguardcfg.Deferred
     while the upstreams are down and adguardcfg.Busy while another change runs, nothing changed."""
     from tvgw import adguardcfg  # here, not at the head: it needs PyYAML
 
@@ -435,49 +456,64 @@ def ensure(s: Settings, prof: Profile, host: Host | None = None) -> str:
     host = host or live_host(s, prof)
     with adguardcfg._locked(home, "another tvgw adguard apply or upgrade is running"):
         have, want = _read(DROPIN) or None, dropin_text(home)
-        if have is not None:
+        record = read_record(s.state_dir)
+        unproven = have == want and record.moving
+        if have is not None and not record.moving:
             mended = mend(home, host.run, host.ids)
             if mended:
                 return f"gave {USER} its own files back: {', '.join(mended)}"
         if have == want:
-            if process(host.show, host.read) in (None, (_ensure_user(host.run, host.ids).uid, CAPABILITIES)):
-                return f"{DROPIN} is in place"
-            have = None  # written by a move that was cut short and never proven: the way back is root
-        record = read_record(s.state_dir)
+            if not unproven:
+                as_user = (_ensure_user(host.run, host.ids).uid, CAPABILITIES)
+                if process(host.show, host.read) in (None, as_user):
+                    return f"{DROPIN} is in place"
+            have = None  # written by a move that never proved it: the way back is root
         as_it_is = f"as {USER}" if have else "as root"
-        if record.holds(host.version, host.adguard):
+        if record.holds(host.version, host.adguard) and not record.moving:
             return f"{UNIT} stays {as_it_is}: this version's change failed before ({record.why})"
-        unready = _proven(host, None)
-        if unready:
-            return f"{UNIT} stays {as_it_is} for now: {unready}, before any change"
-        why = needs_root(adguardcfg.load_yaml(path), home)
+        why = ""
+        if not unproven:
+            unready = _proven(host, None)
+            if unready:
+                return f"{UNIT} stays {as_it_is} for now: {unready}, before any change"
+            why = needs_root(adguardcfg.load_yaml(path), home)
         if not why:
             host.guard()
-            why = _move(home, have, want, host)
+            try:
+                write_record(s.state_dir, replace(record, at=host.now(), moving=True))
+            except OSError as e:
+                if not unproven:  # a power cut would leave it so, and nothing would say it
+                    why = f"that it is under way could not be recorded ({e.strerror or e})"
+        why = why or _move(home, have, want, host, again=record.moving)
+        before = "the change was cut short before its proof, and was made again" if record.moving else ""
         if why:
+            why = f"{before}: {why}" if before else why
             tried = (*record.tried, (host.version, host.adguard))
             try:
                 write_record(s.state_dir, Record(host.now(), why, tried))
             except OSError as e:
                 why += f"; the reason could not be recorded ({e.strerror or e})"
-            raise MoveError(f"{UNIT} runs {as_it_is}, as before: {why}")
+            raise TookBack(f"{UNIT} runs {as_it_is}, as before: {why}")
         with contextlib.suppress(FileNotFoundError):
             os.unlink(os.path.join(s.state_dir, RECORD))
-    return f"{UNIT} restarted as {USER}, and answers and refuses as before ({DROPIN})"
+    done = f"{UNIT} restarted as {USER}, and answers and refuses as before ({DROPIN})"
+    return f"{done}; {before}" if before else done
 
 
-def _move(home: str, have: str | None, want: str, host: Host) -> str:
-    """The move itself: '' once it is proven, else why it failed, with everything as it was before.
+def _move(home: str, have: str | None, want: str, host: Host, again: bool = False) -> str:
+    """The move itself: '' once it is proven, else why it failed, with everything as it was before. `again`:
+    one before it was cut short, and may have given files away already.
 
     The files are given to USER before the drop-in is written, since root can use them whoever owns them: a
     power cut between any two steps leaves an AdGuard Home that starts. The way back takes the drop-in out
     first, for the same reason. SIGTERM, SIGHUP and SIGINT are held off throughout, as in adguardcfg.apply."""
     was: dict[str, Was] = {}
-    restarted = False
+    restarted = again  # the one before may have restarted it, or a boot started it under the new drop-in
     held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGHUP, signal.SIGINT})
     try:
         try:
-            if not os.path.exists(DROPIN):  # with one the files are USER's already, and the table says whose
+            # with a drop-in, or after a move cut short, the files may be USER's: the table then says whose
+            if not again and not os.path.exists(DROPIN):
                 was = _as_they_are(home)
             ids = _ensure_user(host.run, host.ids)
             own(home, ids)

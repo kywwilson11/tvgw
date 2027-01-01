@@ -3743,17 +3743,18 @@ def _adguard_install(s, prof) -> int:
 
 def _adguard_user(s, prof) -> int:
     """(decision 165) `tvgw adguard user`: AdGuard Home as a user of its own, proven or taken back. install.sh
-    runs it after the apply, and the gateway's own fix to give AdGuard Home its files back."""
+    runs it after the apply, and the gateway's own fix to give AdGuard Home its files back, or to end a move
+    that was cut short."""
     from tvgw import adguardcfg, aghuser
 
     if os.geteuid() != 0:
         sys.exit("tvgw adguard: user changes how AdGuard Home runs; run it as root (sudo)")
     try:
         print(f"tvgw adguard: {aghuser.ensure(s, prof)}")
-    except adguardcfg.Deferred as e:
+    except (adguardcfg.Deferred, aghuser.TookBack) as e:
         print(f"tvgw adguard: {e}", file=sys.stderr)
-        return DEFERRED_EXIT
-    except (RuntimeError, OSError) as e:  # taken back, or another change of AdGuard Home runs
+        return aghuser.TOOK_BACK if isinstance(e, aghuser.TookBack) else DEFERRED_EXIT
+    except (RuntimeError, OSError) as e:  # another change of AdGuard Home runs, or its files cannot be given
         sys.exit(f"tvgw adguard: {e}")
     return 0
 

@@ -16,7 +16,7 @@ from conftest import ROOT, exec_lines
 from test_verify import S as VERIFY_S
 from test_verify import gateway, resolver
 
-from tvgw import cli, config, heal, homewall, ledger, setup, since, status, updates, verify
+from tvgw import aghuser, cli, config, heal, homewall, ledger, setup, since, status, updates, verify
 from tvgw.verify import Check, Result
 
 UNITS = ROOT / "deploy" / "systemd"
@@ -574,6 +574,32 @@ def test_a_wall_that_shuts_ssh_out_is_rendered_again_and_never_left_wrong(tmp_pa
         box.now += 600
     assert seen == ran and box.tries() == {}
     assert said() == ["a check failed (home_wall)" + (" " if x[0] == "a" else "") + x for x in told]
+
+
+# ---- the filter's own account, whose fix either proves it or puts root back (design decision 165) -----------
+@pytest.mark.parametrize(
+    ("code", "did"),
+    [
+        (0, "set up the filter's own account again"),
+        (aghuser.TOOK_BACK, "put the filter back to how it ran before, since it did not work without root"),
+    ],
+)
+def test_what_became_of_the_filters_own_account_is_said(tmp_path, code, did):
+    user = ("tvgw", "adguard", "user")
+    box = Box(tmp_path, ("adguard_user", "cut short"), mends={user: ["adguard_user"]})
+    box.exit = code
+    assert box.recorded() == {"adguard_user"} and box.heal() == [user]
+    assert said() == [f"a check failed (adguard_user) and the gateway {did}; it holds again"]
+
+
+def test_the_filters_own_account_is_tried_until_it_holds_and_never_left_to_a_person(tmp_path):
+    """An uplink that is down for a day puts every proof off."""
+    box, tries = Box(tmp_path, ("adguard_user", "cut short")), 0
+    box.exit = 3
+    while box.now < T + 24 * HOUR:
+        tries += len(box.heal()) if box.recorded() else 0
+        box.now += 600
+    assert tries > len(heal.WAITS) and not [x for x in said() if "needs you" in x]
 
 
 def test_a_wall_that_needs_its_fix_seven_times_in_a_day_comes_down(tmp_path):

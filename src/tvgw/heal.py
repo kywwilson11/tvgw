@@ -47,6 +47,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from tvgw import (
+    aghuser,
     config,
     doctor,
     durable,
@@ -89,6 +90,7 @@ INGEST: Argv = ("systemctl", "start", "tvgw-analyze")
 BACKUP: Argv = ("systemctl", "start", "tvgw-backup")
 HOME_REFRESH: Argv = ("tvgw", "home", "refresh")
 HOME_DOWN: Argv = (*HOME_REFRESH, "--down")
+ADGUARD_USER: Argv = ("tvgw", "adguard", "user")
 
 # Seconds a command may take before it is given up: what the doctor gives a fix, a unit's own start timeout
 # where `systemctl start` waits for a job to end, and for any other unit longer than systemd's 90 seconds
@@ -152,6 +154,8 @@ def home_wall(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
 # after a home refresh that took the wall down, and after HOME_DOWN
 _HOME_NO_SSH = "took the wall on its home side down, since it could not let ssh in"
 _HOME_GIVEN_UP = "took the wall on its home side down, since rendering it again did not help"
+# after a move of the filter to a user of its own that did not prove itself
+_USER_TAKEN_BACK = "put the filter back to how it ran before, since it did not work without root"
 _FIREWALL_BACK = "put its firewall rules back in force"
 _FILTER_BACK = "wrote the filter's settings again"
 _TV_SERVICE_BACK = "started a service the TV needs that had stopped"
@@ -174,14 +178,18 @@ REMEDIES: dict[str, Remedy] = {
         FIREWALL, always(("systemctl", "reload-or-restart", "tvgw-guard")), "put the second wall back"
     ),
     "home_wall": Remedy(FIREWALL, home_wall, "rendered the wall on its home side again", last=(HOME_DOWN,)),
+    # (decision 165) the filter's own files given back, with no restart; or, where a power cut ended its move
+    # to a user of its own, the move proven now or undone. It comes before the filter's other fixes, which
+    # need one that runs. Its tries never end (`last`): with the uplink down the proof waits for the
+    # upstreams, and nobody else would make it
+    "adguard_user": Remedy(
+        FILTER, always(ADGUARD_USER), "set up the filter's own account again", last=(ADGUARD_USER,)
+    ),
     "resolver_rewrite": Remedy(FILTER, always(("tvgw", "adguard", "apply")), _FILTER_BACK),
     "resolver_must_allow": Remedy(FILTER, always(("tvgw", "adguard", "apply")), _FILTER_BACK),
     "adguard_pinned": Remedy(
         FILTER, always(("tvgw", "adguard", "service")), "kept the filter from replacing itself again"
     ),
-    # it fails only where the filter's own files are not its user's (decision 165): this gives them back and
-    # restarts nothing. That the filter still runs as root is a warning, and the next version's own try
-    "adguard_user": Remedy(FILTER, always(("tvgw", "adguard", "user")), "gave the filter its own files back"),
     "services": Remedy(REST, own_units, "restarted a service of its own that had stopped"),
     "capture": Remedy(REST, capture, "restarted the capture"),
     "flowlog_events": Remedy(
@@ -244,6 +252,8 @@ def did(name: str, argvs: tuple[Argv, ...], codes: dict[Argv, int]) -> str:
         return _HOME_GIVEN_UP
     if name == "home_wall" and codes[HOME_REFRESH] == homewall.TOOK_DOWN:
         return _HOME_NO_SSH
+    if name == "adguard_user" and codes[ADGUARD_USER] == aghuser.TOOK_BACK:
+        return _USER_TAKEN_BACK
     for_the_tv = name == "services" and any(unit in config.NOT_CO_TENANTS for argv in argvs for unit in argv)
     return _TV_SERVICE_BACK if for_the_tv else REMEDIES[name].did
 

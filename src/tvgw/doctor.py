@@ -277,7 +277,8 @@ PAUSE_END_FIX = Fix(
 )
 # (decision 165) the files AdGuard Home needs, given back to the user it runs as: nothing restarts
 ADGUARD_FILES_FIX = Fix(
-    "Give the filter, AdGuard Home, its own files back (tvgw adguard user).",
+    "Give the filter, AdGuard Home, its own files back, or end a change of its account that was cut short"
+    " (tvgw adguard user).",
     (Step(("tvgw", "adguard", "user")),),
 )
 ADGUARD_RESTART_FIX = Fix(

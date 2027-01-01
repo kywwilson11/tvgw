@@ -19,7 +19,7 @@ from conftest import ROOT
 from test_packaging import postrm, run_script  # noqa: F401 (run_script: what postrm uses)
 
 from tvgw import adguardcfg, aghinstall, aghuser, cli, forget, heal, verify
-from tvgw.aghuser import DROPIN, RECORD, Ids, MoveError, Record, Was
+from tvgw.aghuser import DROPIN, RECORD, Ids, MoveError, Record, TookBack, Was
 from tvgw.config import Settings
 
 AGH, ROOT_IDS = Ids(993, 990), Ids(0, 0)
@@ -64,6 +64,7 @@ class Box:
         }  # (a must-allow resolves, a block holds)
         self.ready_after = 0.0  # seconds of waiting before it answers
         self.deferred = False
+        self.up = 30 * 86400.0  # seconds since the computer started
         marker = tmp_path / ".adguard-installed-by-tvgw"
         marker.touch()
         monkeypatch.setattr(aghinstall, "MARKER", str(marker))
@@ -132,6 +133,8 @@ class Box:
         ] + "\n"
 
     def read(self, path: str) -> str:
+        if path == "/proc/uptime":
+            return f"{self.up} 0\n"
         assert path == "/proc/812/status"
         caps = 0x1FFFFFFFFFF if self.runs_as == "root" else 1 << 10
         return f"Name:\tAdGuardHome\nUid:\t{self.user.uid}\t0\t0\t0\nCapBnd:\t{caps:016x}\n"
@@ -344,7 +347,7 @@ def test_a_record_that_cannot_be_read_holds_nothing_back(tmp_path, text):
 
 
 def test_the_record_is_read_back_as_written_and_forget_keeps_it(tmp_path):
-    kept = Record(1_800_000_000.0, "why", TRIED)
+    kept = Record(1_800_000_000.0, "why", TRIED, moving=True)
     aghuser.write_record(str(tmp_path), kept)
     assert aghuser.read_record(str(tmp_path)) == kept
     assert stat.S_IMODE((tmp_path / RECORD).stat().st_mode) == 0o640
@@ -455,6 +458,155 @@ def test_a_move_cut_short_before_its_restart_is_made_again_or_undone_to_root(box
         box.ensure()
     assert box.dropin.exists() is works and (box.runs_as == aghuser.USER) is works
     assert box.files()["AdGuardHome.yaml"][:2] == (AGH if works else ROOT_IDS)
+
+
+# ---- a move that a power cut ends ---------------------------------------------------------------------------
+
+
+class Cut(BaseException):
+    """The power goes, or the run is killed: nothing after it happens, not even the way back."""
+
+
+def cut(box, at: str) -> None:
+    """A move that ends before the command `at`, or "the proof", and the computer started again after it."""
+
+    def run(argv):
+        if " ".join(argv).startswith(at):
+            raise Cut
+        return box.run(argv)
+
+    def resolves():
+        if at == "the proof" and box.runs_as == aghuser.USER:
+            raise Cut
+        return box.answer(0)
+
+    with pytest.raises(Cut):
+        box.ensure(run=run, resolves=resolves)
+    box.loaded = box.placed()
+    box.start()
+    box.ran.clear()
+    box.now += 60
+
+
+CUTS = {  # where the power goes -> whether the first move was on its way back
+    "useradd": False,
+    "systemctl daemon-reload": False,
+    "systemctl restart": False,
+    "the proof": False,
+    "systemctl stop": True,
+    "systemctl start": True,
+}
+
+
+@pytest.fixture
+def clock(box, monkeypatch) -> Box:
+    """The check reads the Box's clock and its users."""
+    monkeypatch.setattr(verify.time, "time", lambda: box.now)
+    monkeypatch.setattr(aghuser, "user_ids", lambda: box.ids)
+    return box
+
+
+@pytest.mark.parametrize("works", [True, False])
+@pytest.mark.parametrize(("at", "going_back"), CUTS.items(), ids=CUTS)
+def test_a_move_cut_short_anywhere_fails_the_check_and_is_proven_or_undone_by_its_fix(
+    clock, at, going_back, works
+):
+    """It was accepted unproven before: the drop-in was in place and the process ran as its user."""
+    box = clock
+    box.answers[aghuser.USER] = (not going_back, True)
+    cut(box, at)
+    box.up = 50  # the record is a minute old, and the computer started since
+    found = check(box)
+    assert not found.ok and "was cut short on 2027-01-1" in found.detail
+    assert heal.steps(found, box.s) == (("tvgw", "adguard", "user"),)
+    box.answers[aghuser.USER] = (works, True)
+    again = "the change was cut short before its proof, and was made again"
+    if works:
+        assert box.ensure().endswith(f"; {again}")
+        assert box.record() == Record() and box.files() == AS_USER
+        assert check(box).detail == "runs as tvgw-agh, with one capability"
+    else:
+        with pytest.raises(TookBack, match=f"runs as root, as before: {again}: it answered no lookup"):
+            box.ensure()
+        assert box.record().tried == (("0.9.1", "1.0.1"),) and not box.record().moving
+        assert box.files() == AS_ROOT and not box.dropin.exists()
+        assert check(box).warn and "it answered no lookup within 30 seconds" in check(box).detail
+    assert box.runs_as == (aghuser.USER if works else "root") and box.answer(0) and box.answer(1)
+
+
+@pytest.mark.parametrize(
+    ("began", "up", "cut_off"),
+    [
+        (0, 86400, False),  # an install is making it
+        (179, 86400, False),
+        (180, 86400, True),  # the run was killed, and the computer never stopped
+        (60, 59, True),  # the computer started since
+        (-5, 86400, True),  # the clock went back
+    ],
+)
+def test_a_move_that_may_be_running_now_is_a_warning(clock, began, up, cut_off):
+    aghuser.write_record(clock.s.state_dir, Record(clock.now - began, moving=True))
+    clock.up = up
+    assert check(clock).ok is not cut_off and check(clock).warn is not cut_off
+    clock.moved()
+    aghuser.write_record(clock.s.state_dir, Record(clock.now - began, moving=True))
+    assert check(clock).ok is not cut_off
+
+
+def test_a_cut_move_waits_for_the_upstreams_and_stays_on_record(clock):
+    """Without them no proof can pass, and root would come back to a filter that works as its user."""
+    cut(clock, "the proof")
+    was, clock.deferred = clock.record(), True
+    with pytest.raises(adguardcfg.Deferred):
+        clock.ensure()
+    assert clock.ran == [] and clock.record() == was and was.moving
+
+
+def test_a_cut_move_is_ended_whatever_failed_before_and_whatever_it_finds(box):
+    """Its versions both failed once, AdGuard Home does not start, its user is gone and cannot be made."""
+    cut(box, "the proof")
+    aghuser.write_record(box.s.state_dir, Record(1.0, "no", TRIED, moving=True))
+    box.ids, box.fails, box.stopped = None, {"useradd": "no room"}, True
+    with pytest.raises(TookBack, match="useradd --system failed: no room"):
+        box.ensure()
+    assert box.runs_as == "root" and box.answer(0) and box.files() == AS_ROOT and not box.record().moving
+
+
+@pytest.mark.parametrize("unproven", [True, False])
+def test_a_disk_that_takes_no_record_starts_no_move_and_still_ends_a_cut_one(box, monkeypatch, unproven):
+    if unproven:
+        cut(box, "the proof")
+    box.answers[aghuser.USER] = (False, True)
+
+    def full(*a):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(aghuser, "write_record", full)
+    why = "answered no lookup" if unproven else r"under way could not be recorded \(No space"
+    with pytest.raises(TookBack, match=f"{why}.*the reason could not be recorded"):
+        box.ensure()
+    assert box.runs_as == "root" and box.files() == AS_ROOT and bool(box.ran) is unproven
+
+
+def test_new_lines_cut_short_are_proven_and_the_ones_before_are_kept_where_they_never_came(box):
+    was = older(box)
+    cut(box, "systemctl daemon-reload")  # the new lines are in place, and were never proven
+    assert box.placed() != was
+    box.ensure()
+    was = older(box)
+    aghuser.write_record(box.s.state_dir, Record(box.now, moving=True))  # cut before they were written
+    with pytest.raises(TookBack, match="runs as tvgw-agh, as before"):
+        box.ensure(resolves=lambda: box.answer(0) and "# older" in box.loaded)
+    assert box.placed() == was and box.files() == AS_USER
+
+
+def test_a_drop_in_left_on_an_adguard_home_that_is_not_tvgws_fails_nothing(clock, monkeypatch):
+    """Its fix would do nothing, and be run every 10 minutes."""
+    clock.moved()
+    strange(clock)
+    assert not check(clock).ok
+    monkeypatch.setattr(aghinstall, "MARKER", str(clock.home / "none"))
+    assert check(clock).ok and "no AdGuard Home that tvgw manages" in check(clock).detail
 
 
 def test_files_that_are_not_its_users_are_given_back_and_nothing_restarts(box):
@@ -640,6 +792,7 @@ def test_a_new_adguard_home_is_given_to_the_user_an_old_drop_in_names(box, there
     [
         (None, 0),
         (adguardcfg.Deferred("deferred: upstream down"), 3),
+        (TookBack("no"), 5),
         (MoveError("no"), 1),
         (OSError("no"), 1),
     ],
@@ -660,6 +813,7 @@ def test_the_command_says_what_was_done_and_its_exit_code_tells_a_wait_from_a_fa
         got = 1
         assert "tvgw adguard: no" in str(e)
     assert got == code and ("tvgw adguard: done" in capsys.readouterr().out) is (raises is None)
+    assert aghuser.TOOK_BACK not in (0, 1, cli.DEFERRED_EXIT)
 
 
 def test_the_command_is_roots(box, monkeypatch):
@@ -763,4 +917,5 @@ def test_the_record_names_no_one_but_the_versions(box):
     with pytest.raises(MoveError):
         box.ensure()
     doc = json.loads((Path(box.s.state_dir) / RECORD).read_text(encoding="utf-8"))
-    assert set(doc) == {"at", "why", "tried"} and doc["tried"] == [["0.9.1", "1.0.1"]]
+    assert set(doc) == {"at", "why", "tried", "moving"}
+    assert doc["tried"] == [["0.9.1", "1.0.1"]] and doc["moving"] is False

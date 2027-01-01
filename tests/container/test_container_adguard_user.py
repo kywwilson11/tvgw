@@ -4,7 +4,8 @@ can fail ending with root's answers (design decision 165).
 AdGuard Home is the TV's only resolver, and a move that leaves it unable to answer, or unable to start again weeks
 later, is a TV with no internet. So everything it does, and every way tvgw writes in its directory, is done twice
 here and must leave the same: first as root under tvgw's two older drop-ins, then after the installer's own run
-has moved it. The failures come first, each made to fall on the user alone, as a real one would."""
+has moved it. The failures come first, each made to fall on the user alone, as a real one would, and then a move
+that is killed before its proof."""
 
 from __future__ import annotations
 
@@ -101,6 +102,11 @@ def answers(gw: ctr.Gateway, names: tuple[str, str]) -> bool:
         and gw.resolve(blocked, GW_IP, in_tv=True) == ["0.0.0.0"]
         and gw.resolve(rewritten, GW_IP, in_tv=True) == [GW_IP]
     )
+
+
+def checked(gw: ctr.Gateway) -> dict:
+    (check,) = [c for c in gw.verify().checks if c["name"] == "adguard_user"]
+    return check
 
 
 def owners(gw: ctr.Gateway) -> set[str]:
@@ -305,17 +311,59 @@ def test_a_move_that_fails_ends_in_the_same_run_with_root_answering_and_the_reas
     gw.sh(f"{breaks}; systemctl daemon-reload")
     out = gw.sh("tvgw adguard user", check=False, timeout=180)
     gw.keep(f"failed-{why[:20].replace(' ', '-').replace('/', '-')}.txt", out.stdout + out.stderr)
-    assert out.returncode == 1 and why in out.stderr and "as root again" not in out.stderr, out.stderr
+    assert out.returncode == 5 and why in out.stderr and "as root again" not in out.stderr, out.stderr
     assert runs_as(gw)[0] == "root" and answers(gw, names)
     assert gw.sh(f"ls {DROPIN}", check=False).returncode != 0
     assert owners(gw) == {"root:root", "binary root:root 755"}
     assert gw.sh(f"stat -c '%a %U:%G' {HOME}").stdout.strip() == "700 root:root"
     assert why in json.loads(gw.read(RECORD))["why"]
-    (check,) = [c for c in gw.verify().checks if c["name"] == "adguard_user"]
+    check = checked(gw)
     assert check["ok"] and check["warn"] and why[:40] in check["detail"], check
     gw.sh(f"{mends}; rm -f {BROKEN}; systemctl daemon-reload")
     run = run_of(gw)  # the next install of this version, with the cause gone, leaves it alone
     assert "this version's change failed before" in gw.sh("tvgw adguard user").stdout and run_of(gw) == run
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_a_move_cut_between_the_restart_and_its_proof_is_ended_by_the_next_check(gw, names, works):
+    """Nobody runs anything: the 10-minute check finds the move on record, and its fix is the gateway's own."""
+    put_root_back(gw)
+    assert ctr.poll(lambda: answers(gw, names), timeout=60) is not None
+    # so that the proof is still waiting when the run is killed. One that answered nobody would do as well, and
+    # each check would take minutes
+    breaks, mends, why = MOVES["it blocks nothing"]
+    gw.sh(f"{breaks}; systemctl daemon-reload")
+    gw.sh("systemctl reset-failed move; systemd-run -q --unit=move tvgw adguard user", check=False)
+    # asked of a unit that is restarting, whose process may be gone between two words
+    restarted = f"test $(stat -c %U /proc/$(systemctl show -P MainPID AdGuardHome)) = {USER}"
+    assert (
+        ctr.poll(lambda: gw.sh(restarted, check=False).returncode == 0, timeout=30, interval=0.2) is not None
+    )
+    gw.sh("systemctl kill -s KILL move")
+    assert json.loads(gw.read(RECORD))["moving"] and gw.sh(f"ls {DROPIN}").returncode == 0
+    assert checked(gw)["warn"]  # it may be running: the check waits three minutes before it says otherwise
+    older = {**json.loads(gw.read(RECORD)), "at": int(float(now(gw))) - 600}
+    gw.write(RECORD, json.dumps(older), mode="0640")
+    found = checked(gw)
+    assert not found["ok"] and "was cut short on" in found["detail"], found
+    if works:
+        gw.sh(f"rm {BROKEN}; systemctl daemon-reload")
+    since = now(gw)
+    gw.sh("systemctl start tvgw-heal.path; systemctl start tvgw-verify.service", check=False, timeout=600)
+    ended = lambda: gw.sh(f"grep -q '\"moving\": true' {RECORD}", check=False).returncode != 0  # noqa: E731
+    assert ctr.poll(ended, timeout=300) is not None, said(gw, since, "tvgw-heal")
+    # a second start waits for the end of the first, and finds nothing asked of it
+    gw.sh("systemctl stop tvgw-heal.path; systemctl start tvgw-heal.service", timeout=900)
+    gw.keep(f"cut-{'proven' if works else 'undone'}.txt", said(gw, since, "tvgw-heal"))
+    found = checked(gw)
+    assert runs_as(gw)[0] == (USER if works else "root") and answers(gw, names)
+    if works:
+        assert found["detail"] == f"runs as {USER}, with one capability"
+        assert gw.sh(f"ls {RECORD}", check=False).returncode != 0
+    else:
+        assert found["warn"] and f"was made again: {why}" in found["detail"]
+        assert owners(gw) == {"root:root", "binary root:root 755"}
+    gw.sh(f"{mends}; rm -f {BROKEN}; systemctl daemon-reload")
 
 
 def test_adguard_home_does_as_its_user_what_it_did_as_root(gw, names):
@@ -355,7 +403,7 @@ def test_the_unit_is_held_under_its_ceiling_and_may_write_its_own_directory_alon
 def test_settings_left_to_root_fail_the_check_and_the_gateways_fix_gives_them_back(gw, names):
     """What an older tvgw or a hand leaves. The fix is the gateway's own unit's, and it restarts nothing."""
     gw.sh(f"chown root:root {YAML} {HOME}/data/stats.db")
-    (check,) = [c for c in gw.verify().checks if c["name"] == "adguard_user"]
+    check = checked(gw)
     assert not check["ok"] and "AdGuardHome.yaml, data/stats.db" in check["detail"], check
     run = run_of(gw)
     gw.sh("install -d -m 755 /run/tvgw; echo adguard_user >/run/tvgw/heal.request")

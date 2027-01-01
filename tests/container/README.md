@@ -26,7 +26,7 @@ This folder holds a whole gateway in one privileged Docker container: Debian 13 
 | `test_container_confined_daemons.py` | The five daemons on the packet path, each run without its sandbox and under it and shown at work, on a container of its own. | pytest, `-m container` |
 | `test_container_watch.py` | (watch) The watch over the gateway's own blocks, started by its path unit, and the block it takes back and the name it allows under its sandbox, on a container of its own. | pytest, `-m container` |
 | `test_container_heal.py` | (heal) The gateway's own fix for a check that failed, started by the path unit, on a container of its own. | pytest, `-m container` |
-| `test_container_adguard_user.py` | (adguard) AdGuard Home's move to a user of its own: five ways it can fail, and everything AdGuard Home does, as root and then as its user, on a container of its own. | pytest, `-m container` |
+| `test_container_adguard_user.py` | (adguard) AdGuard Home's move to a user of its own: five ways it can fail, one cut short, and everything AdGuard Home does, as root and then as its user, on a container of its own. | pytest, `-m container` |
 | `test_container_unit_exposure.py` | Every unit's exposure against its ceiling, in a container with no gateway in it. | pytest, `-m container` |
 
 ## The gateway and the TV
@@ -121,7 +121,8 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 
 | Stage | What must hold |
 |---|---|
-| A move that fails: the user cannot be made, the restart fails, AdGuard Home stops as it starts, it does not answer, it blocks nothing | `tvgw adguard user` exits 1. AdGuard Home runs as root, answers the TV and refuses a blocked name. The drop-in is gone, every file is root's, the reason is on record, and `adguard_user` warns with it. A second run tries nothing and restarts nothing. |
+| A move that fails: the user cannot be made, the restart fails, AdGuard Home stops as it starts, it does not answer, it blocks nothing | `tvgw adguard user` exits 5. AdGuard Home runs as root, answers the TV and refuses a blocked name. The drop-in is gone, every file is root's, the reason is on record, and `adguard_user` warns with it. A second run tries nothing and restarts nothing. |
+| A move killed between the restart and its proof | `adguard_user` warns while the move may be running, and fails once it is three minutes old. The 10-minute check then starts `tvgw-heal.service`, which ends the move: AdGuard Home answers as its user where the proof passes, and as root, with the reason on record, where it does not. |
 | The work as root, then, after `install.sh` has moved it, the same work as its user | Both times the same: lookups of the TV's answered, refused and rewritten, and recorded by `tvgw-analyze`; the statistics kept over a restart; the lists fetched again; a changed setting; a pause from the page; an owner's allow; a block of the gateway's own put in and taken out; another binary and back; the log emptied by `tvgw forget`. As its user, the journal names no refusal, and every file is still its user's. |
 | The unit | Its exposure is under its ceiling, and its mounts let it write `/opt/AdGuardHome` alone. |
 | Two files left to root | `adguard_user` fails, `tvgw-heal.service` gives them back and restarts nothing; and with the settings alone left to root, a restart puts them right by itself. |
