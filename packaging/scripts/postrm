@@ -31,7 +31,7 @@ remove | purge)
 	rm -f /etc/avahi/services/tvgw-cast.service
 	# (updates) the update timer's window, and apt's configuration, so the system's own unattended-upgrades
 	# configuration applies again rather than tvgw's, which left the installs to a timer now gone
-	rm -rf /etc/systemd/system/tvgw-update.timer.d
+	rm -rf /etc/systemd/system/tvgw-update.timer.d /etc/systemd/system/tvgw-walls.timer.d # (ports)
 	rm -f /etc/apt/apt.conf.d/90tvgw-updates
 	rm -f /etc/systemd/system/*.wants/tvgw.service /etc/systemd/system/*.wants/tvgw-* # enabled with no systemd running
 	rm -f /etc/systemd/system/nginx.service.d/tvgw.conf

@@ -187,6 +187,7 @@ def test_the_settings_an_apply_used_are_what_verify_reads_from_the_same_conf(tmp
     # (ports) what the profile said and what was built, beside the key: here no tvgw to read the profile
     # with, so it is unread and the port stays open, as before the key existed
     assert (used.pop("CLOCK_PORT_PROFILE"), used.pop("CLOCK_PORT_USED")) == ("unread", "any")
+    assert used.pop("STRICT_PORTS_USED") == "no"  # (ports) as built, which STRICT_PORTS=auto does not say
     assert (
         used
         == verify.apply_settings(conf)

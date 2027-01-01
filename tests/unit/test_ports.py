@@ -9,9 +9,11 @@ not two weeks yet, an entry that blocks it, too few days online, ready, and the 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from datetime import datetime
 
 import pytest
-from conftest import NOW
+from conftest import NOW, pin_paths
 
 from tvgw import cli, db, ports, queries
 from tvgw.config import Settings
@@ -237,6 +239,184 @@ def test_once_closed_it_is_the_probation_report(conn):
     assert r.line == "The clock port is closed, on probation: it refused 3 NTP requests in the last 14 days."
 
 
+# ---- a wall on auto (design decision 160) ----------------------------------------------------------------
+
+AUTO = Settings(strict_ports="auto", clock_port="auto")
+
+
+def reading(
+    wall: str, state: str, since_days: float = 20, online: int = 14, counted: int = 0
+) -> ports.Readiness:
+    """A wall's reading, as strict_readiness and clock_readiness give it while the wall is down."""
+    return ports.Readiness(
+        wall, state, "", ports.DOWN[wall], NOW - since_days * DAY, online_days=online, counted=counted
+    )
+
+
+def decided(wall: str, days_ago: float, why: str) -> ports.Decided:
+    value = ports.UP[wall] if why == ports.CLEAN else ports.DOWN[wall]
+    return ports.Decided(value, NOW - days_ago * DAY, why)
+
+
+@pytest.mark.parametrize("wall", ["strict", "clock"])
+@pytest.mark.parametrize(
+    ("state", "more", "was", "now"),
+    [
+        (ports.READY, {}, None, (0, ports.CLEAN)),
+        (ports.READY, {}, (3, ports.CLEAN), (3, ports.CLEAN)),  # a night that was not quiet: the same date
+        (ports.READY, {}, (20, ports.USES_IT), (0, ports.CLEAN)),  # 14 later days were clean
+        (ports.BLOCKED, {"counted": 4}, None, (0, ports.USES_IT)),
+        (ports.BLOCKED, {"counted": 4, "since_days": 14, "online": 7}, None, (0, ports.USES_IT)),
+        (ports.BLOCKED, {"counted": 4}, (20, ports.USES_IT), (20, ports.USES_IT)),  # said once
+        (ports.BLOCKED, {"counted": 4, "since_days": 13.9}, None, None),  # the count has not ended
+        (ports.BLOCKED, {"counted": 4, "online": 6}, None, None),
+        (ports.WAITING, {"online": 6}, None, None),
+        (ports.WAITING, {"online": 6}, (20, ports.USES_IT), (20, ports.USES_IT)),
+        (ports.WAITING, {"since_days": 1}, (20, ports.CLEAN), None),  # up in the file, and not built
+        (ports.NOT_COUNTED, {}, None, None),
+        (ports.READY, {}, (29.9, ports.TAKEN_DOWN), (29.9, ports.TAKEN_DOWN)),
+        (ports.BLOCKED, {"counted": 4}, (29.9, ports.TAKEN_DOWN), (29.9, ports.TAKEN_DOWN)),
+        (ports.READY, {}, (30, ports.TAKEN_DOWN), (0, ports.CLEAN)),
+        (ports.ON, {}, (40, ports.CLEAN), (40, ports.CLEAN)),
+        (ports.ON, {"counted": 4}, None, None),  # closed by hand before the setting said auto
+    ],
+)
+def test_a_wall_on_auto_goes_up_after_two_clean_weeks_and_stays_open_for_a_tv_that_uses_it(
+    wall, state, more, was, now
+):
+    before = {wall: decided(wall, *was)} if was else {}
+    assert ports.decide([reading(wall, state, **more)], before, NOW) == (
+        {wall: decided(wall, *now)} if now else {}
+    )
+
+
+@pytest.mark.parametrize("was", [None, (20, ports.USES_IT)])
+def test_the_clock_wall_is_not_decided_up_while_the_apply_would_hold_the_port_open(was):
+    """A forget took the samples and kept their number, so the reading is clean and tvgw-apply, which asks
+    `tvgw ports --ntp-seen`, would leave the port open. The hold is the clock's alone."""
+    before = {"clock": decided("clock", *was)} if was else {}
+    readings = [reading("strict", ports.READY), reading("clock", ports.READY)]
+    assert ports.decide(readings, before, NOW, clock_held=True) == {
+        "strict": decided("strict", 0, ports.CLEAN),
+        **before,
+    }
+
+
+def test_what_was_decided_is_read_back_and_a_line_that_is_not_whole_decides_nothing(tmp_path):
+    both = {"strict": decided("strict", 3, ports.CLEAN), "clock": decided("clock", 1, ports.USES_IT)}
+    ports.write_decided(str(tmp_path), both)
+    path = tmp_path / ports.DECIDED
+    assert path.read_text() == (
+        f"clock any {NOW - DAY:.0f} the TV uses it\nstrict yes {NOW - 3 * DAY:.0f} counted clean\n"
+    )
+    assert path.stat().st_mode & 0o777 == 0o644 and ports.read_decided(str(tmp_path)) == both
+    path.write_text(
+        "strict none 1 counted clean\nstrict yes soon counted clean\nstrict yes 1 a whim\nother yes 1 taken down\n"
+        "clock none 5 counted clean\nclock any 6 taken down\n"
+    )
+    assert ports.read_decided(str(tmp_path)) == {"clock": ports.Decided("none", 5.0, ports.CLEAN)}
+    path.unlink()
+    assert ports.read_decided(str(tmp_path)) == {}
+
+
+STRICT_COUNTS = "The gateway counts by itself, and closes these ports after 14 clean days, on a night when the TV is quiet."
+
+
+@pytest.mark.parametrize(
+    ("wall", "state", "was", "line", "how"),
+    [
+        ("strict", ports.WAITING, None, "as read", [STRICT_COUNTS]),
+        ("strict", ports.READY, None, "as read", [STRICT_COUNTS]),
+        (
+            "strict",
+            ports.ON,
+            (3, ports.CLEAN),
+            "The gateway closed these ports on 23 October, after 14 days in which the TV never used them. It"
+            " refused 2 connection attempts in the last 14 days.",
+            ["where to look"],
+        ),
+        (
+            "clock",
+            ports.ON,
+            (3, ports.CLEAN),
+            "The gateway closed the clock port on 23 October, after 14 days in which the TV never used it. It"
+            " refused 2 NTP requests in the last 14 days.",
+            ["where to look"],
+        ),
+        ("strict", ports.ON, None, "as read", ["where to look"]),  # closed by hand before it was auto
+        (
+            "strict",
+            ports.READY,
+            (3, ports.TAKEN_DOWN),
+            "The gateway opened these ports again on 23 October, and leaves them open until 22 November.",
+            [],
+        ),
+        ("strict", ports.READY, (30, ports.TAKEN_DOWN), "as read", [STRICT_COUNTS]),
+        (
+            "clock",
+            ports.BLOCKED,
+            (3, ports.USES_IT),
+            "The TV sets its clock over the clock port, so the gateway leaves it open.",
+            [
+                "Decided on 23 October. The gateway looks again each night, and closes the clock port after 14"
+                " clean days."
+            ],
+        ),
+        (
+            "strict",
+            ports.BLOCKED,
+            (3, ports.USES_IT),  # a forget since then took the number with it
+            "The TV uses unusual ports, so the gateway leaves them open.",
+            [
+                "Decided on 23 October. The gateway looks again each night, and closes these ports after 14 clean"
+                " days."
+            ],
+        ),
+    ],
+)
+def test_a_wall_on_auto_says_its_state_and_never_which_setting_to_edit(conn, wall, state, was, line, how):
+    r = replace(reading(wall, state), line="as read", refused=2, how=["where to look", "edit the settings"])
+    ports.say_auto(conn, r, decided(wall, *was) if was else None, NOW)
+    assert (r.line, r.how) == (line, how)
+
+
+def test_the_brief_says_the_end_of_a_count_on_the_day_it_was_decided_and_the_command_since(
+    tmp_path, monkeypatch, capsys
+):
+    """Design decision 146: a count ends in a line somebody reads, not in a wait for a person."""
+    path = tmp_path / "tvgw.db"
+    c = db.connect(str(path))
+    snapshots(c, NOW - 20 * DAY, NOW, STRICT_OFF, value=lambda t: 0 if t < NOW - 3 * DAY else 4)
+    ntp_count(c, NOW - 20 * DAY, NOW)
+    online(c, range(14))
+    c.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 1)", (NOW - 20 * DAY,))
+    c.commit()
+    line = "The TV uses unusual ports (4 attempts in 14 days), so the gateway leaves them open."
+    ports.write_decided(str(tmp_path), {"strict": ports.Decided("no", NOW - DAY, ports.USES_IT)})
+    here = replace(AUTO, state_dir=str(tmp_path))
+    assert ports.brief_lines(c, here, NOW - DAY, NOW) == [line]
+    assert ports.brief_lines(c, here, NOW - DAY + 1, NOW) == ports.brief_lines(c, here, 0, NOW - DAY) == []
+    assert ports.brief_lines(c, replace(here, strict_ports="no"), NOW - DAY, NOW) == []  # no longer auto's
+    c.close()
+    applied = tmp_path / "settings.applied"
+    applied.write_text(
+        "STRICT_PORTS=auto\nSTRICT_PORTS_USED=no\nCLOCK_PORT=auto\nCLOCK_PORT_PROFILE=any\nCLOCK_PORT_USED=any\n"
+    )
+    monkeypatch.setattr(cli, "APPLIED", str(applied))
+    pin_paths(monkeypatch, db_path=str(path), state_dir=str(tmp_path))
+    conf = tmp_path / "tvgw.conf"
+    conf.write_text("STRICT_PORTS=auto\nCLOCK_PORT=auto\n")
+    assert cli.main(["--conf", str(conf), "ports"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"Unusual ports (STRICT_PORTS=auto, open; counted since 6 October):\n  {line}\n")
+    assert "Clock port (NTP open to any server, as CLOCK_PORT=auto says; counted since 6 October):" in out
+    assert "To switch" not in out and "/etc/tvgw/tvgw.conf" not in out
+    day = datetime.fromtimestamp(NOW - DAY).strftime("%Y-%m-%d")
+    for style, said in (("--plain", f"\n  {line}\n"), ("--full", f"\n{line}\n")):
+        assert cli.main(["--conf", str(conf), "brief", day, style]) == 0
+        assert said in capsys.readouterr().out
+
+
 # ---- what is in force, the command -----------------------------------------------------------------------
 
 
@@ -257,6 +437,15 @@ def test_what_is_in_force_comes_from_the_last_apply_else_the_settings():
         "CLOCK_PORT=none",
     )
     assert ports.in_force(Settings(clock_port="none"), {}) == ("no", "none", "CLOCK_PORT=none")
+    # (decision 160) auto refuses nothing until an apply recorded that it does
+    assert ports.in_force(AUTO, {}) == ("no", "any", "CLOCK_PORT=auto")
+    both = {
+        "STRICT_PORTS": "auto",
+        "STRICT_PORTS_USED": "yes",
+        "CLOCK_PORT": "auto",
+        "CLOCK_PORT_USED": "none",
+    }
+    assert ports.in_force(AUTO, both) == ("yes", "none", "CLOCK_PORT=auto")
 
 
 def test_the_command_prints_both_walls_and_changes_nothing(tmp_path, monkeypatch, capsys, lg):

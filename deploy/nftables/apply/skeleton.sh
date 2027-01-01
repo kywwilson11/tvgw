@@ -35,12 +35,16 @@ fi
 # (uplink) how the router's address is found: literal, the default and what a conf without the key
 # means, is WAN_GW as written; auto is WAN_IF's default route at each apply (wan_router, in tvgw-net)
 : "${WAN_GW_MODE:=literal}"
-for k in BLOCK_QUIC STRICT_PORTS ADTECH_PORT_WALL; do
+for k in BLOCK_QUIC ADTECH_PORT_WALL; do
 	case ${!k} in
 	yes | no) ;;
 	*) echo "tvgw: $k must be yes or no" >&2; exit 1 ;;
 	esac
 done
+case "$STRICT_PORTS" in
+	yes | no | auto) ;; # (ports) auto: the gateway decides, and STRICT_USED below is what this apply builds
+	*) echo "tvgw: STRICT_PORTS must be yes, no or auto" >&2; exit 1 ;;
+esac
 case "$WAN_GW_MODE" in
 	literal | auto) ;;
 	*) echo "tvgw: WAN_GW_MODE must be literal or auto" >&2; exit 1 ;;
@@ -369,7 +373,7 @@ odd_ports() { # $1: what an odd port meets, statements and comment; one rule for
 	printf '%s %s\n\t\t%s %s' 'tcp dport != { 80, 443 }' "$1" 'udp dport != { 123, 443 }' "$1"
 }
 ODDPORT_LOG=$CLOCK_RULES$(odd_ports 'limit rate 6/minute log prefix "tvgw-oddport: " comment "unexpected port"')
-if [ "$STRICT_PORTS" = yes ]; then
+if [ "$STRICT_USED" = yes ]; then
 	# reject, not drop: apps fail fast and fall back instead of hanging until a timeout
 	ODDPORT_DROP=$(odd_ports 'counter reject with icmpx admin-prohibited comment "STRICT_PORTS: only web, NTP and DNS"')
 else
@@ -608,8 +612,9 @@ drop_table inet tvgw_attn
 recorded_settings() {
 	applied_settings # (revert) the same lines the apply's inputs are taken from
 	printf '%s=%s\n' NAME_BINDING "$NAME_BINDING" # (namebound) a line of its own, after the others
-	# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
-	printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
+	# (ports) whether unusual ports are refused, which STRICT_PORTS=auto does not say (design decision 160);
+	# the clock port: the key, what the profile said (when the key defers to it), and what was built
+	printf '%s=%s\n' STRICT_PORTS_USED "$STRICT_USED" CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
 	printf '%s=%s\n' LIVE_READING "$LIVE_READING" # (app in front) as the conf says it
 	[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open: off records as before
 }
@@ -715,7 +720,7 @@ elif [ -n "$have_rule" ]; then
 	ROUTING=changed # (ledger)
 	ip rule del priority 60 2>/dev/null || true
 fi
-echo "tvgw: applied (uplink=$UPLINK via $OUT_IF, quic_block=$BLOCK_QUIC, strict_ports=$STRICT_PORTS, adtech_wall=$ADTECH_PORT_WALL, dnsgate=$DNSGATE, doh4=$(tr ',' '\n' <<<"$DOH4" | grep -c . || true) entries, tv_pin=${TV_PIN:-none})"
+echo "tvgw: applied (uplink=$UPLINK via $OUT_IF, quic_block=$BLOCK_QUIC, strict_ports=$STRICT_USED, adtech_wall=$ADTECH_PORT_WALL, dnsgate=$DNSGATE, doh4=$(tr ',' '\n' <<<"$DOH4" | grep -c . || true) entries, tv_pin=${TV_PIN:-none})"
 # (ledger) one line in the change ledger's spool: who ran the apply, whether it touched routing (design
 # decision 48) and (inplace) how its tables went in. It is the last step and may fail without failing the apply.
 { (umask 027; printf '%s\tapply\t%s\t%s\tload: %s\n' "$(date +%s)" "$(ps -o comm= -p "$PPID" 2>/dev/null | tr -c 'A-Za-z0-9_.:+\n-' _ || echo unknown)" "$ROUTING" "$LOAD" >>"$STATE/changes.spool"); } 2>/dev/null || true

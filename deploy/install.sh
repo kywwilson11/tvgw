@@ -932,8 +932,9 @@ esac
 systemd-analyze calendar "$wcal" >/dev/null 2>&1 || { echo "tvgw: ANALYST_WEEKLY_SCHEDULE=$ANALYST_WEEKLY_SCHEDULE is not a schedule systemd understands" >&2; exit 1; }
 install -d /etc/systemd/system/tvgw-analyst-weekly.timer.d
 printf '[Timer]\nOnCalendar=\nOnCalendar=%s\n' "$wcal" >/etc/systemd/system/tvgw-analyst-weekly.timer.d/schedule.conf
-# (updates) apt's configuration for UPDATE_INSTALL (removed for off) and tvgw-update.timer's window from
-# DEPLOY_WINDOW (design decision 77); a failure is said and never stops the install, which the TV needs
+# (updates), (ports) apt's configuration for UPDATE_INSTALL (removed for off), and the windows of
+# tvgw-update.timer and tvgw-walls.timer from DEPLOY_WINDOW (design decision 77); a failure is said and never
+# stops the install, which the TV needs
 tvgw updates --configure || echo "tvgw: WARNING: could not write the update settings (tvgw updates --configure); the last ones stand" >&2
 systemctl daemon-reload
 # everything the next boot reads is written by now. `install` unlinks the old file and writes a new
@@ -966,7 +967,7 @@ else
 	systemctl restart tvgw.service
 fi
 restart_dnsmasq # (guard) with the hardening drop-in and the health check that can take it out
-systemctl enable --now tvgw-flowlog.service tvgw-pcap.service tvgw-dnsgate.service tvgw-tvlive.service tvgw-prune.timer tvgw-doh-update.timer tvgw-analyze.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-pause-fallback.timer
+systemctl enable --now tvgw-flowlog.service tvgw-pcap.service tvgw-dnsgate.service tvgw-tvlive.service tvgw-prune.timer tvgw-doh-update.timer tvgw-analyze.timer tvgw-verify.timer tvgw-backup.timer tvgw-analyst.timer tvgw-analyst-weekly.timer tvgw-pause-fallback.timer tvgw-walls.timer
 # A long-running unit keeps what it read when it started: its unit file, the flow log the TV's address
 # as well, and the DNS-gate feeder the settings and the package it runs. Each is restarted when that
 # differs from the stamp written here after its last restart, so a changed TV_IP or a feeder fix

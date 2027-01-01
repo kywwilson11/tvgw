@@ -817,6 +817,7 @@ def _brief_traffic(o: dict):
     yield "\nUnexpected ports: " + (
         ", ".join(f"{p['proto']}/{p['dport']} -> {p['dst']} x{p['n']}" for p in odd) if odd else "none"
     )
+    yield from o.get("port_walls") or []
     lan = o.get("lan_probes", [])
     more = f" +{len(lan) - 12} more" if len(lan) > 12 else ""
     yield "LAN probes (dropped): " + (
@@ -1030,6 +1031,7 @@ def cmd_brief(a, s, prof) -> int:
     # never does, so the finer record stays root-only in the store (design decision 67)
     o = queries.brief(conn, a.day or queries.yesterday(), prof, gw_ip=s.gw_ip, app_in_front=True, **kw)
     _with_resolver(o, s)
+    _with_walls(o, conn, s)
     if a.json:
         print(json.dumps(o, indent=1))
     elif a.action:
@@ -1054,6 +1056,20 @@ def _with_resolver(o: dict, s) -> None:
 
     if isinstance(o.get("coverage"), dict):
         o["coverage"]["resolver"] = resolver.label_for(s)
+
+
+def _with_walls(o: dict, conn, s) -> None:
+    """(ports) The day's end of a port wall's count: the TV uses what the wall would refuse, so the gateway
+    leaves it open (design decision 160). No key with no wall on auto. A failure costs the line, never the
+    report."""
+    from tvgw import ports
+
+    if not ports.on_auto(s):
+        return
+    try:
+        o["port_walls"] = ports.brief_lines(conn, s, o["since"], o["until"])
+    except Exception as e:
+        o.setdefault("warnings", []).append(f"port walls: {type(e).__name__}: {e}")
 
 
 def cmd_new_hosts(a, s, prof) -> int:
@@ -1297,9 +1313,16 @@ def cmd_cast(a, s, prof) -> int:
 
 def cmd_ports(a, s, prof) -> int:
     """(ports) The two port walls' readiness from the store, read-only: STRICT_PORTS's odd-port count and
-    the clock port's NTP count over the last two weeks, each with its one-line verdict (ports.py)."""
+    the clock port's NTP count over the last two weeks, each with its one-line verdict (ports.py). `--decide`
+    is tvgw-walls.service's run, which puts a wall on auto up (wallnight.py)."""
     from tvgw import ports
 
+    if a.decide:
+        from tvgw import wallnight
+
+        if os.geteuid() != 0:
+            sys.exit("tvgw ports --decide: it changes the firewall and needs root (sudo tvgw ports --decide)")
+        return wallnight.night(s, wallnight.live_env(s, prof))
     if a.ntp_seen:  # what tvgw-apply reads before it closes the clock port (design decision 71)
         if not os.path.exists(s.db_path):  # no record yet: nothing says the TV uses NTP
             print("ntp_requests=0\nntp_record=none")
@@ -1323,6 +1346,10 @@ def cmd_ports(a, s, prof) -> int:
     conn = _ro(s)
     now = time.time()
     readings = ports.report(conn, now, prof, s, applied)
+    decided = ports.read_decided(s.state_dir)
+    for r in readings:
+        if r.wall in ports.on_auto(s):
+            ports.say_auto(conn, r, decided.get(r.wall), now)
     if a.json:
         print(json.dumps({"now": now, "walls": [r.as_dict() for r in readings]}, indent=1))
         return 0
@@ -2056,6 +2083,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--ntp-seen",
         action="store_true",
         help="print only the TV's NTP requests the record holds for 14 days, as tvgw-apply reads them",
+    )
+    po.add_argument(
+        "--decide",
+        action="store_true",
+        help="tvgw-walls.service's run: put up a wall on auto that counted clean, if the TV is quiet (root)",
     )
     po.set_defaults(fn=cmd_ports)
     # (cast) design decision 126

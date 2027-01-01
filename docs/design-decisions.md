@@ -26,7 +26,7 @@ These decisions were made up to release 0.9.0 and moved, unchanged, to four page
 | 14 | [Red lines are the alarm model](history/design-decisions-1-95.md#14-red-lines-are-the-alarm-model) | changed by 58 |
 | 15 | [Blocklist entries come from evidence, with grades](history/design-decisions-1-95.md#15-blocklist-entries-come-from-evidence-with-grades) | changed by 59 |
 | 16 | [QuickSet and Hue stay blocked, with the cost written down](history/design-decisions-1-95.md#16-quickset-and-hue-stay-blocked-with-the-cost-written-down) | in force |
-| 17 | [STRICT_PORTS stays off until two clean weeks](history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks) | changed by 84 |
+| 17 | [STRICT_PORTS stays off until two clean weeks](history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks) | changed by 84, 160 |
 | 18 | [DNS-gated egress starts as a count, in its own table](history/design-decisions-1-95.md#18-dns-gated-egress-starts-as-a-count-in-its-own-table) | in force |
 | 19 | [A daily analyst that only proposes](history/design-decisions-1-95.md#19-a-daily-analyst-that-only-proposes) | in force |
 | 20 | [The gateway blocks on its own, under three watches](history/design-decisions-1-95.md#20-the-gateway-blocks-on-its-own-under-three-watches) | removed by 142 |
@@ -75,7 +75,7 @@ These decisions were made up to release 0.9.0 and moved, unchanged, to four page
 | 68 | [A list's plain exception no longer lifts the profile's red-line blocks; the lists are scanned for lines that act on the TV's rules, each update is previewed against the TV's lookups, and a DoH list refresh that drops more than a set share is held back](history/design-decisions-1-95.md#68-a-lists-plain-exception-no-longer-lifts-the-profiles-red-line-blocks-the-lists-are-scanned-for-lines-that-act-on-the-tvs-rules-each-update-is-previewed-against-the-tvs-lookups-and-a-doh-list-refresh-that-drops-more-than-a-set-share-is-held-back) | in force |
 | 69 | [The TV's own state, held by entries that expire, and a count of what a wall keyed to it would refuse](history/design-decisions-1-95.md#69-the-tvs-own-state-held-by-entries-that-expire-and-a-count-of-what-a-wall-keyed-to-it-would-refuse) | in force |
 | 70 | [Each TLS connection is checked against the names the filter answered with its address: a report from the store, a live count from copies, and nothing refused](history/design-decisions-1-95.md#70-each-tls-connection-is-checked-against-the-names-the-filter-answered-with-its-address-a-report-from-the-store-a-live-count-from-copies-and-nothing-refused) | changed by 116 |
-| 71 | [The port walls are ready to switch, the probe checks them, and tvgw refused reads the firewall](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall) | changed by 105, 148 |
+| 71 | [The port walls are ready to switch, the probe checks them, and tvgw refused reads the firewall](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall) | changed by 105, 148, 160 |
 | 72 | [Did it work: a failed app start is read from the TV's own account and joined with what was refused in its minutes; a wall on probation asks one question; what is counting, since when, and when its two weeks end](history/design-decisions-1-95.md#72-did-it-work-a-failed-app-start-is-read-from-the-tvs-own-account-and-joined-with-what-was-refused-in-its-minutes-a-wall-on-probation-asks-one-question-what-is-counting-since-when-and-when-its-two-weeks-end) | changed by 97, 112 |
 | 73 | [The store refuses a newer version and commits durably; the gateway samples its own health; the QUIC refusal is watched; an encrypted copy leaves the box](history/design-decisions-1-95.md#73-the-store-refuses-a-newer-version-and-commits-durably-the-gateway-samples-its-own-health-the-quic-refusal-is-watched-an-encrypted-copy-leaves-the-box) | in force |
 | 75 | [The inventions not built are measured first: five report-only experiments, an evidence file chained by hash and kept local, request drafts tvgw never sends, and fail-closed drills in CI](history/design-decisions-1-95.md#75-the-inventions-not-built-are-measured-first-five-report-only-experiments-an-evidence-file-chained-by-hash-and-kept-local-request-drafts-tvgw-never-sends-and-fail-closed-drills-in-ci) | removed by 123 |
@@ -504,6 +504,38 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - A TV the gateway cannot read gets no repair, and one without a live reading gets it hours later, and only for a strong cause.
 - The file names the app an allow is on trial for, and one it did not help for 30 days at least, with the time. `tvgw forget` keeps that file.
 - Not built: an allow of anything the profile blocks, and the repair of any failure that is not a failed start.
+
+## 160. The port walls put themselves up after two clean weeks
+
+*2026-12-31. Package AU4a. It changes [decision 17](history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks), which kept `STRICT_PORTS` off until its owner had read two clean weeks of briefs, and [decision 71](history/design-decisions-1-95.md#71-the-port-walls-are-ready-to-switch-the-probe-checks-them-and-tvgw-refused-reads-the-firewall)'s "the owner decides when".*
+
+**Context.**
+
+- The owner, on 2026-12-31: "If there are a million esoteric settings, no one will use it. ... Install it, set it up once, done. ... Consider the firewall."
+- Two walls are built and shipped switched off. `STRICT_PORTS=yes` refuses every port but the web's, the clock's and DNS. `CLOCK_PORT=none` closes the clock port. `tvgw ports` reads from the gateway's own counters whether each is ready: 14 days counted, nothing in them, the TV online on at least 7. Then it tells a person to edit the settings file and apply.
+- The reference gateway's owner did that for both in November. Its unusual ports are counted since 26 October and its clock port since 7 November, and in the 14 days to 31 December each wall refused nothing. A new owner never does it, and a count that waits for a person never ends, which [decision 146](history/design-decisions-137-148.md#146-every-count-ends-it-becomes-a-wall-a-line-in-the-brief-or-it-goes) says every count must.
+
+**Decision.**
+
+- **Two settings take `auto`.** `STRICT_PORTS` is `no`, `yes` or `auto`; `CLOCK_PORT` is `profile`, `any`, `none` or `auto`. With `auto` the gateway counts, and decides by itself. A file without the key means what it meant: `no`, and `profile`.
+- **What is decided is in one file.** `walls.decided` in the state directory has one line for each wall on `auto`: what is in force, since when, and why, in one of three fixed phrases (`counted clean`, `the TV uses it`, `taken down`). It holds no address and no name, and `tvgw forget` keeps it.
+- **The firewall reads the file.** With no file, one it cannot read, or nothing in it for a wall, unusual ports pass and the clock port is the profile's to say: a gateway that has decided nothing refuses nothing by `auto`. `settings.applied` records what was asked and what was built (`STRICT_PORTS_USED` beside `CLOCK_PORT_USED`), and the probe, the policy check and `tvgw ports` read what was built. The apply's own hold of the clock port stays the last word: a port the TV sent NTP through in the last 14 days stays open, whatever the file says.
+- **A wall goes up** when `tvgw ports` would call it ready (`ports.decide`). For the clock port a count that a `tvgw forget` kept holds it off as well, as it holds the apply.
+- **A wall the TV uses stays open, and the count ends.** Once 14 days are counted with the TV online on 7 of them and the count is not clean, the file says `the TV uses it`. The brief says so that day, and `tvgw ports` from then on. The gateway looks again each night, and the wall goes up after 14 later days that are clean.
+- **A wall that was taken down stays down for 30 days** (`ports.HELD_OFF_DAYS`). Nothing writes that yet.
+- **The night run.** `tvgw-walls.timer` starts `tvgw ports --decide` once a night inside `DEPLOY_WINDOW`. It takes the install lock. A wall goes up only while the TV is quiet, as an update asks; another night waits for the next. One wall goes up at a time: the file is written, the apply runs, and the apply's own record must show the wall in force. An apply that was undone, failed or left the wall open puts the file back as it was, and one more apply follows, so that no undone settings stay held back.
+- **What is told.** A wall that went up is a line in `tvgw status` and a `wall_up` change in the ledger.
+- **`tvgw setup --automatic` never lowers a wall.** A duty can name values that are at the new one or past it (`setup.Duty.beyond`), and a file that holds one is left as it is.
+- **It lands dark.** The template still says `no` and `profile`, and no duty names the two keys, until the package that watches a wall and takes it down lands.
+
+**Consequences.**
+
+- A gateway with both on `auto` refuses nothing on an unusual port for its first two weeks, as one does today, and then refuses it by itself.
+- A wall can go up on a TV whose owner used no app that needs an unusual port in those weeks. Nothing in this package takes it down again: `STRICT_PORTS=no` and `sudo tvgw-apply` do.
+- The test that undoes an apply asks for `APPLY_CONFIRM=revert`. With `off` or `report` a wall goes up all the same, and a test that fails after it undoes nothing.
+- A wall whose apply is undone is tried again the next quiet night.
+- A wall set by hand is not touched, and the reference gateway's two are. There the timer runs, and does nothing.
+- Not built: a list of ports learned as allowed, and a wall that goes up while the TV is in use.
 
 ## Owner decisions pending (2026-11-01)
 

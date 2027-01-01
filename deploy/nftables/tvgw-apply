@@ -305,12 +305,16 @@ trap on_exit EXIT
 # (uplink) how the router's address is found: literal, the default and what a conf without the key
 # means, is WAN_GW as written; auto is WAN_IF's default route at each apply (wan_router, in tvgw-net)
 : "${WAN_GW_MODE:=literal}"
-for k in BLOCK_QUIC STRICT_PORTS ADTECH_PORT_WALL; do
+for k in BLOCK_QUIC ADTECH_PORT_WALL; do
 	case ${!k} in
 	yes | no) ;;
 	*) echo "tvgw: $k must be yes or no" >&2; exit 1 ;;
 	esac
 done
+case "$STRICT_PORTS" in
+	yes | no | auto) ;; # (ports) auto: the gateway decides, and STRICT_USED below is what this apply builds
+	*) echo "tvgw: STRICT_PORTS must be yes, no or auto" >&2; exit 1 ;;
+esac
 case "$WAN_GW_MODE" in
 	literal | auto) ;;
 	*) echo "tvgw: WAN_GW_MODE must be literal or auto" >&2; exit 1 ;;
@@ -368,8 +372,8 @@ NAMES_GROUP=8 # the NFLOG group tvgw-names binds; nametap.GROUP in src/tvgw/name
 # ---- (ports) begin: CLOCK_PORT, checked before anything is loaded (design decision 71) ----
 # Which clock servers the TV may send NTP (UDP 123) to. profile, the default and what a conf without the
 # key means: what the profile's [firewall] ntp says, which is any for every bundled profile; any: every
-# server, as before the key existed; none: no server. none is held back below, on a live gateway, where it
-# could cut the TV's clock off.
+# server, as before the key existed; none: no server; auto: what the gateway decided, and what the profile
+# says until it has. none is held back below, on a live gateway, where it could cut the TV's clock off.
 : "${CLOCK_PORT:=profile}"
 # (decision 148) retired: resolved, only an address one of the TV's own lookups returned, went with the hold
 # of DNS answers it needed. No live gateway ever built it, so a settings file that still asks for it gets
@@ -379,8 +383,8 @@ if [ "$CLOCK_PORT" = resolved ]; then
 	CLOCK_PORT=profile
 fi
 case "$CLOCK_PORT" in
-	profile | any | none) ;;
-	*) echo "tvgw: CLOCK_PORT must be profile, any or none" >&2; exit 1 ;;
+	profile | any | none | auto) ;;
+	*) echo "tvgw: CLOCK_PORT must be profile, any, none or auto" >&2; exit 1 ;;
 esac
 # ---- (ports) end ----
 # (app in front) LIVE_READING, which must be exact, is recorded as the conf says it, and verify compares it
@@ -681,6 +685,24 @@ case "$UPLINK" in
 	*) echo "tvgw: UPLINK must be direct or vpn" >&2; exit 1 ;;
 esac
 
+# ---- (ports) begin: what the gateway decided for a wall on auto (design decision 160) ----
+# `tvgw ports --decide` keeps one line a wall in walls.decided: the wall, what is in force, since when, why.
+# A file that is missing, cannot be read or says nothing whole of a wall refuses nothing: STRICT_USED is then
+# no, and the clock port is the profile's to say, as with CLOCK_PORT=profile
+wall_decided() { # $1: strict or clock. Prints what is in force, or nothing
+	awk -v wall="$1" '$1 == wall && $3 ~ /^[0-9]+$/ && NF > 3 { print $2; exit }' "$STATE/walls.decided" 2>/dev/null || true
+}
+STRICT_USED=$STRICT_PORTS
+if [ "$STRICT_PORTS" = auto ]; then
+	STRICT_USED=$(wall_decided strict)
+	[ "$STRICT_USED" = yes ] || STRICT_USED=no
+fi
+CLOCK_ASKED=$CLOCK_PORT
+if [ "$CLOCK_PORT" = auto ]; then
+	CLOCK_ASKED=$(wall_decided clock)
+	case "$CLOCK_ASKED" in any | none) ;; *) CLOCK_ASKED=profile ;; esac
+fi
+# ---- (ports) end ----
 # ---- (ports) begin: the clock port, decided before anything is armed or changed (design decision 71) ----
 # CLOCK_WANT is what the settings and the profile ask; CLOCK_USED is what this apply builds, and
 # settings.applied records both (the probe and `tvgw ports` read them). Decided here, before the
@@ -700,15 +722,15 @@ tvgw_says() { # $1: the KEY of the `KEY=value` line wanted; the rest: tvgw's arg
 	awk -v k="$key" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' <<<"$said" || true
 }
 CLOCK_PROFILE=""
-if [ "$CLOCK_PORT" = profile ]; then
+if [ "$CLOCK_ASKED" = profile ]; then
 	CLOCK_PROFILE=unread
 	clock_said=$(tvgw_says ntp profile --firewall)
 	case $clock_said in any | none) CLOCK_PROFILE=$clock_said ;; esac
 	[ "$CLOCK_PROFILE" != unread ] ||
 		echo "tvgw: the profile's clock port rule could not be read ($TVGW profile --firewall); NTP stays open to any server" >&2
 fi
-CLOCK_WANT=$CLOCK_PORT
-[ "$CLOCK_PORT" != profile ] || CLOCK_WANT=${CLOCK_PROFILE/unread/any}
+CLOCK_WANT=$CLOCK_ASKED
+[ "$CLOCK_ASKED" != profile ] || CLOCK_WANT=${CLOCK_PROFILE/unread/any}
 CLOCK_USED=$CLOCK_WANT
 # none is held back while the evidence says the TV uses NTP, or when nothing can say: closing the port
 # would cut its clock off. Two readings, since neither is whole alone: the counter of the rule that lets
@@ -781,6 +803,10 @@ digest() { sha256sum | cut -d ' ' -f 1; }
 INPUTS=$(
 	applied_settings | grep -v '^WAN_GW_USED='
 	[ -z "${CAST_INPUT:-}" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open
+	# (ports) what the gateway decided for a wall on auto: the settings alone read the same before and after it
+	# put a wall up, and the undoing of that would hold back every later apply of them (design decision 160)
+	[ "$STRICT_PORTS" != auto ] || printf 'STRICT_PORTS_DECIDED=%s\n' "$STRICT_USED"
+	[ "$CLOCK_PORT" != auto ] || printf 'CLOCK_PORT_DECIDED=%s\n' "$CLOCK_ASKED"
 	printf '%s=%s\n' OUT_IF "$OUT_IF" TV_PIN "$TV_PIN" doh4 "$(digest <<<"$DOH4")" block4 "$(digest <<<"$BLOCK4")" \
 		script "$(digest <"$0")"
 )
@@ -1149,7 +1175,7 @@ odd_ports() { # $1: what an odd port meets, statements and comment; one rule for
 	printf '%s %s\n\t\t%s %s' 'tcp dport != { 80, 443 }' "$1" 'udp dport != { 123, 443 }' "$1"
 }
 ODDPORT_LOG=$CLOCK_RULES$(odd_ports 'limit rate 6/minute log prefix "tvgw-oddport: " comment "unexpected port"')
-if [ "$STRICT_PORTS" = yes ]; then
+if [ "$STRICT_USED" = yes ]; then
 	# reject, not drop: apps fail fast and fall back instead of hanging until a timeout
 	ODDPORT_DROP=$(odd_ports 'counter reject with icmpx admin-prohibited comment "STRICT_PORTS: only web, NTP and DNS"')
 else
@@ -1701,8 +1727,9 @@ fi
 recorded_settings() {
 	applied_settings # (revert) the same lines the apply's inputs are taken from
 	printf '%s=%s\n' NAME_BINDING "$NAME_BINDING" # (namebound) a line of its own, after the others
-	# (ports) the clock port: the key, what the profile said (when the key defers to it), and what was built
-	printf '%s=%s\n' CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
+	# (ports) whether unusual ports are refused, which STRICT_PORTS=auto does not say (design decision 160);
+	# the clock port: the key, what the profile said (when the key defers to it), and what was built
+	printf '%s=%s\n' STRICT_PORTS_USED "$STRICT_USED" CLOCK_PORT "$CLOCK_PORT" CLOCK_PORT_PROFILE "$CLOCK_PROFILE" CLOCK_PORT_USED "$CLOCK_USED"
 	printf '%s=%s\n' LIVE_READING "$LIVE_READING" # (app in front) as the conf says it
 	[ -z "$CAST_INPUT" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open: off records as before
 }
@@ -1808,7 +1835,7 @@ elif [ -n "$have_rule" ]; then
 	ROUTING=changed # (ledger)
 	ip rule del priority 60 2>/dev/null || true
 fi
-echo "tvgw: applied (uplink=$UPLINK via $OUT_IF, quic_block=$BLOCK_QUIC, strict_ports=$STRICT_PORTS, adtech_wall=$ADTECH_PORT_WALL, dnsgate=$DNSGATE, doh4=$(tr ',' '\n' <<<"$DOH4" | grep -c . || true) entries, tv_pin=${TV_PIN:-none})"
+echo "tvgw: applied (uplink=$UPLINK via $OUT_IF, quic_block=$BLOCK_QUIC, strict_ports=$STRICT_USED, adtech_wall=$ADTECH_PORT_WALL, dnsgate=$DNSGATE, doh4=$(tr ',' '\n' <<<"$DOH4" | grep -c . || true) entries, tv_pin=${TV_PIN:-none})"
 # (ledger) one line in the change ledger's spool: who ran the apply, whether it touched routing (design
 # decision 48) and (inplace) how its tables went in. It is the last step and may fail without failing the apply.
 { (umask 027; printf '%s\tapply\t%s\t%s\tload: %s\n' "$(date +%s)" "$(ps -o comm= -p "$PPID" 2>/dev/null | tr -c 'A-Za-z0-9_.:+\n-' _ || echo unknown)" "$ROUTING" "$LOAD" >>"$STATE/changes.spool"); } 2>/dev/null || true

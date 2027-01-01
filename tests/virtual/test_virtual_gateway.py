@@ -182,6 +182,7 @@ def test_verify_finds_its_rules_in_the_kernels_own_listing(scenario, net):
     records = {key: used.pop(key) for key in verify.APPLY_RECORDS}
     assert records["WAN_GW_USED"] == (vnet.WAN_GW if scenario.settings["UPLINK"] == "direct" else "")
     assert (records["CLOCK_PORT_PROFILE"], records["CLOCK_PORT_USED"]) == ("unread", "any")
+    assert records["STRICT_PORTS_USED"] == scenario.settings["STRICT_PORTS"]
     assert used == verify.apply_settings(vnet.render_conf(scenario.settings))
 
 

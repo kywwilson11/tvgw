@@ -142,10 +142,13 @@ PAGE_LATER = "To see the gateway on your phone: sudo tvgw web on"
 class Duty:
     """One thing the gateway does by itself: what `tvgw setup --automatic` says of it, and the keys that
     switch it on, each with the template's value and the one the template gave it before 0.10.0, which is
-    also what a file without the key means."""
+    also what a file without the key means. A key that already holds one of its `beyond` values is left as it
+    is and not named: the value is at the new one or past it, so the new one would lower a wall (STRICT_PORTS
+    `yes` against `auto`, design decision 160)."""
 
     said: str
     keys: dict[str, tuple[str, str]]  # key -> (new, old)
+    beyond: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 DUTIES = (
@@ -1601,7 +1604,11 @@ class Setup:
             raise SetupError("this gateway is not set up yet: run `sudo tvgw setup`")
         said, raised = [], []
         for duty in DUTIES:
-            changed = {k: new for k, (new, _) in duty.keys.items() if cur.get(k) != new}
+            changed = {
+                k: new
+                for k, (new, _) in duty.keys.items()
+                if cur.get(k) != new and cur.get(k) not in duty.beyond.get(k, ())
+            }
             if changed:
                 said.append(duty.said)
                 self.plan.changes |= changed

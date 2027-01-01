@@ -1,0 +1,22 @@
+[Unit]
+Description=LG TV gateway: put up a port wall on auto that counted two clean weeks, while the TV is quiet
+After=tvgw.service
+
+[Service]
+# Python reads, writes and prints UTF-8 whatever the system locale says
+Environment=PYTHONUTF8=1
+Type=oneshot
+# two minutes of watching the TV's port, then at most two applies for each of the two walls, each to its own
+# limit (tvgw.wallnight's APPLY_LIMIT); one usually takes under a minute
+TimeoutStartSec=30min
+ExecStart=/usr/local/bin/tvgw ports --decide
+Nice=10
+# (sandbox) It runs the same apply as tvgw.service, so it holds that unit's lines (design decision 122)
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+ProtectHome=yes

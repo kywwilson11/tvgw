@@ -173,6 +173,9 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # detail the command, its exit code and whether the check held after it. Class B, as the apply's own line
     # says whether the routing changed
     "heal": ("B", 1, "fix the gateway ran itself"),
+    # (ports) a port wall on auto the gateway put up after two clean weeks (design decision 160): subject the
+    # wall, strict or clock. Class A: what the TV may reach changed
+    "wall_up": ("A", 1, "port wall put up"),
 }
 # (decision 158) why the watch takes a block of the gateway's own back, as the brief says it after the name,
 # and the detail of that block's `machine_rule_reverted` row
@@ -183,6 +186,7 @@ STILL_FAILED, UNPROVEN = "the app still failed", "never shown to help"
 UNLISTED = "the list no longer refuses it"
 BY_WATCH = {"by": "watch"}
 HEALED = ("held", "failed")  # (heal) whether the check held after the fix, the last word of its spool line
+PORT_WALLS = ("strict", "clock")  # (ports) the walls a `ports up <wall>` spool line names
 HOME_WALL_EVENTS = ("confirmed", "off", "unconfirmed")  # (home) the words of `tvgw home`'s spool lines
 GROUPS = {  # the brief's rows, by where the change acts
     "Gateway": (
@@ -192,7 +196,7 @@ GROUPS = {  # the brief's rows, by where the change acts
         "owner_rule_change", "owner_pause", "apply_confirm", "apply_would_revert", "apply_restored",
         "resolver_change", "apply_held", "update_installed",
         "update_rolled_back", "update_reboot", "update_verified", "admit", "check_recheck", "home_wall",
-        "heal",
+        "heal", "wall_up",
     ),
     "Uplink": ("wan_flap", "wan_link_up", "wan_link_down", "wan_addr_change", "wan_gw_change", "vpn_flap",
                "vpn_gone", "vpn_back", "vpn_up", "vpn_down", "pia_down",
@@ -389,6 +393,8 @@ def _spool_row(fields: list[str], s: Settings, last_deploy: dict | None) -> Chan
     if source == "heal" and len(rest) == 4 and rest[2].lstrip("-").isdigit() and rest[3] in HEALED:  # (heal)
         detail = {"command": rest[1], "exit": int(rest[2]), "held": rest[3] == HEALED[0]}
         return Change(t, "heal", "heal", rest[0], detail, t_precision=1.0)
+    if source == "ports" and len(rest) == 2 and rest[0] == "up" and rest[1] in PORT_WALLS:  # (ports)
+        return Change(t, "ports", "wall_up", rest[1], t_precision=1.0)
     if source == "deploy" and len(rest) >= 3:
         version, code, metric = rest[0], rest[1], rest[2]
         changed = last_deploy is None or last_deploy.get("code") != code

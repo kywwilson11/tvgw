@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 
+from tvgw.config import strict_used
 from tvgw.fwcheck import (
     ACCEPT,
     FORWARD,
@@ -278,7 +279,7 @@ def nothing_in_kept(outcome: Outcome, known: Mapping, site: Site) -> bool:
 
 
 def _strict(site: Site) -> Sequence[Mapping[str, FieldTest]]:
-    if not site.on("STRICT_PORTS"):
+    if not strict_used(site.settings):
         return ()
     tcp, udp = USUAL_PORTS["tcp"], USUAL_PORTS["udp"]
     if site.settings.get("PROFILE") != LG:

@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 import test_apply
 from test_apply import CONF, STUBS, chain, ruleset, run_apply
 from test_apply_check import checked, nft_calls, run_check
 
-from tvgw import config, verify
+from tvgw import config, ports, verify
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="tvgw-apply is a bash script")
 
@@ -267,7 +268,7 @@ def test_resolved_is_read_as_profile_and_never_stops_the_apply(tmp_path, monkeyp
 @pytest.mark.parametrize("value", ["None", "closed", "yes", "PROFILE"])
 def test_a_near_miss_stops_the_apply_before_anything_is_loaded(tmp_path, value):
     out = run_apply(tmp_path, conf=CONF + f"CLOCK_PORT={value}\n")
-    assert out.returncode == 1 and "CLOCK_PORT must be profile, any or none" in out.stderr
+    assert out.returncode == 1 and "CLOCK_PORT must be profile, any, none or auto" in out.stderr
     assert test_apply.scripts(tmp_path) == []
     with pytest.raises(ValueError, match="CLOCK_PORT"):
         config.check_conf(CONF + f"CLOCK_PORT={value}\n")
@@ -287,3 +288,89 @@ def test_settings_applied_holds_the_keys_verify_compares_and_the_records_it_decl
     written = config.parse_conf((tmp_path / "run" / "tvgw" / "settings.applied").read_text(encoding="utf-8"))
     assert set(written) == set(verify.APPLY_KEYS) | set(verify.APPLY_RECORDS)
     assert not set(verify.APPLY_KEYS) & set(verify.APPLY_RECORDS)
+
+
+# ---- a wall on auto (design decision 160) ----------------------------------------------------------------
+
+AUTO = CONF + "STRICT_PORTS=auto\nCLOCK_PORT=auto\n"
+REFUSED, COUNTED_ONLY = "STRICT_PORTS: only web, NTP and DNS", "STRICT_PORTS=no: count only"
+BOTH_UP = "clock none 1767200000 counted clean\nstrict yes 1767200000 counted clean\n"
+
+
+def decided(tmp_path, text: str | None) -> Path:
+    """What the gateway decided, where the apply reads it; None for a directory in its place, which no awk
+    can read."""
+    path = tmp_path / "state" / ports.DECIDED
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.mkdir() if text is None else path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("text", "strict", "clock"),
+    [
+        ("", "no", "any"),
+        (None, "no", "any"),
+        (BOTH_UP, "yes", "none"),
+        ("strict yes 1767200000 counted clean\n", "yes", "any"),
+        ("clock any 1767200000 the TV uses it\nstrict no 1767200000 the TV uses it\n", "no", "any"),
+        ("clock none\nstrict yes\n", "no", "any"),  # a torn file
+        ("clock none soon counted clean\nstrict yes soon counted clean\n", "no", "any"),
+        ("clock no 1767200000 counted clean\nstrict none 1767200000 counted clean\n", "no", "any"),
+    ],
+)
+def test_auto_builds_what_the_gateway_decided_and_refuses_nothing_where_it_decided_nothing(
+    tmp_path, monkeypatch, text, strict, clock
+):
+    decided(tmp_path, text)
+    out = apply_with(tmp_path, monkeypatch, AUTO, tvgw=tvgw_says("ntp=any\n"))
+    assert out.returncode == 0, out.stderr
+    rules = ruleset(tmp_path)
+    assert (REFUSED in rules, COUNTED_ONLY in rules) == (strict == "yes", strict == "no")
+    assert (CLOSE in rules, OPEN in rules) == (clock == "none", clock == "any")
+    got = applied(tmp_path)
+    assert (got["STRICT_PORTS"], got["STRICT_PORTS_USED"]) == ("auto", strict)
+    assert (got["CLOCK_PORT"], got["CLOCK_PORT_USED"]) == ("auto", clock)
+    assert f"strict_ports={strict}," in out.stdout
+    assert verify.apply_settings(AUTO)["STRICT_PORTS"] == "auto"  # applied_current compares what was asked
+
+
+def test_auto_with_no_file_builds_byte_for_byte_what_the_defaults_build(tmp_path, monkeypatch):
+    for side, conf in (("auto", AUTO), ("default", CONF)):
+        assert apply_with(tmp_path / side, monkeypatch, conf, tvgw=tvgw_says("ntp=any\n")).returncode == 0
+    assert test_apply.scripts(tmp_path / "auto") == test_apply.scripts(tmp_path / "default")
+    assert applied(tmp_path / "default")["STRICT_PORTS_USED"] == "no"
+
+
+def test_the_file_moves_no_wall_a_person_set(tmp_path, monkeypatch):
+    decided(tmp_path, BOTH_UP)
+    conf = CONF + "STRICT_PORTS=no\nCLOCK_PORT=any\n"
+    assert apply_with(tmp_path, monkeypatch, conf, tvgw=tvgw_says("")).returncode == 0
+    assert applied(tmp_path)["STRICT_PORTS_USED"] == "no" and CLOSE not in ruleset(tmp_path)
+
+
+def test_auto_closes_no_clock_port_the_tv_used(tmp_path, monkeypatch):
+    """The hold is the last word, whatever the gateway decided."""
+    decided(tmp_path, BOTH_UP)
+    out = apply_with(tmp_path, monkeypatch, AUTO, tvgw=tvgw_says(""), nft=live(3))
+    assert out.returncode == 0 and "the clock port stays open" in out.stderr
+    assert applied(tmp_path)["CLOCK_PORT_USED"] == "any" and REFUSED in ruleset(tmp_path)
+
+
+def test_a_wall_put_up_by_auto_is_an_input_of_the_apply(tmp_path, monkeypatch):
+    """The settings read the same before and after it, so without this an undone wall's hold would keep back
+    every later apply of them. A gateway with no wall on auto has the inputs it had."""
+    found = []
+    for side, conf, text in (("down", AUTO, ""), ("up", AUTO, BOTH_UP), ("by-hand", CONF, BOTH_UP)):
+        decided(tmp_path / side, text)
+        assert apply_with(tmp_path / side, monkeypatch, conf, tvgw=tvgw_says("")).returncode == 0
+        lines = (tmp_path / side / "run/tvgw/inputs.applied").read_text(encoding="utf-8").splitlines()
+        found.append([line for line in lines if "_DECIDED=" in line])
+    assert found == [
+        ["STRICT_PORTS_DECIDED=no", "CLOCK_PORT_DECIDED=profile"],
+        ["STRICT_PORTS_DECIDED=yes", "CLOCK_PORT_DECIDED=none"],
+        [],
+    ]
+    assert verify.held_changes("CLOCK_PORT_DECIDED,STRICT_PORTS_DECIDED") == (
+        "the closing of the clock port, the closing of the ports the TV never used"
+    )

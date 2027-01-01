@@ -459,15 +459,17 @@ def test_the_timer_starts_in_the_window_and_leaves_time_for_the_run(window, at, 
     assert text == f"[Timer]\nOnCalendar=\nOnCalendar=*-*-* {at}:00\nRandomizedDelaySec={delay}min\n"
 
 
-def test_configure_writes_both_files_and_off_removes_apts(tmp_path):
+def test_configure_writes_its_files_and_off_removes_apts(tmp_path):
     files = {}
     no_needrestart = {}.get  # (updates) its file is test_updates_safe.py's
     lines = updates.configure(
         replace(S, update_install="security"), files.__setitem__, files.pop, no_needrestart
     )
-    assert set(files) == {updates.APT_CONF, updates.TIMER_DROPIN} and len(lines) == 2
+    windows = {updates.TIMER_DROPIN, updates.WALLS_DROPIN}  # (ports) the walls' night run has the same
+    assert set(files) == {updates.APT_CONF, *windows} and len(lines) == 3
+    assert {files[path] for path in windows} == {updates.timer_dropin(S.deploy_window)}
     updates.configure(S, files.__setitem__, lambda p: files.pop(p, None), no_needrestart)
-    assert set(files) == {updates.TIMER_DROPIN}
+    assert set(files) == windows
 
 
 # ---- the installs ----------------------------------------------------------------------------------------

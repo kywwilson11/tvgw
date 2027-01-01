@@ -73,7 +73,8 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `pcaps.py` | The pcap directory as a store: which files the capture has finished with, and which may go. | `ingest`, `cli` |
 | `plain.py` | The plain brief: one day in plain words, for a reader who gives it five seconds. | `cli`, `refused` |
 | `policy.py` | One check of effects at the one place every change of the TV's DNS policy passes. | `adguardcfg` (through its hook), `analyst`, `cli`, `localrules`, `listpause`, `resolver` |
-| `ports.py` | `tvgw ports`: is each port wall ready to refuse? | `cli`, `forget`, `ingest` |
+| `ports.py` | `tvgw ports`: is each port wall ready to refuse? And, for a wall on `auto`, what is in force and why (`walls.decided`). | `cli` (`tvgw ports`, the brief), `forget`, `ingest`, `wallnight` |
+| `wallnight.py` | The night run that puts a port wall on `auto` up, through `tvgw-apply`, and puts the file back when that did not hold. | `cli` (`tvgw ports --decide`), which `tvgw-walls.service` runs |
 | `profile.py` | TV profiles: everything vendor-specific, loaded from a TOML file and its companion `.rules` file. | every command; `ingest`, `queries`, `adguardcfg`, `analyst`, `verify` |
 | `protected.py` | The names the TV must always reach, each with the reason, which the admission check judges every change of the TV's DNS policy against. | `policy` |
 | `queries.py` | Read-side queries over the store: the daily brief and the questions an operator asks most. | `cli`, `analyst`, `msgtaprun` |

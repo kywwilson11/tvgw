@@ -219,8 +219,8 @@ ingest.run(
 | `test_pick_tests.py` | `tools/pick_tests.py`: the tests chosen for a changed module (one hop, no second), test file, helper, other file or deleted file, `ALL` for the fixtures, `--explain`, a git range with the working tree and new files, and mutmut's stats file, which is ignored with one line when unreadable. |
 | `test_plain.py` | The plain brief: its golden lines, the tiers, every red line's row, the menu paths from the profile, the first-day line, and BRIEF_STYLE. |
 | `test_policy.py` | The admission check: what AdGuard would answer before and after a change, judged against the names the TV must reach and against what the change says it does. |
-| `test_ports.py` | `tvgw ports`: whether STRICT_PORTS and the clock port's narrowing have two clean weeks. |
-| `test_probe_ports.py` | The probe's port steps: the ports the TV uses pass, the clock port is refused when the last apply closed it, and an unusual port is refused exactly when STRICT_PORTS=yes. |
+| `test_ports.py` | `tvgw ports`: whether STRICT_PORTS and the clock port's narrowing have two clean weeks, and what is decided for a wall on auto. |
+| `test_probe_ports.py` | The probe's port steps: the ports the TV uses pass, the clock port is refused when the last apply closed it, and an unusual port is refused exactly when that apply refuses them. |
 | `test_profile.py` | The LG profile, loading and validation (the `[clock]`, `[support]` and Wi-Fi tables among it), the lint, the generated rules, the nginx files against the profile, the categorizer against its reference. |
 | `test_profile_firewall.py` | A profile's `[firewall]` table: the clock port its TV gets. |
 | `test_profile_property.py` | The five bundled profiles against every rule the lint lets in (L5-6, design decision 86). |
@@ -277,6 +277,7 @@ ingest.run(
 | `test_vpn_boundary.py` | The VPN boundary in the brief: the Pi's own lookups that left by the uplink, counted by tvgw-apply's post_leaks chain, as a red line of their own. |
 | `test_virtual_dnsprobe.py` | The virtual suite's DNS probe (tests/virtual/dnsprobe.py) without root: the question it sends and how it reads the three answers the strip test judges, from hand-built messages. |
 | `test_virtual_harness.py` | The virtual gateway's own parts that need no root: the matrix file, the conf, the variants, the counter parser, and the probes and services of tests/virtual/agent.py over loopback. |
+| `test_wallnight.py` | The night run of design decision 160: a ready wall goes up with one apply, and the file and the firewall are as before when that did not hold. |
 | `test_walls.py` | What the firewall refused, in `tvgw refused`. |
 | `test_web.py` | The page on the home network: its server, its pages against a store built from the fake gateway, its headers, its limits, and its refusals. |
 | `test_web_front.py` | (web) The front page's cards, each there only while it is true; the page's two actions: who may ask, for which names, and the two lines the page can send the helper; the privacy and receipt pages; the manifest and the icon. |

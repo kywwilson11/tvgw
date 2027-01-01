@@ -1,0 +1,13 @@
+[Unit]
+Description=LG TV gateway: each night, whether a port wall on auto has counted two clean weeks
+
+[Timer]
+# at the default DEPLOY_WINDOW's start, at a random minute up to 75 minutes on; install.sh's drop-in
+# tvgw-walls.timer.d/window.conf sets both from DEPLOY_WINDOW, as for tvgw-update.timer. A wall goes up only
+# inside the window and while the TV is quiet, so a night that was missed is not caught up at boot
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=75min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1056,6 +1056,38 @@ def test_the_port_steps_follow_strict_ports_and_the_clock_port(clean, net):
     assert net.probe("tv", "udp", vnet.WEB, 123) == "reject"
 
 
+def test_a_wall_on_auto_lets_the_unusual_port_through_until_the_gateway_decides_and_the_probe_agrees(
+    clean, net
+):
+    """(design decision 160) STRICT_PORTS=auto with nothing decided counts an unusual port and lets it
+    through; with a file that says the wall is up it refuses it, as STRICT_PORTS=yes does. The probe asks
+    for the one the last apply built, and passes both times. CLOCK_PORT=auto closes its port by the same
+    file."""
+    gw = clean
+    auto = conf(STRICT_PORTS="auto", CLOCK_PORT="auto")
+    decided = gw.state / "walls.decided"
+    odd = ("tv", "udp", vnet.WEB, 5000)
+    up = "clock none 1767200000 counted clean\nstrict yes 1767200000 counted clean\n"
+    try:
+        for text, end, comment, built in (
+            (None, f"pass:{vnet.GW_WLAN}", "STRICT_PORTS=no: count only", ("no", "any")),
+            (up, "reject", "STRICT_PORTS: only web, NTP and DNS", ("yes", "none")),
+        ):
+            if text is not None:
+                decided.write_text(text, encoding="utf-8")
+            out = gw.apply(auto)
+            assert out.returncode == 0, out.stderr
+            recorded = (gw.run_dir / "settings.applied").read_text(encoding="utf-8").splitlines()
+            assert {f"STRICT_PORTS_USED={built[0]}", f"CLOCK_PORT_USED={built[1]}"} <= set(recorded)
+            before = net.counters()
+            assert net.probe(*odd) == end
+            assert vnet.ticked(before, net.counters()).get(comment, 0) >= 1
+            rc, verdict = gw.probe(auto)
+            assert (rc, verdict["verdict"], gw.stages(verdict)["ports"]) == (0, "pass", "pass"), verdict
+    finally:
+        decided.unlink(missing_ok=True)
+
+
 def test_a_strict_wall_that_lets_the_unusual_port_through_fails_the_port_step(clean, net):
     gw = clean
     broken = gw.script((STRICT_REJECT, "ODDPORT_DROP=$(odd_ports 'counter accept comment"))

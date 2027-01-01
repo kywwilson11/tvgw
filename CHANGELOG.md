@@ -136,6 +136,13 @@
 - **What you must do.** Nothing. A gateway set up before this version allows nothing by itself until `sudo tvgw setup --automatic` hands it over. To switch it off, set `AUTO_ALLOW=off`. To refuse a name it allowed, run `sudo tvgw block <name>`.
 - For developers: `watch.Watch.repair`, `started`, `episode` and `overlap`; `machine.may_allow`, `lifts`, `allow`, `keep` and `unlisted`; `act.only_a_person`; `didit.of_records` and `Verdict.working`; the allow's form and its state in `localrules`; `AUTO_ALLOW`; the ledger's `machine_allow_add`, `machine_allow_kept` and `machine_allow_reverted`; [design decision 159](docs/design-decisions.md#159-an-app-that-fails-to-start-behind-a-shared-lists-refusal-gets-that-one-name-allowed-by-the-gateway-and-the-allow-stays-only-if-the-app-then-starts).
 
+### The gateway can close the ports your TV never uses by itself, once you let it (2026-12-31)
+
+- **What went wrong.** The gateway can refuse every port but the few a TV needs, and can close the clock port. Both were off, and `tvgw ports` told you when it was safe to switch each on: after two weeks in which your TV never used it, by editing the settings file. Almost nobody does that, so the ports stayed open.
+- **Now.** `STRICT_PORTS` and `CLOCK_PORT` take a new value, `auto`. The gateway then counts by itself. After two weeks in which your TV never used those ports, it closes them at night while the TV is quiet. If its own test fails after that, it opens them again. If your TV does use them, they stay open, the brief says so once, and the gateway keeps looking. `tvgw ports` says where each one stands, and `tvgw status` says when one was closed.
+- **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway open a port again when an app fails behind it.
+- For developers: `ports.decide`, `ports.Decided` and `walls.decided`; `src/tvgw/wallnight.py`, `tvgw-walls.service` and `tvgw-walls.timer`; `STRICT_PORTS_USED` in `settings.applied` and `config.strict_used`; `wall_decided` in `tvgw-apply`; `setup.Duty.beyond`; the ledger's `wall_up`; [design decision 160](docs/design-decisions.md#160-the-port-walls-put-themselves-up-after-two-clean-weeks).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

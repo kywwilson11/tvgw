@@ -11,7 +11,7 @@ import math
 import os
 import re
 import shlex
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -34,6 +34,7 @@ class Settings:
     # (events) the VPN client's tunnel: auto (tun0, else wgpia0, whichever exists) | none | a name
     vpn_if: str = "auto"
     block_quic: str = "yes"
+    # no | yes | auto: with auto the gateway puts the wall up by itself after two clean weeks (decision 160)
     strict_ports: str = "no"
     dnsgate: str = "count"  # off | count: addresses the TV connects to that no lookup returned
     # (namebound) off | count: tvgw-apply copies the TV's DNS answers and the first packets of its TLS
@@ -58,8 +59,9 @@ class Settings:
     # odd-port rules like any other port
     adtech_port_wall: str = "yes"
     # (ports) which clock servers the TV may send NTP (UDP port 123) to: profile, what the profile's
-    # [firewall] ntp says (any for every bundled profile today); any; none (design decision 71). tvgw-apply
-    # holds none back on a live gateway while the evidence says it would cut the TV's clock off
+    # [firewall] ntp says (any for every bundled profile today); any; none (design decision 71); auto, which
+    # closes it after two weeks in which the TV never used it (design decision 160). tvgw-apply holds none
+    # back on a live gateway while the evidence says it would cut the TV's clock off
     clock_port: str = "profile"
     analyst_model: str = "claude-opus-5-5"  # the model `tvgw analyst` asks
     analyst_effort: str = "high"  # low | medium | high | xhigh | max: its reasoning depth
@@ -293,13 +295,13 @@ CAST_NEEDS_DIRECT = (
 CHOICES = {
     "UPLINK": ("direct", "vpn"),
     "BLOCK_QUIC": ("yes", "no"),
-    "STRICT_PORTS": ("yes", "no"),
+    "STRICT_PORTS": ("yes", "no", "auto"),
     "DNSGATE": ("off", "count"),
     "NAME_BINDING": ("off", "count"),  # (namebound) the default first; tvgw-apply and tvgw-names read it
     "CAST": ("off", "airplay"),  # (cast) the default first; tvgw-apply, install.sh and tvgw cast read it
     "CAPTURE_MODE": ("full", "headers"),  # (capture) tvgw-apply and both capture units read it
     "ADTECH_PORT_WALL": ("yes", "no"),  # (acr)
-    "CLOCK_PORT": ("profile", "any", "none"),  # (ports) the default first
+    "CLOCK_PORT": ("profile", "any", "none", "auto"),  # (ports) the default first
     "WAN_GW_MODE": ("literal", "auto"),  # (uplink) the default first: what a file without the key means
     "TV_PROBE": ("off", "on"),  # (probe) the default first, as for every switch tvgw-apply reads
     "APPLY_CONFIRM": ("off", "report", "revert"),  # (probe)
@@ -338,6 +340,12 @@ _HOST = re.compile(
 # after midnight
 _HHMM = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"
 _WINDOW = re.compile(f"({_HHMM})-({_HHMM})")
+
+
+def strict_used(said: Mapping[str, str]) -> bool:
+    """(ports) Whether unusual ports are refused, by settings.applied: what the apply built
+    (STRICT_PORTS_USED), or STRICT_PORTS itself in a record from before tvgw-apply wrote that."""
+    return (said.get("STRICT_PORTS_USED") or said.get("STRICT_PORTS")) == "yes"
 
 
 def parse_conf(text: str) -> dict[str, str]:

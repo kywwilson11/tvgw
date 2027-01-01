@@ -246,7 +246,7 @@ Novelty is the list of reasons a window deserves a request to the model, such as
 
 ### odd port
 
-A destination port the firewall does not expect from the TV. The firewall logs that traffic with the `tvgw-oddport:` prefix and counts it, and rejects it only with `STRICT_PORTS=yes`. See [the firewall](../../deploy/nftables/README.md).
+A destination port the firewall does not expect from the TV. The firewall logs that traffic with the `tvgw-oddport:` prefix and counts it, and rejects it only with `STRICT_PORTS=yes`, or with `auto` once the gateway has decided to. See [the firewall](../../deploy/nftables/README.md).
 
 ## P
 
@@ -328,7 +328,7 @@ The SQLite file that holds everything tvgw records. The report commands open it 
 
 ### STRICT_PORTS
 
-The setting that turns odd-port counting into rejection, which stays off until two clean weeks of briefs under [design decision 17](../history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks). See [STRICT_PORTS](../use/blocking.md#strict_ports).
+The setting that turns odd-port counting into rejection, which stays off until two clean weeks under [design decision 17](../history/design-decisions-1-95.md#17-strict_ports-stays-off-until-two-clean-weeks). With `auto` the gateway switches it itself ([design decision 160](../design-decisions.md#160-the-port-walls-put-themselves-up-after-two-clean-weeks)). See [STRICT_PORTS](../use/blocking.md#strict_ports).
 
 ### session (app in front)
 

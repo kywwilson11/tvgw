@@ -240,10 +240,14 @@ tvgw ports
 
 It lists every unusual port the TV used in those days, with the name behind each address where the TV looked one up. It also says the same for the clock port (below).
 
-To switch it on, on the gateway:
+The gateway can also do all of this by itself, when the setting below says `auto`. It counts for two weeks. If the TV used no unusual port in them, it refuses such ports from then on. It makes the change at night while the TV is quiet, and takes it back if its own test then fails.
+
+If the TV does use one, the ports stay open and your brief says so once. `tvgw ports` says where it stands. Nothing yet opens the ports again when an app fails later, so a new gateway does not start with `auto`.
+
+To switch it on yourself, on the gateway:
 
 ```sh
-sudoedit /etc/tvgw/tvgw.conf      # set STRICT_PORTS=yes
+sudoedit /etc/tvgw/tvgw.conf      # set STRICT_PORTS=yes, or auto to leave it to the gateway
 sudo tvgw-apply
 sudo tvgw verify
 ```
@@ -261,10 +265,10 @@ sudo tvgw-apply
 
 The TV may ask a clock server for the time over NTP, on UDP port 123. An LG TV takes its time from LG's own servers instead. On such a TV this port may carry nothing at all, and closing it shuts one of the last paths open to any address. The gateway counts the TV's NTP on the rule that lets it through, and `tvgw ports` says when that count has had two clean weeks.
 
-Close it only when `tvgw ports` says it is ready. Then, on the gateway:
+The gateway closes it by itself after those two weeks when the setting says `auto`, as it does the unusual ports above. To close it yourself, wait until `tvgw ports` says it is ready. Then, on the gateway:
 
 ```sh
-sudoedit /etc/tvgw/tvgw.conf      # set CLOCK_PORT=none
+sudoedit /etc/tvgw/tvgw.conf      # set CLOCK_PORT=none, or auto to leave it to the gateway
 sudo tvgw-apply
 ```
 

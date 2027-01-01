@@ -611,12 +611,15 @@ def apt_conf_problems(dump: str, mode: str) -> list[str]:
 # ---- the timer, inside the deploy window ----------------------------------------------------------------
 TIMER = "tvgw-update.timer"
 TIMER_DROPIN = "/etc/systemd/system/tvgw-update.timer.d/window.conf"
+# (ports) the night run that puts a port wall on auto up (design decision 160), placed as the updates are
+WALLS_DROPIN = "/etc/systemd/system/tvgw-walls.timer.d/window.conf"
 RUN_MARGIN = 45  # minutes the window keeps after the latest start, for the run itself
 
 
 def timer_dropin(window: str) -> str:
-    """The drop-in that starts tvgw-update.timer at the window's start, at a random minute up to
-    RUN_MARGIN before its end (none for a shorter window): the run checks the window again itself."""
+    """The drop-in that starts tvgw-update.timer, or tvgw-walls.timer, at the window's start, at a random
+    minute up to RUN_MARGIN before its end (none for a shorter window): the run checks the window again
+    itself."""
     start, end = quiet.parse_window(window)
     delay = max(0, (end - start) % 1440 - RUN_MARGIN)
     return (
@@ -631,7 +634,7 @@ def configure(
     remove: Callable[[str], None],
     isdir: Callable[[str], bool] = os.path.isdir,
 ) -> list[str]:
-    """install.sh's step: APT_CONF for UPDATE_INSTALL (removed for off) and the timer's window drop-in;
+    """install.sh's step: APT_CONF for UPDATE_INSTALL (removed for off) and the two timers' window drop-ins;
     (updates) with installs on and needrestart installed, NEEDRESTART_CONF too (removed for off, with
     APT_CONF's line). Returns a line per file written, and one for off."""
     text = apt_conf(s.update_install)
@@ -645,8 +648,9 @@ def configure(
         if isdir(NEEDRESTART_DIR):  # without needrestart there is nothing to keep away
             write(NEEDRESTART_CONF, NEEDRESTART_TEXT)
             lines.append(f"wrote {NEEDRESTART_CONF}: needrestart leaves tvgw's update run alone")
-    write(TIMER_DROPIN, timer_dropin(s.deploy_window))
-    lines.append(f"wrote {TIMER_DROPIN} (DEPLOY_WINDOW={s.deploy_window})")
+    for path in (TIMER_DROPIN, WALLS_DROPIN):
+        write(path, timer_dropin(s.deploy_window))
+        lines.append(f"wrote {path} (DEPLOY_WINDOW={s.deploy_window})")
     return lines
 
 

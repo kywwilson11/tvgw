@@ -423,6 +423,22 @@ def test_every_class_of_packets_ends_as_the_promises_say(name):
     }  # one that speaks of no packet proves nothing
 
 
+@pytest.mark.parametrize(
+    ("recorded", "speaks"),
+    [
+        ({"STRICT_PORTS": "auto", "STRICT_PORTS_USED": "yes"}, True),
+        ({"STRICT_PORTS": "auto", "STRICT_PORTS_USED": "no"}, False),
+        ({"STRICT_PORTS": "yes"}, True),  # an apply from before the record
+    ],
+)
+def test_strict_ports_are_promised_where_the_apply_built_them_whatever_was_asked(recorded, speaks):
+    """(decision 160) STRICT_PORTS=auto says nothing of what stands."""
+    _rules, site = gateway(*sorted(GENERIC_STRICT.items()))
+    settings = {k: v for k, v in site.settings.items() if not k.startswith("STRICT_PORTS")} | recorded
+    (promise,) = (p for p in fwpolicy.PROMISES if p.name == "strict ports")
+    assert bool(promise.of(dataclasses.replace(site, settings=settings))) == speaks
+
+
 def test_the_switches_between_them_show_every_pair_of_values_in_a_thirtieth_of_the_renders():
     every = vnet.variants(vnet.script_choices(vnet.APPLY.read_text(encoding="utf-8")))
     assert set().union(*map(pairs, SWITCHED)) == set().union(*map(pairs, every))

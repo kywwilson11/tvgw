@@ -1788,6 +1788,33 @@ def test_automatic_hands_over_what_a_new_gateway_does_and_touches_nothing_else(t
     assert len(fake.calls) == 3
 
 
+@pytest.mark.parametrize(
+    ("text", "changed"),
+    [
+        ("STRICT_PORTS=yes\nCLOCK_PORT=none\n", {}),
+        ("STRICT_PORTS=yes\nCLOCK_PORT=profile\n", {"CLOCK_PORT": "auto"}),
+        ("STRICT_PORTS=no\nCLOCK_PORT=none\n", {"STRICT_PORTS": "auto"}),
+        ("", {"STRICT_PORTS": "auto", "CLOCK_PORT": "auto"}),
+    ],
+)
+def test_automatic_leaves_a_wall_that_is_already_up(tmp_path, monkeypatch, text, changed):
+    """Design decision 160: `auto` starts from an open port, so over `yes` it would lower the wall."""
+    walls = setup.Duty(
+        "closing the ports the TV never uses",
+        {"STRICT_PORTS": ("auto", "no"), "CLOCK_PORT": ("auto", "profile")},
+        beyond={"STRICT_PORTS": ("yes",), "CLOCK_PORT": ("none",)},
+    )
+    monkeypatch.setattr(setup, "DUTIES", (walls,))
+    fake = Fake(tmp_path, installed=True)
+    before = without(SET_UP, "STRICT_PORTS", "CLOCK_PORT") + text
+    st, out, conf = make(tmp_path, fake, conf_text=before)  # --yes
+    assert st.automatic() == 0, out.getvalue()
+    assert (setup.AUTOMATIC_DONE in out.getvalue()) == (not changed) == (walls.said not in out.getvalue())
+    assert "raises what was set before" not in out.getvalue()
+    after = config.parse_conf(conf.read_text(encoding="utf-8"))
+    assert after.items() >= (config.parse_conf(before) | changed).items()
+
+
 def test_automatic_finds_the_test_client_an_address_on_another_network(tmp_path):
     side = {"TV_NET": "10.20.30.0/24", "GW_IP": "10.20.30.1", "TV_IP": "10.20.30.17"}
     fake = Fake(tmp_path, installed=True)

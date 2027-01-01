@@ -615,7 +615,7 @@ def test_the_command_the_guard_asks_adds_what_a_forget_kept(evenings, monkeypatc
     conn.close()
     forget.run(s, live=live(s), lock=False, now=lambda: NOW)
     monkeypatch.setattr(cli.time, "time", lambda: NOW + 60)
-    assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True})(), s, None) == 0
+    assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True, "decide": False})(), s, None) == 0
     assert capsys.readouterr().out == f"ntp_requests={before}\nntp_record=counted\n"
 
 
@@ -881,7 +881,7 @@ def test_the_guards_command_stops_adding_the_kept_count_when_it_no_longer_vouche
     s, _day0, _watched = evenings
     forget.run(s, live=live(s), lock=False, now=lambda: NOW)
     monkeypatch.setattr(cli.time, "time", lambda: NOW + ports.READY_DAYS * 86400)
-    assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True})(), s, None) == 0
+    assert cli.cmd_ports(type("Asked", (), {"ntp_seen": True, "decide": False})(), s, None) == 0
     # the open rule's one total, folded to the forget's time, is still a count of the TV's NTP, of none
     assert capsys.readouterr().out == "ntp_requests=0\nntp_record=counted\n"
 

@@ -1,12 +1,13 @@
-# The clock port, CLOCK_PORT (design decision 71).
+# The two port walls: the clock port, CLOCK_PORT (design decision 71), and what STRICT_PORTS=auto and
+# CLOCK_PORT=auto stand for (design decision 160).
 # Edit here, then run `make apply` (tools/assemble_apply.py) and commit both.
 
 #@section settings
 # ---- (ports) begin: CLOCK_PORT, checked before anything is loaded (design decision 71) ----
 # Which clock servers the TV may send NTP (UDP 123) to. profile, the default and what a conf without the
 # key means: what the profile's [firewall] ntp says, which is any for every bundled profile; any: every
-# server, as before the key existed; none: no server. none is held back below, on a live gateway, where it
-# could cut the TV's clock off.
+# server, as before the key existed; none: no server; auto: what the gateway decided, and what the profile
+# says until it has. none is held back below, on a live gateway, where it could cut the TV's clock off.
 : "${CLOCK_PORT:=profile}"
 # (decision 148) retired: resolved, only an address one of the TV's own lookups returned, went with the hold
 # of DNS answers it needed. No live gateway ever built it, so a settings file that still asks for it gets
@@ -16,12 +17,30 @@ if [ "$CLOCK_PORT" = resolved ]; then
 	CLOCK_PORT=profile
 fi
 case "$CLOCK_PORT" in
-	profile | any | none) ;;
-	*) echo "tvgw: CLOCK_PORT must be profile, any or none" >&2; exit 1 ;;
+	profile | any | none | auto) ;;
+	*) echo "tvgw: CLOCK_PORT must be profile, any, none or auto" >&2; exit 1 ;;
 esac
 # ---- (ports) end ----
 
 #@section decide
+# ---- (ports) begin: what the gateway decided for a wall on auto (design decision 160) ----
+# `tvgw ports --decide` keeps one line a wall in walls.decided: the wall, what is in force, since when, why.
+# A file that is missing, cannot be read or says nothing whole of a wall refuses nothing: STRICT_USED is then
+# no, and the clock port is the profile's to say, as with CLOCK_PORT=profile
+wall_decided() { # $1: strict or clock. Prints what is in force, or nothing
+	awk -v wall="$1" '$1 == wall && $3 ~ /^[0-9]+$/ && NF > 3 { print $2; exit }' "$STATE/walls.decided" 2>/dev/null || true
+}
+STRICT_USED=$STRICT_PORTS
+if [ "$STRICT_PORTS" = auto ]; then
+	STRICT_USED=$(wall_decided strict)
+	[ "$STRICT_USED" = yes ] || STRICT_USED=no
+fi
+CLOCK_ASKED=$CLOCK_PORT
+if [ "$CLOCK_PORT" = auto ]; then
+	CLOCK_ASKED=$(wall_decided clock)
+	case "$CLOCK_ASKED" in any | none) ;; *) CLOCK_ASKED=profile ;; esac
+fi
+# ---- (ports) end ----
 # ---- (ports) begin: the clock port, decided before anything is armed or changed (design decision 71) ----
 # CLOCK_WANT is what the settings and the profile ask; CLOCK_USED is what this apply builds, and
 # settings.applied records both (the probe and `tvgw ports` read them). Decided here, before the
@@ -41,15 +60,15 @@ tvgw_says() { # $1: the KEY of the `KEY=value` line wanted; the rest: tvgw's arg
 	awk -v k="$key" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' <<<"$said" || true
 }
 CLOCK_PROFILE=""
-if [ "$CLOCK_PORT" = profile ]; then
+if [ "$CLOCK_ASKED" = profile ]; then
 	CLOCK_PROFILE=unread
 	clock_said=$(tvgw_says ntp profile --firewall)
 	case $clock_said in any | none) CLOCK_PROFILE=$clock_said ;; esac
 	[ "$CLOCK_PROFILE" != unread ] ||
 		echo "tvgw: the profile's clock port rule could not be read ($TVGW profile --firewall); NTP stays open to any server" >&2
 fi
-CLOCK_WANT=$CLOCK_PORT
-[ "$CLOCK_PORT" != profile ] || CLOCK_WANT=${CLOCK_PROFILE/unread/any}
+CLOCK_WANT=$CLOCK_ASKED
+[ "$CLOCK_ASKED" != profile ] || CLOCK_WANT=${CLOCK_PROFILE/unread/any}
 CLOCK_USED=$CLOCK_WANT
 # none is held back while the evidence says the TV uses NTP, or when nothing can say: closing the port
 # would cut its clock off. Two readings, since neither is whole alone: the counter of the rule that lets

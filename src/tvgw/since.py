@@ -7,7 +7,8 @@ The kinds: a check that failed (`check-failed`) or holds again after failing (`c
 (`boot`), a new tvgw version (`version`), an update run that installed, put back, failed or restarted
 (`update`), the router note `tvgw status` reads appearing or clearing (`uplink`), and the change ledger's rows
 of a kind that is not routine (`ledger`: one line per kind with its count, never a row's subject or detail).
-(decision 156) One more comes from `tvgw heal`, through add(): a fix the gateway tried by itself (`heal`).
+Two more come through add(): (decision 156) a fix the gateway tried by itself, from `tvgw heal` (`heal`), and
+(decision 160) a port wall it put up, from `tvgw ports --decide` (`wall`).
 What the run before saw is read from the log's own lines, the notes file and the store verify already
 writes: no store table, no new state file. Over ROTATE_AT lines the log is rewritten whole with its newest
 KEEP_LINES.
@@ -39,10 +40,10 @@ from tvgw.config import Settings
 LOG = "/var/lib/tvgw/status-events.log"  # root:adm 640, made by install.sh
 LOOKED = "/var/lib/tvgw/looked"  # root:adm 2770, made by install.sh: one empty file per login, its time
 ROTATE_AT, KEEP_LINES = 2000, 1500
-CHECK_FAILED, CHECK_HELD, BOOT, VERSION, UPDATE, UPLINK, LEDGER, HEAL = (
-    "check-failed", "check-held", "boot", "version", "update", "uplink", "ledger", "heal",
+CHECK_FAILED, CHECK_HELD, BOOT, VERSION, UPDATE, UPLINK, LEDGER, HEAL, WALL = (
+    "check-failed", "check-held", "boot", "version", "update", "uplink", "ledger", "heal", "wall",
 )  # fmt: skip
-KINDS = frozenset({CHECK_FAILED, CHECK_HELD, BOOT, VERSION, UPDATE, UPLINK, LEDGER, HEAL})
+KINDS = frozenset({CHECK_FAILED, CHECK_HELD, BOOT, VERSION, UPDATE, UPLINK, LEDGER, HEAL, WALL})
 # the checks whose result follows the TV being on or off: tv_paths is read from the hourly reading, taken only
 # while the TV is on (status.ACT_CHECKS); tv_port_neighbours from who answers on the TV's port; tv_side_others
 # from the lookups another device or address on the TV's cable made
@@ -70,7 +71,7 @@ ROUTINE = frozenset(
         "apply", "apply_confirm", "dispatcher_event", "dhcp_change", "adguard_restart", "check_level",
         "check_recheck", "update_verified",
         "reboot", "code_deploy", "update_installed", "update_rolled_back", "update_reboot", "uplink_dead",
-        "uplink_back", "heal",
+        "uplink_back", "heal", "wall_up",
     }
 )  # fmt: skip
 
@@ -230,7 +231,8 @@ def keep(s: Settings, r: verify.Result) -> None:
 
 
 def add(events: list[Event]) -> None:
-    """Append lines of another writer's than the recorded run (decision 156: `tvgw heal`). Raises OSError."""
+    """Append lines of another writer's than the recorded run (`tvgw heal`, `tvgw ports --decide`). Raises
+    OSError."""
     write(LOG, _raw(), [line_of(e) for e in events])
 
 

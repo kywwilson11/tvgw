@@ -749,6 +749,7 @@ def plain_brief(
         *_analyst_note(o),  # (decision 118)
         *_uplink_note(o),  # (uplink quality)
         *_clock_note(o),  # (ports)
+        *(f"  {line}" for line in o.get("port_walls") or []),  # (ports) design decision 160
         *_updates_note(o),  # (updates)
         *_receipt_line(o),
         FOOTER,

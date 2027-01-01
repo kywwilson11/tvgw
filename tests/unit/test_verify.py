@@ -1973,7 +1973,7 @@ def test_no_line_of_any_kind_holds_a_host_name_an_app_or_an_address(
     addresses: none of them reaches the log."""
     import re
 
-    from tvgw import heal, since, updates
+    from tvgw import heal, since, updates, wallnight
 
     s = recording(tmp_path)
     since.add(
@@ -1981,6 +1981,7 @@ def test_no_line_of_any_kind_holds_a_host_name_an_app_or_an_address(
             since.Event(NOW - 60, since.HEAL, name, heal.words(name, fix.did, True, True))
             for name, fix in heal.REMEDIES.items()
         ]
+        + [since.Event(NOW - 60, since.WALL, wall, words) for wall, words in wallnight.CLOSED.items()]
     )
     conn = db.connect(s.db_path)
     conn.execute("INSERT INTO ingest_runs(t, seconds) VALUES (?, 30)", (MIDNIGHT - 3600,))

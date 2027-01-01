@@ -20,13 +20,13 @@ apply, without their counters, logs and comments. The client then does this:
   refused by the gateway itself, and a try a missing wall let out ends at the next hop;
 - (ports) at the same address, all at once, it tries the ports the TV uses (TCP 80 and 443, UDP 123) and
   one unusual port (UDP ODD_PORT): the first must not be refused, the clock port must be refused when the
-  last apply closed it (CLOCK_PORT_USED=none), and the unusual one must be refused exactly when
-  STRICT_PORTS=yes (design decision 71). The tries the gateway lets through do leave it: a TCP opening to
-  80 and 443 and a small datagram to 123 and ODD_PORT, out by the uplink, each with a time to live of two
-  (PORT_TTL), so it dies at the next hop (the home router, or the VPN's server), which answers with a
-  time-exceeded; none of it goes further. A refusal is only the gateway's own ICMP error of a refusing
-  kind (port unreachable or administratively prohibited), told by its sender and its code; any other
-  error from the gateway is a missing route, not a refusal.
+  last apply closed it (CLOCK_PORT_USED=none), and the unusual one must be refused exactly when that
+  apply refuses unusual ports (STRICT_PORTS_USED=yes; design decisions 71 and 160). The tries the gateway
+  lets through do leave it: a TCP opening to 80 and 443 and a small datagram to 123 and ODD_PORT, out by the
+  uplink, each with a time to live of two (PORT_TTL), so it dies at the next hop (the home router, or the
+  VPN's server), which answers with a time-exceeded; none of it goes further. A refusal is only the
+  gateway's own ICMP error of a refusing kind (port unreachable or administratively prohibited), told by
+  its sender and its code; any other error from the gateway is a missing route, not a refusal.
 - (revert) at the same address, LG's adtech port (TCP 4431) where the adtech wall stands: it must be
   reset by the gateway. A reset names no sender, so it counts as the gateway's only when the next hop
   answered the run's other TCP tries with a time-exceeded: a hop that resets would have reset those.
@@ -1117,6 +1117,8 @@ def live(s: Settings, env: Env) -> Settings:
     except ValueError:
         return s
     changes = {config.CONF_KEYS[k]: used[k] for k in LIVE_KEYS if used.get(k)}
+    if "strict_ports" in changes:  # (ports) as built: auto says nothing of it (design decision 160)
+        changes["strict_ports"] = "yes" if config.strict_used(used) else "no"
     return replace(s, **changes) if changes else s
 
 

@@ -75,6 +75,10 @@ def test_the_plan_reads_strict_ports_and_the_clock_port_from_the_last_apply(lg, 
     )
     applied.write_text("STRICT_PORTS=yes\nCLOCK_PORT=none\nCLOCK_PORT_USED=any\n")
     assert probe.live(S, env).strict_ports == "yes" and probe.applied_clock(env) == "any"
+    # (decision 160) auto says nothing of what was built; what the apply recorded does
+    for used in ("yes", "no"):
+        applied.write_text(f"STRICT_PORTS=auto\nSTRICT_PORTS_USED={used}\n")
+        assert probe.plan(probe.live(S, env), lg).strict == (used == "yes")
     applied.write_text("CLOCK_PORT_USED=none\n")
     assert probe.applied_clock(env) == "none"
     applied.write_text("UPLINK=direct\n")  # an apply from before the key: the port was open then

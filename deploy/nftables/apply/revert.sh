@@ -42,6 +42,10 @@ digest() { sha256sum | cut -d ' ' -f 1; }
 INPUTS=$(
 	applied_settings | grep -v '^WAN_GW_USED='
 	[ -z "${CAST_INPUT:-}" ] || printf '%s\n' "$CAST_INPUT" # (cast) only where the door is open
+	# (ports) what the gateway decided for a wall on auto: the settings alone read the same before and after it
+	# put a wall up, and the undoing of that would hold back every later apply of them (design decision 160)
+	[ "$STRICT_PORTS" != auto ] || printf 'STRICT_PORTS_DECIDED=%s\n' "$STRICT_USED"
+	[ "$CLOCK_PORT" != auto ] || printf 'CLOCK_PORT_DECIDED=%s\n' "$CLOCK_ASKED"
 	printf '%s=%s\n' OUT_IF "$OUT_IF" TV_PIN "$TV_PIN" doh4 "$(digest <<<"$DOH4")" block4 "$(digest <<<"$BLOCK4")" \
 		script "$(digest <"$0")"
 )

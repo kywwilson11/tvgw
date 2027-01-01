@@ -272,7 +272,9 @@ def render_conf(settings: dict[str, str]) -> str:
 
 def script_choices(text: str) -> dict[str, list[str]]:
     """Every value each switch may take, read from tvgw-apply's own `case` arms, so a value added there
-    (a DNSGATE=enforce, say) is checked here without anyone remembering to list it."""
+    (a DNSGATE=enforce, say) is checked here without anyone remembering to list it. (ports) But for
+    STRICT_PORTS=auto, which renders what yes or no does, as the gateway decided (design decision 160;
+    test_virtual_probe.py applies it)."""
     choices: dict[str, list[str]] = {}
     arm = re.compile(r"^\s*([a-z]+(?: \| [a-z]+)*)\)", re.M)
     for key, body in re.findall(r'case "?\$\{?([A-Z_]+)\}?"? in\n(.*?)\n\s*esac', text, re.S):
@@ -280,7 +282,7 @@ def script_choices(text: str) -> dict[str, list[str]]:
     for keys, body in re.findall(r"for k in ([A-Z_ ]+); do\s*case \$\{!k\} in\n(.*?)\n\s*esac", text, re.S):
         for key in keys.split():
             choices[key] = [v for a in arm.findall(body) for v in a.split(" | ")]
-    return {k: v for k, v in choices.items() if k in CHECK_SWITCHES}
+    return {k: [v for v in values if v != "auto"] for k, values in choices.items() if k in CHECK_SWITCHES}
 
 
 def variants(choices: dict[str, list[str]]) -> list[dict[str, str]]:

@@ -239,6 +239,11 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     (".ingest.lock", KEEP, "the ingest lock"),
     ("watch.asked", KEEP, "(watch) when the watch over the gateway's own blocks last asked the record"),
     ("heal.json", KEEP, "(heal) the fixes the gateway tried: check names, times and exit codes"),
+    (
+        "walls.decided",
+        KEEP,
+        "(ports) what the gateway decided for each port wall on auto, since when and why",
+    ),
     ("rules.lock", KEEP, "the lock every change to AdGuard's rules is made under"),
     ("deploy-deferred", KEEP, "(deploy window) the commit a CI deploy waited for the quiet window with"),
     ("last-good*", KEEP, "(revert) the firewall state a confirmed apply may put back: policy, root's alone"),

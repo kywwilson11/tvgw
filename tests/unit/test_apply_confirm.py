@@ -268,7 +268,9 @@ def test_with_the_probe_off_every_ruleset_is_byte_for_byte_what_the_script_befor
     assert used.pop("LIVE_READING") == "off"
     before_it = dict(ln.split("=", 1) for ln in was.splitlines())
     assert before_it.pop("DNSGATE_FILL") == "passive"  # (decision 148) the hold's key, recorded no more
-    assert {k: v for k, v in used.items() if not k.startswith(("TV_PROBE", "CLOCK_PORT"))} == before_it
+    assert {
+        k: v for k, v in used.items() if not k.startswith(("TV_PROBE", "CLOCK_PORT", "STRICT_PORTS_"))
+    } == before_it
 
 
 @pytest.mark.parametrize(("key", "value"), [("TV_PROBE", "On"), ("TV_PROBE", "yes"), ("APPLY_CONFIRM", "on")])
@@ -1236,6 +1238,20 @@ def test_a_reverted_apply_is_held_until_its_inputs_change_and_says_what_it_chang
     out = run_confirm(tmp_path, REVERT + "STRICT_PORTS=yes\nBLOCK_QUIC=no\n")
     assert out.returncode == 0 and "the settings, a list or this script changed" in out.stderr, out.stderr
     assert "tvgw: confirm: pass (before the apply: pass)" in out.stdout and held(tmp_path) == []
+
+
+def test_a_wall_the_gateway_put_up_and_undid_holds_nothing_back_once_it_is_down_in_the_file(tmp_path):
+    """(decision 160) What `tvgw ports --decide` does at a failed test: the file as it was, and one more
+    apply, which drops the hold, or `tvgw verify` would fail and ask a person to change a setting."""
+    auto = REVERT + "STRICT_PORTS=auto\n"
+    assert run_confirm(tmp_path, auto).returncode == 0
+    file = tmp_path / "state" / "walls.decided"
+    file.write_text("strict yes 1767200000 counted clean\n", encoding="utf-8")
+    assert run_confirm(tmp_path, auto, post="fail ports").returncode == 3
+    assert held(tmp_path)[4] == "STRICT_PORTS_DECIDED"
+    file.write_text("", encoding="utf-8")
+    out = run_confirm(tmp_path, auto)
+    assert out.returncode == 0 and "strict_ports=no," in out.stdout and held(tmp_path) == []
 
 
 @pytest.mark.parametrize(

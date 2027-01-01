@@ -83,10 +83,11 @@ APPLY_KEYS = (
 APPLY_OPEN = ("CAST",)
 # what tvgw-apply records in settings.applied beside APPLY_KEYS: what it took or built from them, which no
 # edit of the settings file changes and so applied_current never compares. (uplink) the router the routes
-# use; (ports) what the profile's [firewall] ntp said and the clock port built (design decision 71). The
-# restore copies the file back with the rules, so a record always describes the rules that are loaded.
+# use; (ports) whether unusual ports are refused, what the profile's [firewall] ntp said and the clock port
+# built (design decisions 71 and 160). The restore copies the file back with the rules, so a record always
+# describes the rules that are loaded.
 # Every key the script writes there is one of the two (tests/unit/test_clock_port.py)
-APPLY_RECORDS = ("WAN_GW_USED", "CLOCK_PORT_PROFILE", "CLOCK_PORT_USED")
+APPLY_RECORDS = ("WAN_GW_USED", "STRICT_PORTS_USED", "CLOCK_PORT_PROFILE", "CLOCK_PORT_USED")
 # (profile) the one profile tvgw-apply builds LG's port wall for: any other gets none, whatever
 # ADTECH_PORT_WALL says, and its settings.applied records the wall as off
 WALL_PROFILE = "lg-webos"
@@ -121,6 +122,7 @@ SERVICES = (
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
     "tvgw-pause-fallback.timer",  # (pause) the pause's second way back
+    "tvgw-walls.timer",  # (ports) puts a wall on auto up after two clean weeks (decision 160)
     WATCH_PATH,
     HEAL_PATH,
 )
@@ -136,6 +138,7 @@ JOBS = (
     "tvgw-update",
     "tvgw-analyst",
     "tvgw-analyst-weekly",
+    "tvgw-walls",
     "tvgw-heal",
     "tvgw-watch",
 )
@@ -929,6 +932,8 @@ HELD_INPUTS = {
     "script": "a new version of the gateway's firewall script",
     "OUT_IF": "the VPN tunnel the TV leaves by",
     "TV_PIN": "the TV's address",
+    "STRICT_PORTS_DECIDED": "the closing of the ports the TV never used",  # (ports) design decision 160
+    "CLOCK_PORT_DECIDED": "the closing of the clock port",
 }
 HELD_GONE = {
     "reboot": "the gateway restarted in the middle of it",
