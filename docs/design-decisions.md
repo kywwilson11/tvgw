@@ -655,6 +655,32 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - An owner who switched off `tvgw-heal.path` has the check's word and no fix. The refresh after a start and the night's rendering still run.
 - Not built: a proof of ssh from outside, which takes a person or a second computer; opening a refused program without the owner.
 
+## 164. The one-line installer brings the pinned AdGuard Home and sets it up
+
+*2027-01-01. Package SF2. It amends [design decision 53](history/design-decisions-1-95.md#53-releases-carry-a-hash-checked-bootstrap-for-two-architectures-with-provenance-under-immutable-releases-updates-are-checked-weekly-installed-only-by-the-user-judged-by-verify-and-rolled-back-a-new-settings-key-never-changes-the-meaning-of-an-old-keys-value), whose installer stopped on a computer without AdGuard Home, and keeps [design decision 25](history/design-decisions-1-95.md#25-adguard-home-is-a-checked-dependency-never-bundled), under which the package carries none of it.*
+
+**Context.**
+
+- The package's preinst refuses a computer without AdGuard Home, so `get.sh` stopped there before any download and printed the commands to run. On a new computer that was every first run: one pasted line became six.
+- Nothing of decision 25's reason asks a person to type them. It wants the filter patched by its own project and never carried in tvgw's package. [Design decision 52](history/design-decisions-1-95.md#52-setup-fetches-adguard-homes-own-release-pinned-and-hash-checked-and-seeds-it-without-the-wizard) already lets tvgw fetch AdGuard Home's own release, pinned by version and SHA-256, and set it up with no browser.
+- tvgw is not on the computer when its package asks for AdGuard Home, so `tvgw adguard install` cannot be what puts it there.
+
+**Decision.**
+
+- **Where `/opt/AdGuardHome/AdGuardHome` is missing, `get.sh` fetches the release tvgw pins**, from AdGuard's own release page. Its version and the SHA-256 for each processor were in the script already, in the message it printed, and a test holds them to `aghinstall.PIN`.
+- **The rules of decision 53 hold for it as for the package.** HTTPS only, redirects to HTTPS only, and nothing unpacked whose SHA-256 is not the one in the script. Every download is checked before anything on the computer changes. AdGuard's own install script is never run.
+- **It is unpacked and never started.** It is unpacked beside its place and moved there in one rename. Its own service would serve its first-run page, with no password, to the whole home network.
+- **After the package, `tvgw adguard install` sets it up**, where `AdGuardHome.yaml` is missing. An AdGuard Home that has settings is not touched: whether tvgw may take it over stays setup's question.
+- **The preinst is unchanged.** It asks for the program at the version floor, not for its settings, so an AdGuard Home that is unpacked and not set up passes it. The container tier holds that.
+- **Each step is skipped, or changes nothing, once it is done**, and a step that fails says what is in place. So the way on after any failure is the same line again.
+
+**Consequences.**
+
+- A new computer takes one pasted line from its first login to setup's first question. `TVGW_NO_SETUP=1` now stops after the filter's setup, one step later than before.
+- The installer needs AdGuard's release page as well as tvgw's. When either does not answer, nothing is installed.
+- A `/opt/AdGuardHome` folder without its program stops the installer, which names it. `tvgw adguard install` fills such a folder; the installer does not touch what it cannot tell is tvgw's.
+- Not built: the same in the package's preinst, which would be a maintainer script that fetches from the network. A package installed by hand still needs AdGuard Home put in place by hand.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*
