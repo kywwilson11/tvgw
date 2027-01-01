@@ -157,7 +157,9 @@ class Run:
 def gw(gateway) -> ctr.Gateway:
     """An installed gateway with evidence of the TV's waiting to be read, no timer running, and the state
     directory kept as it is now."""
-    probe = {"TV_PROBE": "on", "APPLY_CONFIRM": "report", "ANALYST_WINDOW": "24h"}
+    # ANALYST_APPLY=off: the analyst's job is compared for what it reads and writes as a proposer; what it
+    # does with a block of its own is test_machine's, and the template now says auto
+    probe = {"TV_PROBE": "on", "APPLY_CONFIRM": "report", "ANALYST_WINDOW": "24h", "ANALYST_APPLY": "off"}
     gateway.keep("settings.conf", gateway.write_settings(probe))
     gateway.add_tv()
     gateway.sh("tvgw adguard install")
@@ -166,7 +168,9 @@ def gw(gateway) -> ctr.Gateway:
         assert out.returncode in passes, (out.stdout + out.stderr)[-2000:]
     assert gateway.lease()["ip"] == TV_IP
     # the installer's first runs end before anything is planted, and no timer starts another
-    gateway.sh("systemctl stop 'tvgw-*.timer'")
+    # nor the watch: its path unit takes the hourly job's request out of /run/tvgw at a moment of its own,
+    # and each run's listing of that directory is compared
+    gateway.sh("systemctl stop 'tvgw-*.timer' tvgw-watch.path")
     busy = " ".join(sorted({f"{job.unit}.service" for job in JOBS.values()} | {"tvgw-verify.service"}))
     assert ctr.poll(
         lambda: not gateway.sh(f"systemctl is-active {busy} | grep activating", check=False).stdout,
