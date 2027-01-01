@@ -162,6 +162,9 @@ REMEDIES: dict[str, Remedy] = {
     "adguard_pinned": Remedy(
         FILTER, always(("tvgw", "adguard", "service")), "kept the filter from replacing itself again"
     ),
+    # it fails only where the filter's own files are not its user's (decision 165): this gives them back and
+    # restarts nothing. That the filter still runs as root is a warning, and the next version's own try
+    "adguard_user": Remedy(FILTER, always(("tvgw", "adguard", "user")), "gave the filter its own files back"),
     "services": Remedy(REST, own_units, "restarted a service of its own that had stopped"),
     "capture": Remedy(REST, capture, "restarted the capture"),
     "flowlog_events": Remedy(

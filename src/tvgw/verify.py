@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 
 from tvgw import (
+    aghuser,
     backup,
     cast,
     config,
@@ -749,6 +750,7 @@ def _adguard(c: _Run) -> Iterator[Check]:
     c.record = c.meta()
     yield sentinel_check(c.profile, c.resolve, pause_of(c.record), c.r.t)
     yield no_update_check(c.run, c.read)
+    yield adguard_user_check(c.s, c.profile, c.run, c.read)
     if (
         c.mtime(c.s.auto_rules) is not None
     ):  # (decision 157) only where the gateway has a file of its own blocks
@@ -1091,6 +1093,44 @@ def no_update_check(run: Runner, read: Callable[[str], str] = read_file) -> Chec
             " run sudo tvgw adguard service",
         )
     return Check("adguard_pinned", True, "")
+
+
+def adguard_user_check(s: Settings, profile: Profile, run: Runner, read: Callable[[str], str]) -> Check:
+    """(decision 165) AdGuard Home runs as a user of its own with the one capability its port needs. A WARN
+    while it runs as root, with the reason where a move failed: the gateway's next version tries again. A FAIL
+    where the unit names the user and a file AdGuard Home needs is not that user's, which is the state that
+    can keep the TV's only resolver from its next start; the gateway mends that itself (heal.REMEDIES)."""
+    return Check("adguard_user", *_adguard_user(s, profile, run, read))
+
+
+def _adguard_user(
+    s: Settings, profile: Profile, run: Runner, read: Callable[[str], str]
+) -> tuple[bool, str, bool]:
+    """adguard_user as Check's (ok, detail, warn)."""
+    user = aghuser.USER
+    if not read(aghuser.DROPIN):
+        if not aghuser.manages(s, profile):
+            return True, "no AdGuard Home that tvgw manages can be read here", False
+        was = aghuser.read_record(s.state_dir)
+        if not was.why:
+            return True, "AdGuard Home runs as root; the next install gives it a user of its own", True
+        day = time.strftime("%Y-%m-%d", time.localtime(was.at))
+        failed = f"AdGuard Home runs as root: giving it a user of its own failed on {day} ({was.why})"
+        return True, f"{failed}; the gateway tries again with its next version", True
+    ids = aghuser.user_ids()
+    if ids is None:
+        return False, f"AdGuard Home may not start again: its user {user} is gone", False
+    try:
+        files = aghuser.wrong(os.path.dirname(os.path.abspath(s.adguard_yaml)), ids)
+    except OSError as e:
+        return True, f"its files could not be looked at ({e.strerror or e})", True
+    if files:
+        which = ", ".join(files[:3]) + (f" and {len(files) - 3} more" if len(files) > 3 else "")
+        return False, f"AdGuard Home may not start again: not {user}'s to use: {which}", False
+    seen = aghuser.process(lambda prop: run(["systemctl", "show", "-P", prop, aghuser.UNIT]), read)
+    if seen not in (None, (ids.uid, aghuser.CAPABILITIES)):  # None: the services check says it does not run
+        return True, f"AdGuard Home was not started as {user} with its one capability", True
+    return True, f"runs as {user}, with one capability", False
 
 
 def machine_rules_check(s: Settings, profile: Profile) -> Check:
@@ -3304,6 +3344,13 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Nothing on the TV.",
         "Run sudo tvgw adguard service.",
     ),
+    "adguard_user": (
+        "A file of the filter (AdGuard Home) is not its own to use, so it may not start again. "
+        "As a warning: the filter still runs as root, the account that may do everything on this computer.",
+        "Nothing on the TV now. If the filter cannot start, the TV gets no answers to its lookups.",
+        "The gateway gives the file back itself. To do it now, run sudo tvgw adguard user. "
+        "The warning needs nothing from you: the gateway tries again with its next version.",
+    ),
     # (decision 157) a warning at most (FAIL_AFTER)
     "machine_rules_live": (
         "The blocks and allows the gateway made by itself and the ones its filter holds are not the same.",
@@ -3585,6 +3632,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "doh4_held",  # (listguard)
         "adguard_version",
         "adguard_pinned",
+        "adguard_user",  # (decision 165)
         "machine_rules_live",  # (decision 157)
         "dnsgate",
         "names_tap",  # (namebound)

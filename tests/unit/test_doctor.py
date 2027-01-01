@@ -495,6 +495,10 @@ def test_a_stopped_tvgw_service_is_started_never_restarted(lg):
             [("tvgw", "adguard", "service"), ("systemctl", "start", "AdGuardHome"), AGH_JOURNAL],
         ),
         (
+            Check("adguard_user", False, "AdGuard Home may not start again"),
+            [("tvgw", "adguard", "user")],
+        ),
+        (
             Check("services", False, "down: AdGuardHome"),
             [("tvgw", "adguard", "service"), ("systemctl", "start", "AdGuardHome"), AGH_JOURNAL],
         ),

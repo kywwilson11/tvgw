@@ -451,6 +451,7 @@ def test_healthy_gateway_passes_every_check(lg):
         "adguard_version",
         "list_sentinels",  # (lists)
         "adguard_pinned",
+        "adguard_user",  # (decision 165)
         "dnsgate",
         "names_tap",  # (namebound) OK, "not in use", on a gateway that never asked for it
         "capture",

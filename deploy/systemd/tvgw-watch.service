@@ -22,11 +22,13 @@ UnsetEnvironment=SYSTEMD_EXEC_PID
 Nice=10
 # (sandbox) What tvgw-analyst.service holds to add a block, to take one back (design decisions 150, 157 and 158):
 # the gateway's own file, the store and the rules lock are under the state directory, the filter's settings and its
-# query log under /opt/AdGuardHome, and systemd restarts the filter. CAP_DAC_OVERRIDE, and no other capability:
-# an AdGuard Home set up by hand can leave its directory to the account its archive named. No
+# query log under /opt/AdGuardHome, and systemd restarts the filter. CAP_DAC_OVERRIDE and CAP_CHOWN, and
+# no other capability: an AdGuard Home set up by hand can leave its directory to the account its archive named. No
 # SystemCallArchitectures=: the apply has AdGuard Home's own binary check the config, whatever architecture it was
 # installed for. Beyond that, /run/tvgw: where it stopped reading, and the hourly job's request
-CapabilityBoundingSet=CAP_DAC_OVERRIDE
+# CAP_CHOWN: the settings file it replaces stays its own user's, or the filter could not start again (design
+# decision 165)
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

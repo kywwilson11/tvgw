@@ -275,6 +275,11 @@ PAUSE_END_FIX = Fix(
     "Bring the shared blocklists back now (tvgw pause --end), as their pause should have done.",
     (Step(("tvgw", "pause", "--end")),),
 )
+# (decision 165) the files AdGuard Home needs, given back to the user it runs as: nothing restarts
+ADGUARD_FILES_FIX = Fix(
+    "Give the filter, AdGuard Home, its own files back (tvgw adguard user).",
+    (Step(("tvgw", "adguard", "user")),),
+)
 ADGUARD_RESTART_FIX = Fix(
     "Restart the filter, AdGuard Home: it answers no lookup, so a restart loses nothing it serves.",
     (Step(("systemctl", "restart", "AdGuardHome")), ADGUARD_JOURNAL),
@@ -451,6 +456,8 @@ def plan_for(
             p.fixes.append(restart("tvgw-web"))
     elif name == "adguard_pinned":
         p.fixes.append(ADGUARD_FIX)
+    elif name == "adguard_user" and not c.ok:
+        p.fixes.append(ADGUARD_FILES_FIX)
     elif name == "capture":
         p.fixes += [restart("tvgw-pcap"), APPLY_FIX]
     elif name == "flowlog_events":

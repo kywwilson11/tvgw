@@ -195,8 +195,9 @@ RECORD = {
 }
 ANALYST: dict[str, tuple[str | None, str]] = {
     "CapabilityBoundingSet": (
-        "CAP_DAC_OVERRIDE",
-        "AdGuard Home's directory, and the owner's rules file, may be another account's",
+        "CAP_CHOWN CAP_DAC_OVERRIDE",
+        "AdGuard Home's settings stay its own user's (design decision 165), and its directory, and the owner's"
+        " rules file, may be another account's",
     ),
     "ReadWritePaths": (
         f"{STATE} {Path(config.Settings().adguard_yaml).parent}",
@@ -395,8 +396,9 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
         RECORD,
         {
             "CapabilityBoundingSet": (
-                "CAP_DAC_OVERRIDE",
-                "AdGuard Home's directory may be another account's",
+                "CAP_CHOWN CAP_DAC_OVERRIDE",
+                "AdGuard Home's settings stay its own user's (design decision 165), and its directory may be"
+                " another account's",
             ),
             "ReadWritePaths": (
                 f"{STATE} {Path(config.Settings().adguard_yaml).parent}",

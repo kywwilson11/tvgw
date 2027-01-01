@@ -618,6 +618,57 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - ssh's port changed by day is the same case: the new port is closed until the next night or the next start. Nothing takes the wall down again by itself yet, so no gateway is given `auto` before something does.
 - Not built: a proof that ssh gets in from outside, which takes a person or a second computer; taking the wall down when ssh is locked out; a line that tells of a refused attempt; the template's own `auto`.
 
+## 165. AdGuard Home runs as a user of its own, and root comes back in the same run where it cannot
+
+*2027-01-01. Package AG1. It builds the item decisions [150](#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined) and [154](#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work) left out.*
+
+**Context.**
+
+- AdGuard's own installer writes a unit that runs AdGuard Home as root, with every capability and no system-call filter: an exposure of 9.6 out of 10. It parses every lookup the TV makes and every answer and list the internet sends it. A fault in it was a fault as root on the computer that holds the record of the TV.
+- It needs little of that: port 53, a page on loopback, the internet for its upstreams and lists, and one directory.
+- It is also the TV's only resolver. A change that leaves it unable to start, at once or at a restart weeks later, is a TV with no internet on a gateway whose owner was told they need not look.
+- Root writes in its directory from many places: every apply, the analyst, the watch, the pause, the page's helper, the upgrade and its way back. One file left as `root:root 600` is AdGuard Home that does not start again.
+
+**Decision.**
+
+- **A system user, `tvgw-agh`, and one capability.** A third drop-in, `30-tvgw-user.conf`, gives AdGuard's unit the user, `CAP_NET_BIND_SERVICE` and nothing else, and a sandbox: no new privileges; a read-only system with `/opt/AdGuardHome` alone writable, and its own binary not; no devices, homes, kernel settings, modules, logs, control groups, clock or host name; no namespaces, realtime, set-id files or memory both writable and executable; only internet, netlink and unix sockets; and the system calls of `@system-service`. No setting asks for this.
+- **Lines left out, each with its reason in the drop-in.** `ProcSubset=pid`, since AdGuard Home reads `/proc/net/arp` and logged an error without it. `SystemCallArchitectures=native`, since an AdGuard Home installed by hand may be of another architecture. `IPAddressDeny=`, since its upstreams and lists are on the internet. Unix sockets stay allowed though no run needed them: a later release that wants one must not cost the TV its resolver.
+- **Who owns what** is one table, put right by one function, `own` in src/tvgw/aghuser.py:
+
+  | Path | Owner | Mode |
+  |---|---|---|
+  | `/opt/AdGuardHome` | `root:tvgw-agh` | 1770, and what every other account could do there before |
+  | `AdGuardHome`, the binary | `root:root` | 755 |
+  | `AdGuardHome.yaml` | `tvgw-agh:tvgw-agh` | 600 |
+  | `data/`, and everything in it | `tvgw-agh:tvgw-agh` | 700, the files' modes as they are |
+  | everything else there | as it is | as it is |
+
+  AdGuard Home saves its settings by making a file and renaming it, so it must be able to write the directory. The sticky bit keeps it off the files that are root's. Without it, AdGuard Home could swap the binary that root runs to check a configuration.
+- **Root's writers keep the owner.** A settings file tvgw stages takes the owner of the one it replaces, before AdGuard Home is stopped, so a writer that may not do that changes nothing. The analyst's two units, the watch and the pause's hourly check gain `CAP_CHOWN` for it, and hold no other new right.
+- **The drop-in gives the settings file back at every start,** with one `chown` as root before AdGuard Home runs. This covers what no writer of this version can: a copy put back by hand, and an older tvgw that an update's way back has put in again.
+- **`install.sh` makes the move, after the apply,** with `tvgw adguard user`. AdGuard Home must first answer and refuse as it is. Then the user is made, the files are given, the drop-in is written, and AdGuard Home is restarted, in that order, so that a power cut between two steps leaves one that starts. Within 30 seconds it must run as `tvgw-agh` with its one capability, resolve a must-allow name and refuse a name the profile blocks.
+- **Where it does not, root comes back in the same run.** The drop-in goes, each file gets back the owner it had, and AdGuard Home is restarted and must answer and refuse again. When a drop-in of an earlier version was there, that one is tried first, and root after it. The reason and the day are kept in `adguard-user.json` in the state directory.
+- **When it is tried again.** Once for each version of tvgw and once for each version of AdGuard Home the record does not hold, at an install. Not at every install: each try costs the TV two restarts of its resolver. A try put off because the upstreams are down, or because AdGuard Home did not answer before it, is no failure and is not recorded.
+- **No move where the settings need root.** With DHCP on, a user in `os.user`, firewall sets, or a log, certificate or data outside the directory, the move is not made and the reason is recorded. A query log that stops writing says nothing, and the proof would not see it.
+- **The check and the fix.** `tvgw verify`'s `adguard_user` passes where AdGuard Home runs as its user, and where tvgw manages none. It warns while it runs as root, with the day and the reason of a failed move. It fails where a file AdGuard Home needs is not its user's. That failure is the gateway's own to fix: `own`, and no restart.
+- **Removing the package** leaves the drop-in and the user. Each needs the other, and AdGuard Home goes on answering.
+
+**Measured** in the container tier, with AdGuard Home v1.0.1 on systemd 257:
+
+- The unit's exposure went from 9.6 to 1.9. The four units with `CAP_CHOWN` went from 2.4 to 2.5.
+- AdGuard Home did the same work from the same state as root and as its user: answers, refusals and rewrites, the query log and its reading by the hourly job, the statistics, the lists fetched again, a changed setting, a pause from the page, an owner's allow, a block of the gateway's own, another binary and back, and the log emptied. Its journal named no refusal.
+- Five failed moves, each of which fell on the user alone, ended in the same run with root answering and the reason on record.
+- The TV was without lookups for 0.4 to 0.5 seconds during the move, on a fast computer. The reference gateway is slower; its restart at an apply is the same one.
+
+**Consequences.**
+
+- The first install with this restarts AdGuard Home once. Its cache is empty after it, as after any apply that changes something.
+- A move that starts and does not answer costs the TV up to 30 seconds, and the restart back.
+- AdGuard Home's journal has one more line at each start, a `permcheck` warning that its directory is not its own.
+- On a system with `fs.protected_regular=2`, Debian's default, an editor that opens `AdGuardHome.yaml` the usual way is refused, even as root. tvgw owns those settings.
+- The units of decisions [157](#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file) to 159 and the pause can now change the owner of a file in the two directories they write.
+- Not built: a limit on the addresses AdGuard Home may reach; a check of its configuration by a binary that does not run as root; the same for an AdGuard Home that tvgw does not manage.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

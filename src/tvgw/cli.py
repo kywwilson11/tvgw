@@ -3425,11 +3425,12 @@ def _add_adguard_parser(sub) -> None:
     g = sub.add_parser("adguard", help="AdGuard Home: install it, and its lists, rules and settings")
     g.add_argument(
         "action",
-        # (lists) upgrade and service; (adguard) install and ui
-        choices=["diff", "apply", "upgrade", "service", "install", "ui"],
+        # (lists) upgrade and service; (adguard) install and ui; (decision 165) user
+        choices=["diff", "apply", "upgrade", "service", "user", "install", "ui"],
         help="diff: show drift (exit 1 if any); apply: write it; upgrade NEWBIN or --fetch: swap in a new"
-        " binary after its own config check; service: run AdGuard with --no-check-update; install: install"
-        " AdGuard Home's pinned release and set it up without its wizard; ui: how to open its page",
+        " binary after its own config check; service: run AdGuard with --no-check-update; user: run AdGuard"
+        " as a user of its own, and as root again if it does not work so (the installer does both); install:"
+        " install AdGuard Home's pinned release and set it up without its wizard; ui: how to open its page",
     )
     g.add_argument("newbin", nargs="?", metavar="NEWBIN", help="with upgrade: the new AdGuardHome binary")
     g.add_argument(
@@ -3518,6 +3519,8 @@ def cmd_adguard(a, s, prof) -> int:
         return _adguard_install(s, prof) if a.action == "install" else _adguard_ui(s)
     if a.action in ("upgrade", "service"):  # (lists)
         return _adguard_binary(a, s, prof)
+    if a.action == "user" and not a.newbin:  # (decision 165)
+        return _adguard_user(s, prof)
     if a.newbin:
         return _usage(f"adguard {a.action} takes no NEWBIN", "adguard")
     problems = prof.lint()  # the CI guard, applied to the profile this gateway is about to run
@@ -3712,6 +3715,23 @@ def _adguard_install(s, prof) -> int:
         sys.exit(f"tvgw adguard: {e}")
     for line in done:
         print(f"tvgw adguard: {line}")
+    return 0
+
+
+def _adguard_user(s, prof) -> int:
+    """(decision 165) `tvgw adguard user`: AdGuard Home as a user of its own, proven or taken back. install.sh
+    runs it after the apply, and the gateway's own fix to give AdGuard Home its files back."""
+    from tvgw import adguardcfg, aghuser
+
+    if os.geteuid() != 0:
+        sys.exit("tvgw adguard: user changes how AdGuard Home runs; run it as root (sudo)")
+    try:
+        print(f"tvgw adguard: {aghuser.ensure(s, prof)}")
+    except adguardcfg.Deferred as e:
+        print(f"tvgw adguard: {e}", file=sys.stderr)
+        return DEFERRED_EXIT
+    except (RuntimeError, OSError) as e:  # taken back, or another change of AdGuard Home runs
+        sys.exit(f"tvgw adguard: {e}")
     return 0
 
 

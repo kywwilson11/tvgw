@@ -163,6 +163,13 @@
 - **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway take the wall down again when it is in your way. A wall you put up yourself with `HOME_WALL=on` works as before.
 - For developers: `src/tvgw/homeauto.py` and `home.used`; `ports.HOME` in `walls.decided`; `wallnight.Env.home`; `guard.Heard.program` and `cgroup`; `home_auto` in `install.sh`; `tests/virtual/test_virtual_homeauto.py`; [design decision 162](docs/design-decisions.md#162-the-home-side-wall-counts-what-the-home-network-uses-on-this-computer-and-then-goes-up-by-itself-with-that-kept-open).
 
+### The filter no longer runs as root (2027-01-01)
+
+- **What went wrong.** The filter (AdGuard Home) reads everything your TV looks up and everything the internet answers. It ran as root, the account that may do everything on the gateway. A fault in the filter would have been a fault in the whole computer.
+- **Now.** The filter runs as a user of its own. It may open its port and write its own folder, and nothing else. The gateway makes this change by itself at the update, then checks that your TV's lookups are answered and that blocked names are refused. If they are not, it puts everything back in the same run, notes why, and tries again with its next version. `sudo tvgw verify` says which of the two you have, in the new check `adguard_user`. If one of the filter's files ever ends up with the wrong owner, the gateway gives it back by itself.
+- **What you must do.** Nothing. The filter restarts once at the update, so your TV has a few seconds without lookups.
+- For developers: `src/tvgw/aghuser.py` (`ensure`, `own`, `wrong`, `dropin_text`) and `tvgw adguard user`; `adguardcfg._keep_owner`; `CAP_CHOWN` in the units of the analyst, the watch and the pause's hourly check; `tests/container/test_container_adguard_user.py`; [design decision 165](docs/design-decisions.md#165-adguard-home-runs-as-a-user-of-its-own-and-root-comes-back-in-the-same-run-where-it-cannot).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights
