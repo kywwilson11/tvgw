@@ -233,7 +233,7 @@ It asks for a password and ends with the page's address. [Read it on your phone]
 
 ## Add the analyst, if you want it
 
-With an Anthropic API key, a Claude model reads a scrubbed summary of each day and proposes what to block. As installed it only proposes: nothing is blocked until you run a command, or [let the gateway block by itself](../use/analyst.md#let-the-gateway-block-by-itself).
+With an Anthropic API key, a Claude model reads a scrubbed summary of each day and finds new trackers to block. A block that passes every check takes effect by itself, and the gateway takes it back when an app fails to start behind it. [The analyst's page](../use/analyst.md#let-the-gateway-block-by-itself) also shows how to have proposals only.
 
 Make the key on the API keys page of Anthropic's [Claude Console](https://platform.claude.com/settings/keys) (address read on 2026-11-04). Each request is billed to that account.
 

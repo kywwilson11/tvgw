@@ -327,6 +327,52 @@ def test_the_store_offers_what_the_last_pause_named_then_what_a_list_refused_in_
         assert list(conn.iterdump()) == before  # both only read
 
 
+def blocked_itself(h: Helper, name: str, day: float = NOW) -> None:
+    localrules.add_machine_rule(h.s.auto_rules, f"||{name}^", "It reports viewing.", day)
+
+
+def test_a_name_the_gateway_blocked_by_itself_is_offered_with_its_day_and_its_allow_goes_through(helper):
+    blocked_itself(helper, "beacon.example.net")
+    with open(helper.s.auto_rules, "a", encoding="utf-8") as fh:
+        fh.write(
+            "||noteless.example.net^\n@@||allowed.example.net^\n! 2026-10-01 taken back: back.example.net\n"
+        )
+    assert helper.offered()[:2] == [
+        ("beacon.example.net", "The gateway blocked it on its own on 2026-10-26."),
+        ("noteless.example.net", "The gateway blocked it on its own."),
+    ]
+    assert not {"allowed.example.net", "back.example.net"} & {name for name, _ in helper.offered()}
+    assert helper.answer(b"allow beacon.example.net\n")[0] == "ok"
+    assert helper.asked == [("allow", "beacon.example.net", act.REASON, {})]
+
+
+@pytest.mark.parametrize(
+    ("name", "near", "why"),
+    [
+        ("beacons.example", None, "is a whole domain, which the page never allows"),
+        ("dns.resolver.example", None, "is on the shared list of encrypted lookup services"),
+        ("beacon.example.net", "sub.beacon.example.net", "is not a name the page may allow"),
+        ("beacon.example.net", "||sub.beacon.example.net^", "is blocked by your own rules"),
+    ],
+)
+def test_a_block_of_the_gateways_own_loosens_nothing_else_the_helper_refuses(helper, name, near, why):
+    """A whole domain, a name on the bypass list, one another list refuses under it, and one the owner blocks."""
+    blocked_itself(helper, name)
+    if near is not None and near.startswith("||"):
+        helper.rules(near)
+    elif near is not None:
+        with helper.store() as conn:
+            scanned(conn)
+            looked_up(conn, near, filter_id=OWN_LIST)
+    word, (said,) = helper.answer(f"allow {name}\n".encode())
+    assert word == "refused" and why in said and helper.asked == []
+
+
+def test_while_the_gateways_own_blocks_cannot_be_read_nothing_is_offered(helper):
+    Path(helper.s.auto_rules).mkdir()
+    assert helper.offered() == []
+
+
 def test_an_empty_store_offers_nothing(tmp_path, helper):
     assert act.offers(db.connect(str(tmp_path / "new.db")), NOW, helper.s, helper.prof) == ()
 

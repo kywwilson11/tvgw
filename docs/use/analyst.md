@@ -1,12 +1,12 @@
 # Turn on the analyst
 
-You can add the optional analyst here: a Claude model that reads a scrubbed summary of each day and proposes what to block. This page shows how to give it a key, what it sends and to whom, and what it costs. It also shows how to let the gateway add a block by itself, and how to take one out.
+You can add the optional analyst here: a Claude model that reads a scrubbed summary of each day and finds new trackers to block. This page shows how to give it a key, what it sends and to whom, and what it costs. It also shows what the gateway then does by itself, and how to undo a block or have proposals only.
 
 ## What it does
 
-The analyst is optional, and it needs an Anthropic API key. Once a day, and once a week, it sends a scrubbed summary of what the TV did to a Claude model, which proposes names to block.
+The analyst is optional, and it needs an Anthropic API key. Without a key, nothing is asked. Once a day, and once a week, it sends a scrubbed summary of what the TV did to a Claude model, which proposes names to block.
 
-As installed, it only proposes. The proposals are files you read, and you decide. You can let the gateway add a block by itself, as [let the gateway block by itself](#let-the-gateway-block-by-itself) shows.
+On a new gateway, a proposed block that passes every check takes effect by itself. The gateway watches it, and takes it back when an app fails to start behind it. [What the gateway does by itself](#let-the-gateway-block-by-itself) has the steps. Everything else the analyst proposes is a file you read, and you decide.
 
 Every step and every check it passes is in [the analyst](../how-it-works/analyst-and-autonomy.md).
 
@@ -97,20 +97,38 @@ It writes its proposals beside the day's own, under the model's name. `--force` 
 
 ## Let the gateway block by itself
 
-This is off unless you switch it on. In the settings file, `/etc/tvgw/tvgw.conf`, add the line:
+A new gateway does this from the day you add the key. A gateway set up before 0.10.0 does it once you run:
+
+```sh
+sudo tvgw setup --automatic
+```
+
+That command also hands over the other things a new gateway does by itself, and names each one. For this one alone, write this line in the settings file, `/etc/tvgw/tvgw.conf`:
 
 ```sh
 ANALYST_APPLY=auto
 ```
 
-The next nightly run reads it. From then on, a block the analyst proposes takes effect at once when two things hold:
+A block the analyst proposes takes effect at once when two things hold:
 
 - it passes the gateway's own checks. The block is of one name only. The TV used that name on more than one day, and received next to nothing from it. Nothing your apps need runs under it;
 - a second Claude model, which did not propose the block, finds no reason against it.
 
 The gateway adds at most one block a day. It adds none on a TV whose state it cannot read.
 
-> **What you must do.** Nothing watches such a block for you yet. If an app stops working, look at the list below first.
+### What watches a block
+
+The gateway watches each of its blocks for as long as it stands. It asks one thing: did an app fail to start while the block was refusing something?
+
+An app that opens and is back at the home screen within a minute, with almost nothing downloaded, failed to start. On an LG TV the gateway listens to, it knows that at once, and takes the block back in the same minute. That can take longer where you installed AdGuard Home yourself, since the gateway cannot ask it for the last few lookups.
+
+On any TV it asks its own record the same once an hour, which finds such a start up to 5 hours later.
+
+A block taken back never comes again. Sometimes the app failed for another reason in the same minutes, and a good block is lost. Its proposal is still there for you to read.
+
+The gateway cannot see a fault inside an app that did start, such as one missing picture or a search that stays empty. If you meet one, look at the list below and take the block out.
+
+### See what it did
 
 To see the blocks the gateway added, and the ones it took back, on the gateway:
 
@@ -118,11 +136,17 @@ To see the blocks the gateway added, and the ones it took back, on the gateway:
 sudo tvgw machine
 ```
 
-The brief says it too, on the day it happens. To switch it off, change `auto` in that line to `off`. The blocks already added stay until you take them out.
+The brief says it too, on the day it happens.
+
+### Have proposals only
+
+In the settings file, change `auto` in the line above to `off`. The next nightly run reads it, and from then on the analyst only proposes. The blocks already added stay until you take them out, and the gateway keeps watching them.
 
 ## Taking a rule out
 
-You have two ways to take out a block the gateway added. Either way, the gateway does not add it again.
+You have three ways to take out a block the gateway added. Whichever you use, the gateway does not add it again.
+
+On your phone, open the name's own page and press the button that allows it. The [page on your phone](daily-brief.md#when-an-app-stops-working) must be on, with its buttons.
 
 To let a name through, whatever the shared lists say of it, run on the gateway:
 

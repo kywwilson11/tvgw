@@ -103,6 +103,7 @@ KEY_RULES = {
 }
 QUIC_RULE = {"udp dport 443": "QUIC rejected"}  # present only with BLOCK_QUIC=yes
 IPV6_GUARD = "no IPv6 from the TV"  # the comment of netdev tvgw_l2's drop of every IPv6 frame on eth0
+WATCH_PATH = "tvgw-watch.path"  # (watch) starts the watch over the gateway's own blocks (decision 158)
 HEAL_PATH = "tvgw-heal.path"  # (heal) starts the gateway's own fixes when a recorded run asks (decision 156)
 # tvgw.service is oneshot with RemainAfterExit, so `is-active` says active; install.sh enables the timers
 SERVICES = (
@@ -120,9 +121,10 @@ SERVICES = (
     "tvgw-analyst.timer",
     "tvgw-analyst-weekly.timer",
     "tvgw-pause-fallback.timer",  # (pause) the pause's second way back
+    WATCH_PATH,
     HEAL_PATH,
 )
-# (decision 92) the services those timers run, and (heal) the one tvgw-heal.path starts. `services` asks
+# (decision 92) the services those timers run, and (heal, watch) the two the path units start. `services` asks
 # whether a timer is active, and a timer stays active whatever its service's last run did. tvgw-verify is not
 # here: it exits 1 whenever a check fails
 JOBS = (
@@ -135,6 +137,7 @@ JOBS = (
     "tvgw-analyst",
     "tvgw-analyst-weekly",
     "tvgw-heal",
+    "tvgw-watch",
 )
 # exits 1 for as long as it holds a refresh back (decision 68); `doh4_held` reports that and says what to do
 DOH_JOB = "tvgw-doh-update"
@@ -678,9 +681,11 @@ def _resolver(c: _Run) -> Iterator[Check]:
     down = [u for u, st in zip(services, states, strict=False) if st != "active"]
     if len(states) < len(services):
         down += list(services[len(states) :])
-    # (heal) an owner who wants no fix made for them disables it, and the installer leaves it so: no finding
-    if HEAL_PATH in down and c.run(["systemctl", "is-enabled", HEAL_PATH]).strip() == "disabled":
-        down.remove(HEAL_PATH)
+    # (heal, watch) an owner who wants neither done for them disables it, and the installer leaves it so: no
+    # finding
+    for unit in (HEAL_PATH, WATCH_PATH):
+        if unit in down and c.run(["systemctl", "is-enabled", unit]).strip() == "disabled":
+            down.remove(unit)
     yield Check("services", not down, "down: " + ", ".join(down) if down else "")
 
 
@@ -1085,7 +1090,7 @@ def no_update_check(run: Runner, read: Callable[[str], str] = read_file) -> Chec
 def machine_rules_check(s: Settings, profile: Profile) -> Check:
     """(decision 157) The filter's settings hold exactly the blocks of the gateway's own that its file
     admits: one the file has lost may still be refused, and one it holds may not be. Counts only, never a
-    name. A WARN at most, for good (FAIL_AFTER): the next analyst run settles it."""
+    name. A WARN at most, for good (FAIL_AFTER): the watch settles it within the hour (decision 158)."""
     from tvgw import machine  # here, not at the top: it brings the analyst with it
 
     try:
@@ -3273,7 +3278,7 @@ PLAIN: dict[str, tuple[str, str, str]] = {
     "machine_rules_live": (
         "The blocks the gateway added by itself and the ones its filter holds are not the same.",
         "A block the gateway took back may still be in force, or one it added may not be.",
-        "Run sudo tvgw machine settle.",
+        "The gateway mends this itself within the hour. To do it now: sudo tvgw machine settle.",
     ),
     "dnsgate": (
         "The gateway's count of connections to addresses the TV never looked up is missing. "

@@ -1727,6 +1727,7 @@ def test_the_template_is_what_was_proven_and_a_file_without_a_key_still_means_of
             "ADMIT": "report",
             "LIVE_READING": "on",
             "WEB_ACTIONS": "on",
+            "ANALYST_APPLY": "auto",
         }
     )
     assert {k: getattr(config.Settings(), config.CONF_KEYS[k]) for k in OLD} == OLD
@@ -1753,9 +1754,9 @@ def without(text: str, *keys: str) -> str:
         (
             config.update_conf(
                 without(SET_UP, "REVERT_SUPPORTED", "WEB_ACTIONS"),
-                {"UPDATE_INSTALL": "security", "APPLY_CONFIRM": "report"},
+                {"UPDATE_INSTALL": "security", "APPLY_CONFIRM": "report", "ANALYST_APPLY": "off"},
             ),
-            [setup.DUTIES[0].said, setup.DUTIES[1].said, setup.DUTIES[6].said],
+            [setup.DUTIES[i].said for i in (0, 1, 6, 7)],
             "UPDATE_INSTALL from security to all, APPLY_CONFIRM from report to revert",
         ),
         (f"export ADMIT=off\n{without(SET_UP, 'ADMIT')}", [setup.DUTIES[4].said], ""),

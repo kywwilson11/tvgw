@@ -191,7 +191,7 @@ Connections that are already open keep going after a new block, as [cut an open 
 
 ## Blocks the gateway added by itself
 
-As installed, the gateway adds no block by itself. You can let it, as [the analyst's page](analyst.md#let-the-gateway-block-by-itself) shows. It keeps those blocks in a file of its own, and an older version may have left some there. On the gateway:
+With a Claude API key, the gateway may block a new tracker by itself, and it takes the block back when an app fails to start behind it. [The analyst's page](analyst.md#let-the-gateway-block-by-itself) says when, and how to have proposals only. It keeps those blocks in a file of its own. On the gateway:
 
 ```sh
 sudo tvgw machine                       # the blocks it added, and the ones it took back
@@ -199,7 +199,7 @@ sudo tvgw allow <name>                  # let the name through, and take the blo
 sudo tvgw machine take-back <name>      # take the block out, and nothing else
 ```
 
-After either of the last two, the gateway does not add that block again.
+After either of the last two, the gateway does not add that block again. The name's own page on your phone has a button that does the same as `sudo tvgw allow`.
 
 <a id="strict_ports"></a>
 

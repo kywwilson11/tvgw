@@ -198,6 +198,7 @@ ingest.run(
 | `test_localrules.py` | Site rules: the owner's own allow and block rules, their lint, the commands that write them, and where they sit in AdGuard's plan. |
 | `test_logtail.py` | Incremental reading across copytruncate and rename rotation. |
 | `test_machine.py` | The gateway's own blocks: the gate in code, the second asking, the add, the take-back, and the settle that makes the filter and the record follow one file. |
+| `test_watch.py` | The watch over those blocks: stays and quick exits from the live reading's lines, which block was behind one, the live look and the hourly question, and the units that start it. |
 | `test_minimize.py` | Minimization at ingest: kernel lines without host name and MAC header, query values as their lengths, title-bearing names as keyed tags. |
 | `test_msgtap.py` | The message tap: messages rebuilt from the headers of the TV's packets, the fixed test of a steady beat, the pcap reader, and `tvgw experiment-tap`. |
 | `test_namebound.py` | Stage 1 of design decision 70 on hand-seeded stores: the answer record from the query log and its lifetime, the backfill newest first and its coverage, the prune, forget's keys. |

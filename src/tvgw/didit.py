@@ -425,10 +425,25 @@ def find(
     ev: appfront.Evidence | None = None,
     extra: Iterable[Refusal] = (),
 ) -> list[FailedStart]:
-    """The failed starts that began in [a, b), each with the names refused in its minutes, ranked; only
-    those of an `eligible` app that FailedStart.reported keeps. `ev` is the apps' pictures (`evidence()`
-    when not given); `extra` adds refusals the store does not hold (the minutes the hourly ingest has not
-    loaded yet, another reader's refusals)."""
+    """The failed starts that began in [a, b) and are shown: those of `judged()` that FailedStart.reported
+    keeps."""
+    return [e for e in judged(conn, profile, tl, conns, a, b, now, ev, extra) if e.reported]
+
+
+def judged(
+    conn: sqlite3.Connection,
+    profile: Profile,
+    tl: Timeline,
+    conns: Iterable[Conn],
+    a: float,
+    b: float,
+    now: float,
+    ev: appfront.Evidence | None = None,
+    extra: Iterable[Refusal] = (),
+) -> list[FailedStart]:
+    """Every failed start of an `eligible` app that began in [a, b), shown or not, each with the names refused
+    in its minutes, ranked. `ev` is the apps' pictures (`evidence()` when not given); `extra` adds refusals
+    the store does not hold (the minutes the hourly ingest has not loaded yet, another reader's refusals)."""
     conns = list(conns)
     candidates, _pending = episodes(tl, conns, a, b, now)
     if not candidates:
@@ -442,8 +457,7 @@ def find(
         lo, hi = e.window
         rows = refusals(conn, lo, hi) + [r for r in extra if lo <= r.t < hi]
         e.causes = judge(conn, profile, rows, lo, e.app, ev)
-        if e.reported:
-            out.append(e)
+        out.append(e)
     return out
 
 
@@ -481,6 +495,9 @@ class Verdict:
     pending: int  # app starts since then whose bytes have not settled: judged at a later ask
     covered_until: float | None  # the newest lookup the record holds: a refusal after it is not seen
     why: str  # one plain sentence
+    # the failed starts nothing shows (FailedStart.reported): one alone may be chance. `watch.py` reads them
+    # too, since a block of the gateway's own goes at the first failed start behind it
+    unshown: list[FailedStart] = field(default_factory=list)
 
     @property
     def causes(self) -> list[Cause]:
@@ -539,7 +556,8 @@ def since(
     extra = list(extra)
     ev = evidence(conn, profile, t, now)
     candidates, waiting = episodes(tl, conns, t, now, now)
-    failed = find(conn, profile, tl, conns, t, now, now, ev=ev, extra=extra) if candidates else []
+    every = judged(conn, profile, tl, conns, t, now, now, ev=ev, extra=extra) if candidates else []
+    failed = [e for e in every if e.reported]
     pending = sum(1 for p in waiting if eligible(p.app, ev, p.start))
     good = worked(tl, conns, t, now, now)
     newest = conn.execute("SELECT MAX(t) FROM dns WHERE t < ?", (now,)).fetchone()[0]
@@ -563,7 +581,8 @@ def since(
         state, why = CLEAN, f"{good} app start{'s' if good > 1 else ''} worked since {at}, and none failed"
     else:
         state, why = UNKNOWN, f"no app start since {at} shows apps working"
-    return Verdict(state, t, now, failed, good, pending, covered, why)
+    unshown = [e for e in every if not e.reported]
+    return Verdict(state, t, now, failed, good, pending, covered, why, unshown)
 
 
 # ---- the words ------------------------------------------------------------------------------------------

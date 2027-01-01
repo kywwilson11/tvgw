@@ -1,6 +1,6 @@
 # The systemd units
 
-This folder holds the twenty-four services, ten timers, one socket and one path unit that run the gateway; `install.sh` copies every `*.service`, `*.timer`, `*.socket` and `*.path` here to `/etc/systemd/system/`, enables them and starts them, all but (home) `tvgw-home.service`, which only `tvgw home confirm` enables. This page owns each unit's schedule, user, sandbox and timeout. What each job means for the system as a whole is in [the architecture page](../../docs/how-it-works/architecture.md).
+This folder holds the twenty-five services, ten timers, one socket and two path units that run the gateway; `install.sh` copies every `*.service`, `*.timer`, `*.socket` and `*.path` here to `/etc/systemd/system/`, enables them and starts them, all but (home) `tvgw-home.service`, which only `tvgw home confirm` enables. This page owns each unit's schedule, user, sandbox and timeout. What each job means for the system as a whole is in [the architecture page](../../docs/how-it-works/architecture.md).
 
 ## Units
 
@@ -24,9 +24,10 @@ The units in the order `install.sh` enables them. Every unit runs as root unless
 | `tvgw-act@.service` | oneshot; static (no `[Install]`); `CollectMode=inactive-or-failed` | (web) by `tvgw-act.socket`, once for each connection, with the connection as standard input and output and the journal as standard error | `tvgw act` | root bounded to `CAP_CHOWN`, `CAP_DAC_OVERRIDE` and `CAP_FOWNER`; read-only system but `/var/lib/tvgw`, `/opt/AdGuardHome` and `/etc/tvgw`; the service system calls; `AF_UNIX`, `AF_INET` and `AF_INET6`, with no port to bind; no captures, reports, backups or other services' secrets | 3 min |
 | `tvgw-prune.service` and `.timer` | oneshot | (edges) every 5 minutes (`OnCalendar=*:0/5`) | `tvgw prune-pcaps` | root bounded to `CAP_DAC_OVERRIDE` and `CAP_SYS_PTRACE`; no sockets; read-only system but `/var/lib/tvgw/pcap`; the service system calls; `MemoryMax=128M` | 10 min |
 | `tvgw-doh-update.service` and `.timer` | oneshot, (revert) `SuccessExitStatus=3`: the apply it ends in, undone by the gateway, took the list and left the rules from before | daily (`OnCalendar=daily`), up to 1 h random delay; after `network-online.target` | `/usr/local/sbin/tvgw-doh-update` | root, confined ([hardening](#hardening)); writable `/var/lib/tvgw`, `/run`; network | 5 min |
-| `tvgw-analyze.service` and `.timer` | oneshot | hourly at :20 | `/usr/local/sbin/tvgw-analyze` | root, confined ([hardening](#hardening)); writable `/var/lib/tvgw`, `/run/lock`; network | 45 min |
+| `tvgw-analyze.service` and `.timer` | oneshot | hourly at :20 | `/usr/local/sbin/tvgw-analyze` | root, confined ([hardening](#hardening)); writable `/var/lib/tvgw`, `/run/lock`, `/run/tvgw`; network | 45 min |
 | `tvgw-verify.service` and `.timer` | oneshot | 3 min after boot, then 10 min after each run ends | `tvgw verify --record --quiet` | root; as `tvgw.service` but with system calls of any architecture; `Nice=10` | 5 min |
 | `tvgw-heal.service` and `.path` | oneshot, started by the path unit | (heal) when `tvgw-verify` leaves `/run/tvgw/heal.request`: a failed check has a fix the gateway may run, and a try is due ([design decision 156](../../docs/design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)) | `tvgw heal` with `TVGW_HEAL_REQUEST=1` | root; as `tvgw-verify.service`; `Nice=10` | 3 h |
+| `tvgw-watch.service` and `.path` | oneshot, started by the path unit; `StartLimitIntervalSec=0` | (watch) when the live reading writes `/var/lib/tvgw/tvlive-events.log`, and when `tvgw-analyze` leaves `/run/tvgw/watch.request`: a block of the gateway's own may have stopped an app ([design decision 158](../../docs/design-decisions.md#158-a-block-of-the-gateways-own-is-watched-for-as-long-as-it-stands-and-taken-back-the-moment-an-app-fails-to-start-behind-it)) | `tvgw watch` | root, confined ([hardening](#hardening)); writable `/var/lib/tvgw`, `/opt/AdGuardHome` and `/run/tvgw`; network; `Nice=10` | 30 min |
 | `tvgw-backup.service` and `.timer` | oneshot | daily at 03:40 | `tvgw backup` | root with no capability, confined ([hardening](#hardening)); writable `/var/lib/tvgw`; no network | 10 min |
 | `tvgw-analyst.service` and `.timer` | oneshot | daily at 03:50, overridden by `ANALYST_SCHEDULE` | `tvgw analyst` | root, confined ([hardening](#hardening)); writable `/var/lib/tvgw` and `/opt/AdGuardHome`; network | 30 min |
 | `tvgw-analyst-weekly.service` and `.timer` | oneshot | Monday at 04:10, overridden by `ANALYST_WEEKLY_SCHEDULE` | `tvgw analyst --weekly` | as `tvgw-analyst` | 30 min |
@@ -65,7 +66,7 @@ Each unit has a class, and a ceiling on its exposure: the number `systemd-analyz
 | Class | Units, each with its ceiling |
 |---|---|
 | Confined: it holds only what its work needs | `tvgw-cast` 1.7, `tvgw-flowlog` 1.8, `tvgw-guard` 3.1, `tvgw-home` 3.5, `tvgw-prune` 2.2, `tvgw-tvlive` 4.8, `tvgw-web` 1.3, `tvgw-act@` 2.4, `tvgw-dnsgate` 2.0, `tvgw-names` 2.0, `tvgw-pcap` 1.7, `tvgw-pcap-headers` 1.6, `tvgw-vpnseal` 1.6 |
-| Root jobs over the record: they read what the TV sent | `tvgw-analyze` 2.8, `tvgw-analyst` 2.4, `tvgw-analyst-weekly` 2.4, `tvgw-backup` 1.3, `tvgw-doh-update` 4.2, `tvgw-pause-fallback` 2.4 |
+| Root jobs over the record: they read what the TV sent | `tvgw-analyze` 2.8, `tvgw-analyst` 2.4, `tvgw-analyst-weekly` 2.4, `tvgw-backup` 1.3, `tvgw-doh-update` 4.2, `tvgw-pause-fallback` 2.4, (watch) `tvgw-watch` 2.4 |
 | The firewall's apply and the check: they load rules and use network namespaces | `tvgw` 8.2, `tvgw-verify` 8.4, (heal) `tvgw-heal` 8.4 |
 | The updater, open by design: apt runs other packages' scripts as root | `tvgw-update` 9.4, `tvgw-update-boot` 9.4 |
 
@@ -80,6 +81,8 @@ The six jobs over the record parse untrusted input as root: packets, DNS names, 
 | `tvgw-doh-update` | `/var/lib/tvgw`, `/run` | `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_SYS_ADMIN` and `CAP_SYS_MODULE`: the apply's `nft`, `ip`, `sysctl` and `modprobe`, and its probe's ping and namespace. `CAP_SYS_PTRACE`: what a killed probe left. `CAP_CHOWN`: the list's group. `CAP_DAC_OVERRIDE`: the owner's lists, whoever owns them | unix, IPv4, IPv6, netlink | `ProtectKernelTunables=`: the apply sets switches under `/proc/sys`. `ProtectKernelModules=`: it hides the modules, and the apply ends at `modprobe`. `UMask=`: the apply's records keep the mode every apply gives them. It may make network and mount namespaces, and mount and load modules |
 
 `tvgw-analyze` also yields to the resolver: `Nice=10`, `IOSchedulingClass=best-effort`, `IOSchedulingPriority=7`, and `OOMScoreAdjust=500`, so when memory runs out it dies first. Inside it, tshark runs in a transient unit of its own as `nobody:nogroup`, with no network and no capabilities (`sandbox()` in src/tvgw/tshark.py). `tvgw-pause-fallback` is its own unit rather than a line in `tvgw-analyze`, whose read-only view of `/opt` would make AdGuard Home's apply fail.
+
+(watch) `tvgw-watch` holds what `tvgw-analyst` holds, line for line, and may also write `/run/tvgw`, where it keeps the place it stopped reading at and takes the hourly job's request.
 
 The other sandboxes, and why each unit has the one it has:
 
@@ -142,5 +145,6 @@ Keep `/var/lib/tvgw` and `/var/log/tvgw` in step with the scripts, which hardcod
 - (cast) `tvgw-cast.timer` is enabled only with `CAST=airplay` ([design decision 126](../../docs/history/design-decisions-126-136.md#126-a-phone-on-the-home-network-may-cast-to-the-tv-through-the-gateways-own-address-with-castairplay)): after changing the key, run `install.sh`, which enables the timer and asks the TV once, or disables it and removes the announcement.
 - `tvgw-names` is enabled likewise only with `NAME_BINDING=count`: after changing the key, run `install.sh`, since `tvgw-apply` alone loads or removes the table and leaves the unit as it was.
 - (heal) To switch the gateway's own fixes off, run `sudo systemctl disable --now tvgw-heal.path`: the installer leaves a path unit the owner disabled as it is, and the `services` check does not count it as down. `systemctl mask` refuses, since the unit's file is in `/etc/systemd/system` itself.
+- (watch) `tvgw-watch.path` is switched off the same way, and then nothing takes back a block of the gateway's own. `tvgw-watch` starts at every change of the app in front, so its unit keeps systemd's own lines and the line on what it wrote out of the journal (`LogLevelMax=notice`); what it did, and a failure, are there.
 - The analyst timers' schedules come from the drop-ins `install.sh` writes, so editing `OnCalendar` in the shipped timer files changes nothing while a drop-in exists.
 - `tvgw-analyze` exits 0 when ingest reports problems; those show in the brief's Coverage, not in `systemctl --failed`.

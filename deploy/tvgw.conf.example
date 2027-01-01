@@ -51,8 +51,13 @@ ADMIT=report
 # failed to start. Only for a TV it can read. on | off.
 LIVE_READING=on
 # When the page on your phone is on, it has two buttons: pause the shared lists for 15 minutes, and allow a
-# name they refused. on | off (the page only reads).
+# name they refused, or one the gateway blocked by itself. on | off (the page only reads).
 WEB_ACTIONS=on
+# With a Claude API key in /etc/tvgw/claude.key the gateway asks Claude once a day what the TV did. A block
+# Claude proposes takes effect by itself when the gateway's own checks and a second model agree, and the
+# gateway takes it back the moment an app fails to start behind it. Without a key nothing is asked.
+# auto | off (Claude only proposes).
+ANALYST_APPLY=auto
 
 # ======== Everything else: nothing here needs changing ========
 # (guard) The Pi's other services, which never talk to the TV: each one installed gets a systemd drop-in
@@ -159,10 +164,9 @@ ANALYST_WINDOW=day
 ANALYST_WEEKLY_MODEL=claude-fable-5-1
 ANALYST_WEEKLY_EFFORT=high
 ANALYST_WEEKLY_SCHEDULE="Mon 04:10"
-# The analyst only proposes: nothing it says is applied (design decision 142). It is not even asked on
-# a day with nothing new (TV off, or only names already judged). AUTO_RULES is the machine's rules file
-# (design decision 20): nothing adds to it any more, and a rule an older version put there stays in
-# force until `sudo tvgw allow` covers its name, or you delete its line and run `sudo tvgw adguard apply`.
+# The analyst is not even asked on a day with nothing new (TV off, or only names already judged). What it
+# may do by itself is ANALYST_APPLY, above. AUTO_RULES is the file of the gateway's own blocks (design
+# decision 157): `sudo tvgw machine` lists them, and `sudo tvgw allow NAME` takes one out for good.
 AUTO_RULES=/var/lib/tvgw/auto.rules
 
 # (ledger) The change ledger (design decision 48). on: `tvgw verify --record` also samples the

@@ -356,7 +356,7 @@ TEMPLATE = (ROOT / "deploy" / "tvgw.conf.example").read_text(encoding="utf-8")
     [
         (TEMPLATE, None),  # a new gateway, its page off and WEB_ACTIONS=on waiting for it
         ("", None),  # a file that cannot be read says nothing of its owner's choices
-        ("WEB=off\n", "7 things"),
+        ("WEB=off\n", "8 things"),
         (re.sub(r"^REVERT_SUPPORTED=yes$", "REVERT_SUPPORTED=no", TEMPLATE, flags=re.M), "1 thing"),
         (re.sub(r"^(ADMIT|WEB_ACTIONS)=.*\n", "", TEMPLATE, flags=re.M), "2 things"),
         # a value in between is the owner's choice, and is not what an old file left off

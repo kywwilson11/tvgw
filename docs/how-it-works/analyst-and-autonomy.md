@@ -4,7 +4,7 @@ This page owns the analyst as built: what each pass reads, sends and decides, ev
 
 ## What it does
 
-`tvgw analyst` (`src/tvgw/analyst.py`) reads one window of the store, builds a minimized evidence pack and, when the window holds something new, asks a Claude model for proposals in one request answered inside a JSON schema. It vets each proposal as a profile rule would be vetted and writes the result to `reports/proposals/`. With `ANALYST_APPLY=off`, the default, that is all: nothing it proposes is applied, and the owner adopts a rule by editing the profile or with `sudo tvgw block` ([design decision 19](../history/design-decisions-1-95.md#19-a-daily-analyst-that-only-proposes)). With `ANALYST_APPLY=auto`, a vetted block that passes the gateway's own checks and a second model takes effect in the same run ([the gateway's own blocks](#the-gateways-own-blocks), [design decision 157](../design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)).
+`tvgw analyst` (`src/tvgw/analyst.py`) reads one window of the store, builds a minimized evidence pack and, when the window holds something new, asks a Claude model for proposals in one request answered inside a JSON schema. It vets each proposal as a profile rule would be vetted and writes the result to `reports/proposals/`. With `ANALYST_APPLY=off`, the value a settings file without the key has, that is all: nothing it proposes is applied, and the owner adopts a rule by editing the profile or with `sudo tvgw block` ([design decision 19](../history/design-decisions-1-95.md#19-a-daily-analyst-that-only-proposes)). With `ANALYST_APPLY=auto`, the value a new gateway has, a vetted block that passes the gateway's own checks and a second model takes effect in the same run ([the gateway's own blocks](#the-gateways-own-blocks), [design decision 157](../design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)).
 
 A run, in order:
 
@@ -101,7 +101,7 @@ Each proposal has a kind (`block`, `allow`, `unblock`, `watch` or `question`), t
 
 With `ANALYST_APPLY=auto`, `analyst.run` hands each `block` with `Vetted: ok` to `machine.consider` (`src/tvgw/machine.py`). It goes into force when the gate, which is code alone, and then a second model both let it through. What became of it is one line of the proposal, in the `.json` as `applied` and in the `.md` as `Applied: yes, on its own (checked by the gateway, reviewed by <model>)` or `Applied: no: <why>`. With `off`, nothing is gated or asked and no such line is written.
 
-Nothing watches a block once it stands. A refusal is remembered for a week, as any verdict. Four are no verdict on the name, and the name may be asked about again at the next run: `one block a day`, `the check of effects could not run`, `the second model could not be asked`, and a check that stopped or found the rules being changed by something else (`NOT_VERDICTS`).
+A block is watched for as long as it stands ([the watch](#the-watch)). A refusal is remembered for a week, as any verdict. Five are no verdict on the name, and the name may be asked about again at the next run: `one block a day`, `the check of effects could not run`, `the second model could not be asked`, `the filter could not be written now`, and a check that stopped or found the rules being changed by something else (`NOT_VERDICTS`).
 
 ### The gate
 
@@ -134,12 +134,29 @@ It answers `safe`, a `confidence` and a `reason` inside a schema. Only `safe` wi
 
 Both happen under the rules lock every change of the filter's rules takes (`localrules.exclusive`).
 
-- **Adding** (`machine.add`). The rule goes into the machine's rules file under a dated note. Then the filter is written, as `tvgw block` writes it, with a busy filter tried again (`adguardcfg.retry_busy`). Then the gateway asks the filter about the name, as `tvgw check` does, and the name must be refused by that very rule. Then the record: a row of `auto_rules`, a judgment of kind `applied`, and the ledger's `machine_rule_add`. When the filter does not take the rule, the rule leaves the file, the filter is written once more, and the proposal says `no: the filter did not take the rule, so it was taken out again`.
+- **Adding** (`machine.add`). The rule goes into the machine's rules file under a dated note. Then the filter is written, as `tvgw block` writes it, with a busy filter tried again (`adguardcfg.retry_busy`). Then the gateway asks the filter about the name, as `tvgw check` does, and the name must be refused by that very rule. Where tvgw holds no password for AdGuard Home's page, it looks the name up at the filter's address, as the TV does, and the blocked answer is the proof. Then the record: a row of `auto_rules`, a judgment of kind `applied`, and the ledger's `machine_rule_add`. When the filter does not take the rule, the rule leaves the file, the filter is written once more, and the proposal says `no: the filter did not take the rule, so it was taken out again`. When the filter could not be written at all, the same is done, and it says `no: the filter could not be written now`.
 - **Taking back** (`machine.take_back`, `sudo tvgw machine take-back NAME`). The file is written first, whole: the rule and its note leave, and the line `! <YYYY-MM-DD> taken back: <name>` stays for good. That line is the gateway's memory, so it holds with a store that is lost or restored. Then the filter, then the record. A store that is busy does not stop it.
+
+### The watch
+
+`tvgw watch` (`src/tvgw/watch.py`) asks one question for as long as a block stands: did an app fail to start while the block was refusing something? When one did, the block is taken back for good ([design decision 158](../design-decisions.md#158-a-block-of-the-gateways-own-is-watched-for-as-long-as-it-stands-and-taken-back-the-moment-an-app-fails-to-start-behind-it)). It asks twice:
+
+| | `look` | `settled` |
+|---|---|---|
+| When | The live reading wrote a line | Once an hour, when `tvgw-analyze` leaves `/run/tvgw/watch.request` after the ingest |
+| Reads | The lines of `tvlive-events.log` written since, each with the TV port's counters | The store, through `didit.since`, from the last time it ran less `OVERLAP` (6 h 14 min) |
+| A failed start is | An app the TV brought to the front, back at the home screen within `didit.SHORT`, with under `didit.LITTLE_DOWN` down on the port | Any [failed start](app-in-front.md#a-failed-start) of `didit`, also one that is never shown alone |
+| Behind it is | A lookup refused by the block within `didit.SLACK` of the app's minutes, in the filter's query log | A cause of that start whose rule is the block |
+
+Both judge only an app the gateway has seen working (`didit.eligible`). With no block of the gateway's own in force, neither the filter's log nor the store is opened.
+
+AdGuard Home holds its last lookups in memory. Where tvgw has the page's password it asks the page for them. Elsewhere it reads the log's file again every 10 seconds, 13 times at most (`LOG_PAUSE`, `LOG_TRIES`), then leaves the stay for the next look, for an hour at most (`LOG_WAIT`). The same holds while something else holds the rules lock.
+
+The watch does not see a failure that is no failed start, and it takes a block back also when the app failed for another reason in the same minutes. Its unit is in [the units](../../deploy/systemd/README.md#units).
 
 ### Settling
 
-`machine.settle` makes the filter and the record match the file. It runs at the start of every analyst run but a dry one, whatever `ANALYST_APPLY` says, and as `sudo tvgw machine settle`. It writes the filter when the filter's settings lack a rule the file admits, or hold a `||name^` that no file of tvgw's holds. A rule in the file with no row in `auto_rules` gets one, with the source `adopted`; a row whose rule has left the file is closed as `reverted`. On a gateway with no such file and no such row it does nothing. Between runs, the check `machine_rules_live` of [`tvgw verify`](../reference/verify-checks.md) warns while the two differ.
+`machine.settle` makes the filter and the record match the file. It runs at the start of every analyst run but a dry one, whatever `ANALYST_APPLY` says, in the watch every hour and before it takes a block back, and as `sudo tvgw machine settle`. It writes the filter when the filter's settings lack a rule the file admits, or hold a `||name^` that no file of tvgw's holds. A rule in the file with no row in `auto_rules` gets one, with the source `adopted`; a row whose rule has left the file is closed as `reverted`. On a gateway with no such file and no such row it does nothing. Between runs, the check `machine_rules_live` of [`tvgw verify`](../reference/verify-checks.md) warns while the two differ.
 
 ## The machine's rules file
 

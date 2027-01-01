@@ -170,6 +170,10 @@ KINDS: dict[str, tuple[str, int, str]] = {
     # says whether the routing changed
     "heal": ("B", 1, "fix the gateway ran itself"),
 }
+# (decision 158) why the watch takes a block of the gateway's own back, as the brief says it after the name,
+# and the detail of that block's `machine_rule_reverted` row
+FAILED_BEHIND = "an app failed to start behind it"
+BY_WATCH = {"by": "watch"}
 HEALED = ("held", "failed")  # (heal) whether the check held after the fix, the last word of its spool line
 HOME_WALL_EVENTS = ("confirmed", "off", "unconfirmed")  # (home) the words of `tvgw home`'s spool lines
 GROUPS = {  # the brief's rows, by where the change acts
@@ -1000,14 +1004,16 @@ def derive_all(conn: sqlite3.Connection, s: Settings) -> int:
 def from_auto_rules(conn: sqlite3.Connection) -> int:
     """The gateway's own blocks, added and taken back, as ledger rows. `auto_rules` keeps one row per rule,
     which a second add replaces; the ledger keeps both, because rows already copied stay. Nothing writes
-    `machine_rule_passed` any more (decision 157): a store an older version wrote may hold it."""
+    `machine_rule_passed` any more (decision 157): a store an older version wrote may hold it. (decision 158)
+    A row of the watch's says so, since `tvgw status` has other words for what a person took out."""
     out = []
-    for rule, added, verdict, decided in conn.execute(
-        "SELECT rule, added_t, verdict, decided_t FROM auto_rules"
+    for rule, added, verdict, decided, reason in conn.execute(
+        "SELECT rule, added_t, verdict, decided_t, reason FROM auto_rules"
     ).fetchall():
         out.append(Change(added, "autoblock", "machine_rule_add", rule))
         if verdict == "reverted" and decided is not None:
-            out.append(Change(decided, "autoblock", "machine_rule_reverted", rule))
+            by = BY_WATCH if reason == FAILED_BEHIND else None
+            out.append(Change(decided, "autoblock", "machine_rule_reverted", rule, by))
     return write(conn, out)
 
 

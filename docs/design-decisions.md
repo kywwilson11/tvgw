@@ -429,6 +429,40 @@ On the reference gateway the analyst looked at 586 names in two months and propo
 - The two analyst units may write AdGuard Home's directory and restart it, as the pause's hourly check may, with `CAP_DAC_OVERRIDE` in place of `CAP_DAC_READ_SEARCH`: their exposure goes from 2.2 to 2.4.
 - Not built, and not to be: a trial that ends, a queue, a canary on download rates, a second judge, and a setting for any limit.
 
+## 158. A block of the gateway's own is watched for as long as it stands, and taken back the moment an app fails to start behind it
+
+*2026-12-31. Package AU2b. It is the watch [decision 157](#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file) waited for, and it uses the failed starts of [decision 72](history/design-decisions-1-95.md#72-did-it-work-a-failed-app-start-is-read-from-the-tvs-own-account-and-joined-with-what-was-refused-in-its-minutes-a-wall-on-probation-asks-one-question-what-is-counting-since-when-and-when-its-two-weeks-end).*
+
+**Context.** The owner, on 2026-12-31: "Anything in doubt needs a watchdog, and it needs to be corrected immediately if it fails. But automatically." Decision 157 lets a block take effect with nobody asked, and nothing watched it.
+
+The watch that decision 142 removed judged how much the TV streamed in the hours after a block. The review of November 2026 (finding L2-1) showed what that does: it kept a rule that broke one app, since one app changes the total little, it took back rules that had never refused anything, and after a day it stopped looking.
+
+The record alone cannot answer at once. `didit.py` reads a failed start from it, but a connection's bytes reach the record only when conntrack lets the connection go, up to 3 h 14 min later (`receipt.SETTLE`). The live reading hears the app in front change to the second, and the TV port's own counters say what came down meanwhile.
+
+**Decision.**
+
+- **One question, for as long as the block stands:** did an app fail to start while the block was refusing something? How much was streamed is never judged.
+- **The counters.** Each `power` and `app` line of the live reading gains `tx` and `rx`, the bytes the gateway had sent to and received from the TV's port. The store leaves them out, so nothing keeps them longer than the events file is kept.
+- **A quick exit** (`watch.quick_exit`) is an app the TV itself brought to the front, back at the home screen within 60 seconds (`didit.SHORT`), with under 1 MB down meanwhile (`didit.LITTLE_DOWN`). It counts only for an app with a picture (`didit.eligible`). Bytes that are not known, and an app that was already in front when the session to the TV came up or the TV woke, say nothing.
+- **The tie to a block** is the filter's own query log: a lookup refused within 5 seconds (`didit.SLACK`) of the app's minutes by exactly that rule, from the filter's custom rules and not from a list that holds the same text.
+- **Two looks.** `look` runs on the live reading's lines and answers at once. `settled` asks the record once an hour (`didit.since`), for a start that stalled, a TV with hourly readings alone and an exit whose bytes were not known. Any failed start counts there, also one that alone is never shown to the owner.
+- **When.** `tvgw-watch.path` starts `tvgw watch` when the live reading writes a line and when the hourly job leaves `/run/tvgw/watch.request`. The hourly job cannot do it itself: its unit may not write the filter.
+- **The settle.** Each look that acts, and every hourly one, first makes the filter match the gateway's file, so a take-back the filter did not take is made good within the hour.
+- **The page** offers every name the gateway blocks by itself, with the day, and its allow takes the block out for good.
+- **On for a new gateway.** The template says `ANALYST_APPLY=auto`, and `sudo tvgw setup --automatic` hands it over on an older one. Without an API key nothing is asked.
+- **Three corrections of decision 157.** A filter that could not be written now is no verdict on a name, so the name is asked about again. Where tvgw holds no password for AdGuard Home's page, the proof that a block took effect is the filter's blocked answer to one lookup; before, every block there was taken out again. And the gate's check of effects has 30 seconds (`machine.EFFECTS_BUDGET`), not an apply's 2.
+
+**Measured.** On systemd 257 in a container without a network, on 2026-12-31: a line appended by a writer that keeps the file open started the service, and 40 lines in 12 seconds were all read with neither unit given up. With `PathExists=` a request left behind by a settings file that could not be read started the service 36 times in 4 seconds; with `PathChanged=`, which is what ships, once. `tvgw-watch` has an exposure of 2.4, as the analyst's units.
+
+**Consequences.**
+
+- A block is taken back when an app fails for another reason in the same minutes as the block refused something. It is then never added again, and the proposal stays for the owner.
+- A TV without a live reading is watched to the hour, not to the second, and a start there waits until its bytes have settled.
+- AdGuard Home keeps its last 10 lookups in memory. Where tvgw has no password for its page, the watch reads the log's file again for 2 minutes, and then at the next change of app or the next hour.
+- A failure that is no failed start, such as one feature inside an app, is not seen. The page's Allow is the way back.
+- The journal says what the watch did and what went wrong, and no more: systemd's own lines for each start would have been a list of the minutes the app in front changed.
+- Not built, and not to be: any judgment by volume.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

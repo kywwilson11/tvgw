@@ -1,0 +1,14 @@
+[Unit]
+Description=LG TV gateway: start the watch over the gateway's own blocks when the app in front changes
+
+[Path]
+# the live reading wrote a line: an app came to the front or left it (design decision 158). Modified and not
+# Changed: the live reading keeps its file open, and Changed waits for it to be closed
+PathModified=/var/lib/tvgw/tvlive-events.log
+# the hourly job's request to ask the record the same question. Changed and not Exists: a request left where it
+# is, because the settings file could not be read, started the service again at once, ten times a second. One
+# written while the service runs is taken at its next start
+PathChanged=/run/tvgw/watch.request
+
+[Install]
+WantedBy=paths.target

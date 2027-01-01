@@ -16,7 +16,7 @@ locked all end the same way: with what the file says.
   that does not take the rule gets it taken out again.
 - `take_back` writes the file first, so a filter or a store that fails cannot lose it.
 
-Nothing here judges a block once it stands: what watches one is a package of its own.
+Nothing here judges a block once it stands: `watch.py` does, for as long as it stands (design decision 158).
 """
 
 from __future__ import annotations
@@ -31,7 +31,19 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from tvgw import adguardcfg, aghinstall, analyst, db, ledger, localrules, minimize, namecheck, policy, queries
+from tvgw import (
+    adguardcfg,
+    aghinstall,
+    analyst,
+    db,
+    dnsq,
+    ledger,
+    localrules,
+    minimize,
+    namecheck,
+    policy,
+    queries,
+)
 from tvgw.config import Settings
 from tvgw.localrules import DEFERRED, LOCK_WAIT, OK, REFUSED, Outcome
 from tvgw.names import PUBLIC_SUFFIXES, is_public_name
@@ -48,6 +60,10 @@ REACH_DAYS = 30  # how far back the store is asked what else a rule for a name w
 REACH_BATCH = 500  # names asked about in one query, under SQLite's bound-parameter limit
 REASON_CAP = 200  # characters of the reason a block's note line keeps
 STORE_WAIT = 30.0  # seconds to wait for a busy store
+# seconds the gate's check of effects may take: it runs once, at night, with nothing waiting for it, and one
+# that gives up adds no block, so an apply's 2 s (policy.BUDGET) would keep a slow computer from ever adding
+# one
+EFFECTS_BUDGET = 30.0
 ASK_TRIES, ASK_PAUSE = 3, 2.0  # the filter's page comes up a moment after the filter answers lookups
 LIMITS = {
     "min_days": MIN_DAYS,
@@ -92,7 +108,8 @@ NO_EFFECTS = "no: the check of effects could not run"
 NO_SECOND = "no: the second model could not be asked"
 RULES_BUSY = "no: the filter's rules were being changed by something else"
 STOPPED = "no: the gateway's own checks stopped"  # with the error's name after it
-NOT_VERDICTS = (ONE_A_DAY, NO_EFFECTS, NO_SECOND, RULES_BUSY, STOPPED)
+NOT_WRITTEN = "no: the filter could not be written now"
+NOT_VERDICTS = (ONE_A_DAY, NO_EFFECTS, NO_SECOND, RULES_BUSY, STOPPED, NOT_WRITTEN)
 NOT_TAKEN = "no: the filter did not take the rule, so it was taken out again"
 
 ADOPTED = "adopted"  # auto_rules.source of a line that stood in the file with no record
@@ -100,18 +117,22 @@ REVERTED = "reverted"  # auto_rules.verdict, and judgments.kind, of a block take
 BY_HAND = "taken out of the file by hand"
 UNRECORDED = "taken back; the store was busy, so the reason was not kept"
 
+REFUSED_ANSWER = ["0.0.0.0"]  # the filter's own blocked answer, and nothing else (as probe.py reads it)
+
 _HOST = re.compile(r"[a-z0-9_.-]+")
 
 
 @dataclass(frozen=True)
 class System:
     """Every call that leaves this module, each replaceable: `apply` writes the filter from the files and
-    declares the rules it is for, `ask` is the filter's own answer about one name."""
+    declares the rules it is for, `ask` is the filter's own answer about one name, and `lookup` the addresses
+    it gives the TV for one, None when it gives no answer."""
 
     apply: Callable[[list[str]], object]
     ask: Callable[[str], dict]
     sleep: Callable[[float], None] = time.sleep
     now: Callable[[], float] = time.time
+    lookup: Callable[[str], list[str] | None] = lambda name: None
 
 
 def live(s: Settings, prof: Profile) -> System:
@@ -125,7 +146,7 @@ def live(s: Settings, prof: Profile) -> System:
         user, password = aghinstall.credentials(cfg)
         return aghinstall.check_host(aghinstall.page_base(cfg), name, s.tv_ip, user, password)
 
-    return System(apply, ask)
+    return System(apply, ask, lookup=lambda name: dnsq.a_records(name, s.gw_ip))
 
 
 # ---- the gate: the code's checks, no model ---------------------------------------------------------------
@@ -210,7 +231,8 @@ def effects(s: Settings, prof: Profile, rule: str) -> policy.Admission:
     protected names, and the names the TV used in the last 14 days, whose answer changes."""
     current = adguardcfg.load_yaml(s.adguard_yaml)
     planned = {**current, "user_rules": [*(current.get("user_rules") or []), rule]}
-    return policy.judge(s, prof, policy.of_rules(policy.MACHINE, [rule]), current, planned)
+    declared = policy.of_rules(policy.MACHINE, [rule])
+    return policy.judge(s, prof, declared, current, planned, budget=EFFECTS_BUDGET)
 
 
 def gate(
@@ -449,10 +471,17 @@ def _push(system: System, rules: list[str]) -> BaseException | None:
 
 
 def _refuses(system: System, name: str, rule: str) -> bool:
-    """The filter, asked as `tvgw check` asks it, refuses `name` by this very rule."""
+    """The filter, asked as `tvgw check` asks it, refuses `name` by this very rule. Where tvgw holds no
+    password for its page (the owner installed AdGuard Home), it is asked as the TV asks it: its blocked
+    answer names no rule, and is the proof there is."""
     for left in reversed(range(ASK_TRIES)):
         with contextlib.suppress(Exception):  # the page is not up yet, or cannot be asked at all
-            answer = system.ask(name)
+            try:
+                answer = system.ask(name)
+            except aghinstall.NoPassword:
+                if system.lookup(name) == REFUSED_ANSWER:
+                    return True
+                raise
             if answer["reason"] in namecheck.BLOCK_REASONS and namecheck.first_rule(answer)[0] == rule:
                 return True
         if left:
@@ -470,7 +499,8 @@ def add(
     wait: float = LOCK_WAIT,
 ) -> str:
     """Put a block that passed both judgements in force: the file, the filter, the filter's own word that the
-    name is refused, the record. "" when it stands, else the refusal, with the rule out again."""
+    name is refused, the record. "" when it stands, else the refusal, with the rule out again: NOT_TAKEN, a
+    verdict, only when the filter took the write and still answers for the name."""
     rule, name, reason = p["rule"], p["name"], _one_line(p["reason"])
     with _rules_lock(s, system, wait) as free, _store(s) as conn:
         if not free:
@@ -482,13 +512,14 @@ def add(
         try:
             localrules.add_machine_rule(s.auto_rules, rule, reason, now)
         except OSError:
-            return NOT_TAKEN
-        if _push(system, [rule]) is not None or not _refuses(system, name, rule):
+            return NOT_WRITTEN
+        written = _push(system, [rule]) is None
+        if not written or not _refuses(system, name, rule):
             # a file that will not be written now still holds the rule: the next settle adopts it
             with contextlib.suppress(OSError):
                 localrules.remove_machine_rule(s.auto_rules, rule)
             _push(system, [rule])
-            return NOT_TAKEN
+            return NOT_TAKEN if written else NOT_WRITTEN
 
         def write(conn: sqlite3.Connection) -> None:
             _added(conn, rule, now, source, reason, (proposer, review.model, review.reason))

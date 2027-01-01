@@ -75,6 +75,11 @@ ROUTINE = frozenset(
 )  # fmt: skip
 
 
+# (decision 158) the log's own kind for the `machine_rule_reverted` rows of the watch: what a person took out
+# is the other ones, and no app failed there
+BY_WATCH = "machine_rule_failed"
+
+
 def _times(one: str) -> tuple[str, str]:
     return one, one + " {n} times"
 
@@ -83,10 +88,14 @@ def _times(one: str) -> tuple[str, str]:
 LEDGER_WORDS: dict[str, tuple[str, str]] = {
     "list_refresh": ("1 change to the blocklists", "{n} changes to the blocklists"),
     "list_removed": ("a blocklist was removed", "{n} blocklists were removed"),
-    "machine_rule_add": ("the gateway added a rule of its own", "the gateway added {n} rules of its own"),
+    "machine_rule_add": ("the gateway added a block of its own", "the gateway added {n} blocks of its own"),
     "machine_rule_reverted": (
-        "the gateway took back a rule of its own",
-        "the gateway took back {n} rules of its own",
+        "a block of the gateway's own was taken out",
+        "{n} blocks of the gateway's own were taken out",
+    ),
+    BY_WATCH: (
+        "the gateway took back a block of its own after an app failed to start",
+        "the gateway took back {n} blocks of its own after an app failed to start",
     ),
     "machine_rule_passed": (
         "a rule the gateway added passed its trial",
@@ -367,9 +376,10 @@ def _ledger(conn: sqlite3.Connection, r: verify.Result) -> list[Event]:
         return []
     at = "COALESCE(CASE WHEN kind = 'pia_down' THEN t_end END, t)"
     rows = conn.execute(
-        f"SELECT kind, COUNT(*) FROM changes WHERE t > ? AND {at} > ? AND {at} <= ?"
-        " AND NOT (kind = 'owner_pause' AND subject = 'end') GROUP BY kind ORDER BY kind",
-        (b - WEEK, b, now),
+        "SELECT CASE WHEN kind = 'machine_rule_reverted' AND detail = ? THEN ? ELSE kind END AS what,"
+        f" COUNT(*) FROM changes WHERE t > ? AND {at} > ? AND {at} <= ?"
+        " AND NOT (kind = 'owner_pause' AND subject = 'end') GROUP BY what ORDER BY what",
+        (json.dumps(ledger.BY_WATCH), BY_WATCH, b - WEEK, b, now),
     ).fetchall()
     return [
         Event(r.t, LEDGER, kind, ledger_words(kind, n))

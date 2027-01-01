@@ -165,6 +165,10 @@ DUTIES = (
         {"LIVE_READING": ("on", "off")},
     ),
     Duty("the page's two buttons, once the page is on", {"WEB_ACTIONS": ("on", "off")}),
+    Duty(
+        "blocking a tracker Claude finds, and taking the block back when an app fails behind it",
+        {"ANALYST_APPLY": ("auto", "off")},
+    ),
 )
 AUTOMATIC_DONE = "This gateway already does everything by itself that it can."
 

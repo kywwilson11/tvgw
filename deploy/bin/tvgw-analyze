@@ -113,3 +113,7 @@ if [ "$end" -le "$settled" ] && [ "$end" -gt "$oldest" ] && [ ! -f "$REPORTS/wee
 	written+=("$week")
 fi
 echo "tvgw-analyze: latest refreshed; new reports: ${written[*]:-none}; see $REPORTS"
+# (watch) The hour is in the store: tvgw-watch.path sees this file and asks the record whether an app failed to
+# start behind a block of the gateway's own (design decision 158). Not done here: this job's unit cannot write the
+# filter
+[ ! -d /run/tvgw ] || : >/run/tvgw/watch.request

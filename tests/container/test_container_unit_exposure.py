@@ -35,6 +35,7 @@ CEILINGS: dict[str, tuple[str, float]] = {
     "tvgw-analyze.service": (RECORD, 2.8),
     "tvgw-analyst.service": (RECORD, 2.4),
     "tvgw-analyst-weekly.service": (RECORD, 2.4),
+    "tvgw-watch.service": (RECORD, 2.4),
     "tvgw-backup.service": (RECORD, 1.3),
     "tvgw-doh-update.service": (RECORD, 4.2),
     "tvgw-pause-fallback.service": (RECORD, 2.4),

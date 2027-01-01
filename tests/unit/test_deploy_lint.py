@@ -133,6 +133,7 @@ def test_the_oneshot_list_is_what_the_tree_holds():
         "tvgw-update.service",
         "tvgw-verify.service",
         "tvgw-vpnseal.service",  # (reliability)
+        "tvgw-watch.service",  # (watch)
         "tvgw.service",
     ]
 
@@ -361,12 +362,25 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
                 "lists tvgw-pcap's directory and its /proc/<pid>/fd, reads where each descriptor points, and"
                 " sets the group and the setgid bit of the reports' directories",
             ),
-            "ReadWritePaths": (f"{STATE} /run/lock", "the store, the reports and the script's lock"),
+            "ReadWritePaths": (
+                f"{STATE} /run/lock -/run/tvgw",
+                "the store, the reports, the script's lock, and its request to tvgw-watch (design decision 158)",
+            ),
             "RestrictSUIDSGID": (None, "`install -d -m 2750` sets the bit, and would end the run"),
         },
     ),
     "tvgw-analyst.service": (RECORD, ANALYST),
     "tvgw-analyst-weekly.service": (RECORD, ANALYST),
+    "tvgw-watch.service": (  # (watch) it takes back what the analyst's units add
+        RECORD,
+        {
+            **ANALYST,
+            "ReadWritePaths": (
+                f"{ANALYST['ReadWritePaths'][0]} -/run/tvgw",
+                "what the analyst's units write, the place it stopped reading at, and the hourly job's request",
+            ),
+        },
+    ),
     "tvgw-backup.service": (
         RECORD,
         {

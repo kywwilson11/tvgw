@@ -1,0 +1,50 @@
+[Unit]
+Description=LG TV gateway: take back a block of the gateway's own that an app failed to start behind
+# a person who tries one app after another writes many lines in a few seconds. Past systemd's own limit, five
+# starts in ten seconds, it would give up the service and the path unit with it
+StartLimitIntervalSec=0
+
+[Service]
+# Python reads, writes and prints UTF-8 whatever the system locale says (the Pi's was en_US with no
+# charset, which is latin-1, and the first ellipsis in the analyst's own text crashed a run)
+Environment=PYTHONUTF8=1
+Type=oneshot
+# most runs read a few lines and end. One that takes a block back reads four weeks of the store and applies the
+# filter's rules, and waits for either when it is busy
+TimeoutStartSec=30min
+ExecStart=/usr/local/bin/tvgw watch
+# It starts at every change of the app in front, and the journal is no record of when that was: systemd's own
+# lines for each start and end are left out, and so is the line every job says of what it wrote. What the watch
+# did, and what went wrong, is said
+SyslogLevel=notice
+LogLevelMax=notice
+UnsetEnvironment=SYSTEMD_EXEC_PID
+Nice=10
+# (sandbox) What tvgw-analyst.service holds to add a block, to take one back (design decisions 150, 157 and 158):
+# the gateway's own file, the store and the rules lock are under the state directory, the filter's settings and its
+# query log under /opt/AdGuardHome, and systemd restarts the filter. CAP_DAC_OVERRIDE, and no other capability:
+# an AdGuard Home set up by hand can leave its directory to the account its archive named. No
+# SystemCallArchitectures=: the apply has AdGuard Home's own binary check the config, whatever architecture it was
+# installed for. Beyond that, /run/tvgw: where it stopped reading, and the hourly job's request
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tvgw /opt/AdGuardHome -/run/tvgw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027

@@ -5,6 +5,11 @@ changes: it registers with the stored key, subscribes to the power state and the
 writes each change as one JSON line with the gateway's time (`<STATE_DIR>/tvlive-events.log`, which the
 hourly ingest loads into `tv_events`). It is off unless `LIVE_READING=on`, and exists for the LG profile.
 
+Each power and app line also carries what the TV's port had counted when it was written, `tx` (bytes the
+gateway sent to the TV) and `rx` (bytes it received from it), so that `watch.py` knows the second an app left
+the front how little came down for it (design decision 158). The ingest leaves the two out: nothing keeps them
+longer than this file.
+
 It only reads. It never pairs, never opens the input socket, never subscribes to channels or programmes,
 never sends a setting or Wake-on-LAN, and never holds a second connection. The WebSocket client is
 `tvgw tvprobe`'s own (lgwebos._WebSocket: a frame over 1 MiB closes the session; a close frame goes out
@@ -108,6 +113,8 @@ CONNECT_TIMEOUT = 5.0
 IO_TIMEOUT = 15.0  # the registration's answer, and each subscription's
 PING = 30.0
 PONG_TIMEOUT = 10.0
+COUNTED = ("power", "app")  # the kinds of line that carry the TV port's counters
+SYS_NET = "/sys/class/net"
 ALIVE_EVERY = 600.0  # one `alive` line this often while the session answers its pings
 CLOCK_STEP = 2.0  # the wall clock and the monotonic clock apart by this much: the clock was set
 CONFLICT_AFTER = 60.0  # a reading this long into a session that found no TV: the two do not get along
@@ -430,14 +437,19 @@ class Discipline:
 
 # ---- the events file ---------------------------------------------------------------------------------
 class EventLog:
-    """The service's JSON lines: root-only, one line per event with the gateway's time, written at once."""
+    """The service's JSON lines: root-only, one line per event with the gateway's time, written at once.
+    `port` reads the TV port's counters for the lines of COUNTED, without the ones it cannot read."""
 
-    def __init__(self, path: str, clock: Callable[[], float] = time.time):
-        self.clock = clock
+    def __init__(
+        self, path: str, clock: Callable[[], float] = time.time, port: Callable[[], dict[str, int]] = dict
+    ):
+        self.clock, self.port = clock, port
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         self.fh = open(fd, "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - closed by close()
 
     def write(self, kind: str, **fields) -> None:
+        if kind in COUNTED:
+            fields |= self.port()
         line = json.dumps({"t": round(self.clock(), 3), "kind": kind, **fields}, sort_keys=True, default=str)
         self.fh.write(line[:2000] + "\n")
 
@@ -815,15 +827,27 @@ def last_reading(history_path: str) -> tuple[float, str] | None:
         return None
 
 
-def rx_reader(tv_if: str) -> Callable[[], int | None]:
-    """A reader of the bytes the gateway received on the TV port, None when the kernel does not say."""
+def counter(tv_if: str, name: str) -> int | None:
+    """One of the kernel's counters of the TV port, None when the kernel does not say."""
+    try:
+        with open(f"{SYS_NET}/{tv_if}/statistics/{name}", encoding="utf-8") as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
 
-    def read() -> int | None:
-        try:
-            with open(f"/sys/class/net/{tv_if}/statistics/rx_bytes", encoding="utf-8") as fh:
-                return int(fh.read().strip())
-        except (OSError, ValueError):
-            return None
+
+def rx_reader(tv_if: str) -> Callable[[], int | None]:
+    """A reader of the bytes the gateway received on the TV port."""
+    return lambda: counter(tv_if, "rx_bytes")
+
+
+def port_reader(tv_if: str) -> Callable[[], dict[str, int]]:
+    """A reader of both counters of the TV port, as an event's line carries them; one the kernel does not say
+    is left out."""
+
+    def read() -> dict[str, int]:
+        found = {"tx": counter(tv_if, "tx_bytes"), "rx": counter(tv_if, "rx_bytes")}
+        return {name: n for name, n in found.items() if n is not None}
 
     return read
 
@@ -979,7 +1003,7 @@ def main(s, key_file: str) -> int:
     lgwebos.cap_memory()
     ledger = Ledger(state_path(key_file, ATTEMPTS_FILE))
     ledger.create()
-    log = EventLog(os.path.join(s.state_dir, EVENTS_FILE))
+    log = EventLog(os.path.join(s.state_dir, EVENTS_FILE), port=port_reader(s.tv_if))
     stop = asyncio.Event()
 
     async def connect():

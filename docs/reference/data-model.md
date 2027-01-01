@@ -40,7 +40,7 @@ This is the only column reference for the store. The tables are listed in the or
 | `oddport` | One kernel log line of the unexpected-port rule | `tvgw ingest` | Yes |
 | `gate` | One kernel log line of the DNS gate | `tvgw ingest` | Yes |
 | `adport` | One kernel log line of the adtech port wall (acr) | `tvgw ingest` | Yes |
-| `auto_rules` | One block rule the gateway applied on its own | `tvgw analyst`, `tvgw machine`, `tvgw allow` | No |
+| `auto_rules` | One block rule the gateway applied on its own | `tvgw analyst`, `tvgw machine`, `tvgw watch`, `tvgw allow` | No |
 | `judgments` | The latest verdict on one proposed name | `tvgw analyst` | No |
 | `hosts` | One public name seen in `dns`, `tls` or `http` | `tvgw ingest` | No |
 | `rules` | One policy rule, with when it appeared and left | `tvgw ingest` | No |

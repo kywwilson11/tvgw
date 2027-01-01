@@ -87,7 +87,7 @@ def of_rules(kind: str, rules: Iterable[str]) -> Declared:
 
 
 class OverBudget(RuntimeError):
-    """(admit) The check ran past BUDGET seconds and stopped: it judged part of the change only."""
+    """(admit) The check ran past its seconds and stopped: it judged part of the change only."""
 
 
 @dataclass(frozen=True)
@@ -141,19 +141,21 @@ def admit(
     guarded: dict[str, str],
     recent: Iterable[str],
     deadline: float = math.inf,
+    budget: float = BUDGET,
 ) -> Admission:
     """The lines that would refuse a change from `before` to `after`: each protected name (`guarded`, name
     to reason) that the change blocks or rewrites, or for a URL-filter host takes out of its rewrite, but by
     a list it declares; and, when `declared` names something, each name of `recent` whose answer changes by
     rules the declaration does not cover. A name whose answer stays the same is never a line, so a change
-    that changes nothing has none. Raises OverBudget once the monotonic clock passes `deadline`."""
+    that changes nothing has none. Raises OverBudget once the monotonic clock passes `deadline`, naming the
+    `budget` it was given."""
     lines: list[str] = []
     names: list[str] = []
     # the protected names always; the TV's other names when the change declared what it changes
     judged = list(dict.fromkeys([*guarded, *(recent if declared.names or declared.lists else ())]))
     for done, name in enumerate(judged):
         if time.monotonic() > deadline:
-            raise OverBudget(f"over its {BUDGET:g} s budget, {done} of {len(judged)} names judged")
+            raise OverBudget(f"over its {budget:g} s budget, {done} of {len(judged)} names judged")
         was, now = before.decide(name), after.decide(name)
         if _effect(was) == _effect(now):
             continue
@@ -236,17 +238,20 @@ def judge(
     current: dict,
     planned: dict,
     recent: list[str] | None = None,
+    budget: float | None = None,
 ) -> Admission:
     """The check of one change from AdGuardHome.yaml `current` to `planned`, for the TV of `s`: `recent` is
-    the TV's names of the last 14 days, read from the store when None. It takes BUDGET seconds at most,
-    the store's read included, and raises OverBudget past them."""
-    deadline = time.monotonic() + BUDGET
+    the TV's names of the last 14 days, read from the store when None. It takes `budget` seconds at most,
+    BUDGET when None, the store's read included, and raises OverBudget past them. Only a caller that holds
+    nothing up gives it more (`machine.effects`)."""
+    budget = BUDGET if budget is None else budget
+    deadline = time.monotonic() + budget
     recent = recent_names(s) if recent is None else recent
     guarded = protected.names(prof, recent)
     before, after = engines(
         current, planned, listguard.filters_dir(s), Client(s.tv_ip, s.tv_name), [*guarded, *recent]
     )
-    found = admit(before, after, declared, guarded, recent, deadline)
+    found = admit(before, after, declared, guarded, recent, deadline, budget)
     had = set(_user_rules(current))
     unread = [t for t in _user_rules(planned) if t not in had and listguard.parse(t) is None]
     return Admission(found.lines, tuple(unread), found.names)

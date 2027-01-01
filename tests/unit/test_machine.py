@@ -14,7 +14,20 @@ from types import SimpleNamespace
 import pytest
 from conftest import NOW, pin_paths
 
-from tvgw import adguardcfg, analyst, cli, config, db, ledger, localrules, machine, minimize, policy, verify
+from tvgw import (
+    adguardcfg,
+    aghinstall,
+    analyst,
+    cli,
+    config,
+    db,
+    ledger,
+    localrules,
+    machine,
+    minimize,
+    policy,
+    verify,
+)
 from tvgw.config import Settings
 
 NAME = "beacon.tracker.example"
@@ -336,6 +349,12 @@ def test_a_block_that_changes_an_answer_elsewhere_or_cannot_be_judged_is_refused
     assert ready.gate().refusal == machine.NO_EFFECTS
 
 
+def test_the_gates_check_of_effects_has_half_a_minute_and_the_applys_stays_short(ready, monkeypatch):
+    """A check that gave up after the apply's 2 seconds kept a slow computer from ever adding a block."""
+    monkeypatch.setattr(policy, "BUDGET", -1.0)  # an apply's check on this computer would give up at once
+    assert ready.gate().refusal == "" and machine.EFFECTS_BUDGET == 30.0
+
+
 # ---- the second asking ---------------------------------------------------------------------------------
 MODELS = ("claude-opus-5-5", "claude-fable-5-1", "claude-fable-5-2", "claude-sonnet-5-5")
 
@@ -500,12 +519,20 @@ def test_a_busy_filter_is_waited_for(w):
 
 
 @pytest.mark.parametrize(
-    "fails", [[RuntimeError("rejected")], [OSError("disk")], [adguardcfg.Deferred("down")], []]
+    ("fails", "refusal", "again"),
+    [
+        *(
+            ([fault], "no: the filter could not be written now", True)
+            for fault in (RuntimeError("rejected"), OSError("disk"), adguardcfg.Deferred("down"))
+        ),
+        ([], "no: the filter did not take the rule, so it was taken out again", False),
+    ],
 )
-def test_a_rule_the_filter_does_not_take_is_taken_out_again(w, fails):
-    """With no failure to write it, the filter is asked, does not refuse the name, and the rule goes too."""
+def test_a_rule_the_filter_does_not_take_is_taken_out_again(w, fails, refusal, again):
+    """A filter that took the write and still answers for the name has said something of the name. One that
+    could not be written has not: it counted as a verdict, and the name was not asked about for a week."""
     w.filter.fails, w.filter.deaf = list(fails), not fails
-    assert w.add() == "no: the filter did not take the rule, so it was taken out again"
+    assert w.add() == refusal and machine.ask_again({"applied": refusal}) is again
     assert w.file() == w.filter.own() == [] and w.rows() == {}
     assert localrules.machine_taken_back(w.s.auto_rules) == {}  # it never stood, so nothing is remembered
     assert len(w.filter.declared) == 2  # the filter is written once more
@@ -535,12 +562,43 @@ def test_the_filters_page_is_given_a_moment_to_come_up(w):
     assert w.add() == "" and w.filter.slept == [machine.ASK_PAUSE] * 2
 
 
+@pytest.mark.parametrize(
+    ("answers", "stands"), [(["0.0.0.0"], True), ([SERVER], False), ([], False), (None, False)]
+)
+def test_a_filter_tvgw_holds_no_password_for_is_asked_as_the_tv_asks_it(w, answers, stands):
+    """An AdGuard Home its owner installed gives tvgw no password, so its page never confirmed a block, and
+    every one was taken out again."""
+
+    def no_password(name):
+        raise aghinstall.NoPassword("none is kept")
+
+    asked = []
+    w.filter.system = dataclasses.replace(
+        w.filter.system, ask=no_password, lookup=lambda name: asked.append(name) or answers
+    )
+    assert (w.add() == "") is stands and w.file() == ([RULE] if stands else [])
+    assert asked == [NAME] * (1 if stands else machine.ASK_TRIES)
+
+
+def test_a_page_that_can_be_asked_is_never_passed_over_for_a_lookup(w):
+    """A lookup cannot say which rule refused the name; the page can."""
+    w.filter.deaf = True
+    w.filter.system = dataclasses.replace(w.filter.system, lookup=lambda name: ["0.0.0.0"])
+    assert w.add() == machine.NOT_TAKEN
+
+
+def test_the_gateways_own_lookup_goes_to_the_filters_address(w, monkeypatch):
+    asked = []
+    monkeypatch.setattr(machine.dnsq, "a_records", lambda *to: asked.append(to) or ["0.0.0.0"])
+    assert machine.live(w.s, w.prof).lookup(NAME) == ["0.0.0.0"] and asked == [(NAME, w.s.gw_ip)]
+
+
 def test_a_file_that_cannot_be_written_leaves_everything_as_it_was(w, monkeypatch):
     def full(*a, **kw):
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(localrules.durable, "replace", full)
-    assert w.add() == machine.NOT_TAKEN
+    assert w.add() == machine.NOT_WRITTEN
     assert not Path(w.s.auto_rules).exists() and w.filter.declared == [] and w.rows() == {}
 
 

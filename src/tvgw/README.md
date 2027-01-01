@@ -58,7 +58,8 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `listpause.py` | `tvgw pause`: the shared tracker lists off for a few minutes, back on their own, then the names they were stopping. | `adguardcfg`, `cli` (`tvgw pause`, `tvgw adguard diff`), `verify` |
 | `listguard.py` | What a subscribed blocklist can do to the TV's own rules, and what each update of one changed. | `ingest`, `queries`, `cli`, `policy` |
 | `logtail.py` | Reads new complete lines from a growing log and survives `copytruncate` and rename rotation. | `ingest` |
-| `machine.py` | The gateway's own blocks: which it may add, how one goes in and how one comes out. | `analyst`, `cli`, `localrules` (the record of an allow), `verify` |
+| `machine.py` | The gateway's own blocks: which it may add, how one goes in and how one comes out. | `analyst`, `cli`, `localrules` (the record of an allow), `verify`, `watch` |
+| `watch.py` | The watch over those blocks: the live reading's lines as stays, which is a quick exit, which block was behind it, and the two looks that take it back. | `cli` (`tvgw watch`), which `tvgw-watch.service` runs |
 | `minimize.py` | What ingest keeps of a row, and `IdMask`, which withholds identifier-shaped runs from what the analyst sends and puts them back in the answer. | `ingest` |
 | `msgtap.py` | The message tap's kernel: what the TV sends inside one connection, rebuilt from packet headers alone. | `msgtaprun` |
 | `msgtaprun.py` | `tvgw experiment-tap`: the message tap's shadow run. | `cli` |

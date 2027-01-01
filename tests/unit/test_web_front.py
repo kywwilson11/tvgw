@@ -259,7 +259,7 @@ def test_with_the_actions_off_there_is_no_button_and_no_route(acting, lg, helper
     assert (codes, signed_out) == (([200, 200, 405, 200, 200], 303) if on else ([404] * 5, 404))
     assert ("Nothing on this page changes anything." in bodies[-2]) == (not on)  # the offered name's own page
     only_shows = "This page only shows; nothing on it changes the gateway.</footer>"
-    can = "pause the shared lists for 15 minutes and allow a name they refused, each at most 3 times a day;"
+    can = "pause the shared lists for 15 minutes and allow a name they refused or the gateway blocked by itself, each at most 3 times a day;"
     assert all((only_shows in body, can in body) == (not on, on) for body in (*bodies, form))
 
 

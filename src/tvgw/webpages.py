@@ -170,8 +170,9 @@ def page(title: str, body: str, *, csrf: str | None = None) -> str:
 def footer(actions: bool) -> str:
     """Every page's end: the version, and what the page can do to the gateway."""
     can = (
-        f"This page can pause the shared lists for {act.PAGE_MINUTES} minutes and allow a name they refused,"
-        f" each at most {act.LIMIT} times a day; nothing else on it changes the gateway."
+        f"This page can pause the shared lists for {act.PAGE_MINUTES} minutes and allow a name they refused"
+        f" or the gateway blocked by itself, each at most {act.LIMIT} times a day; nothing else on it changes"
+        " the gateway."
         if actions
         else "This page only shows; nothing on it changes the gateway."
     )
@@ -624,8 +625,9 @@ def result(word: str, lines: Sequence[str], csrf: str) -> str:
 def about(port: int, csrf: str, actions: bool = False) -> str:
     does = (
         f"""It does two things and no third: it pauses the shared lists for {act.PAGE_MINUTES} minutes, and it
-allows a name those lists refused the TV, each at most {act.LIMIT} times in 24 hours. The page itself has no
-right to do either: a separate helper on the gateway decides, and does it. No setting can be changed here.
+allows a name those lists refused the TV or the gateway blocked by itself, each at most {act.LIMIT} times in
+24 hours. The page itself has no right to do either: a separate helper on the gateway decides, and does it. No
+setting can be changed here.
 To change anything else,"""
         if actions
         else """It changes nothing: no button allows, blocks, pauses or undoes anything, and no setting can be

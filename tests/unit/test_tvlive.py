@@ -1304,6 +1304,60 @@ def test_the_port_counter_reader_says_none_where_the_kernel_does_not_say():
     assert tvlive.rx_reader("no-such-interface-0")() is None
 
 
+@pytest.mark.parametrize(
+    ("counters", "fields"),
+    [
+        ({"tx_bytes": "9000\n", "rx_bytes": "70\n"}, {"tx": 9000, "rx": 70}),
+        ({"tx_bytes": "9000\n"}, {"tx": 9000}),
+        ({"tx_bytes": "no number", "rx_bytes": "70\n"}, {"rx": 70}),
+        ({}, {}),
+    ],
+)
+def test_a_power_and_an_app_line_carry_what_the_port_had_counted_and_the_record_leaves_it_out(
+    tmp_path, monkeypatch, counters, fields
+):
+    """A counter that cannot be read is left out, never written as none or nought."""
+    port = tmp_path / "eth0" / "statistics"
+    port.mkdir(parents=True)
+    for name, text in counters.items():
+        (port / name).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(tvlive, "SYS_NET", str(tmp_path))
+    path = str(tmp_path / "events.log")
+    log = tvlive.EventLog(path, clock=lambda: T0, port=tvlive.port_reader("eth0"))
+    log.write("power", state="Active")
+    log.write("app", appId="netflix")
+    log.write("alive")
+    log.close()
+    lines = [json.loads(line) for line in open(path, encoding="utf-8")]  # noqa: SIM115
+    assert lines == [
+        {"t": T0, "kind": "power", "state": "Active", **fields},
+        {"t": T0, "kind": "app", "appId": "netflix", **fields},
+        {"t": T0, "kind": "alive"},
+    ]
+    assert appfront.read_events(path) == [
+        appfront.Event(T0, "power", "Active"), appfront.Event(T0, "app", "netflix"), appfront.Event(T0, "alive"),
+    ]  # fmt: skip
+
+
+def test_the_service_gives_its_lines_the_tv_ports_counters(tmp_path, monkeypatch):
+    made = []
+    monkeypatch.setattr(tvlive, "port_reader", lambda tv_if: f"the counters of {tv_if}")
+    monkeypatch.setattr(tvlive.lgwebos, "cap_memory", lambda: None)
+
+    class Made(Exception):
+        pass
+
+    def log(path, **kw):
+        made.append((path, kw))
+        raise Made
+
+    monkeypatch.setattr(tvlive, "EventLog", log)
+    s = config.Settings(live_reading="on", profile=tvlive.PROFILE, tv_if="eth7", state_dir=str(tmp_path))
+    with pytest.raises(Made):
+        tvlive.main(s, str(tmp_path / "lgtv-keys.sqlite"))
+    assert made == [(str(tmp_path / tvlive.EVENTS_FILE), {"port": "the counters of eth7"})]
+
+
 # ---- the hourly reading shares the count -----------------------------------------------------------------------
 def test_the_hourly_reading_counts_its_two_connections_where_the_live_reading_runs(tmp_path, monkeypatch):
     key_file = str(tmp_path / "lgtv-keys.sqlite")

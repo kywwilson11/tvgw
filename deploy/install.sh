@@ -1016,6 +1016,15 @@ elif systemctl enable tvgw-heal.path && systemctl restart tvgw-heal.path; then
 else
 	echo "tvgw: WARNING: tvgw-heal.path did not start (journalctl -u tvgw-heal.path); a check that fails waits for you" >&2
 fi
+# (watch) What takes a block of the gateway's own back when an app fails behind it (design decision 158), started
+# by tvgw-watch.path; kept off where its owner disabled it, as above
+if [ -e "$STAMPS/tvgw-watch" ] && [ "$(systemctl is-enabled tvgw-watch.path 2>/dev/null)" = disabled ]; then
+	echo "tvgw: tvgw-watch.path is switched off and stays off: nothing takes back a block of the gateway's own"
+elif systemctl enable tvgw-watch.path && systemctl restart tvgw-watch.path; then
+	: >"$STAMPS/tvgw-watch"
+else
+	echo "tvgw: WARNING: tvgw-watch.path did not start (journalctl -u tvgw-watch.path); nothing takes back a block of the gateway's own" >&2
+fi
 # (reliability) With VPN_DNS_SEAL=on, tvgw-vpnseal holds this computer's own plain lookups off the uplink
 # when the VPN client stops (design decision 73); with it off, its start and its stop remove that table.
 # Restarted on every install, so a changed setting takes effect now; it never stops the install

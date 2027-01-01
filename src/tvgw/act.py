@@ -1,6 +1,6 @@
 """(web) `tvgw act`: the one way from the page on the home network to an action, and only to two of them:
 pause the shared tracker lists for `PAGE_MINUTES`, and allow one name those lists refused (design decision
-149).
+149) or the gateway blocked on its own (158).
 
 Both need root, and the page's process (`tvgw-web.service`, user `tvgw-web`) gets none of it. It writes one
 line to a UNIX socket. systemd accepts the connection (tvgw-act.socket) and starts `tvgw act` as root with
@@ -68,6 +68,7 @@ UCRED = struct.Struct("iII")  # struct ucred: pid, uid, gid
 
 BY_PAUSE = "The TV reached it during the last pause, and a shared list blocks it again."
 BY_LIST = f"A shared list refused it to the TV in the last {OFFER_DAYS} days."
+BY_MACHINE = "The gateway blocked it on its own{when}."  # `when`: " on DATE", where its file says since when
 NO_HELPER = "The gateway's helper could not be reached, so nothing was changed."
 TOO_SLOW = "The gateway took too long to answer and may still be at work: look again in a few minutes."
 NO_ANSWER = "The gateway gave no answer: it may be busy with another request. Look again in a few minutes."
@@ -121,23 +122,32 @@ def _blocked_by(name: str, prof: Profile, own: list[Entry]) -> str | None:
 
 
 def offers(conn: sqlite3.Connection, now: float, s: Settings, prof: Profile) -> tuple[Offer, ...]:
-    """The names the page may allow: those the last pause that is over named in its report, in its order,
-    then those a tracker list refused the TV in the last OFFER_DAYS, the newest first. A refusal by a list
+    """The names the page may allow: those the gateway blocks on its own (design decision 158), then those the
+    last pause that is over named in its report, in its order, then those a tracker list refused the TV in the
+    last OFFER_DAYS, the newest first. A refusal by a list
     `_list_ids` does not know offers nothing. A name any other list refused is left out whatever else
     refused it, and so is one above it, since an allow reaches every name under it, and one under it, which
     the same rule blocks. So is one the profile or the owner blocks now, and every name while the owner's
     rules cannot be read. A name the store holds only as a tag (NAME_HMAC) stands for no name a rule could
     hold. The helper asks the list of encrypted-DNS servers itself as well (`_on_bypass_list()`), which the
-    page's user cannot read."""
+    page's user cannot read. An allow of a name the gateway blocks takes that block out for good, as `sudo
+    tvgw allow` does."""
     from tvgw import listpause, localrules, minimize, names  # here: the page's client needs none of them
-    from tvgw.profile import covers
+    from tvgw.profile import covers, rule_target
 
     try:
         own = localrules.entries(s.local_rules)
+        blocks = [(rule_target(e.rule), e.since) for e in localrules.machine_entries(s.auto_rules)]
     except (OSError, ValueError):
         return ()
+    found = {
+        name: BY_MACHINE.format(when=f" on {day}" if day else "")
+        for (kind, name), day in blocks
+        if kind == "block"
+    }
     pause = listpause.Pause.from_json(db.get_meta(conn, listpause.META_KEY))
-    found = dict.fromkeys(pause.reached, BY_PAUSE) if pause is not None else {}
+    for name in pause.reached if pause is not None else ():
+        found.setdefault(name, BY_PAUSE)
     tracking, other = _list_ids(conn, prof)
     rows = conn.execute(
         "SELECT qname, filter_id FROM dns WHERE t >= ? AND blocked = 1 AND filter_id > 0"
@@ -277,8 +287,9 @@ def _name_refusal(conn: sqlite3.Connection, s: Settings, prof: Profile, name: st
         return f"{name}, or a name under it, is blocked by {whose}, which the page never lifts. {command}"
     if name not in {offer.name for offer in offers(conn, now, s, prof)}:
         return (
-            f"{name} is not a name the page may allow: the last pause did not name it, and no shared list of"
-            f" trackers refused it to the TV in the last {OFFER_DAYS} days. {command}"
+            f"{name} is not a name the page may allow: the gateway does not block it on its own, the last"
+            " pause did not name it, and no shared list of trackers refused it to the TV in the last"
+            f" {OFFER_DAYS} days. {command}"
         )
     if localrules.whole_domain(name):
         return f"{name} is a whole domain, which the page never allows. {command}"

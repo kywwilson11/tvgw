@@ -1856,6 +1856,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("size", help="row counts and file size").set_defaults(fn=cmd_size)
     _add_review_parser(sub)  # (review) design decision 128
     _add_machine_parser(sub)  # (decision 157)
+    _add_watch_parser(sub)  # (decision 158)
     an = sub.add_parser(
         "analyst",
         help="one day's evidence read by Claude as proposals; needs the key file. None is applied unless"
@@ -2330,6 +2331,23 @@ def cmd_machine(a, s, prof) -> int:
     for line in lines:
         print(clean(line))
     return code
+
+
+def _add_watch_parser(sub) -> None:
+    """(decision 158) `tvgw watch`: the watch over the gateway's own blocks."""
+    wt = sub.add_parser(
+        "watch", help="take back a block of the gateway's own that an app failed to start behind (root)"
+    )
+    wt.set_defaults(fn=cmd_watch)
+
+
+def cmd_watch(a, s, prof) -> int:
+    from tvgw import watch
+
+    if os.geteuid() != 0:
+        print("tvgw watch: the filter's log and the gateway's own blocks are root's; run it with sudo")
+        return 2
+    return watch.main(s, prof)
 
 
 def _add_check_parser(sub) -> None:
