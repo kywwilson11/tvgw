@@ -31,6 +31,8 @@ UNITS = ctr.ROOT / "deploy" / "systemd"
 STATE = "/var/lib/tvgw"
 KEPT = "/root/state-before"  # the state directory as every run finds it, all but the captures
 API_PORT = 8765
+PCAP_UNIT = "/etc/systemd/system/tvgw-pcap.service"
+NEVER = 2_000_000_000  # dumpcap turns its file when the epoch is a multiple of this: in 2033, then in 2096
 
 # the TV's evidence: a TLS hello and a plain request to the outside, and one to the URL filter
 TV_TRAFFIC = """
@@ -184,6 +186,16 @@ def seed(gw: ctr.Gateway) -> None:
     for name in (ctr.OUTSIDE, host.stdout.strip()):
         assert ctr.poll(lambda name=name: bool(gw.resolve(name, GW_IP, in_tv=True)), timeout=60), name
     gw.in_tv(shlex.join(["python3", "-I", "-c", TV_TRAFFIC, outside, ctr.OUTSIDE, GW_IP]), check=True)
+    # dumpcap reads the kernel's buffer a few times a second and drops what is still in it when it is stopped,
+    # so the capture is finished only once its file holds the last thing the TV sent
+    requests = f"cat {STATE}/pcap/*.pcap | grep -ac 'GET /test '"
+    assert ctr.poll(lambda: gw.sh(requests, check=False).stdout.strip() == "2", timeout=30), (
+        "the capture did not write the TV's requests"
+    )
+    # the live capture stays, for the jobs to tell from the finished one, and its file never turns: on the
+    # exact hour it would leave one job's second run a capture more than its first
+    gw.sh(f"sed -i 's/interval:3600/interval:{NEVER}/' {PCAP_UNIT} && grep -q interval:{NEVER} {PCAP_UNIT}")
+    gw.sh("systemctl daemon-reload")
     gw.sh(f"conntrack -D -s {TV_IP}", check=False)  # each connection ends: a line in the flow log
     gw.sh("nginx -s reopen")  # as Debian's own rotation does: nginx then owns the URL filter's log
     gw.sh("systemctl stop tvgw-flowlog")

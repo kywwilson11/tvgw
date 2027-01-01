@@ -11,6 +11,9 @@ the words for what it did. A check has a remedy only when all of these hold:
 - it needs nothing only a person has (a password, the TV's remote, a choice), installs no package, restarts no
   computer, and is not an update.
 
+Three units that are not tvgw's count as its own in `services`: AdGuard Home, dnsmasq and nginx. The installer
+sets them up, and the TV's path runs through them. They are started when they have stopped, never restarted.
+
 Every other check is in PERSON with the reason, so a new check cannot be added without deciding
 (tests/unit/test_heal.py).
 
@@ -19,8 +22,10 @@ REQUEST, a file of check names, which `tvgw-heal.path` watches; while every chec
 `tvgw-heal.service` then runs `tvgw heal`, which asks the checks again first, runs the remedies of those that
 still fail (the firewall's, the filter's, the rest), each command once, and asks once more. A try that did
 not help is made again after WAITS, and after the last of them the check waits for a person until it has held
-once. TRIES keeps check names, times and exit codes, and nothing else. `tvgw status` reads NEXT for when the
-gateway tries again.
+once. A check whose fixes held HELD_A_DAY times in a day and fails again is being undone by something the fix
+does not touch: it gets no fix until a day has passed since the last, and `tvgw status` says so. TRIES keeps
+check names, times and exit codes, and nothing else. `tvgw status` reads NEXT for when the gateway tries
+again.
 
 The doctor (`tvgw doctor`) is the person's side: it explains every finding and asks before each fix. Every way
 this module touches the machine is a field of Env, so the tests run nothing.
@@ -36,9 +41,23 @@ import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
-from tvgw import doctor, durable, guard, ledger, listpause, localrules, setup, since, status, updates, verify
+from tvgw import (
+    aghinstall,
+    config,
+    doctor,
+    durable,
+    guard,
+    ledger,
+    listpause,
+    localrules,
+    setup,
+    since,
+    status,
+    updates,
+    verify,
+)
 from tvgw.config import Settings
 from tvgw.profile import Profile
 
@@ -47,10 +66,15 @@ Steps = Callable[[verify.Check, Settings], tuple[Argv, ...]]
 
 REQUEST = "heal.request"  # beside verify.STATUS: the checks to fix, one name a line, root's alone
 NEXT = verify.HEAL_NEXT  # beside it: when the gateway next tries each failed check, for `tvgw status`
-TRIES = "heal.json"  # in STATE_DIR: {check: [[epoch, exit code or null while it runs], ...]}
+# in STATE_DIR: {check: [[epoch, exit code or null while it runs], ...]}; under HELD {check: [epoch, ...]},
+# the gateway's last fixes that held; under TOLD the checks `tvgw status`'s log has said keep coming back
+TRIES = "heal.json"
+HELD, TOLD = "held", "told"
 BY_REQUEST = "TVGW_HEAL_REQUEST"  # tvgw-heal.service sets it: fix what REQUEST names, not all that fails
 # seconds after the try before it in which the next is not made; as many tries as it has entries
 WAITS = (0, 3600, 6 * 3600)
+DAY = 24 * 3600
+HELD_A_DAY = 6  # fixes that held within a DAY; the check's next failure is then a person's (undone_until)
 
 FIREWALL, FILTER, REST = "firewall", "filter", "rest"
 STAGES = (FIREWALL, FILTER, REST)  # each starts from the checks as the stage before it left them
@@ -81,9 +105,16 @@ def always(*argvs: Argv) -> Steps:
 
 
 def own_units(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
-    """The stopped units of tvgw's own, started in one command. Started and not restarted: one that came back
-    meanwhile is left alone."""
-    units = [u for u in doctor.down_units(c) if u == "tvgw" or u.startswith("tvgw-")]
+    """The stopped units of tvgw's own and the three the TV's path runs through, started in one command.
+    Started and not restarted: one that came back meanwhile is left alone. AdGuard Home without its settings
+    file is a person's: started, it would serve its first-run page, with no password, to the whole home
+    network (aghinstall leaves it stopped for that)."""
+    units = [
+        u
+        for u in doctor.down_units(c)
+        if (u == "tvgw" or u.startswith("tvgw-") or u in config.NOT_CO_TENANTS)
+        and (u != aghinstall.SERVICE or os.path.exists(s.adguard_yaml))
+    ]
     return (("systemctl", "start", *units),) if units else ()
 
 
@@ -105,6 +136,7 @@ def cast(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
 
 _FIREWALL_BACK = "put its firewall rules back in force"
 _FILTER_BACK = "wrote the filter's settings again"
+_TV_SERVICE_BACK = "started a service the TV needs that had stopped"
 _LIST_BACK = "fetched the list of encrypted-lookup servers again"
 # in the order the commands of one stage run: what the TV's path needs first, the longest job last
 REMEDIES: dict[str, Remedy] = {
@@ -184,6 +216,12 @@ def steps(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
     return () if c.ok or c.name not in REMEDIES else REMEDIES[c.name].steps(c, s)
 
 
+def did(name: str, argvs: tuple[Argv, ...]) -> str:
+    """What the gateway did for a check, in the words that follow "the gateway"."""
+    for_the_tv = name == "services" and any(unit in config.NOT_CO_TENANTS for argv in argvs for unit in argv)
+    return _TV_SERVICE_BACK if for_the_tv else REMEDIES[name].did
+
+
 def limit(argv: Argv) -> int:
     return LIMITS.get(argv, UNIT_LIMIT if argv[0] == "systemctl" else LIMIT)
 
@@ -193,23 +231,59 @@ Try = tuple[float, int | None]  # when it began, its exit code (None: it has not
 Tries = dict[str, list[Try]]
 
 
-def read_tries(state_dir: str) -> Tries:
-    """The tries kept since each check last held; a file or an entry that cannot be read is no try."""
+@dataclass
+class Kept:
+    """What TRIES holds."""
+
+    tries: Tries = field(default_factory=dict)  # those made since each check last held
+    held: dict[str, list[float]] = field(default_factory=dict)  # when the last HELD_A_DAY that held began
+    told: frozenset[str] = frozenset()  # the checks of `held` already said to keep coming back
+
+
+def read_kept(state_dir: str) -> Kept:
+    """TRIES; a file or an entry that cannot be read is no try and no fix."""
     try:
         doc = json.loads(verify.read_file(os.path.join(state_dir, TRIES)) or "{}")
     except ValueError:
-        return {}
-    out: Tries = {}
-    for name, rows in doc.items() if isinstance(doc, dict) else ():
-        with contextlib.suppress(TypeError, ValueError):
-            tries = [(float(t), None if rc is None else int(rc)) for t, rc in rows]
-            if name in REMEDIES and tries and all(math.isfinite(t) for t, _ in tries):
-                out[name] = tries[-len(WAITS) :]
+        return Kept()
+    if not isinstance(doc, dict):
+        return Kept()
+
+    def try_(row) -> Try:
+        t, rc = row
+        return _time(t), None if rc is None else int(rc)
+
+    held = _rows(doc.get(HELD), _time, HELD_A_DAY)
+    told = doc.get(TOLD)
+    return Kept(
+        _rows(doc, try_, len(WAITS)), held, frozenset(held) & set(told if isinstance(told, list) else ())
+    )
+
+
+def _time(value) -> float:
+    if not math.isfinite(t := float(value)):
+        raise ValueError(value)
+    return t
+
+
+def _rows(doc, row: Callable, newest: int) -> dict[str, list]:
+    """The `newest` rows of each check in `doc`, each read by `row`; a check with one it cannot read is left
+    out."""
+    out: dict[str, list] = {}
+    for name in REMEDIES if isinstance(doc, dict) else ():
+        with contextlib.suppress(KeyError, TypeError, ValueError, OverflowError):
+            if rows := [row(r) for r in doc[name]]:
+                out[name] = rows[-newest:]
     return out
 
 
-def write_tries(state_dir: str, tries: Tries) -> None:
-    durable.replace(os.path.join(state_dir, TRIES), json.dumps(tries) + "\n", mode=0o640)
+def write_kept(state_dir: str, kept: Kept) -> None:
+    doc = {
+        **kept.tries,
+        **({HELD: kept.held} if kept.held else {}),
+        **({TOLD: sorted(kept.told)} if kept.told else {}),
+    }
+    durable.replace(os.path.join(state_dir, TRIES), json.dumps(doc) + "\n", mode=0o640)
 
 
 def next_try(tries: list[Try], now: float) -> float | None:
@@ -219,6 +293,27 @@ def next_try(tries: list[Try], now: float) -> float | None:
         return None
     last = tries[-1][0] if tries else -math.inf
     return now if last > now else max(now, last + WAITS[len(tries)])
+
+
+def undone_until(held: list[float], now: float) -> float | None:
+    """When a check that keeps coming back may be fixed again: DAY after the last of HELD_A_DAY fixes that
+    held within a DAY. None when nothing holds its fix off, as when the last is later than `now`
+    (next_try)."""
+    if len(held) < HELD_A_DAY or held[-1] - held[0] >= DAY or not held[-1] <= now < held[-1] + DAY:
+        return None
+    return held[-1] + DAY
+
+
+def when(kept: Kept, failed: Iterable[str], now: float) -> dict[str, float]:
+    """NEXT's line for each failed check: when its next try may be made, or under verify.HEAL_UNDONE when a
+    check that keeps coming back may be fixed again. None for a check with no try left."""
+    at = {}
+    for name in failed:
+        if (until := undone_until(kept.held.get(name, []), now)) is not None:
+            at[verify.HEAL_UNDONE + name] = until
+        elif (due := next_try(kept.tries.get(name, []), now)) is not None:
+            at[name] = due
+    return at
 
 
 # ---- the recorded run's side -----------------------------------------------------------------------------
@@ -237,32 +332,40 @@ def after_run(
     read: Callable[[str], str],
     mtime: Callable[[str], float | None],
 ) -> None:
-    """The end of a recorded run. A check that held forgets its tries. For each failed check with a remedy and
-    a try left, NEXT says when that is; REQUEST names those due now. Nothing is asked while `tvgw-heal.path`
-    does not run (the owner switched it off, or the package is going) or before setup has found the TV: an
-    apply would then let every address of the TV's network through (doctor.STARTS_FIREWALL). Raises OSError;
-    verify.main says so and the run goes on as it would have."""
-    tries = read_tries(s.state_dir)
+    """The end of a recorded run. A check that held forgets its tries, and a check not fixed for a DAY the
+    fixes that held. For each failed check with a remedy and a try left, NEXT says when that is; REQUEST names
+    those due now. One that keeps coming back is said so in NEXT, and once in `tvgw status`'s log. Nothing is
+    asked while `tvgw-heal.path` does not run (the owner switched it off, or the package is going) or before
+    setup has found the TV: an apply would then let every address of the TV's network through
+    (doctor.STARTS_FIREWALL). Raises OSError; verify.main says so and the run goes on as it would have."""
+    was = read_kept(s.state_dir)
     passed = {c.name for c in r.checks if c.ok}
-    if passed & tries.keys():
-        tries = {name: kept for name, kept in tries.items() if name not in passed}
-        write_tries(s.state_dir, tries)
+    held = {name: times for name, times in was.held.items() if r.t < times[-1] + DAY}
+    tries = {name: kept for name, kept in was.tries.items() if name not in passed}
+    kept = Kept(tries, held, was.told & held.keys())
+    if kept != was:
+        write_kept(s.state_dir, kept)
     failed = [c.name for c in r.checks if steps(c, s)]
     at: dict[str, float] = {}
+    undone: set[str] = set()
     if (
         failed
         and doctor.tv_known(s)
         and run(["systemctl", "is-active", verify.HEAL_PATH]).strip() == "active"
     ):
         settled = settled_at(read, mtime, r.t)
-        for name in failed:
-            due = next_try(tries.get(name, []), r.t)
-            if due is not None:
-                at[name] = max(due, settled) if name in verify.SETTLING else due
+        at = when(kept, failed, r.t)
+        at |= {name: max(due, settled) for name, due in at.items() if name in verify.SETTLING}
+        undone = {name for name in failed if verify.HEAL_UNDONE + name in at}
+        if r.t < settled:  # it may only be starting, which nothing undid
+            undone -= verify.SETTLING
     write_next(at)
     due_now = [name for name, t in at.items() if t <= r.t]
     if due_now:
         guard.write_atomic(verify.beside(REQUEST), "".join(f"{name}\n" for name in due_now), 0o600)
+    if new := sorted(undone - kept.told):  # kept before it is said, so that it is said once
+        write_kept(s.state_dir, replace(kept, told=kept.told.union(new)))
+        since.add([since.Event(r.t, since.HEAL, name, COMES_BACK.format(name)) for name in new])
 
 
 def write_next(at: dict[str, float]) -> None:
@@ -322,7 +425,7 @@ class _Heal:
 
     def __init__(self, s: Settings, env: Env, requested: bool, asked: set[str]) -> None:
         self.s, self.env, self.requested, self.asked = s, env, requested, asked
-        self.tries = read_tries(s.state_dir)
+        self.kept = read_kept(s.state_dir)
         self.codes: dict[Argv, int] = {}  # each command run, once
         self.tried: dict[str, tuple[Argv, ...]] = {}  # each check a remedy was run for, and its commands
 
@@ -350,7 +453,7 @@ class _Heal:
             and name in failed
             and name in self.asked
             and name not in self.tried
-            and (not self.requested or next_try(self.tries.get(name, []), now) == now)
+            and (not self.requested or when(self.kept, [name], now).get(name) == now)
         }
 
     def fix_filter(self, todo: dict[str, tuple[Argv, ...]]) -> bool:
@@ -372,13 +475,14 @@ class _Heal:
         if not todo:
             return False
         now = self.env.clock()
-        begun = {name: [*self.tries.get(name, []), (now, None)][-len(WAITS) :] for name in todo}
+        tries = self.kept.tries
+        begun = {name: [*tries.get(name, []), (now, None)][-len(WAITS) :] for name in todo}
         try:
-            write_tries(self.s.state_dir, {**self.tries, **begun})
+            write_kept(self.s.state_dir, replace(self.kept, tries={**tries, **begun}))
         except OSError as e:
             print(f"tvgw heal: nothing was done, since a try could not be kept: {e}", file=sys.stderr)
             return False
-        self.tries |= begun
+        tries.update(begun)
         self.tried |= todo
         for argv in dict.fromkeys(argv for argvs in todo.values() for argv in argvs):
             if argv not in self.codes:
@@ -399,32 +503,34 @@ class _Heal:
 
     def tell(self, seen: verify.Result) -> None:
         """What each try did: its line in the change ledger and in `tvgw status`'s log, and the tries, NEXT
-        and the status file as they are now."""
+        and the status file as they are now. A person's fix that held is not counted to HELD_A_DAY."""
         now = self.env.clock()
         holds = {c.name for c in seen.checks if c.ok}
+        tries = self.kept.tries
         events = []
         for name, argvs in self.tried.items():
             # the command that failed, or the last: a remedy's exit code is the first that is not 0
             argv = next((a for a in argvs if self.codes[a]), argvs[-1])
             code, held = self.codes[argv], name in holds
-            began = self.tries[name].pop()[0]
+            began = tries[name].pop()[0]
             if held:
-                del self.tries[name]
+                del tries[name]
+                if self.requested:
+                    self.kept.held[name] = [*self.kept.held.get(name, []), began][-HELD_A_DAY:]
             else:
-                self.tries[name].append((began, code))
-            left = next_try(self.tries.get(name, []), now) is not None
-            events.append(since.Event(now, since.HEAL, name, words(name, held, left)))
+                tries[name].append((began, code))
+            left = next_try(tries.get(name, []), now) is not None
+            events.append(since.Event(now, since.HEAL, name, words(name, did(name, argvs), held, left)))
             row = ["heal", name, command(argv), str(code), ledger.HEALED[0 if held else 1]]
             with _said("note a fix in the change ledger"):
                 ledger.append_spool(ledger.spool_path(self.s), row, now)
         with _said("keep what was tried"):
-            write_tries(self.s.state_dir, self.tries)
+            write_kept(self.s.state_dir, self.kept)
         with _said("keep what changed for tvgw status"):
             since.add(events)
         if self.requested:  # a person's run says nothing of when: the unit may be switched off
-            due = {c.name: next_try(self.tries.get(c.name, []), now) for c in seen.checks if steps(c, self.s)}
             with _said("say when it tries again"):
-                write_next({name: t for name, t in due.items() if t is not None})
+                write_next(when(self.kept, [c.name for c in seen.checks if steps(c, self.s)], now))
         before = status.parse(status.read_status(verify.STATUS) or "")
         if before is None or "tv_probe" not in before.failed:  # a heal does not run the probe (Env.check)
             verify.write_status(seen, verify.STATUS)
@@ -435,7 +541,9 @@ class _Heal:
         failed = [c.name for c in first.checks if not c.ok]
         for name in failed:
             if name in self.tried:
-                self.env.say(f"{name}: the gateway {REMEDIES[name].did}; {held_words(name in holds)}")
+                self.env.say(
+                    f"{name}: the gateway {did(name, self.tried[name])}; {held_words(name in holds)}"
+                )
             elif name in holds:
                 self.env.say(f"{name}: {held_words(True)}")
             else:
@@ -445,6 +553,7 @@ class _Heal:
 
 
 NOTHING = "No check fails: there is nothing to fix."
+COMES_BACK = f"the gateway fixed {{}} {HELD_A_DAY} times in a day and it keeps coming back: it needs you"
 NO_FIX = "no fix was run for this one. Run: sudo tvgw doctor"
 
 
@@ -452,13 +561,12 @@ def held_words(held: bool) -> str:
     return "it holds again" if held else "it still fails"
 
 
-def words(name: str, held: bool, tries_left: bool) -> str:
-    """One try in `tvgw status`'s list of what changed."""
-    did = REMEDIES[name].did
+def words(name: str, done: str, held: bool, tries_left: bool) -> str:
+    """One try in `tvgw status`'s list of what changed; `done` is did()'s."""
     if held:
-        return f"a check failed ({name}) and the gateway {did}; it holds again"
+        return f"a check failed ({name}) and the gateway {done}; it holds again"
     if tries_left:
-        return f"a check failed ({name}); the gateway {did}, and it still fails"
+        return f"a check failed ({name}); the gateway {done}, and it still fails"
     return f"the gateway tried three times to fix {name} and could not: it needs you"
 
 

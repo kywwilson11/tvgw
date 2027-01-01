@@ -4,7 +4,9 @@ You can go from a symptom, such as "the TV has no internet", to its fix here. St
 
 ## Start here
 
-The gateway checks itself every 10 minutes and fixes by itself what it can: a firewall rule that went missing, a service of its own that stopped, a setting of the filter that changed. You need to do nothing for those. `tvgw status` names each check it fixed. What is left for you is a check that `tvgw status` names with `it needs you`, or one it sends you to the doctor for.
+The gateway checks itself every 10 minutes and fixes by itself what it can: a firewall rule that went missing, a service that stopped, a setting of the filter that changed. That includes the filter and the TV's address service. You need to do nothing for those. `tvgw status` names each check it fixed. What is left for you is a check that `tvgw status` names with `it needs you`, or one it sends you to the doctor for.
+
+If `tvgw status` says that a check keeps coming back, something on this computer undoes the fix each time. After six fixes in a day the gateway stops, and tries again a day after the last one. Run `sudo tvgw doctor` to see what the check found. Then look for the other program, such as a second firewall.
 
 Run the doctor first. It runs every check the gateway has, says what each problem means in plain words, and offers to fix it. To see only whether the gateway is working, run `tvgw status`. Its first three lines answer that, and it needs no `sudo`. Then it says what changed since you last looked, such as a check that failed and held again.
 
@@ -197,7 +199,7 @@ The sections from here on list every message the gateway's background jobs print
 | `tvgw-prune.service` | `tvgw prune-pcaps` printed a warning. | Retention kept a file it should have deleted, deleted an unread one, or could not tell which file the capture is writing. | Look the warning up in [retention warnings](#retention-warnings). |
 | `tvgw-verify.service` | A check failed, the run could not be stored, or its start timeout ran out. | The last check found a FAIL. | Run `sudo tvgw verify` and see [what tvgw verify checks](../reference/verify-checks.md). |
 
-AdGuard Home, the address server and the web filter are not tvgw's own services, but `tvgw verify` checks them. Read `systemctl status` for each.
+AdGuard Home, the address server and the web filter are not tvgw's own services, but `tvgw verify` checks them, and the gateway starts one that has stopped ([what the gateway fixes itself](../reference/verify-checks.md#what-the-gateway-fixes-itself)). Read `systemctl status` for each.
 
 ## Ingest warnings
 
