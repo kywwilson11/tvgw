@@ -21,8 +21,8 @@ pytestmark = pytest.mark.skipif(BASH is None, reason="needs bash")
 BLOCK = INSTALL[INSTALL.index("# ---- (confined) begin") : INSTALL.index("# ---- (confined) end ----")]
 
 # tvgw.service is active while $STATE/active exists. Its start and its reload run the apply, which leaves with
-# $UNDER under the sandbox and with $APPLY without it (the drop-in there, or run directly); systemd takes 3 as a
-# success, and a run that leaves with "timeout" is one systemd stopped at the unit's limit
+# $UNDER under the sandbox and with $BARE where the drop-in took it out; run directly it leaves with $APPLY. systemd
+# takes 3 as a success, and a run that leaves with "timeout" is one systemd stopped at the unit's limit
 SYSTEMCTL = r"""#!/bin/sh
 echo "systemctl $*" >>"$LOG"
 [ "$1" = -q ] && shift
@@ -30,7 +30,7 @@ case "$1" in
 is-active) [ -e "$STATE/active" ] ;;
 restart | reload)
 	code=$UNDER
-	[ ! -e "$ETC/systemd/system/tvgw.service.d/unconfined.conf" ] || code=$APPLY
+	[ ! -e "$ETC/systemd/system/tvgw.service.d/unconfined.conf" ] || code=$BARE
 	echo "$code" >"$STATE/status"
 	case $code in 0 | 3) touch "$STATE/active" ;; *) exit 1 ;; esac ;;
 show)
@@ -58,11 +58,12 @@ class Ran:
 @dataclass
 class Gateway:
     """A computer whose firewall's unit is up (`active`) or not, and whose apply leaves with `under` under the
-    sandbox and with `apply` without it."""
+    sandbox and with `apply` without it; `bare`, where given, is how it leaves under the unit without it."""
 
     root: os.PathLike
     under: str = "0"
     apply: str = "0"
+    bare: str = ""
     active: bool = True
     version: str = "0.9.0"
     dropin: os.PathLike = field(init=False)
@@ -97,7 +98,12 @@ class Gateway:
             **os.environ,
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             **{"LOG": str(log), "STATE": str(state), "ETC": str(self.root / "etc")},
-            **{"UNDER": self.under, "APPLY": self.apply, "VERSION": self.version},
+            **{
+                "UNDER": self.under,
+                "APPLY": self.apply,
+                "BARE": self.bare or self.apply,
+                "VERSION": self.version,
+            },
         }
         call = f"{block}\nrc=0\napply_firewall || rc=$?\nexit $rc"
         out = subprocess.run(
@@ -202,6 +208,15 @@ def test_a_sandbox_that_failed_before_stays_out_while_nothing_shows_that_it_work
     assert ran.rc == rc and "WARNING" not in ran.err and ran.calls.count("systemctl daemon-reload") == 2
     assert gw.dropin.read_text(encoding="utf-8") == SHIPPED
     assert gw.note.read_text(encoding="utf-8") == note  # so the next install of this version tries once more
+
+
+def test_a_unit_that_fails_without_its_sandbox_too_is_not_taken_for_one_more_sandbox_fault(gw):
+    gw.under = "1"
+    gw.install()
+    note = gw.note.read_text(encoding="utf-8")
+    gw.bare = "1"  # and directly it works
+    ran = gw.install()
+    assert ran.rc == 0 and "WARNING" not in ran.err and gw.note.read_text(encoding="utf-8") == note
 
 
 def test_an_apply_that_fails_without_the_sandbox_too_leaves_the_record_of_the_first_time(gw):
