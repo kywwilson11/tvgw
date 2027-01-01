@@ -474,6 +474,18 @@ def test_postinst_never_hands_install_sh_a_setup_pass_from_dpkgs_environment(tmp
     assert installs(tmp_path) == ["install pass=[unset] TVGW_POSTINST=1"]
 
 
+def test_postinst_gives_install_sh_the_folder_tvgw_is_in_which_apts_path_lacks(tmp_path):
+    """apt runs maintainer scripts with PATH=/usr/sbin:/usr/bin:/sbin:/bin, and install.sh calls `tvgw` by its
+    name: every install through apt on a computer that runs systemd stopped with `tvgw: command not found`
+    (found 2027-01-01, by the first test that installed the package on one)."""
+    body = f'#!/bin/sh\necho "install PATH=$PATH" >>{tmp_path}/calls\n'
+    out = run_postinst(tmp_path, 0, body=body)
+    assert out.returncode == 0, out.stderr
+    (line,) = installs(tmp_path)
+    folders = [folder.removeprefix(str(tmp_path)) for folder in line.removeprefix("install PATH=").split(":")]
+    assert folders[:2] == ["/usr/local/sbin", "/usr/local/bin"]
+
+
 def test_postinst_fails_the_configuration_when_adguard_home_is_not_tvgws_to_take(tmp_path):
     """(adguard) 77: install.sh stopped at AdGuard Home, which serves other devices, and said how to go on
     (ADGUARD_TAKE_OVER=yes, then `dpkg --configure -a`); the postinst adds its own short line, not the
