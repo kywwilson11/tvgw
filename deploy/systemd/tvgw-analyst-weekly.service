@@ -23,7 +23,9 @@ Nice=10
 # capability: an AdGuard Home set up by hand can leave its directory to the account its archive named, and the
 # owner's own rules file (LOCAL_RULES) may belong to another one, which the analyst must still read. No
 # SystemCallArchitectures=: the apply has AdGuard Home's own binary check the config, whatever architecture it
-# was installed for. No IPAddressDeny=: the API's addresses change
+# was installed for. No IPAddressDeny=: the API's addresses change. It writes nothing in /run, and
+# systemd 257 leaves /run writable under ProtectSystem=strict in a unit that also
+# holds ProtectControlGroups= or ProtectKernelTunables=, so it is named (design decision 164)
 CapabilityBoundingSet=CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 PrivateTmp=yes
@@ -31,6 +33,7 @@ PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/tvgw /opt/AdGuardHome
+ReadOnlyPaths=/run
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

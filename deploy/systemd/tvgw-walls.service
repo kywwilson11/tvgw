@@ -11,12 +11,28 @@ Type=oneshot
 TimeoutStartSec=30min
 ExecStart=/usr/local/bin/tvgw ports --decide
 Nice=10
-# (sandbox) It runs the same apply as tvgw.service, so it holds that unit's lines (design decision 122)
+# (sandbox) It runs the same apply as tvgw.service, so it holds that unit's lines (design decision 164), and what
+# else it does needs no more: it reads the store, writes what it decided and its lines for the change ledger under
+# the state directory, and loads the home-side wall with nft
 NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/tvgw /run
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
-ProtectHome=yes
+RestrictNamespaces=net mnt
+SystemCallFilter=@system-service @mount @module
+SystemCallErrorNumber=EPERM
+# as tvgw.service, which says why each is here and which lines are not; CAP_SYS_PTRACE also names the programs that
+# listen on the home network, for the home-side wall
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_PTRACE CAP_DAC_OVERRIDE

@@ -14,15 +14,38 @@ TimeoutStartSec=5min
 # (design decision 139)
 ExecStart=/usr/local/bin/tvgw verify --record --quiet
 Nice=10
-# (sandbox) The check reads nearly everything and runs the probe as the apply does, so the unit holds
-# tvgw.service's lines, which restrict nothing either does (design decision 122), less one: no
-# SystemCallArchitectures=native, since it runs AdGuard Home's own binary (`--version`) and, beside a VPN
-# client, its piactl, each of whatever architecture it was installed for, and the filter would refuse
-# every system call of one built for another
+# (sandbox) The check reads nearly everything and runs the probe as the apply does, and it did all of it in a whole
+# gateway under each of these lines, as without them (design decision 164). It writes the store, its levels and
+# the ledger's spool under the state directory, and its status, its requests and the probe's files under /run,
+# where `ip netns` also makes /run/netns. The socket families are netlink for nft, ip, conntrack and iw, inet and
+# inet6 for its lookups, its ping and the probe, and unix for systemctl, nmcli and the VPN client's piactl
 NoNewPrivileges=yes
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/vcio rw
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/tvgw /run
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=net mnt
+SystemCallFilter=@system-service @mount
+SystemCallErrorNumber=EPERM
+# nft, ip and conntrack need CAP_NET_ADMIN, the ping and the probe CAP_NET_RAW, the probe's `ip netns`
+# CAP_SYS_ADMIN; CAP_SYS_PTRACE names the programs that listen on the home network, where the check of them would
+# else pass for having seen none; CAP_DAC_OVERRIDE reads the owner's files and the filter's, whoever owns them
+# No PrivateDevices=: on a Raspberry Pi `vcgencmd` asks the firmware about the power supply and the heat through
+# /dev/vcio, so that one is named and every other real device is closed; refused it, the record would only lack
+# those two readings. No SystemCallArchitectures=native: it runs AdGuard Home's own binary (`--version`) and,
+# beside a VPN client, its piactl, each of whatever architecture it was installed for. No MemoryDenyWriteExecute=:
+# nothing shows that piactl does without such memory. No ProtectKernelTunables=: the probe sets its own pair's
+# switches under /proc/sys. No ProtectProc=: with CAP_SYS_PTRACE it would hide nothing. No IPAddressDeny=: the
+# probe connects to the outside. No UMask=: every account may read its status
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_OVERRIDE

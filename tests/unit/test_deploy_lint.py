@@ -202,6 +202,10 @@ ANALYST: dict[str, tuple[str | None, str]] = {
         f"{STATE} {Path(config.Settings().adguard_yaml).parent}",
         "the store and the gateway's own blocks, and AdGuard Home's config (design decision 157)",
     ),
+    "ReadOnlyPaths": (
+        "/run",
+        "systemd 257 leaves it writable beside ProtectControlGroups= (design decision 164)",
+    ),
     "SystemCallArchitectures": (
         None,
         "AdGuard Home's binary checks the config, whatever it was built for",
@@ -235,17 +239,6 @@ def capture_departs(capability: str, takes: str, families: str) -> dict[str, tup
     }
 
 
-# the lines that restrict nothing the firewall apply, its probe or the 10-minute check does
-BOUNDED = {
-    "NoNewPrivileges": "yes",
-    "ProtectClock": "yes",
-    "ProtectHostname": "yes",
-    "RestrictRealtime": "yes",
-    "RestrictSUIDSGID": "yes",
-    "LockPersonality": "yes",
-    "SystemCallArchitectures": "native",
-    "ProtectHome": "yes",
-}
 EARLY = "a mount or namespace of its own, which nothing shows to hold before local-fs.target"
 # Where each unit's sandbox starts, and each line where it departs from that start: the value it holds
 # instead (None: no such line) and the step of its work that decides it. A later tightening or loosening
@@ -342,20 +335,59 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
             "IPAddressDeny": ("any", "it reaches the TV alone, which install.sh's IPAddressAllow= names"),
         },
     ),
-    "tvgw.service": (BOUNDED, {}),
-    "tvgw-verify.service": (
-        BOUNDED,
+    # (sandbox) the firewall's apply, the check and the gateway's own fixes (design decision 164), from the
+    # sandbox of the DoH refresh, which ends in the same apply
+    "tvgw.service": (
+        sandbox("tvgw-doh-update.service"),
         {
+            "CapabilityBoundingSet": (
+                "CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_PTRACE CAP_DAC_OVERRIDE",
+                "the apply's and its probe's; the list whose group takes CAP_CHOWN is the refresh's",
+            ),
+            "ReadWritePaths": (
+                f"-{STATE} /run",
+                "the firewall loads, and the TV is not left dark, where the state directory is missing",
+            ),
+        },
+    ),
+    # (ports) the same apply as tvgw.service's (design decision 160)
+    "tvgw-walls.service": (sandbox("tvgw.service"), {}),
+    "tvgw-verify.service": (
+        sandbox("tvgw.service"),
+        {
+            "CapabilityBoundingSet": (
+                "CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_OVERRIDE",
+                "it applies nothing, so it loads no module",
+            ),
+            "ProtectKernelModules": ("yes", "it applies nothing, so it loads no module"),
+            "SystemCallFilter": ("@system-service @mount", "`ip netns` mounts; it loads no module"),
+            "PrivateDevices": (None, "vcgencmd asks a Raspberry Pi's firmware through a device"),
+            "DevicePolicy": ("closed", "every real device but the firmware's stays out of reach"),
+            "DeviceAllow": ("/dev/vcio rw", "vcgencmd asks a Raspberry Pi's firmware through it"),
             "SystemCallArchitectures": (
                 None,
                 "it runs AdGuard Home's binary and piactl, each of whatever architecture it was installed for",
-            )
+            ),
+            "MemoryDenyWriteExecute": (None, "nothing shows that piactl does without such memory"),
         },
     ),
     # (heal) the same checks and the same apply, for the checks that failed (design decision 156)
-    "tvgw-heal.service": (sandbox("tvgw-verify.service"), {}),
-    # (ports) the same apply as tvgw.service's (design decision 160)
-    "tvgw-walls.service": (sandbox("tvgw.service"), {}),
+    "tvgw-heal.service": (
+        sandbox("tvgw-verify.service"),
+        {
+            "CapabilityBoundingSet": (
+                sandbox("tvgw.service")["CapabilityBoundingSet"],
+                "the apply's modprobe",
+            ),
+            "ProtectKernelModules": (None, "it hides the modules from the apply's modprobe"),
+            "SystemCallFilter": ("@system-service @mount @module", "the apply's modprobe loads"),
+            "ReadWritePaths": (
+                f"-{STATE} /run -{Path(config.Settings().adguard_yaml).parent} /etc/systemd/system"
+                " -/etc/avahi/services",
+                "its fixes write AdGuard Home's config and drop-in, and the announcement avahi reads",
+            ),
+        },
+    ),
     # (sandbox) the six jobs that read what the TV sent (design decision 150)
     "tvgw-analyze.service": (
         RECORD,

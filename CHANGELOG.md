@@ -163,6 +163,13 @@
 - **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway take the wall down again when it is in your way. A wall you put up yourself with `HOME_WALL=on` works as before.
 - For developers: `src/tvgw/homeauto.py` and `home.used`; `ports.HOME` in `walls.decided`; `wallnight.Env.home`; `guard.Heard.program` and `cgroup`; `home_auto` in `install.sh`; `tests/virtual/test_virtual_homeauto.py`; [design decision 162](docs/design-decisions.md#162-the-home-side-wall-counts-what-the-home-network-uses-on-this-computer-and-then-goes-up-by-itself-with-that-kept-open).
 
+### The part of the gateway that builds your TV's firewall can touch less of the computer (2026-12-31)
+
+- **What went wrong.** Four of the gateway's programs could still change almost anything on the computer: the one that builds the firewall, the one that checks it every 10 minutes, the one that fixes what the check finds, and the one that closes ports at night. A fault in one of them could have damaged files that have nothing to do with your TV.
+- **Now.** Each can write only the few folders its work needs, and cannot open your computer's devices, change its clock or look into anybody's home folder. Tests on a whole gateway show that each still does all its work: they compare what it leaves with and without these limits.
+- **What you must do.** Nothing.
+- For developers: the sandbox lines of `tvgw.service`, `tvgw-verify.service`, `tvgw-heal.service` and `tvgw-walls.service`; their rows in `SANDBOXES` and `CEILINGS`; `ReadOnlyPaths=/run` in `tvgw-watch.service`, `tvgw-analyst.service` and `tvgw-analyst-weekly.service`; `tests/container/test_container_confined_apply.py`; `Gateway.writable` in `tests/container/ctr.py`; [design decision 164](docs/design-decisions.md#164-the-firewalls-apply-the-check-and-the-gateways-own-fixes-hold-only-what-their-work-needs-and-each-is-shown-at-work).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

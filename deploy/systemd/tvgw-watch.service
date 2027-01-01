@@ -25,7 +25,9 @@ Nice=10
 # query log under /opt/AdGuardHome, and systemd restarts the filter. CAP_DAC_OVERRIDE, and no other capability:
 # an AdGuard Home set up by hand can leave its directory to the account its archive named. No
 # SystemCallArchitectures=: the apply has AdGuard Home's own binary check the config, whatever architecture it was
-# installed for. Beyond that, /run/tvgw: where it stopped reading, and the hourly job's request
+# installed for. Beyond that, /run/tvgw: where it stopped reading, and the hourly job's request. Nothing else in
+# /run: systemd 257 leaves /run writable under ProtectSystem=strict in a unit that also
+# holds ProtectControlGroups= or ProtectKernelTunables=, so it is named (design decision 164)
 CapabilityBoundingSet=CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 PrivateTmp=yes
@@ -33,6 +35,7 @@ PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/tvgw /opt/AdGuardHome -/run/tvgw
+ReadOnlyPaths=/run
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

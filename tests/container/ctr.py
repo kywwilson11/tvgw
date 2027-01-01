@@ -186,7 +186,7 @@ def parse_lease(text: str) -> dict[str, str]:
 
 # the lines of a unit file that confine what it runs; what it runs, when, and at what priority are the rest
 CONFINES = re.compile(
-    r"^(AmbientCapabilities|CapabilityBoundingSet|InaccessiblePaths|IPAddress\w+|LockPersonality|"
+    r"^(AmbientCapabilities|CapabilityBoundingSet|Device\w+|InaccessiblePaths|IPAddress\w+|LockPersonality|"
     r"MemoryDenyWriteExecute|NoNewPrivileges|Private\w+|ProcSubset|Protect\w+|Read\w+Paths|Restrict(?!art)\w+|"
     r"SystemCall\w+|UMask)=.*\n",
     re.MULTILINE,
@@ -199,6 +199,20 @@ def unconfined(unit_text: str) -> str:
     account what root already has and take nothing away: without them there is no run to hold it against."""
     grants = "AmbientCapabilities" if re.search(r"^User=", unit_text, re.MULTILINE) else None
     return CONFINES.sub(lambda line: line[0] if line[1] == grants else "", unit_text)
+
+
+# a drop-in under which a unit, with its sandbox and its account, only says what is mounted for it
+MOUNTS = """[Service]
+Type=oneshot
+RemainAfterExit=no
+Restart=no
+ExecCondition=
+ExecStartPre=
+ExecStart=
+ExecStop=
+ExecStart=/bin/cat /proc/self/mountinfo
+"""
+KERNELS_OWN = re.compile(r"/(proc|sys|dev|tmp|var/tmp)(/|$)")  # the kernel's trees, and the unit's own /tmp
 
 
 # what a refused capability, path, socket or system call says, in a program's words or systemd's
@@ -488,6 +502,20 @@ class Gateway:
                 return parse_lease(out.stdout)
             sleep(2)
         raise AssertionError(f"the TV got no lease in {timeout:.0f} s")
+
+    def writable(self, unit: str) -> set[str]:
+        """The mounts `unit` may write under its sandbox, less the kernel's own and its private /tmp, as a run of
+        its own shows them: nothing a unit is refused says what it is not. The unit ends stopped."""
+        dropin = f"/etc/systemd/system/{unit}.service.d/zz-mounts.conf"
+        self.sh(f"systemctl stop {unit}")
+        self.write(dropin, MOUNTS)
+        since = self.sh("systemctl daemon-reload; journalctl --sync; date +%s.%N").stdout.strip()
+        self.sh(f"systemctl start {unit}")
+        said = self.sh(f"journalctl --sync; journalctl -u {unit} -o cat --no-pager --since @{since}").stdout
+        self.sh(f"rm {dropin}; systemctl daemon-reload")
+        mounts = re.findall(r"^\d+ \d+ \d+:\d+ \S+ (\S+) (r[ow])\b", said, re.MULTILINE)
+        assert ("/", "ro") in mounts, said
+        return {path for path, mode in mounts if mode == "rw" and not KERNELS_OWN.match(path)}
 
     def installer(self, setup_pass: str | None, timeout: float = 1800) -> subprocess.CompletedProcess:
         """install.sh as setup runs it: from /opt/tvgw/src, no terminal on stdin, the pass in

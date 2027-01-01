@@ -20,6 +20,7 @@ This folder holds a whole gateway in one privileged Docker container: Debian 13 
 | `test_container_no_pass.py` | A first install with no setup pass, as the package's postinst and `sudo ./install.sh` run it, on a container of its own. | pytest, `-m container` |
 | `test_container_confined_jobs.py` | The six root jobs over the record, each run without its sandbox and under it, on a container of its own. | pytest, `-m container` |
 | `test_container_confined_daemons.py` | The five daemons on the packet path, each run without its sandbox and under it and shown at work, on a container of its own. | pytest, `-m container` |
+| `test_container_confined_apply.py` | The firewall's unit, the check and the gateway's own fixes, each run without its sandbox and under it, on a container of its own. | pytest, `-m container` |
 | `test_container_watch.py` | (watch) The watch over the gateway's own blocks, started by its path unit, and the block it takes back and the name it allows under its sandbox, on a container of its own. | pytest, `-m container` |
 | `test_container_heal.py` | (heal) The gateway's own fix for a check that failed, started by the path unit, on a container of its own. | pytest, `-m container` |
 | `test_container_unit_exposure.py` | Every unit's exposure against its ceiling, in a container with no gateway in it. | pytest, `-m container` |
@@ -55,7 +56,7 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | After the boot | The TV holds 10.10.10.17 again, and `tvgw verify` exits 0 within 600 s (10 min), with nothing done by hand. |
 | (sandbox) The guard | `tvgw-guard` is active after the boot, which ran it under its sandbox before `local-fs.target`, and its listing in `/run/tvgw/guard.applied` equals the live table; a reload under the same sandbox writes it again. systemd-analyze's exposure of each unit [design decision 122](../../docs/history/design-decisions-96-125.md#122-the-units-that-ran-as-root-with-no-sandbox-hold-every-line-their-work-is-shown-to-allow-and-the-rest-is-left-out-and-named) sandboxed, and of `tvgw-update`, goes to the artifacts. |
 | The flow log | A TCP connection of the TV's, removed from the kernel's table with `conntrack -D`, is a line in `flows.log` within 15 s. |
-| Verify under its unit | `systemctl start tvgw-verify.service` exits 0 and stores a passing run; `tvgw-guard`, `tvgw` and `tvgw-verify`, which hold `ProtectClock=yes` without `PrivateDevices=`, have `DevicePolicy=auto` and no `DeviceAllow`. |
+| Verify under its unit | `systemctl start tvgw-verify.service` exits 0 and stores a passing run; `tvgw-guard`, which holds `ProtectClock=yes` without `PrivateDevices=`, has `DevicePolicy=auto` and no `DeviceAllow`. |
 | Prune under its unit | Beside the capture, which runs as `tvgw-pcap`, a finished capture the store has read and older than `PCAP_DAYS` is deleted, the files the capture holds open stay, and the run says `deleted 1, kept`, which it says only once it read the capture's descriptors. |
 | The DoH refresh under its unit | `systemctl start tvgw-doh-update.service` exits 0, says `N DoH IPs loaded` and `tvgw: applied`, rewrites `doh4.txt`, and leaves the same tables loaded and the TV port forwarding. |
 | The firewall under its unit | `systemctl restart tvgw.service` loads the same tables and forwards the TV, which reaches the outside; `systemctl stop` turns forwarding off and removes `inet tvgw`, and the TV reaches nothing; `systemctl start` puts both back. |
@@ -90,6 +91,15 @@ The container runs `--privileged` with its own cgroup namespace and tmpfs on `/r
 | `tvgw-dnsgate` | Every address the TV was given, in the gate's set for a day. |
 | `tvgw-names` | One connection counted as bound, and one to an address no answer named, whose name it asked the gateway's resolver for. The guest sets the 15-minute start-up grace (`nametap.STARTUP_GRACE`) to nothing. |
 | `tvgw-vpnseal` | With `VPN_DNS_SEAL=on` and an interface in the tunnel's place: no hold while it stands, port 53 held once it is gone and the unit stopped, and the hold released once it is back. |
+
+`test_container_confined_apply.py` holds that the sandboxes of [design decision 164](../../docs/design-decisions.md#164-the-firewalls-apply-the-check-and-the-gateways-own-fixes-hold-only-what-their-work-needs-and-each-is-shown-at-work) change nothing the firewall's unit, the 10-minute check and the gateway's own fixes do. It installs the gateway as above, with every timer active and none ever due, and runs each unit twice from the same state, first under its unit less every line that confines it, then under the unit as it ships. Its result, its journal less its times, every file's mode and owner, and what it left must be equal, and no line of the confined run may name a refusal. The last test reads the mounts of these three, of `tvgw-walls`, `tvgw-watch` and the analyst's two, and fails when one may write a path that is not its own.
+
+| Unit | What it finds | What it must leave, both times |
+|---|---|---|
+| `tvgw` | Nothing in force, as at a boot; a firewall in force and a probe that just passed; the same with an owner's list that cuts the TV off | The same tables, sets, routes, switches and records as an apply by hand after it. The second run tests the TV's path before and after; the third undoes itself, and the probe passes again. |
+| `tvgw`, stopped | The firewall it loaded | Forwarding off, no rule 60 and no `inet tvgw`. |
+| `tvgw-verify` | A gateway whose checks hold | Each check's level, the verdict, the probe's pass with its connection out, and the same readings in the store, among them one from a stand-in for a Raspberry Pi's `vcgencmd`. |
+| `tvgw-heal` | No firewall, AdGuard Home's settings without their rules, and its unit without `--no-check-update` | The three put back, each with a `held` line in the change ledger's spool. |
 
 (heal) `test_container_heal.py` holds that the gateway fixes itself ([design decision 156](../../docs/design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)). It installs the gateway as above and gives the check's timer a date that never comes, so each recorded check is the test's own, run under its unit.
 

@@ -618,6 +618,42 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - ssh's port changed by day is the same case: the new port is closed until the next night or the next start. Nothing takes the wall down again by itself yet, so no gateway is given `auto` before something does.
 - Not built: a proof that ssh gets in from outside, which takes a person or a second computer; taking the wall down when ssh is locked out; a line that tells of a refused attempt; the template's own `auto`.
 
+## 164. The firewall's apply, the check and the gateway's own fixes hold only what their work needs, and each is shown at work
+
+*2026-12-31. Package UC3. It builds what [decision 154](#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work) left out, and it replaces what [decision 122](history/design-decisions-96-125.md#122-the-units-that-ran-as-root-with-no-sandbox-hold-every-line-their-work-is-shown-to-allow-and-the-rest-is-left-out-and-named) left out of `tvgw` and `tvgw-verify`.*
+
+**Context.**
+
+- Decisions 150 and 154 confined the jobs that read the record and the daemons on the packet path. They left the two units that load the firewall and look at everything: `tvgw` at 8.2 and `tvgw-verify` at 8.4.
+- Four more kinds of unit came since, each with the lines of the unit it was like and nothing measured. `tvgw-heal` ([156](#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)) stood at 8.4 and `tvgw-walls` ([160](#160-the-port-walls-put-themselves-up-after-two-clean-weeks)) at 8.2. `tvgw-watch` ([158](#158-a-block-of-the-gateways-own-is-watched-for-as-long-as-it-stands-and-taken-back-the-moment-an-app-fails-to-start-behind-it)) and the analyst's pair ([157](#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)) stood at 2.4.
+- A mistake costs more here than in any unit before. A line that stops the apply at a start leaves the TV with no internet until somebody looks. One that makes a check fail falsely sets the gateway's own fixes running.
+
+**Decision.**
+
+- **The four hold every line their own code path permits.** All share `NoNewPrivileges=`, a `/tmp` of their own, no homes, a read-only system, no kernel log, no control groups, clock or host name to change, no realtime or set-id files, the service system calls and `@mount`, network and mount namespaces alone (`ip netns`, for the probe), and unix, IPv4, IPv6 and netlink sockets. All hold `CAP_NET_ADMIN`, `CAP_NET_RAW`, `CAP_SYS_ADMIN`, `CAP_SYS_PTRACE` and `CAP_DAC_OVERRIDE`. What else each holds:
+
+  | Unit | Before | Now | May write | Also holds | Also refused |
+  |---|---|---|---|---|---|
+  | `tvgw` | 8.2 | 4.1 | `/var/lib/tvgw`, `/run` | `CAP_SYS_MODULE` and `@module`, for `modprobe` | every device, memory both writable and executable, system calls of another architecture |
+  | `tvgw-walls` | 8.2 | 4.1 | the same | the same | the same |
+  | `tvgw-verify` | 8.4 | 3.9 | the same | `/dev/vcio` | every other real device, the kernel's modules |
+  | `tvgw-heal` | 8.4 | 4.4 | the same, and `/opt/AdGuardHome`, `/etc/systemd/system`, `/etc/avahi/services` | `/dev/vcio`; `CAP_SYS_MODULE` and `@module` | every other real device |
+
+- **The check keeps one device.** On a Raspberry Pi, `vcgencmd` asks the firmware about the power supply and the heat through `/dev/vcio`. With `PrivateDevices=yes` the record would have lost both readings, and no check would have said so.
+- **Each is shown at work.** `tests/container/test_container_confined_apply.py` runs each of the first three without its sandbox and then under it, from the same state. The firewall's unit starts with nothing in force, over a firewall in force, and with rules that cut the TV off, which it must undo. The check must find the same levels, take the same readings and give the store the same rows. The fixes must put back a deleted firewall, an emptied filter and the filter's drop-in. What each leaves in the kernel and on the disk, and its journal less its times, must be equal, and the confined journal may name no refusal. `tests/container/test_container_watch.py` shows `tvgw-walls` putting a wall up and opening one under its sandbox.
+- **The state directory may be missing.** Each names it with a `-`, so the firewall still loads then.
+- **The watch and the analyst's pair lose `/run`.** A reading of what they do finds a use for each thing their units name: the store, the filter's directory, one capability, the three socket families, and for `tvgw-watch` `/run/tvgw`. It finds none for the rest of `/run`, which they could write all the same. On systemd 257, `ProtectSystem=strict` leaves `/run` writable in a unit that also holds `ProtectControlGroups=` or `ProtectKernelTunables=`, not only in one with a `/proc` of its own as decision 154 found. `ReadOnlyPaths=/run` closes it, and the exposure score shows neither.
+
+**Consequences.**
+
+- What these units may still do is much: they hold `CAP_SYS_ADMIN` and may write all of `/run`, where systemd reads units from. The lines stop a program that goes wrong, and make a break-in harder. They are no wall against one that already runs as root here.
+- Left out, and why: `ProtectKernelTunables=`, since the apply and the probe set switches under `/proc/sys`; `ProtectProc=`, since a process with `CAP_SYS_PTRACE` sees past it; `IPAddressDeny=`, since the probe connects to the outside; `UMask=`, since other accounts read the records under `/run/tvgw`. `tvgw-verify` and `tvgw-heal` go without `SystemCallArchitectures=native` and `MemoryDenyWriteExecute=`, because of AdGuard Home's own binary and the VPN client's `piactl`.
+- The tests have no VPN client, so nothing shows `piactl` under these lines. If it were refused, no check would fail: the gateway's samples would have no state of the VPN client.
+- An install applies the firewall itself and does not restart `tvgw.service`, so the unit first runs under these lines at the next start of the computer.
+- A unit that comes to need another path, socket or capability gains the line in its unit, in its row of `SANDBOXES` (tests/unit/test_deploy_lint.py) and in its comment.
+- The other units confined with `ProtectSystem=strict` that do not name `/run` can still write it. That is a change of its own.
+- Not built: AdGuard Home without root. The updater stays open by design.
+
 ## Owner decisions pending (2026-11-01)
 
 *Gathered at the integration of research pass 2, from the owner decisions of decisions 41 to 48. Each item is listed once, with the setting that controls it in `/etc/tvgw/tvgw.conf` ([the settings file](reference/settings.md)) and the value it has until the owner chooses. "No setting" means the choice is a change of code, of the profile or of the Pi, not of the settings file. Nothing here changes on its own.*

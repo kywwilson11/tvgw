@@ -33,19 +33,6 @@ TUNNEL = (
 STRANGER = "api.github.com"  # a name the TV never looks up, at an address no answer of the TV's named
 DAY = 86400
 
-# a drop-in under which a unit, with its sandbox and its account, only says what is mounted for it
-MOUNTS = """[Service]
-Type=oneshot
-RemainAfterExit=no
-Restart=no
-ExecCondition=
-ExecStartPre=
-ExecStart=
-ExecStop=
-ExecStart=/bin/cat /proc/self/mountinfo
-"""
-KERNELS_OWN = re.compile(r"/(proc|sys|dev|tmp|var/tmp)(/|$)")  # the kernel's trees, and the unit's own /tmp
-
 TV_HELLO = """
 import socket, ssl, sys
 address, name = sys.argv[1:]
@@ -273,14 +260,4 @@ def test_a_daemon_does_under_its_sandbox_what_it_does_without_one(gw, daemon):
 def test_a_daemon_may_write_its_own_directory_and_nothing_else(gw, daemon):
     """ProtectSystem=strict alone left all of /run writable, the firewall's records and the locks with it, in
     every unit whose /proc is its own: nothing refused shows it, so the mounts are read."""
-    dropin = f"/etc/systemd/system/{daemon.unit}.service.d/zz-mounts.conf"
-    gw.sh(f"systemctl stop {daemon.unit}")
-    gw.write(dropin, MOUNTS)
-    since = gw.sh("systemctl daemon-reload; journalctl --sync; date +%s.%N").stdout.strip()
-    gw.sh(f"systemctl start {daemon.unit}")
-    said = gw.sh(f"journalctl --sync; journalctl -u {daemon.unit} -o cat --no-pager --since @{since}").stdout
-    gw.sh(f"rm {dropin}; systemctl daemon-reload")
-    mounts = re.findall(r"^\d+ \d+ \d+:\d+ \S+ (\S+) (r[ow])\b", said, re.MULTILINE)
-    assert ("/", "ro") in mounts, said
-    writable = {path for path, mode in mounts if mode == "rw" and not KERNELS_OWN.match(path)}
-    assert writable == ({daemon.writes} if daemon.writes else set())
+    assert gw.writable(daemon.unit) == ({daemon.writes} if daemon.writes else set())
