@@ -18,7 +18,7 @@ The firewall rule that resets the TV's TCP connections to the ports LG's ad tech
 
 ### analyst
 
-`tvgw analyst`: a Claude model reads one window's evidence pack and answers with proposals, which land under the reports directory with each one's vetting verdict. It runs as a daily pass and as a weekly pass over the ISO week that ended most recently. See [the analyst](../how-it-works/analyst-and-autonomy.md).
+`tvgw analyst`: a Claude model reads one window's evidence pack and answers with proposals, which land under the reports directory with each one's vetting verdict. With `ANALYST_APPLY=auto`, the template's value, a proposed block that passes the gateway's checks and a second model takes effect by itself. It runs as a daily pass and as a weekly pass over the ISO week that ended most recently. See [the analyst](../how-it-works/analyst-and-autonomy.md).
 
 ### auto.rules
 
@@ -50,7 +50,7 @@ The group a name falls into under the profile, such as `Streaming`, `LG telemetr
 
 ### change ledger
 
-(ledger) The `changes` table: one row per change on the gateway (a deploy, an apply, a link or VPN event, an AdGuard restart, a machine rule), class A when it can move what an hour of streaming shows and class B when it cannot. Read in the brief's "Changes in effect" and by `tvgw changes`. `tvgw-apply`, the NetworkManager dispatcher and `install.sh` append to its spool, `/var/lib/tvgw/changes.spool`, and the hourly ingest loads it with `LEDGER=on`. See [the change ledger](../how-it-works/analyst-and-autonomy.md#the-change-ledger).
+(ledger) The `changes` table: one row per change on the gateway (a deploy, an apply, a link or VPN event, an AdGuard restart, a machine rule, a fix the gateway ran by itself), class A when it can move what an hour of streaming shows and class B when it cannot. Read in the brief's "Changes in effect" and by `tvgw changes`. `tvgw-apply`, the NetworkManager dispatcher and `install.sh` append to its spool, `/var/lib/tvgw/changes.spool`, and the hourly ingest loads it with `LEDGER=on`. See [the change ledger](../how-it-works/analyst-and-autonomy.md#the-change-ledger).
 
 ### Changes in effect
 
@@ -62,7 +62,7 @@ A name the TV must look up to set its clock, because webOS has no battery clock 
 
 ### clock port
 
-UDP port 123, where the TV may ask a clock server for the time over NTP; `CLOCK_PORT` says which servers it may reach. Open to any server, its rule counts the TV's NTP as `NTP from the TV, let through`, and the brief says how many times it let it through; closed, its rule counts what it refused. The gateway will not close it while the TV sent NTP in the last 14 days. See [the clock port](../../deploy/nftables/README.md#the-clock-port).
+UDP port 123, where the TV may ask a clock server for the time over NTP; `CLOCK_PORT` says which servers it may reach. Open to any server, its rule counts the TV's NTP as `NTP from the TV, let through`, and the brief says how many times it let it through; closed, its rule counts what it refused. The gateway will not close it while the TV sent NTP in the last 14 days; with `auto`, the template's value, it closes it by itself after two weeks without any. See [the clock port](../../deploy/nftables/README.md#the-clock-port).
 
 ### co-tenant
 
@@ -74,7 +74,7 @@ UDP port 123, where the TV may ask a clock server for the time over NTP; `CLOCK_
 
 ### Coverage
 
-The line near the top of the brief that says, per source, how many rows landed in the window and whether the source was read recently enough to judge. A source that was not is listed as NOT ASSESSED. It ends with the AdGuard Home version and, where `piactl` answers, PIA's state (`PIA Connected`), both as the last `tvgw verify --record` run saw them. Lines below it say how much of the TV port's bytes the flow record accounts for and where a source was not looking. See [Coverage](brief-sections.md#coverage).
+The line near the top of the brief that says, per source, how many rows landed in the window and whether the source was read recently enough to judge. A source that was not is listed as NOT ASSESSED. It ends with the AdGuard Home version and, where `piactl` answers, PIA's state (`PIA Connected`), both as the last `tvgw verify --record` run saw them, and who answers the TV's lookups by the settings. Lines below it say how much of the TV port's bytes the flow record accounts for and where a source was not looking. See [Coverage](brief-sections.md#coverage).
 
 ## D
 
@@ -150,9 +150,17 @@ LG's plain-HTTP file service, whose hosts carry app packages and icons as well a
 
 ## H
 
+### heal
+
+(heal) `tvgw heal`: the gateway runs its own fix for a check that failed, such as loading its firewall again or starting a service that stopped. The 10-minute check starts it through `tvgw-heal.path`, and when the fix does not help, or keeps being undone, `tvgw status` says that the check needs a person. It puts protection back and never changes a setting, allows a name or installs an update. See [what the gateway fixes itself](verify-checks.md#what-the-gateway-fixes-itself).
+
 ### hello and SNI
 
 A hello is the TLS ClientHello, the first message of a TLS connection, and SNI is the server name it carries in clear. The capture keeps the TV's hellos, and each becomes a row in the `tls` table. See [what the capture keeps](../how-it-works/privacy-and-retention.md#what-the-capture-keeps).
+
+### home-side wall
+
+(home) The table `inet tvgw_home`, which closes the gateway's own programs to the home network but for ssh and what `HOME_PORTS` names. With `HOME_WALL=auto`, the template's value, the gateway counts for two weeks what the home network uses, then puts the wall up at night with that kept open, and takes it down when it cannot let ssh in. See [the home-side wall](../../deploy/nftables/README.md#the-home-side-wall).
 
 ### hosts
 
@@ -212,7 +220,7 @@ The profile's own check (`Profile.lint` in `src/tvgw/profile.py`), which refuses
 
 ### local.rules
 
-The owner's site rules: the file the `LOCAL_RULES` setting names, `/etc/tvgw/local.rules` by default, which only `tvgw allow`, `tvgw block`, `tvgw unallow` and `tvgw unblock` write and which `tvgw adguard apply` puts after the profile's rules and before the machine's, under the same lint. It does not exist until the first of those commands. See [your own rules](../use/blocking.md#your-own-rules) and [design decision 59](../history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint).
+The owner's site rules: the file the `LOCAL_RULES` setting names, `/etc/tvgw/local.rules` by default, which only `tvgw allow`, `tvgw block`, `tvgw unallow` and `tvgw unblock`, and the Allow button of the page on your phone, write and which `tvgw adguard apply` puts after the profile's rules and before the machine's, under the same lint. It does not exist until the first of those commands. See [your own rules](../use/blocking.md#your-own-rules) and [design decision 59](../history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint).
 
 ### live reading
 
@@ -268,7 +276,7 @@ A name the TV connects to on a timer, found from the spread of the intervals bet
 
 ### policy
 
-What the TV may reach: the profile, its `.rules` file and the firewall settings, kept in the repository and changed by a deploy, and (site rules) the owner's own allows and blocks in [local.rules](#localrules), written on the gateway. See [block or unblock something](../use/blocking.md).
+What the TV may reach: the profile, its `.rules` file and the firewall settings, kept in the repository and changed by a deploy, (site rules) the owner's own allows and blocks in [local.rules](#localrules), and the gateway's own in [auto.rules](#autorules), both written on the gateway. See [block or unblock something](../use/blocking.md).
 
 ### profile
 
@@ -324,7 +332,7 @@ The gateway's one file of `KEY=value` site settings, created from `deploy/tvgw.c
 
 ### store
 
-The SQLite file that holds everything tvgw records. The report commands open it read-only; ingest, `tvgw verify --record` and the analyst write it. See [the tables](data-model.md#tables).
+The SQLite file that holds everything tvgw records. The report commands open it read-only; ingest and `tvgw verify --record` write most of it. See [the tables](data-model.md#tables).
 
 ### STRICT_PORTS
 
@@ -364,7 +372,7 @@ The network on the gateway's TV-side Ethernet port, which holds only the TV and 
 
 ### unit
 
-A systemd service, timer, socket or path unit from `deploy/systemd/`; tvgw runs as twenty-five services, ten timers, one socket and two path units. See [the units](../../deploy/systemd/README.md#units).
+A systemd service, timer, socket or path unit from `deploy/systemd/`; tvgw runs as twenty-seven services, twelve timers, one socket and three path units. See [the units](../../deploy/systemd/README.md#units).
 
 ### Unresolved
 
@@ -393,6 +401,10 @@ A copy of the gateway built from Linux network namespaces, with a namespace TV a
 (events) The setting that names the VPN client's tunnel. `auto`, the default, takes `tun0` (PIA's OpenVPN interface) if it exists when `tvgw-apply` runs, else `wgpia0` (its WireGuard one); `none` says the gateway runs no VPN client, so the leak counters count nothing, the leak red line is off and `UPLINK=vpn` is refused; any other value is the tunnel's interface name. The input chain drops new connections from `tun0` and `wgpia0` whatever it says. See [the settings file](settings.md) and [design decision 44](../history/design-decisions-1-95.md#44-the-tunnel-is-a-setting-and-the-pis-own-leaks-are-counted).
 
 ## W
+
+### watch
+
+(watch) `tvgw watch`, which `tvgw-watch.path` starts: when an app fails to start, it takes back a block of the gateway's own that refused something in those minutes, has a port wall the gateway closed by itself opened again, or, with `AUTO_ALLOW=on`, allows the one name a shared list refused the app. See [the watch](../how-it-works/analyst-and-autonomy.md#the-watch) and [the repair](../how-it-works/analyst-and-autonomy.md#the-repair).
 
 ### watermark
 

@@ -60,7 +60,7 @@ sudo systemctl start AdGuardHome
 sudo tvgw verify
 ```
 
-To go back to the previous binary as well, with the service stopped, copy the `AdGuardHome.bak-<stamp>-<pid>` an upgrade left over `/opt/AdGuardHome/AdGuardHome` together with the `AdGuardHome.yaml.bak-<stamp>-<pid>` of the same stamp, start it, and run `sudo tvgw adguard diff`. Passing the `.bak` binary to `sudo tvgw adguard upgrade` works too, but only while the live YAML is at schema 34 or below: above it, upgrade refuses the live file like apply does ([the schema ceiling](../how-it-works/adguard.md#the-schema-ceiling)).
+To go back to the previous binary as well, with the service stopped, copy the `AdGuardHome.bak-<stamp>-<pid>` an upgrade left over `/opt/AdGuardHome/AdGuardHome` together with the `AdGuardHome.yaml.bak-<stamp>-<pid>` of the same stamp, start it, and run `sudo tvgw adguard diff`. Passing the `.bak` binary to `sudo tvgw adguard upgrade` works too, but only while the live YAML is at a schema that binary knows, and at 35 or below: above 35, upgrade refuses the live file like apply does ([the schema ceiling](../how-it-works/adguard.md#the-schema-ceiling)).
 
 This leaves AdGuard out of line with the repository: `tvgw adguard diff` reports drift and the hardware suite fails until they match. The next apply of AdGuard's config puts the profile's back, whoever runs it: a deploy, `tvgw adguard apply`, or one of the owner's commands that change AdGuard's rules. Roll the repository back as well, or apply again. `tvgw adguard apply --dry-run` and `tvgw adguard diff` show the changes without making them, and an apply that fails rolls itself back ([AdGuard apply failures](../use/troubleshooting.md#adguard-apply-failures)).
 
@@ -68,6 +68,8 @@ This leaves AdGuard out of line with the repository: `tvgw adguard diff` reports
 
 On the gateway:
 
-1. Edit `/etc/tvgw/tvgw.conf` and put the old value back. `tvgw-apply` reads `UPLINK`, `WAN_IF`, `WAN_GW`, `BLOCK_QUIC`, `STRICT_PORTS`, `DNSGATE`, `TV_IF`, `TV_NET`, `GW_IP`, `CAPTURE_MODE`, `VPN_IF`, `ADTECH_PORT_WALL` and `PROFILE`, and `TV_IP` with `TV_MAC` for the forward pin ([the settings file](../reference/settings.md)).
+1. Edit `/etc/tvgw/tvgw.conf` and put the old value back. `tvgw-apply` reads `UPLINK`, `WAN_IF`, `WAN_GW`, `WAN_GW_MODE`, `BLOCK_QUIC`, `STRICT_PORTS`, `CLOCK_PORT`, `DNSGATE`, `NAME_BINDING`, `CAST`, `TV_IF`, `TV_NET`, `GW_IP`, `CAPTURE_MODE`, `VPN_IF`, `ADTECH_PORT_WALL`, `PROFILE`, `TV_PROBE`, `TV_PROBE_IP`, `APPLY_CONFIRM`, `REVERT_SUPPORTED` and `LIVE_READING`, and `TV_IP` with `TV_MAC` for the forward pin ([the settings file](../reference/settings.md)).
 2. Run `sudo tvgw-apply`. Prefer it to `systemctl restart tvgw`, because a restart runs the stop path first and the TV is dark for a moment ([the firewall](../../deploy/nftables/README.md)).
 3. Run `sudo tvgw verify`.
+
+A gateway with `APPLY_CONFIRM=revert`, as a new one has it, undoes an apply by itself when its own test passed before it and fails after it, and a port wall it closed by itself (`STRICT_PORTS` or `CLOCK_PORT` at `auto`) opens with `sudo tvgw ports --open`, with no edit ([commands](../reference/commands.md)).

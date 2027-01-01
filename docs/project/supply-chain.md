@@ -219,8 +219,8 @@ When the owner has a key in use and wants the protection to carry it, add `requi
 ## What this page does not cover
 
 - A signed apt repository, the hash-pinned wheelhouse and PyPI trusted publishing belong to the packaging work (section 10 of the report lists them). Their workflows follow the rules in [adding or changing a workflow](#adding-or-changing-a-workflow) like any other.
-- Dependencies of the gateway itself (Debian packages, AdGuard Home, the VPN client) are updated by the operating system and by `tvgw verify`'s version floor ([operations](../use/daily-brief.md)).
-- If dependabot later watches a second place that holds Python requirements (a hash-pinned wheelhouse under `packaging/`), add an `updates:` entry for its directory in `.github/dependabot.yml` when that file is created.
+- Dependencies of the gateway itself: with `UPDATE_INSTALL=all`, as a new gateway has it, the gateway installs the system's updates, AdGuard Home's patch releases and, on a package install, tvgw's own releases at night, and `tvgw verify` holds AdGuard Home to a version floor ([updates](../use/maintenance.md#updates)).
+- The hash-pinned locks under `packaging/` and `docs/site/` are `make lock`'s to regenerate ([the lock](packaging.md#the-lock)); `.github/dependabot.yml` has no entry of its own for either folder.
 
 ## Dependabot and the hash-pinned build backend
 
