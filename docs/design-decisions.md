@@ -618,6 +618,43 @@ One line may never be crossed, and it is the one the page holds for a person: on
 - ssh's port changed by day is the same case: the new port is closed until the next night or the next start. Nothing takes the wall down again by itself yet, so no gateway is given `auto` before something does.
 - Not built: a proof that ssh gets in from outside, which takes a person or a second computer; taking the wall down when ssh is locked out; a line that tells of a refused attempt; the template's own `auto`.
 
+## 163. The home-side wall is held to what listens now every 10 minutes, and comes down when it cannot let ssh in
+
+*2026-12-31. Package AU5b. It completes [design decision 162](#162-the-home-side-wall-counts-what-the-home-network-uses-on-this-computer-and-then-goes-up-by-itself-with-that-kept-open), uses the fixes of [design decision 156](#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help), and puts a new gateway's `HOME_WALL` on `auto`.*
+
+**Context.**
+
+- Decision 162 landed dark for one reason. A wall that goes up with nobody watching must not lock its owner out of ssh, or cut off a program the home uses, for longer than the gateway takes to notice.
+- Both can happen after the wall is up. sshd may be moved to another port by day. And a kept program that restarts gets a new control group, so the rule that named the old one matches nothing. At a start of the gateway the wall loads before the programs do, so it names none of them.
+- Both are one fault: the loaded wall no longer fits what listens now. The 10-minute check notices such a thing, and the gateway's own fixes mend it.
+
+**Decision.**
+
+- **The check.** With `auto` and the wall up, `home_wall` reads the loaded table and what listens now (`misfit`, src/tvgw/homeauto.py). It fails when a port sshd listens on is not let in, and then when a program of `home.used` listens on a port that is not. A port is let in by a rule for it, or by a rule for the control group its program has now. nft lists such a rule by the group's path while that path still has the number the kernel holds, and by the number alone after that. These two findings are a `FAIL` at once, and every other finding of the check stays a warning. No update is put back for them, since an update restarts programs.
+- **The fix, `tvgw home refresh`.** It renders the wall again from `home.used` and what listens now, runs decision 162's two checks, loads it, and reads the loaded table once more for ssh. ssh's ports are those sshd listens on and those its settings name, whether it is running at that moment or not. A program that is not running at that moment keeps the ports it had. It holds the install lock, which `tvgw heal` takes for it.
+- **The way down.** When the rendering cannot let ssh in, or cannot be loaded, the wall comes down: the counting form is loaded first, then `walls.decided` says `home open <day> taken down`, which holds the wall off for 30 days. The ledger has `wall_down` with the subject `home`. Where the counting form does not load either, the table is deleted.
+- **When the fix does not help.** After three tries, or after six fixes in a day, `tvgw heal` takes the wall down the same way (`Remedy.last`, src/tvgw/heal.py). Every other check then waits for a person. Here that person may be the one locked out.
+- **After a start.** `tvgw-home-refresh.timer` runs the refresh 180 seconds (`AFTER_START`) after each start of the gateway, and after each install.
+- **A refused program is told.** While it is up, the wall remembers what it refuses by protocol and port in the kernel's set `refused`, and never an address. The night run names each program that listens on such a port. It is one line in `tvgw status` for 7 days (`TELL_DAYS`) and in that day's brief, with the command that opens it: `sudo tvgw home open PROGRAM`, or `tcp:PORT` or `udp:PORT`. It is said again only when the program is refused after those 7 days. tvgw's own programs, AdGuard Home, dnsmasq and nginx are never named, since closing them is what the wall is for.
+- **A new gateway's template says `HOME_WALL=auto`**, and `tvgw setup --automatic` offers it to an older one. A file without the key still means `off`, and a wall the owner confirmed with `on` stays as it is.
+- **The watch reads the port walls only.** An app that fails to start says nothing of the home side.
+- **The gateway's own test client is let in.** The wall's template accepted the loopback and the TV's port, and not `tvgw-probe`, the interface the probe's client stands behind, so a wall that was up dropped the client's lookups and `tv_probe` failed (found by running the probe in a container guest with the wall up: 10 packets on the wall's last rule). The template accepts that interface now, for `on` as for `auto`. A wall confirmed with `on` has another rendering after this and asks to be tried and confirmed once more.
+- **A set's count is no drift.** nft 1.1.2 and later print beside a set's size how many entries it holds (`# count 3`, from Linux 6.15), in the stateless listing too. The check's comparison with the listing kept at the load leaves that out; without this, a wall on such a system read as changed by hand as soon as it had counted or refused anything.
+
+**Measured.**
+
+- The kernel's match by control group works for a listening TCP socket and for a bound UDP socket on CI's three virtual runners (Linux 7.0 on AWS and on Azure, one of them arm64), where a program that opened a second port was reached there at once.
+- On a Linux 6.12 kernel without `CONFIG_NFT_SOCKET` the same program is refused on its new port, the check fails, and the refresh lets it in. A program started again on another port is refused there until the refresh, and so is sshd.
+
+**Consequences.**
+
+- After sshd moves, or a kept program restarts on another port, up to 10 minutes pass before the wall fits again. For those minutes the home network is refused ssh on the new port, or that program. The port walls and the TV are not touched.
+- A computer whose ssh server is not sshd never gets this wall. One whose sshd is stopped at a refresh keeps the wall, with the ports sshd's settings name let in, as at a start; it loses the wall, for 30 days, only when those settings name no port either.
+- A program nobody used during the count is closed, and its owner reads one line.
+- On a kernel that cannot match by program, a kept program is followed by its ports alone. One that takes a new port more than six times in a day brings the wall down for 30 days.
+- An owner who switched off `tvgw-heal.path` has the check's word and no fix. The refresh after a start and the night's rendering still run.
+- Not built: a proof of ssh from outside, which takes a person or a second computer; opening a refused program without the owner.
+
 ## 165. AdGuard Home runs as a user of its own, and root comes back in the same run where it cannot
 
 *2027-01-01. Package AG1. It builds the item decisions [150](#150-every-units-exposure-is-held-and-the-six-root-jobs-that-read-what-the-tv-sent-are-confined) and [154](#154-the-five-root-daemons-on-the-packet-path-hold-only-what-their-work-needs-and-each-is-shown-at-work) left out.*

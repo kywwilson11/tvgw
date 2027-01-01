@@ -102,11 +102,13 @@ check_computer() {
 	if [ ! -x "$ROOT/opt/AdGuardHome/AdGuardHome" ]; then
 		if [ "$ARCH" = arm64 ]; then _agh_sum=$AGH_SHA256_ARM64; else _agh_sum=$AGH_SHA256_AMD64; fi
 		_agh_tar=AdGuardHome_linux_$ARCH.tar.gz
-		stop "AdGuard Home is not installed (/opt/AdGuardHome/AdGuardHome is missing), and tvgw needs it first. Install the release tvgw pins, checked by its SHA-256, finish its first-run page (https://github.com/AdguardTeam/AdGuardHome#getting-started), then run this command again:
+		stop "AdGuard Home is not installed (/opt/AdGuardHome/AdGuardHome is missing), and tvgw needs it first. Put the release tvgw pins in place, checked by its SHA-256, with the first three lines. The fourth installs tvgw and stops before setup, the fifth sets AdGuard Home up with no browser, and the last is setup:
   curl -fsSLO https://github.com/AdguardTeam/AdGuardHome/releases/download/v$AGH_PIN/$_agh_tar
   echo '$_agh_sum  $_agh_tar' | sha256sum -c
   sudo tar -xzf $_agh_tar -C /opt
-  sudo /opt/AdGuardHome/AdGuardHome -s install"
+  curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh | sudo env TVGW_NO_SETUP=1 sh
+  sudo tvgw adguard install
+  sudo tvgw setup"
 	fi
 	MODEL= # only shown, so a model file that cannot be read leaves "this computer"
 	if [ -r "$ROOT/proc/device-tree/model" ]; then

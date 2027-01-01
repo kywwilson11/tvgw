@@ -57,6 +57,7 @@ RESERVE = (
     " settings."
 )
 LOCK = "/run/tvgw/install.lock"  # the lock install.sh and sync-install.sh take
+LOCKED = "TVGW_INSTALL_LOCKED"  # set to 1 for a command run under that lock: it must not wait for it
 LOCK_WAIT = 600.0  # the same 10 minutes install.sh waits
 PAIR_TIMEOUT = lgwebos.PAIR_TIMEOUT  # per LAN-API call: how long the owner has to accept the prompt
 RETRY_EVERY = 10.0  # seconds between unattended discovery attempts
@@ -182,6 +183,12 @@ DUTIES = (
         " fails to start",
         {"STRICT_PORTS": ("auto", "no"), "CLOCK_PORT": ("auto", "profile")},
         beyond={"STRICT_PORTS": ("yes",), "CLOCK_PORT": ("none",)},
+    ),
+    Duty(
+        "closing this computer to your home network but for ssh and what the home uses, after two weeks of"
+        " counting",
+        {"HOME_WALL": ("auto", "off")},
+        beyond={"HOME_WALL": ("on",)},
     ),
 )
 AUTOMATIC_DONE = "This gateway already does everything by itself that it can."
@@ -533,7 +540,7 @@ def run_installer(path: str, lock_fd: int | None, setup_pass: str = "") -> int:
         cmd = ["bash", path]
         fds: tuple[int, ...] = ()
     else:
-        env["TVGW_INSTALL_LOCKED"] = "1"
+        env[LOCKED] = "1"
         # bash puts the held lock on fd 8, where install.sh's `flock -w 600 8` finds it already taken by us
         cmd = ["bash", "-c", 'exec 8>&"$1" && exec bash "$2"', "tvgw-setup", str(lock_fd), path]
         fds = (lock_fd,)
@@ -1032,9 +1039,10 @@ class Setup:
             self.ui.say(f"TV_IP={given.pop('TV_IP')} in the answers is not used: they name no TV (TV_MAC)")
         tmpl = config.parse_conf(self.template)
         det_if, det_gw = self.env.wan_route()
-        # on an installed gateway every value in the file is the owner's, even one that equals the
-        # template's example (the reference gateway's uplink is the template's wlan0)
-        installed = self.env.installed()
+        # on a gateway set up before, every value in the file is the owner's, even one that equals the
+        # template's example (the reference gateway's uplink is the template's wlan0). The bring-up pass
+        # alone makes a new computer count as installed, so the file must name a TV as well
+        installed = self.env.installed() and has_identity(cur)
 
         unsure: list[str] = []
 

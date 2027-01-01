@@ -1890,6 +1890,11 @@ def _drill(s: Settings, env: Env) -> int:
     return 1
 
 
+# (design decision 163) a program that an update restarted may listen on another port, which the home-side
+# wall lets in once the gateway has rendered it again: no update is put back for that
+MENDED_ITSELF = frozenset({"home_wall"})
+
+
 def settled_failures(
     check: Callable[[], dict], settling: frozenset[str], sleep: Callable[[float], None] = time.sleep
 ) -> list[str]:
@@ -1975,9 +1980,12 @@ def live_env(s: Settings, prof, conf: str) -> Env:
     def verify_json() -> dict:
         _, out = _run([TVGW_BIN, "--conf", conf, "verify", "--json"], timeout=600)
         try:
-            return json.loads(out[out.index("{") :])
+            found = json.loads(out[out.index("{") :])
         except ValueError:
             return {}
+        if "checks" in found:
+            found["checks"] = [c for c in found["checks"] if c.get("name") not in MENDED_ITSELF]
+        return found
 
     def upgrade(newbin: str) -> list[str]:
         d = adguardcfg.desired(prof, s)

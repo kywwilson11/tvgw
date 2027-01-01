@@ -275,7 +275,8 @@ class Fake:
             self.calls.append(("installer", path, fd))
             self.passes.append(setup_pass)
             if setup_pass == setup.BRINGUP:  # the TV side only: no package, no units, nothing forwarded
-                self.side_up = self.bringup_rc == 0
+                # it stops after its scripts step, so INSTALLED_MARK is there
+                self.side_up = self.is_installed = self.bringup_rc == 0
                 return self.bringup_rc
             self.side_up = True
             self.is_installed = True
@@ -485,6 +486,27 @@ def test_a_tv_side_that_is_down_is_brought_up_by_the_installer_first(tmp_path):
     names = fake.names()
     assert names.index("pair") > len(names) - 1 - names[::-1].index("installer")
     assert "pairing follows the install" in out.getvalue()
+
+
+def test_a_new_computer_brought_up_takes_its_router_from_the_route_never_the_templates_example(tmp_path):
+    """The bring-up pass leaves tvgw's scripts behind, so the gateway counted as installed before its file named
+    a TV: every example in the template was then taken for the owner's own. Enter at each question wrote a
+    router no home has, and the mode that follows the router was left out."""
+    (tmp_path / "state").mkdir()
+    fake = Fake(tmp_path, found=[[], [lg_tv()]], side_up=False, dhcp=True)
+    st, out, conf = make(tmp_path, fake, replies=[""] * 20)
+    st.env.wan_route = lambda: ("enp1s0", ROUTER)
+    assert st.run() == 0, out.getvalue()
+    wrote = config.parse_conf(conf.read_text(encoding="utf-8"))
+    assert (wrote["WAN_IF"], wrote["WAN_GW"], wrote["WAN_GW_MODE"]) == ("enp1s0", ROUTER, "auto")
+
+
+def test_a_new_computer_brought_up_with_no_route_never_installs_the_templates_example(tmp_path):
+    """Unattended, the same mistake installed the example router where a new computer must stop."""
+    fake = Fake(tmp_path, found=[[], [lg_tv()]], side_up=False)
+    st, out, conf = make(tmp_path, fake, answers="SETUP_PAIR=no\n")
+    st.env.wan_route = lambda: ("", "")
+    assert st.run() == 1 and "WAN_IF and WAN_GW: no default route" in out.getvalue() and not conf.exists()
 
 
 def test_bring_up_in_a_dry_run_stops_without_running_anything(tmp_path):
@@ -1081,9 +1103,10 @@ def test_an_installed_gateway_keeps_its_uplink_when_the_default_route_moves(tmp_
     assert st.plan.changes == {} and conf.read_text(encoding="utf-8") == conf_text
 
 
-def test_a_new_uplink_interface_takes_its_router_from_the_route_too(tmp_path):
+@pytest.mark.parametrize("named", [{}, {"TV_MAC": MAC}])  # a file that names a TV is no gateway yet
+def test_a_new_uplink_interface_takes_its_router_from_the_route_too(tmp_path, named):
     """Not installed yet, the route says eth1: WAN_IF moves, and the old router must not stay beside it."""
-    conf_text = config.update_conf(EXAMPLE, {"WAN_GW": ROUTER})
+    conf_text = config.update_conf(EXAMPLE, {"WAN_GW": ROUTER, **named})
     fake = Fake(tmp_path)
     st, out, _ = make(tmp_path, fake, answers="SETUP_PAIR=no\n", conf_text=conf_text)
     st.env.wan_route = lambda: ("eth1", "198.51.100.1")
@@ -1490,7 +1513,9 @@ def test_a_fixed_uplink_an_installed_gateway_and_the_answers_keep_their_router_m
     # an installed gateway (the reference) keeps what its file says; it still hears the advice
     other = tmp_path / "installed"
     (other / "state").mkdir(parents=True)
-    st, out, conf = make(other, Fake(other, dhcp=True, installed=True), answers="SETUP_PAIR=no\n")
+    named = config.update_conf(EXAMPLE, {"TV_MAC": MAC, "TV_IP": "10.10.10.12", "WAN_GW": ROUTER})
+    reference = Fake(other, dhcp=True, installed=True)
+    st, out, conf = make(other, reference, answers="SETUP_PAIR=no\n", conf_text=named)
     assert st.run() == 0, out.getvalue()
     assert "WAN_GW_MODE" not in config.parse_conf(conf.read_text(encoding="utf-8"))
     assert out.getvalue().rstrip().endswith(setup.RESERVE)
@@ -1731,6 +1756,7 @@ def test_the_template_is_what_was_proven_and_a_file_without_a_key_still_means_of
             "AUTO_ALLOW": "on",
             "STRICT_PORTS": "auto",
             "CLOCK_PORT": "auto",
+            "HOME_WALL": "auto",
         }
     )
     assert {k: getattr(config.Settings(), config.CONF_KEYS[k]) for k in OLD} == OLD
@@ -1797,13 +1823,16 @@ def test_automatic_hands_over_what_a_new_gateway_does_and_touches_nothing_else(t
         ("STRICT_PORTS=yes\nCLOCK_PORT=profile\n", {"CLOCK_PORT": "auto"}),
         ("STRICT_PORTS=no\nCLOCK_PORT=none\n", {"STRICT_PORTS": "auto"}),
         ("", {"STRICT_PORTS": "auto", "CLOCK_PORT": "auto"}),
+        ("HOME_WALL=on\n", {}),
+        ("HOME_WALL=off\n", {"HOME_WALL": "auto"}),
     ],
 )
 def test_automatic_leaves_a_wall_that_is_already_up(tmp_path, text, changed):
-    """Design decision 160: `auto` starts from an open port, so over `yes` it would lower the wall."""
-    (walls,) = [d for d in setup.DUTIES if "STRICT_PORTS" in d.keys]
+    """Design decisions 160 and 163: `auto` starts from an open port, so over `yes` it would lower the wall."""
+    key = "HOME_WALL" if "HOME_WALL" in text else "STRICT_PORTS"
+    (walls,) = [d for d in setup.DUTIES if key in d.keys]
     fake = Fake(tmp_path, installed=True)
-    before = without(SET_UP, "STRICT_PORTS", "CLOCK_PORT") + text
+    before = without(SET_UP, *walls.keys) + text
     st, out, conf = make(tmp_path, fake, conf_text=before)  # --yes
     assert st.automatic() == 0, out.getvalue()
     assert (setup.AUTOMATIC_DONE in out.getvalue()) == (not changed) == (walls.said not in out.getvalue())

@@ -64,7 +64,7 @@ What went through was the streaming itself, 97% of what the TV downloaded, LG's 
 
 ## Get started
 
-You need no networking knowledge. You copy each command as it is written, and setup finds the TV, asks a few questions and checks its own work.
+You need no networking knowledge: you copy each command as it is written. The [install guide](docs/install/README.md) is one page, read once from top to bottom.
 
 <div class="tv-figure" markdown>
 
@@ -81,31 +81,11 @@ You need no networking knowledge. You copy each command as it is written, and se
 
 <div class="tv-steps" markdown>
 
-1. **[Prepare the gateway](docs/install/README.md#prepare-the-gateway).** Put the system on the computer, and the programs tvgw needs.
+1. **[Prepare the gateway](docs/install/README.md#prepare-the-gateway).** Put the system on a Raspberry Pi 5, and the programs tvgw needs.
 2. **[Connect the TV](docs/install/README.md#connect-the-tv).** Run one cable from the TV to the gateway, and turn the TV's Wi-Fi off.
 3. **[Run setup](docs/install/README.md#run-setup).** It finds the TV, asks a few questions, and says whether the gateway holds.
 4. **[Read the brief](docs/use/daily-brief.md).** The first one is ready the next morning.
 
-</div>
-
-<div class="tv-pair" markdown>
-<div markdown>
-
-You need:
-
-- a small computer with an Ethernet port for the TV and a second connection to your router, by Wi-Fi or a second port. A Raspberry Pi 5 is the reference;
-- an Ethernet cable from that computer to the TV;
-- a TV with its own network port, since the cable becomes its only way out;
-- your own computer, to type the gateway's commands from.
-
-</div>
-<div markdown>
-
-The gateway stays on, like your router. When it is off, the TV has no internet, never an unfiltered one.
-
-tvgw is installed today from its source code, on a Raspberry Pi 5 with Raspberry Pi OS (64-bit). The [install guide](docs/install/README.md) walks through it, including how to open a terminal on the gateway from your own computer.
-
-</div>
 </div>
 
 ## What it stops, and what it cannot

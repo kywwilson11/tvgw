@@ -1,5 +1,6 @@
 """The home-side wall on auto, run on a kernel: it counts, then closes with what was used kept open (design
-decision 162).
+decision 162). Then it is held to what listens now, and comes down when it cannot let ssh in (design decision
+163).
 
 tvgw.homeauto itself works on the `gw` namespace here, its commands run there, over install.sh's rendering
 (test_virtual_rulesets.home_rendering) and beside the `direct` scenario's inet tvgw and the guard. The internet
@@ -30,7 +31,7 @@ from test_virtual_guard import TEMPLATE, render
 from test_virtual_home import QUICK, from_home
 from test_virtual_rulesets import home_rendering
 
-from tvgw import homeauto, homewall, ports
+from tvgw import homeauto, homewall, ports, verify
 from tvgw.config import Settings
 
 pytestmark = pytest.mark.virtual
@@ -102,6 +103,20 @@ class Gateway:
 
     def night(self, in_window: bool = True) -> tuple[int, bool]:
         return homeauto.night(self.s, self.home, in_window, lambda since: 14)
+
+    def refresh(self) -> int:
+        return homeauto.refresh(self.s, self.home, contextlib.nullcontext)
+
+    def check(self) -> str:
+        """What the 10-minute check says of the wall, after FAIL when it fails."""
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(homewall, "Home", lambda **kw: self.home)
+            read = {homewall.APPLIED: Path(self.home.applied).read_text(encoding="utf-8")}.get
+            c = verify.home_wall_check(self.s, self.home.look, read)
+        if c.detail == verify.HOME_AUTO_DRIFTED:  # both listings, for whoever reads the run
+            self.net.save("homeauto/drifted-loaded.txt", read(homewall.APPLIED))
+            self.net.save("homeauto/drifted-live.txt", self.home.look(homeauto.LISTING))
+        return c.detail if c.ok else f"FAIL {c.detail}"
 
     def table(self) -> str:
         return self.command(["nft", "-s", "list", "table", "inet", homewall.TABLE])[1]
@@ -232,3 +247,70 @@ def test_a_program_that_was_started_again_is_found_by_the_next_night(closed):
     assert closed.night() == (0, False)
     assert closed.reached(("tcp", 4470, {}), SSH) == PASSED
     assert closed.reached(*UNUSED, ("tcp", 4450, QUICK)) <= {"drop"}
+
+
+# ---- held to what listens now (design decision 163); each test goes on where the one before it ended ---------
+FITS = "up, but for what was used"
+SSHD = f"{SLICE}/ssh.service"
+
+
+@pytest.mark.parametrize(
+    ("unit", "name", "args", "moved", "found"),
+    [
+        (SSHD, "sshd", ["--tcp", "2222"], [("tcp", 2222)], homewall.SSH_SHUT),
+        (
+            SHARE,
+            "program",
+            ["--tcp", "4480", "--udp", "4481"],
+            [("tcp", 4480), ("udp", 4481)],
+            homewall.KEPT_SHUT,
+        ),
+    ],
+    ids=["sshd", "a program that was used"],
+)
+def test_what_was_started_again_on_another_port_fails_the_check_and_is_let_in_by_a_refresh(
+    closed, unit, name, args, moved, found
+):
+    """On either kernel: the rule for its control group names the one it had before."""
+    assert closed.check() == FITS
+    closed.stop(unit)
+    closed.start(unit, *args, name=name)
+    assert closed.reached(*((*pair, QUICK) for pair in moved)) == REFUSED
+    assert closed.check() == f"FAIL {found}"
+    assert closed.refresh() == 0 and closed.check() == FITS
+    assert closed.reached(*((*pair, {}) for pair in moved)) == PASSED
+    assert closed.reached(*UNUSED) == REFUSED
+
+
+@pytest.mark.parametrize("port", [("tcp", 4490), ("udp", 4491)], ids=["a listening TCP", "a bound UDP"])
+def test_the_check_follows_a_program_by_its_control_group_only_where_the_kernel_does(closed, port):
+    """A second socket in the same group: reached and no finding, or refused and a finding. Never one alone."""
+    proto, number = port
+    apart = "socket cgroupv2" in closed.table()
+    closed.start(SHARE, f"--{proto}", str(number))
+    assert closed.reached((proto, number, {} if apart else QUICK)) == (PASSED if apart else REFUSED)
+    assert closed.check() == (FITS if apart else f"FAIL {homewall.KEPT_SHUT}")
+    assert closed.refresh() == 0 and closed.reached((proto, number, {})) == PASSED
+
+
+def test_a_refused_program_is_named_by_the_night_without_an_address_and_opened_with_one_command(closed):
+    assert closed.reached(UNUSED[0]) == REFUSED
+    assert ("tcp", "7100") in homeauto.asked(closed.home, time.time(), homewall.REFUSED_SET)
+    assert not ADDRESS.search(closed.table())
+    assert closed.night(in_window=False) == (0, False)
+    assert homeauto.refused_programs(closed.home)["odd.service"] == ports.midnight(time.time())
+    assert homeauto.open_(closed.s, closed.home, contextlib.nullcontext, "odd") == 0
+    assert closed.reached(("tcp", 7100, {})) == PASSED and closed.reached(UNUSED[1]) == REFUSED
+    assert "odd.service" not in homeauto.refused_programs(closed.home) and closed.check() == FITS
+
+
+def test_a_rendering_that_cannot_let_ssh_in_ends_in_the_form_that_refuses_nothing(closed, monkeypatch):
+    real = homeauto.closing
+    monkeypatch.setattr(
+        homeauto, "closing", lambda *a: "".join(x for x in real(*a).splitlines(True) if "2222" not in x)
+    )
+    assert closed.refresh() == homewall.TOOK_DOWN
+    assert closed.reached(("tcp", 2222, {}), ("tcp", 8000, {})) == PASSED
+    assert homeauto.asked(closed.home, time.time()) is not None and closed.table().count("drop") == 1
+    assert ports.read_decided(closed.s.state_dir)[ports.HOME].why == ports.TAKEN_DOWN
+    assert closed.night() == (0, False) and closed.reached(("tcp", 8000, {})) == PASSED

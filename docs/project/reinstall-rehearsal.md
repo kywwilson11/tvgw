@@ -15,8 +15,8 @@ Pick a slot of three hours when nobody needs the TV, and expect to read a brief 
 | [Restore](#restore-the-saved-record) | off or on | 20 min |
 
 - Do not run `make deploy` until the rehearsal ends: it would install the checkout in the middle of the rehearsal ([how a change reaches the gateway](../../deploy/README.md#how-a-change-reaches-the-gateway)). A push to `main` deploys nothing.
-- Choose the path. On 2026-11-01 the repository has no release, so the cold install is the checkout with `tvgw setup`. Once a release carries a .deb, rehearse that path instead, with [installing from the .deb](../install/README.md#install-the-package) in place of [install as a stranger would](#install-as-a-stranger-would).
-- AdGuard Home stays installed. A stranger installs it and finishes its wizard before tvgw, and its YAML keeps the configuration tvgw last applied, so this rehearsal does not test the wizard step.
+- Choose the path. On 2026-11-01 the repository has no release, so the cold install is the checkout with `tvgw setup`. Once a release carries a .deb, rehearse that path instead, with [installing from the .deb](../install/advanced.md#install-from-the-package) in place of [install as a stranger would](#install-as-a-stranger-would).
+- AdGuard Home stays installed. A stranger installs it before tvgw, and its YAML keeps the configuration tvgw last applied, so this rehearsal does not test the wizard step.
 
 ## Save the gateway's state
 

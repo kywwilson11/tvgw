@@ -373,7 +373,7 @@ def test_without_adguard_home_it_stops_before_downloading_and_says_what_to_insta
     box.adguard(False)
     out = box.run()
     assert_stopped_before_anything(box, out, "AdGuard Home is not installed")
-    assert "finish its first-run page" in out.stderr and "scripts/install.sh" not in out.stderr
+    assert "first-run page" not in out.stderr and "scripts/install.sh" not in out.stderr
     # the release tvgw pins, for this computer's architecture, checked by its SHA-256 before it is unpacked
     name, digest = aghinstall.PIN["assets"]["arm64"]
     version = aghinstall.PIN["version"]
@@ -381,7 +381,11 @@ def test_without_adguard_home_it_stops_before_downloading_and_says_what_to_insta
         f"  curl -fsSLO https://github.com/AdguardTeam/AdGuardHome/releases/download/v{version}/{name}\n"
         f"  echo '{digest}  {name}' | sha256sum -c\n"
         f"  sudo tar -xzf {name} -C /opt\n"
-        "  sudo /opt/AdGuardHome/AdGuardHome -s install\n"
+        # tvgw sets the filter up, so tvgw comes first, and setup, which needs the filter, last
+        "  curl -fsSL https://github.com/kywwilson11/tvgw/releases/latest/download/get.sh"
+        " | sudo env TVGW_NO_SETUP=1 sh\n"
+        "  sudo tvgw adguard install\n"
+        "  sudo tvgw setup\n"
     ) in out.stderr
     assert not box.ran("curl")
     out = box.run(FAKE_ARCH="amd64")

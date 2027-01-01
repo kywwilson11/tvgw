@@ -168,7 +168,7 @@ PINNED_HINTS = (
     "packaging/scripts/preinst",
     "packaging/get.sh.in",
     "packaging/adguard-home-step.sh",
-    "docs/install/README.md",
+    "docs/install/advanced.md",
 )
 
 
@@ -183,7 +183,7 @@ def test_adguard_home_is_installed_from_the_pinned_release_never_its_unpinned_sc
     pinned = {digest for _, digest in aghinstall.PIN["assets"].values()}
     named = set(re.findall(r"\b[0-9a-f]{64}\b", text))
     assert named and named <= pinned, named - pinned
-    if rel != "docs/install/README.md":  # the guide is the Raspberry Pi's: arm64 alone
+    if rel != "docs/install/advanced.md":  # the lines there are the Raspberry Pi's: arm64 alone
         assert named == pinned
 
 
@@ -192,6 +192,9 @@ def test_the_preinst_names_the_commands_for_this_computer(tmp_path, arch, asset)
     fake_adguard(tmp_path, None)
     out = run_script("preinst", tmp_path, "install", stubs=[("dpkg", f"echo {arch}")])
     assert out.returncode == 1 and "AdGuard Home is not installed" in out.stderr
+    # never the first-run page, which its own service serves to the whole home with no password
+    assert "sudo tvgw adguard install sets AdGuard Home up, with no browser" in out.stderr
+    assert "first-run page" not in out.stderr and "-s install" not in out.stderr
     if asset:
         name, digest = aghinstall.PIN["assets"][asset]
         assert f"echo '{digest}  {name}' | sha256sum -c" in out.stderr
@@ -693,6 +696,8 @@ def test_removal_takes_the_home_side_wall_down_as_tvgw_home_off_does(tmp_path):
     seen = calls(tmp_path)
     home = [c for c in seen if "tvgw_home" in c or "tvgw-home" in c]
     assert home == [
+        "systemctl disable --now tvgw-home-refresh.timer",  # first, or its run would load the wall again
+        "systemctl stop tvgw-home-refresh.timer tvgw-home-refresh.service",
         "nft list table inet tvgw_home",
         "nft delete table inet tvgw_home",
         "systemctl disable --now tvgw-home.service",

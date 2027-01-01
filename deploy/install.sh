@@ -62,19 +62,21 @@ flock -w 600 8 || die "another install is running"
 AGH=/opt/AdGuardHome/AdGuardHome
 AGH_MIN=0.107.79
 # AdGuard Home's own release, the one tvgw pins (aghinstall.PIN: its version and the SHA-256 of each
-# tarball, which tests/unit/test_packaging.py keeps equal here), never its unpinned install script
+# tarball, which tests/unit/test_packaging.py keeps equal here), never its unpinned install script. Only
+# unpacked here: tvgw, which is not on this computer yet, sets it up (sudo tvgw adguard install). Its own
+# service would serve its first-run page, with no password, to the whole home until then
 AGH_PIN=1.0.1
-AGH_HINT="install the release tvgw pins, v$AGH_PIN, from https://github.com/AdguardTeam/AdGuardHome/releases/tag/v$AGH_PIN into /opt/AdGuardHome, then finish its first-run page"
+AGH_THEN="then run this again. Once tvgw is installed, sudo tvgw adguard install sets AdGuard Home up, with no browser"
+AGH_HINT="install the release tvgw pins, v$AGH_PIN, from https://github.com/AdguardTeam/AdGuardHome/releases/tag/v$AGH_PIN into /opt/AdGuardHome, $AGH_THEN"
 case $(dpkg --print-architecture 2>/dev/null || true) in
 arm64) AGH_TAR=AdGuardHome_linux_arm64.tar.gz AGH_SUM=65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e ;;
 amd64) AGH_TAR=AdGuardHome_linux_amd64.tar.gz AGH_SUM=5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4 ;;
 *) AGH_TAR='' AGH_SUM='' ;;
 esac
-[ -z "$AGH_TAR" ] || AGH_HINT="install the release tvgw pins, checked by its SHA-256, then finish its first-run page (https://github.com/AdguardTeam/AdGuardHome#getting-started):
+[ -z "$AGH_TAR" ] || AGH_HINT="install the release tvgw pins, checked by its SHA-256, with these lines, $AGH_THEN:
   curl -fsSLO https://github.com/AdguardTeam/AdGuardHome/releases/download/v$AGH_PIN/$AGH_TAR
   echo '$AGH_SUM  $AGH_TAR' | sha256sum -c
-  sudo tar -xzf $AGH_TAR -C /opt
-  sudo $AGH -s install"
+  sudo tar -xzf $AGH_TAR -C /opt"
 version_at_least() { # is dotted version $1 at least $2? (a leading v is ignored)
 	_have=${1#v}. _want=${2#v}.
 	case $_have$_want in *[!0-9.]* | *..*) return 1 ;; esac
@@ -497,12 +499,17 @@ home_auto() { # HOME_WALL=auto: loaded by its unit, now and at every start; neve
 	if ! { systemctl -q enable tvgw-home.service && systemctl restart tvgw-home.service; }; then
 		echo "tvgw: WARNING: tvgw-home.service did not start (journalctl -u tvgw-home.service); this computer stays open to your home network" >&2
 	fi
+	# the wall rendered again once the programs it keeps open have started (design decision 163)
+	if ! { systemctl -q enable tvgw-home-refresh.timer && systemctl restart tvgw-home-refresh.timer; }; then
+		echo "tvgw: WARNING: tvgw-home-refresh.timer did not start (journalctl -u tvgw-home-refresh.timer); the 10-minute check alone holds the home-side wall to what listens" >&2
+	fi
 }
 home_wall() { # HOME_WALL=on: rendered and checked, and the owner told when what is loaded is not it
 	if [ "$HOME_WALL" = off ]; then
 		rm -f "$HOME_NFT" "$HOME_CONFIRMED" "$HOME_TRIED" "$HOME_USED"
 		! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home
 		systemctl -q disable tvgw-home.service 2>/dev/null || true
+		systemctl -q disable --now tvgw-home-refresh.timer 2>/dev/null || true
 		systemctl stop tvgw-home-revert.timer 2>/dev/null || true
 		return 0
 	fi
@@ -517,6 +524,7 @@ home_wall() { # HOME_WALL=on: rendered and checked, and the owner told when what
 		rm -f "$HOME_USED"
 		! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home
 		systemctl -q disable tvgw-home.service 2>/dev/null || true
+		systemctl -q disable --now tvgw-home-refresh.timer 2>/dev/null || true
 	fi
 	local confirmed
 	confirmed=$(cut -d ' ' -f 1 "$HOME_CONFIRMED" 2>/dev/null || true)

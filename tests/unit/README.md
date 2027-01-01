@@ -132,8 +132,9 @@ ingest.run(
 | `test_capture_filter.py` | The deployed capture filter, compiled and run by tcpdump on a synthetic hour; skipped without tcpdump. |
 | `test_cast.py` | The cast door's announcement: the TV's AirPlay record and its bounds, the avahi file, `tvgw cast`, verify's `cast` check. |
 | `test_cast_apply.py` | The cast door in the firewall: with `CAST=off` every apply and the guard as before, byte for byte; with `airplay` its rules where they belong. |
-| `test_check_commands.py` | docs/site/check_commands.py: the documentation site publishes `main` only while every command and option the user pages name is in the latest release (docs/site/README.md#when-it-publishes). |
+| `test_check_commands.py` | docs/site/check_commands.py: the documentation site publishes `main` only while every command and option the user pages name is in the latest release (docs/site/README.md#when-it-publishes). Then the install page's commands against this checkout's own parser and files. |
 | `test_check_deploy_window.py` | tools/check_deploy_window.py: which commits change how the live gateway treats the TV, and whether each says so with `Deploy-window: tv-off`. |
+| `test_check_doc_words.py` | tools/check_doc_words.py: the install page, the front page and the pages under docs/install/ and docs/use/ stay within their word ceilings, and what counts as a word. |
 | `test_check_platform.py` | The platform check, packaging/check-platform.sh (docs/project/packaging.md#the-platform-check), run for real under sh. |
 | `test_checkout_root.py` | conftest's ROOT is the checkout wherever the suite runs from. |
 | `test_clienthello.py` | The ClientHello byte parser and JA4: fixed cases from the spec, then properties over a few hundred random hellos (seeded, so a failure reproduces). |
@@ -183,7 +184,7 @@ ingest.run(
 | `test_guard_install.py` | install.sh's guard block run for real against fakes of systemctl, ss, nft and nginx, its paths moved under tmp_path. |
 | `test_health.py` | The gateway's own health (src/tvgw/health.py, design decision 73). |
 | `test_help_strings.py` | Every command's `--help` can be printed. |
-| `test_homeauto.py` | The home-side wall on `auto` (design decision 162): its two renderings, the two checks before a load, what the count keeps, the decision, and the night, the start and `tvgw home off`. |
+| `test_homeauto.py` | The home-side wall on `auto` (design decision 162): its two renderings, the two checks before a load, what the count keeps, the decision, and the night, the start and `tvgw home off`. What the 10-minute check finds of a loaded wall, `tvgw home refresh`'s ends, and the programs it refused (design decision 163). |
 | `test_imports.py` | Every module of the package imports first, in an interpreter that has read nothing of tvgw: a cycle between modules shows only for the module read first. |
 | `test_ingest.py` | End-to-end ingest on the fake gateway: counts, idempotency, rotation, hosts, rules, pruning, broken sources. |
 | `test_ingest_gaps.py` | Ingest behaviours the first suite never pinned: persisted keys, cursors, limits, boundaries, locking. |

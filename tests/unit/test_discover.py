@@ -1,11 +1,13 @@
 """TV discovery: every source is parsed from captured text and the network is a fake."""
 
 import contextlib
+import errno
 import json
 import socket
 import threading
 import time
 from collections.abc import Callable
+from unittest import mock
 
 import pytest
 
@@ -569,6 +571,18 @@ def test_the_search_socket_reports_its_port_before_it_sends(monkeypatch):
     monkeypatch.setattr(disc.socket, "socket", Sock)
     assert disc.ssdp_search("10.10.10.1", on_bound=lambda port: events.append(("bound", port))) == {}
     assert events == [("bind", ("", 0)), ("bound", 54321), ("sendto", disc.SSDP_GROUP), ("close",)]
+
+
+def test_a_search_from_an_address_no_interface_has_yet_finds_nobody(monkeypatch):
+    """A new computer's TV port has no address until setup's bring-up pass. Linux then refuses to send the
+    search from it (EADDRNOTAVAIL), which ended `tvgw setup` in a traceback at its first step."""
+    sock = mock.Mock()
+    sock.getsockname.return_value = ("0.0.0.0", 54321)
+    sock.setsockopt.side_effect = OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address")
+    monkeypatch.setattr(disc.socket, "socket", lambda *a: sock)
+    assert disc.ssdp_search("10.10.10.1") == {}
+    sock.sendto.assert_not_called()
+    sock.close.assert_called_once()
 
 
 def test_discover_replaces_the_settings_file_whole_and_keeps_its_mode(monkeypatch, tmp_path):

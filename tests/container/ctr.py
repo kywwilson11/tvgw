@@ -48,6 +48,7 @@ TV_NS = "tv"
 TV_NIC = "tvnic"  # the TV's end of the veth, inside its namespace
 TV_IF = "eth1"  # the gateway's end: the TV port
 WAN_IF = "eth0"  # Docker's own interface: the uplink
+PI_TV_IF, PI_WAN_IF = "eth0", "wlan0"  # a Raspberry Pi's two, which the settings template names
 TV_MAC = "00:00:5e:00:53:17"  # RFC 7042's documentation range: a TV no network has
 # the TV port's own, from the same range: a network adapter keeps its MAC when it is plugged in again, and
 # NetworkManager remembers the profiles it made for a port by it
@@ -108,9 +109,9 @@ def run_argv(image: str, name: str, checkout: str | Path, label: str = LABEL) ->
     ]
 
 
-def image_files() -> list[Path]:
-    """The image's build context, as .dockerignore leaves it: the Dockerfile and everything under image/."""
-    return [HERE / "Dockerfile", *sorted(p for p in (HERE / "image").rglob("*") if p.is_file())]
+def image_files(dockerfile: str = "Dockerfile", folders: Iterable[str] = ("image",)) -> list[Path]:
+    """What goes into an image: its Dockerfile and every file under the folders it copies from."""
+    return [HERE / dockerfile, *sorted(p for d in folders for p in (HERE / d).rglob("*") if p.is_file())]
 
 
 def container_name(module: str, pid: int | None = None) -> str:
@@ -224,6 +225,23 @@ def timeless(text: str) -> list[str]:
     for pattern, word in TIMES:
         text = pattern.sub(word, text)
     return [line for line in text.splitlines() if ": Consumed " not in line]
+
+
+def page_commands(page: str) -> list[tuple[str, str]]:
+    """Every command of a page's `sh` blocks, in order, with the folder it runs in: each `cd` is taken, not
+    returned, and holds for the lines after it, as in one terminal."""
+    folder, out = "~", []
+    for body in re.findall(r"^ *```sh\n(.*?)^ *```", page, re.DOTALL | re.MULTILINE):
+        for line in filter(None, map(str.strip, body.splitlines())):
+            if line.startswith("cd "):
+                folder = line[3:].strip()
+            else:
+                out.append((folder, line))
+    return out
+
+
+# a question of tvgw's own, as its terminal shows it: the question, then the answer Enter gives
+QUESTION = re.compile(r"^(.+?) \[[^\]\n]*\]: ", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -426,14 +444,17 @@ class Gateway:
         )
         return state
 
-    def prepare(self) -> None:
-        """The source at /opt/tvgw/src, copied as deploy/sync-install.sh copies it, and tvgw in its virtualenv
-        on PATH, so that `tvgw adguard install` runs before the installer, in setup's order. install.sh
-        installs into the same virtualenv when it runs."""
+    def copy_source(self) -> None:
+        """The checkout at /opt/tvgw/src, copied as deploy/sync-install.sh copies it."""
         self.sh(
             f"install -d -m 755 {SRC} && rsync -a --delete --exclude-from={CHECKOUT}/deploy/rsync.exclude"
             f" {CHECKOUT}/ {SRC}/ && chown -R root:root {SRC} && chmod -R go-w {SRC}"  # (decision 129) root's
         )
+
+    def prepare(self) -> None:
+        """The source, and tvgw in its virtualenv on PATH, so that `tvgw adguard install` runs before the
+        installer, in setup's order. install.sh installs into the same virtualenv when it runs."""
+        self.copy_source()
         self.sh(
             f"python3 -m venv {VENV} && {VENV}/bin/pip install -q --disable-pip-version-check {SRC}"
             f" && ln -sf {VENV}/bin/tvgw /usr/local/bin/tvgw",
@@ -449,22 +470,35 @@ class Gateway:
         self.write("/etc/tvgw/tvgw.conf", text, mode="0640")
         return text
 
-    def add_tv(self) -> None:
-        """The TV: a namespace, a veth whose gateway end is the TV port with PORT_MAC, the TV's MAC on its
+    def name_ports_as_a_pi(self) -> None:
+        """The uplink as a Raspberry Pi has it: `wlan0`, with an address the router lends and a route the
+        router gave. `eth0`, the template's TV port, is then free for add_tv(). Docker's own interface is
+        both an `eth0` and a fixed address, and setup asks about neither."""
+        self.sh(
+            f"address=$(ip -4 -o addr show dev {WAN_IF} | awk '{{ print $4 }}')"
+            f" && router=$(ip -4 route show default | awk '{{ print $3 }}')"
+            f" && ip link set {WAN_IF} down && ip link set {WAN_IF} name {PI_WAN_IF}"
+            f" && ip addr flush dev {PI_WAN_IF} && ip link set {PI_WAN_IF} up"
+            f' && ip addr add "$address" dev {PI_WAN_IF} valid_lft 86400 preferred_lft 86400'
+            f' && ip route replace default via "$router" dev {PI_WAN_IF} proto dhcp'
+        )
+
+    def add_tv(self, port: str = TV_IF, hostname: str = "tv") -> None:
+        """The TV, cabled to `port` and announcing `hostname`: a namespace, a veth whose gateway end is the TV port with PORT_MAC, the TV's MAC on its
         end, and its DHCP client kept running by systemd (a transient unit in the TV's namespace), as a TV
         asks for an address from the moment its cable has a link. After reboot() it is the TV port plugged
         in again."""
         self.sh(
             f"ip netns add {TV_NS}"
-            f" && ip link add {TV_IF} address {PORT_MAC} type veth peer name {TV_NIC} netns {TV_NS}"
+            f" && ip link add {port} address {PORT_MAC} type veth peer name {TV_NIC} netns {TV_NS}"
             f" && ip -n {TV_NS} link set {TV_NIC} address {TV_MAC}"
             f" && ip -n {TV_NS} link set lo up && ip -n {TV_NS} link set {TV_NIC} up"
-            f" && ip link set {TV_IF} up"
+            f" && ip link set {port} up"
         )
         self.sh(
             f"install -d -m 755 {Path(TV_LEASE).parent} && systemd-run --unit tvgw-container-tv-dhcp"
             f" --property NetworkNamespacePath=/run/netns/{TV_NS} --setenv TV_LEASE={TV_LEASE}"
-            f" busybox udhcpc -f -i {TV_NIC} -t 5 -T 2 -A 5 -x hostname:tv -s {GUEST}/tv-dhcp.sh"
+            f" busybox udhcpc -f -i {TV_NIC} -t 5 -T 2 -A 5 -x hostname:{hostname} -s {GUEST}/tv-dhcp.sh"
         )
 
     def watch_listeners(self) -> None:

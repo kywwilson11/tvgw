@@ -126,6 +126,8 @@ LEDGER_WORDS: dict[str, tuple[str, str]] = {
     WALL_FAILED + "clock": _times("the gateway opened the clock port again after an app failed to start"),
     WALL_OPENED + "strict": _times("the unusual ports were opened again by hand"),
     WALL_OPENED + "clock": _times("the clock port was opened again by hand"),
+    # (design decision 163) the home-side wall: its `tvgw home off` is the ledger's own `home_wall` kind
+    WALL_FAILED + "home": _times("the gateway took the wall on its home side down"),
     "owner_rule_change": ("1 change to your own rules", "{n} changes to your own rules"),
     "owner_pause": _times("the shared lists were paused"),
     "apply_would_revert": (

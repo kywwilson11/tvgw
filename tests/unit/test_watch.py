@@ -769,6 +769,20 @@ def test_a_sample_from_before_the_wall_went_up_was_let_through(wd):
     assert wd.up() == ["clock", "strict"]
 
 
+@pytest.mark.parametrize("home", ["up", "open"])
+def test_the_home_side_walls_line_is_none_of_the_watchs(wd, home):
+    """Its line, taken down on the day of a start, was looked up among the port walls, which ended the hourly
+    question with an error (design decision 163)."""
+    line = ports.Decided(home, ports.midnight(T), ports.TAKEN_DOWN if home == "open" else ports.COUNTED)
+    for wall in ports.UP:
+        ports.put_decided(wd.w.s.state_dir, wall, None)
+    ports.put_decided(wd.w.s.state_dir, ports.HOME, line)
+    wd.refuses("strict")
+    wd.recorded(T, 15, STRONG)
+    assert wd.asked_at(T + 4 * 3600) == [allow(STRONG)]
+    assert ports.read_decided(wd.w.s.state_dir) == {ports.HOME: line} and wd.asked_for() == []
+
+
 @pytest.mark.parametrize("app", [NEW_APP, SETTINGS])
 def test_an_app_never_seen_working_takes_no_wall_down(wd, app):
     wd.refuses("strict")

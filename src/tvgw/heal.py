@@ -8,6 +8,9 @@ the words for what it did. A check has a remedy only when all of these hold:
 - it is safe to run when nothing is wrong, and running it twice does what running it once does;
 - it can only put protection back, never lower it: it allows no name, stops no wall, ends no check, changes no
   setting and no rule of the owner's;
+  `home_wall`'s is the one exception (decision 163): `tvgw home refresh` takes the home-side wall down when it
+  cannot let ssh in, and its `last` command does once no try is left, since a wall that stays wrong there is
+  an owner locked out of the gateway;
 - it needs nothing only a person has (a password, the TV's remote, a choice), installs no package, restarts no
   computer, and is not an update.
 
@@ -48,6 +51,7 @@ from tvgw import (
     doctor,
     durable,
     guard,
+    homewall,
     ledger,
     listpause,
     localrules,
@@ -83,6 +87,8 @@ START_TVGW: Argv = ("systemctl", "start", "tvgw")  # does nothing to an active o
 START_LISTS: Argv = ("systemctl", "start", "tvgw-doh-update")
 INGEST: Argv = ("systemctl", "start", "tvgw-analyze")
 BACKUP: Argv = ("systemctl", "start", "tvgw-backup")
+HOME_REFRESH: Argv = ("tvgw", "home", "refresh")
+HOME_DOWN: Argv = (*HOME_REFRESH, "--down")
 
 # Seconds a command may take before it is given up: what the doctor gives a fix, a unit's own start timeout
 # where `systemctl start` waits for a job to end, and for any other unit longer than systemd's 90 seconds
@@ -97,6 +103,8 @@ class Remedy:
     stage: str
     steps: Steps
     did: str  # follows "the gateway"
+    # what the gateway's own run does in their place once no try is left, or the fix keeps being undone
+    last: tuple[Argv, ...] = ()
 
 
 def always(*argvs: Argv) -> Steps:
@@ -136,6 +144,14 @@ def cast(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
     return () if "avahi-daemon" in c.detail else (("tvgw", "cast", "--refresh"),)
 
 
+def home_wall(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
+    """Steps only for a wall that shuts out what it must let in (decision 163)."""
+    return (HOME_REFRESH,) if c.detail in (homewall.SSH_SHUT, homewall.KEPT_SHUT) else ()
+
+
+# after a home refresh that took the wall down, and after HOME_DOWN
+_HOME_NO_SSH = "took the wall on its home side down, since it could not let ssh in"
+_HOME_GIVEN_UP = "took the wall on its home side down, since rendering it again did not help"
 _FIREWALL_BACK = "put its firewall rules back in force"
 _FILTER_BACK = "wrote the filter's settings again"
 _TV_SERVICE_BACK = "started a service the TV needs that had stopped"
@@ -157,6 +173,7 @@ REMEDIES: dict[str, Remedy] = {
     "guard_present": Remedy(
         FIREWALL, always(("systemctl", "reload-or-restart", "tvgw-guard")), "put the second wall back"
     ),
+    "home_wall": Remedy(FIREWALL, home_wall, "rendered the wall on its home side again", last=(HOME_DOWN,)),
     "resolver_rewrite": Remedy(FILTER, always(("tvgw", "adguard", "apply")), _FILTER_BACK),
     "resolver_must_allow": Remedy(FILTER, always(("tvgw", "adguard", "apply")), _FILTER_BACK),
     "adguard_pinned": Remedy(
@@ -194,7 +211,6 @@ PERSON: dict[str, str] = {
     "guard_quiet": _WARNS,
     "cotenants_denied": _WARNS,
     "listeners": _WARNS,
-    "home_wall": _WARNS,
     "dnsmasq_caps": _WARNS,
     "tv_side_others": "a cable to look at",
     "store_version": "needs the newer tvgw",
@@ -221,8 +237,13 @@ def steps(c: verify.Check, s: Settings) -> tuple[Argv, ...]:
     return () if c.ok or c.name not in REMEDIES else REMEDIES[c.name].steps(c, s)
 
 
-def did(name: str, argvs: tuple[Argv, ...]) -> str:
-    """What the gateway did for a check, in the words that follow "the gateway"."""
+def did(name: str, argvs: tuple[Argv, ...], codes: dict[Argv, int]) -> str:
+    """What the gateway did for a check, in the words that follow "the gateway"; `codes` has each command's
+    exit code."""
+    if argvs == (HOME_DOWN,):
+        return _HOME_GIVEN_UP
+    if name == "home_wall" and codes[HOME_REFRESH] == homewall.TOOK_DOWN:
+        return _HOME_NO_SSH
     for_the_tv = name == "services" and any(unit in config.NOT_CO_TENANTS for argv in argvs for unit in argv)
     return _TV_SERVICE_BACK if for_the_tv else REMEDIES[name].did
 
@@ -309,12 +330,23 @@ def undone_until(held: list[float], now: float) -> float | None:
     return held[-1] + DAY
 
 
+def spent(kept: Kept, name: str, now: float) -> bool:
+    """No try is left for the check, or what fixes it keeps being undone."""
+    return (
+        next_try(kept.tries.get(name, []), now) is None
+        or undone_until(kept.held.get(name, []), now) is not None
+    )
+
+
 def when(kept: Kept, failed: Iterable[str], now: float) -> dict[str, float]:
     """NEXT's line for each failed check: when its next try may be made, or under verify.HEAL_UNDONE when a
-    check that keeps coming back may be fixed again. None for a check with no try left."""
+    check that keeps coming back may be fixed again. None for a check with no try left, unless its remedy has
+    a `last` command, which is then due at once."""
     at = {}
     for name in failed:
-        if (until := undone_until(kept.held.get(name, []), now)) is not None:
+        if REMEDIES[name].last and spent(kept, name, now):
+            at[name] = now
+        elif (until := undone_until(kept.held.get(name, []), now)) is not None:
             at[verify.HEAL_UNDONE + name] = until
         elif (due := next_try(kept.tries.get(name, []), now)) is not None:
             at[name] = due
@@ -451,6 +483,8 @@ class _Heal:
         """The checks of `stage` that still fail and may be tried now, in REMEDIES' order, with steps."""
         failed = {c.name: found for c in seen.checks if (found := steps(c, self.s))}
         now = self.env.clock()
+        if self.requested:
+            failed |= {n: REMEDIES[n].last for n in failed if REMEDIES[n].last and spent(self.kept, n, now)}
         return {
             name: failed[name]
             for name, remedy in REMEDIES.items()
@@ -524,8 +558,9 @@ class _Heal:
                     self.kept.held[name] = [*self.kept.held.get(name, []), began][-HELD_A_DAY:]
             else:
                 tries[name].append((began, code))
-            left = next_try(tries.get(name, []), now) is not None
-            events.append(since.Event(now, since.HEAL, name, words(name, did(name, argvs), held, left)))
+            left = next_try(tries.get(name, []), now) is not None or bool(REMEDIES[name].last)
+            done = did(name, argvs, self.codes)
+            events.append(since.Event(now, since.HEAL, name, words(name, done, held, left)))
             row = ["heal", name, command(argv), str(code), ledger.HEALED[0 if held else 1]]
             with _said("note a fix in the change ledger"):
                 ledger.append_spool(ledger.spool_path(self.s), row, now)
@@ -546,9 +581,8 @@ class _Heal:
         failed = [c.name for c in first.checks if not c.ok]
         for name in failed:
             if name in self.tried:
-                self.env.say(
-                    f"{name}: the gateway {did(name, self.tried[name])}; {held_words(name in holds)}"
-                )
+                done = did(name, self.tried[name], self.codes)
+                self.env.say(f"{name}: the gateway {done}; {held_words(name in holds)}")
             elif name in holds:
                 self.env.say(f"{name}: {held_words(True)}")
             else:
@@ -612,6 +646,18 @@ def main(s: Settings, profile: Profile, conf: str, dry_run: bool = False) -> int
     return 0
 
 
+@contextlib.contextmanager
+def handing_lock() -> Iterator[None]:
+    """The installer's lock, and the word to the commands run under it that they hold it too, as setup gives
+    install.sh: `tvgw home refresh` would wait for it otherwise."""
+    with setup.install_lock(wait=0):
+        os.environ[setup.LOCKED] = "1"
+        try:
+            yield
+        finally:
+            del os.environ[setup.LOCKED]
+
+
 def live_env(s: Settings, profile: Profile, conf: str) -> Env:
     def run(argv: Argv, seconds: float) -> int:
         if argv[0] == "tvgw":  # this tvgw, with the same settings file
@@ -629,7 +675,7 @@ def live_env(s: Settings, profile: Profile, conf: str) -> Env:
     return Env(
         check=lambda: verify.check(s, profile),
         run=run,
-        lock=lambda: setup.install_lock(wait=0),
+        lock=handing_lock,
         rules=lambda: localrules.exclusive(s.state_dir),
         paused=paused,
     )

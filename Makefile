@@ -9,12 +9,12 @@ UV_VERSION := 0.13.1
 # documentation site's scripts and the repository tools
 LINT_PATHS := src tests packaging docs/diagrams/build.py docs/site tools
 # (packaging) the POSIX sh scripts shellcheck reads, when it is installed: the installer and the release
-# scripts, the maintainer scripts, the dispatcher and the container tier's DHCP hook. A new one is listed here, or
+# scripts, the maintainer scripts, the dispatcher and the container tier's two. A new one is listed here, or
 # test_every_posix_script_is_shellchecked_by_the_gate fails. Findings from warning up fail, so shellcheck's
 # releases (CI's runners carry an older one) agree on the verdict
 SH_PATHS := packaging/adguard-home-step.sh packaging/check-platform.sh packaging/get.sh.in packaging/install-check.sh \
 	packaging/publish-release.sh packaging/release-assets.sh packaging/upgrade-check.sh \
-	packaging/scripts/preinst packaging/scripts/postinst packaging/scripts/prerm packaging/scripts/postrm deploy/networkmanager/90-tvgw-dispatcher tests/container/guest/tv-dhcp.sh
+	packaging/scripts/preinst packaging/scripts/postinst packaging/scripts/prerm packaging/scripts/postrm deploy/networkmanager/90-tvgw-dispatcher tests/container/guest/tv-dhcp.sh tests/container/bare/usr/local/bin/timedatectl
 SHELLCHECK = if command -v shellcheck >/dev/null 2>&1; then shellcheck -s sh -S warning $(SH_PATHS); \
 	else echo "shellcheck is not installed: the POSIX scripts were not checked"; fi
 # (deploy window) what `make gate` compares the branch's commits with: each commit that changes how the
@@ -50,12 +50,13 @@ docgen:         ## write the docs' tables that copy the code (support, verify's 
 apply:          ## write deploy/nftables/tvgw-apply from the per-feature files in deploy/nftables/apply/
 	$(PY) tools/assemble_apply.py
 
-gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the generated tables, the assembled firewall script, unit tests, profile lint
+gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the pages' word ceilings, the generated tables, the assembled firewall script, unit tests, profile lint
 	ruff check $(LINT_PATHS)
 	ruff format --check $(LINT_PATHS)
 	@$(SHELLCHECK)
 	$(PY) tools/check_deploy_window.py --base $(WINDOW_BASE)
 	$(PY) tools/check_docs_links.py
+	$(PY) tools/check_doc_words.py
 	$(PY) tools/docgen.py --check
 	$(PY) tools/assemble_apply.py --check
 	$(PY) -m pytest -q $(PYTEST_PAR)

@@ -299,7 +299,7 @@ Not `enable --now`: after `nft delete table` the oneshot unit is still active (`
 
 ## The home-side wall
 
-`inet tvgw_home` closes the gateway to the home network, the side every other table here leaves open: `inet tvgw`'s input chain and the guard's both begin by accepting what does not come from `TV_IF` ([design decision 140](../../docs/history/design-decisions-137-148.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection)). It is off by default (`HOME_WALL=off`, [the settings file](../../docs/reference/settings.md)). With `HOME_WALL=on`, `install.sh` renders `home.nft.template` into `/etc/tvgw/home.nft` and checks it with `nft -c -f`, and loads nothing. `__SSH_PORTS__` is every `port` line of `sshd -T`, or 22 when it names none. Each marked line is kept, unmarked, only where its setting asks for it, as the guard's `#@cast` lines are: `#@web` with `WEB=on` and `WEB_BIND=uplink`, `#@cast` with `CAST=airplay`, and `#@ports` for each protocol `HOME_PORTS` names.
+`inet tvgw_home` closes the gateway to the home network, the side every other table here leaves open: `inet tvgw`'s input chain and the guard's both begin by accepting what does not come from `TV_IF` ([design decision 140](../../docs/history/design-decisions-137-148.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection)). It is off where the settings file does not name it, and a new gateway's has `HOME_WALL=auto` ([the settings file](../../docs/reference/settings.md)). With `HOME_WALL=on`, `install.sh` renders `home.nft.template` into `/etc/tvgw/home.nft` and checks it with `nft -c -f`, and loads nothing. `__SSH_PORTS__` is every `port` line of `sshd -T`, or 22 when it names none. Each marked line is kept, unmarked, only where its setting asks for it, as the guard's `#@cast` lines are: `#@web` with `WEB=on` and `WEB_BIND=uplink`, `#@cast` with `CAST=airplay`, and `#@ports` for each protocol `HOME_PORTS` names.
 
 The table is one transaction with one chain, `input`, at priority `filter + 20`, after `inet tvgw` and the guard. A drop here is final and an accept is not, so it can only narrow what the other two let through.
 
@@ -307,6 +307,7 @@ The table is one transaction with one chain, `input`, at priority `filter + 20`,
 |---|---|---|
 | `iifname "lo" accept` | none | The gateway's own connections to itself. |
 | `iifname "eth0" accept` | none | The TV's side is `inet tvgw`'s and the guard's. |
+| `iifname "tvgw-probe" accept` | none | The gateway's own test client, which stands beside the TV's port ([the probe](../../docs/how-it-works/architecture.md#the-probe-from-the-tvs-position)). Its lookups come in by this interface, and `inet tvgw` holds it to what the TV may reach. Without this rule a wall that is up fails `tv_probe` every 10 minutes. |
 | `ct state established,related accept` | none | Replies to what the gateway opened, and connections already open. |
 | `ct state invalid counter drop` | `home: invalid` | |
 | `icmp type echo-request limit rate 5/second accept` | none | Pings, as the guard allows them. |
@@ -326,9 +327,11 @@ With `HOME_WALL=auto` nobody tries or confirms anything ([design decision 162](.
 | Form | In place of the last rule | Why |
 |---|---|---|
 | Counting | The set `asked`, `type inet_proto . inet_service; flags dynamic,timeout; timeout 14d; size 131072;`; `meta l4proto { tcp, udp } update @asked { meta l4proto . th dport }`, comment `home: asked for`; `counter accept`, comment `home: let through while the gateway counts` | It refuses nothing, and remembers which ports were asked for, never by whom. The set has room for every port of both protocols. |
-| Closing | For ssh and for each program that was used, `tcp dport { ... } accept` and `udp dport { ... } accept` with the ports it has now, and, where the kernel takes it, `socket cgroupv2 level <n> "<control group>" accept`, comment `home: <unit>`; then the last rule as above. The set is deleted. | The last needs the kernel's `CONFIG_NFT_SOCKET`. nft turns the control group into a number when it loads the rule, and a program that restarts gets a new one, so each night renders the wall again. |
+| Closing | For ssh and for each program that was used, `tcp dport { ... } accept` and `udp dport { ... } accept` with the ports it has now, and, where the kernel takes it, `socket cgroupv2 level <n> "<control group>" accept`, comment `home: <unit>`; then the set `refused`, of the same type, and `meta l4proto { tcp, udp } update @refused { meta l4proto . th dport }`, comment `home: refused`; then the last rule as above. The set `asked` is deleted, as the counting form deletes `refused`. | The night names the programs that were refused from `refused`. The control group needs the kernel's `CONFIG_NFT_SOCKET`. nft turns the control group into a number when it loads the rule, and a program that restarts gets a new one, so `tvgw home refresh` and each night render the wall again. |
 
 Before the closing form is loaded, `nft -c` must take it, and every port sshd listens on must be accepted before the last rule. Otherwise nothing is loaded and the count goes on.
+
+Once it is up, `tvgw verify`'s `home_wall` holds the loaded table to what listens now every 10 minutes, and `tvgw home refresh` renders it again when ssh or a program that was used is shut out. When that cannot let ssh in, it loads the counting form, or deletes the table where that does not load ([design decision 163](../../docs/design-decisions.md#163-the-home-side-wall-is-held-to-what-listens-now-every-10-minutes-and-comes-down-when-it-cannot-let-ssh-in)).
 
 The wall filters nothing the gateway sends and nothing it forwards. A device on the home network still reaches ssh, and the page with `WEB=on`.
 

@@ -15,18 +15,18 @@ docs/README.md,records,docs/project/README.md,records,move,
 docs/README.md,how-these-pages-are-written,docs/project/writing-docs.md,,move,"with the amendments of R1 section 5.7; CONTRIBUTING.md and A12 links follow"
 docs/setup.md,before-you-start,docs/install/README.md,what-you-need,merge,
 docs/setup.md,running-it,docs/install/README.md,connect-the-tv,merge,"the checkout form goes to install/advanced.md#install-from-a-source-checkout"
-docs/setup.md,the-guided-path,docs/install/README.md,what-setup-does,move,
+docs/setup.md,the-guided-path,docs/install/README.md,run-setup,move,
 docs/setup.md,pairing,docs/tv/lg-webos.md,pair-the-tv,move,"LG-only today"
 docs/setup.md,the-unattended-path,docs/install/advanced.md,install-with-no-one-at-the-keyboard,move,"with the SETUP_ keys table"
 docs/setup.md,the-dry-run,docs/install/advanced.md,see-what-setup-would-change,move,
 docs/setup.md,running-it-again,docs/install/advanced.md,run-setup-again,move,
 docs/setup.md,what-it-does-not-do,docs/install/advanced.md,what-setup-does-not-do,move,
-docs/setup.md,when-it-stops,docs/install/README.md,if-setup-stops,move,
+docs/setup.md,when-it-stops,docs/install/advanced.md,every-message-setup-can-stop-with,move,
 docs/packaging.md,what-the-package-is,docs/project/packaging.md,what-the-package-is,move,
 docs/packaging.md,how-installsh-tells-the-two-apart,docs/project/packaging.md,how-installsh-tells-the-two-apart,move,
 docs/packaging.md,before-you-install,docs/install/choosing-a-gateway.md,what-the-gateway-needs,merge,
 docs/packaging.md,adguard-home,docs/install/README.md,prepare-the-gateway,merge,"until G2 lands; then the AdGuard step is setup's and this text goes to how-it-works/adguard.md"
-docs/packaging.md,installing-from-the-deb,docs/install/README.md,install-the-package,merge,
+docs/packaging.md,installing-from-the-deb,docs/install/advanced.md,install-from-the-package,merge,
 docs/packaging.md,upgrading,docs/use/maintenance.md,upgrade-tvgw,move,
 docs/packaging.md,removing,docs/use/maintenance.md,remove-tvgw,move,
 docs/packaging.md,how-the-deb-and-installsh-relate,docs/project/packaging.md,how-the-deb-and-installsh-relate,move,
