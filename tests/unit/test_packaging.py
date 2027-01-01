@@ -192,6 +192,9 @@ def test_the_preinst_names_the_commands_for_this_computer(tmp_path, arch, asset)
     fake_adguard(tmp_path, None)
     out = run_script("preinst", tmp_path, "install", stubs=[("dpkg", f"echo {arch}")])
     assert out.returncode == 1 and "AdGuard Home is not installed" in out.stderr
+    # never the first-run page, which its own service serves to the whole home with no password
+    assert "sudo tvgw adguard install sets AdGuard Home up, with no browser" in out.stderr
+    assert "first-run page" not in out.stderr and "-s install" not in out.stderr
     if asset:
         name, digest = aghinstall.PIN["assets"][asset]
         assert f"echo '{digest}  {name}' | sha256sum -c" in out.stderr
