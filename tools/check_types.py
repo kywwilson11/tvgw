@@ -109,8 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     if status != (1 if errors.total() else 0):
         _print(output.splitlines())
         print(
-            "check_types: mypy did not finish, so no module was judged (`make dev` installs it)",
-            file=sys.stderr,
+            "check_types: mypy did not finish, so nothing was judged; `make dev` installs it", file=sys.stderr
         )
         return 2
     if todo:
