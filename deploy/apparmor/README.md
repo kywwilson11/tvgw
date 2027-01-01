@@ -1,6 +1,6 @@
 # The AppArmor lines
 
-Ubuntu confines `/usr/bin/tshark` with a profile that reads nothing under `/var/lib`, so the hourly job could read no capture. The profile takes a site's additions from `/etc/apparmor.d/local/tshark`. Why is [design decision 152](../../docs/design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
+Ubuntu confines `/usr/bin/tshark` with a profile that reads nothing under `/var/lib`, so the hourly job could read no capture. The profile takes a site's additions from `/etc/apparmor.d/local/tshark`. Why is [design decision 152](../../docs/history/design-decisions-149-166.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures).
 
 ## Files
 

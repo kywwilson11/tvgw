@@ -501,6 +501,7 @@ def test_every_promise_cites_a_design_decision_that_exists_and_no_two_share_a_na
         ROOT / "docs" / "history" / "design-decisions-96-125.md",
         ROOT / "docs" / "history" / "design-decisions-126-136.md",
         ROOT / "docs" / "history" / "design-decisions-137-148.md",
+        ROOT / "docs" / "history" / "design-decisions-149-166.md",
     )
     page = "\n".join(p.read_text(encoding="utf-8") for p in pages)
     decisions = {int(n) for n in re.findall(r"^## (\d+)\. ", page, re.M)}

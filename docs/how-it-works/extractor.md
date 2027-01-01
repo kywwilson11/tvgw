@@ -55,7 +55,7 @@ When ingest runs as root, tshark runs in a transient unit made by `systemd-run -
 
 As root without `systemd-run`, ingest refuses to run tshark at all; as an ordinary user it runs tshark directly. There is no weaker fallback: the dissectors parse packets from the TV and the internet ([state of the art, section 10](../research/state-of-the-art-2026-10.md#10-security-and-sandboxing), [design decision 37](../history/design-decisions-1-95.md#37-the-tshark-sandbox-has-no-weaker-fallback)).
 
-**AppArmor.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the pcaps are. Where that profile is installed, `install.sh` adds the two lines that let tshark read the capture directory, and `tvgw doctor` warns when the profile is enforced and they are missing ([AppArmor](../../deploy/apparmor/README.md), [design decision 152](../design-decisions.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures)).
+**AppArmor.** Ubuntu confines tshark with an AppArmor profile that reads nothing under `/var/lib`, where the pcaps are. Where that profile is installed, `install.sh` adds the two lines that let tshark read the capture directory, and `tvgw doctor` warns when the profile is enforced and they are missing ([AppArmor](../../deploy/apparmor/README.md), [design decision 152](../history/design-decisions-149-166.md#152-where-apparmor-confines-tshark-the-installer-adds-the-two-lines-that-let-it-read-the-captures)).
 
 ## Limits
 

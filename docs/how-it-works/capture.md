@@ -215,7 +215,7 @@ To go back, set `CAPTURE_MODE=full` (or delete the line), then the same three co
 - `capture` fails when the other unit is active as well, which happens when the setting changed and only one unit was started: two captures write the same directory and every hello is counted twice. In headers mode it also fails when `inet tvgw_capture` has no capture rule, since the unit then writes empty hours. Its detail is `full: tvgw-pcap on eth0` or `headers: tvgw-pcap-headers on nflog:7`.
 - `applied_current` fails when `CAPTURE_MODE` was edited and `tvgw-apply` not run.
 
-The gateway fixes these three by itself after the check that runs every 10 minutes: it starts a unit that stopped, applies the firewall, and for `capture` restarts `tvgw-pcap`, in headers mode after an apply (`REMEDIES` in src/tvgw/heal.py, [design decision 156](../design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)).
+The gateway fixes these three by itself after the check that runs every 10 minutes: it starts a unit that stopped, applies the firewall, and for `capture` restarts `tvgw-pcap`, in headers mode after an apply (`REMEDIES` in src/tvgw/heal.py, [design decision 156](../history/design-decisions-149-166.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help)).
 
 The hardware suite checks that the capture unit the mode names is active and is dumpcap, that the other is not, that the capture holds at most one file open, and that the capture table is loaded in headers mode only ([the hardware tests](../../tests/hardware/README.md)).
 

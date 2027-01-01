@@ -324,7 +324,7 @@ A DNS-only profile becomes a verified one entry by entry, never all at once:
 3. `||*^$dnstype=<types>,client=<TV_IP>` when `strip_qtypes` is set.
 4. The lines of the `.rules` file, as loaded (red-line blocks with `$important`), less any line equal to a generated rule.
 
-`tvgw adguard apply` then appends the owner's own rules, from the file `LOCAL_RULES` names, and the rules the gateway added on its own, from the file `AUTO_RULES` names, after linting each beside the profile (design decisions [59](../history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint) and [157](../design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)). The result replaces AdGuard's `user_rules` whole. Order decides nothing in AdGuard's precedence; the `$important` modifier does.
+`tvgw adguard apply` then appends the owner's own rules, from the file `LOCAL_RULES` names, and the rules the gateway added on its own, from the file `AUTO_RULES` names, after linting each beside the profile (design decisions [59](../history/design-decisions-1-95.md#59-site-rules-etctvgwlocalrules-written-by-tvgw-allow-and-tvgw-block-applied-after-the-profile-and-before-machine-rules-under-the-same-lint) and [157](../history/design-decisions-149-166.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)). The result replaces AdGuard's `user_rules` whole. Order decides nothing in AdGuard's precedence; the `$important` modifier does.
 
 Write the file the way `lg-webos.rules` is written:
 
