@@ -275,7 +275,8 @@ class Fake:
             self.calls.append(("installer", path, fd))
             self.passes.append(setup_pass)
             if setup_pass == setup.BRINGUP:  # the TV side only: no package, no units, nothing forwarded
-                self.side_up = self.bringup_rc == 0
+                # it stops after its scripts step, so INSTALLED_MARK is there
+                self.side_up = self.is_installed = self.bringup_rc == 0
                 return self.bringup_rc
             self.side_up = True
             self.is_installed = True
@@ -485,6 +486,27 @@ def test_a_tv_side_that_is_down_is_brought_up_by_the_installer_first(tmp_path):
     names = fake.names()
     assert names.index("pair") > len(names) - 1 - names[::-1].index("installer")
     assert "pairing follows the install" in out.getvalue()
+
+
+def test_a_new_computer_brought_up_takes_its_router_from_the_route_never_the_templates_example(tmp_path):
+    """The bring-up pass leaves tvgw's scripts behind, so the gateway counted as installed before its file named
+    a TV: every example in the template was then taken for the owner's own. Enter at each question wrote a
+    router no home has, and the mode that follows the router was left out."""
+    (tmp_path / "state").mkdir()
+    fake = Fake(tmp_path, found=[[], [lg_tv()]], side_up=False, dhcp=True)
+    st, out, conf = make(tmp_path, fake, replies=[""] * 20)
+    st.env.wan_route = lambda: ("enp1s0", ROUTER)
+    assert st.run() == 0, out.getvalue()
+    wrote = config.parse_conf(conf.read_text(encoding="utf-8"))
+    assert (wrote["WAN_IF"], wrote["WAN_GW"], wrote["WAN_GW_MODE"]) == ("enp1s0", ROUTER, "auto")
+
+
+def test_a_new_computer_brought_up_with_no_route_never_installs_the_templates_example(tmp_path):
+    """Unattended, the same mistake installed the example router where a new computer must stop."""
+    fake = Fake(tmp_path, found=[[], [lg_tv()]], side_up=False)
+    st, out, conf = make(tmp_path, fake, answers="SETUP_PAIR=no\n")
+    st.env.wan_route = lambda: ("", "")
+    assert st.run() == 1 and "WAN_IF and WAN_GW: no default route" in out.getvalue() and not conf.exists()
 
 
 def test_bring_up_in_a_dry_run_stops_without_running_anything(tmp_path):
@@ -1081,9 +1103,10 @@ def test_an_installed_gateway_keeps_its_uplink_when_the_default_route_moves(tmp_
     assert st.plan.changes == {} and conf.read_text(encoding="utf-8") == conf_text
 
 
-def test_a_new_uplink_interface_takes_its_router_from_the_route_too(tmp_path):
+@pytest.mark.parametrize("named", [{}, {"TV_MAC": MAC}])  # a file that names a TV is no gateway yet
+def test_a_new_uplink_interface_takes_its_router_from_the_route_too(tmp_path, named):
     """Not installed yet, the route says eth1: WAN_IF moves, and the old router must not stay beside it."""
-    conf_text = config.update_conf(EXAMPLE, {"WAN_GW": ROUTER})
+    conf_text = config.update_conf(EXAMPLE, {"WAN_GW": ROUTER, **named})
     fake = Fake(tmp_path)
     st, out, _ = make(tmp_path, fake, answers="SETUP_PAIR=no\n", conf_text=conf_text)
     st.env.wan_route = lambda: ("eth1", "198.51.100.1")
@@ -1490,7 +1513,9 @@ def test_a_fixed_uplink_an_installed_gateway_and_the_answers_keep_their_router_m
     # an installed gateway (the reference) keeps what its file says; it still hears the advice
     other = tmp_path / "installed"
     (other / "state").mkdir(parents=True)
-    st, out, conf = make(other, Fake(other, dhcp=True, installed=True), answers="SETUP_PAIR=no\n")
+    named = config.update_conf(EXAMPLE, {"TV_MAC": MAC, "TV_IP": "10.10.10.12", "WAN_GW": ROUTER})
+    reference = Fake(other, dhcp=True, installed=True)
+    st, out, conf = make(other, reference, answers="SETUP_PAIR=no\n", conf_text=named)
     assert st.run() == 0, out.getvalue()
     assert "WAN_GW_MODE" not in config.parse_conf(conf.read_text(encoding="utf-8"))
     assert out.getvalue().rstrip().endswith(setup.RESERVE)

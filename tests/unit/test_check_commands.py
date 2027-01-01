@@ -2,10 +2,12 @@
 option the user pages name is in the latest release (docs/site/README.md#when-it-publishes).
 
 First the whole check on throwaway git repositories with tagged releases, then how a page is read, on
-small texts against a small command tree. The link check (tools/check_docs_links.py) reads this file
-too, so a page path a fixture writes is spelled through DOCS in an f-string."""
+small texts against a small command tree. Between them, the install page's commands against this
+checkout's own parser and files. The link check (tools/check_docs_links.py) reads this file too, so a
+page path a fixture writes is spelled through DOCS in an f-string."""
 
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -155,6 +157,51 @@ def test_the_user_pages_are_the_ones_the_plain_words_test_holds():
 
     assert cc.USER_PAGE_FILES == tup.USER_PAGE_FILES
     assert cc.USER_PAGE_GLOBS == tup.USER_PAGE_GLOBS
+
+
+# ---- the install page, against this checkout ------------------------------------------------------------
+
+INSTALL_PAGE = ROOT / DOCS / "install" / "README.md"
+CLONE = "/opt/tvgw/src"  # where the page puts this repository, and where its later commands run
+TOP_FOLDERS = {p.name for p in ROOT.iterdir() if p.is_dir()}
+CODE_BLOCK = re.compile(r"^ *```sh\n(.*?)^ *```", re.DOTALL | re.MULTILINE)
+
+
+def unreal(text, tree):
+    """What the commands of a page's `sh` blocks name that `tree` or the repository does not have: a
+    command, a subcommand or an option of tvgw's, or a path inside the clone, absolute or from its root."""
+    blocks = "\n".join(CODE_BLOCK.findall(text))
+    found = [
+        p
+        for entry in cc.lines_of(f"```sh\n{blocks}\n```\n", "page")
+        for p in cc.line_problems(entry, tree, set(), "here")
+    ]
+    for word in re.split(r"[\s='\"]+", blocks):
+        path = word.removeprefix(CLONE).lstrip("/") if word.startswith(CLONE) else word
+        inside = word.startswith(CLONE) or path.split("/", 1)[0] in TOP_FOLDERS
+        if inside and not (ROOT / path).exists():
+            found.append(f"{word}: no such path in the repository")
+    return found
+
+
+def test_every_command_on_the_install_page_is_real():
+    text = INSTALL_PAGE.read_text(encoding="utf-8")
+    assert {"setup", "adguard", "status", "brief"} <= {w for e in cc.lines_of(text, "") for w in e.words}
+    assert unreal(text, cc.command_tree(ROOT / "src")) == []
+
+
+@pytest.mark.parametrize(
+    ("command", "problem"),
+    [
+        ("sudo PYTHONPATH=src python3 -m tvgw instal", "page:2: tvgw instal: no such command in here"),
+        ("sudo tvgw setup --quick", "page:2: tvgw setup --quick: no such option in here"),
+        ("sudo tvgw adguard fetch", "page:2: tvgw adguard fetch: no such subcommand in here"),
+        ("cd /opt/tvgw/src/deplo", "/opt/tvgw/src/deplo: no such path in the repository"),
+        ("tvgw --conf deploy/gone.conf setup", "deploy/gone.conf: no such path in the repository"),
+    ],
+)
+def test_a_command_that_is_not_real_is_named(command, problem):
+    assert unreal(f"1. Run:\n    ```sh\n    {command}\n    ```\n", cc.command_tree(ROOT / "src")) == [problem]
 
 
 # ---- reading a page -----------------------------------------------------------------------------------

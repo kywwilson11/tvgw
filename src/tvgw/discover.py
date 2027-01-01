@@ -381,23 +381,25 @@ def ssdp_search(
     """M-SEARCH on the TV-side interface; responders by address with their headers. `on_bound` is
     told the socket's port before anything is sent: the answers come back by unicast to it. (profile)
     A responder's headers are its first answer's, except `st`, which lists every search target it
-    answered, space-separated, since one of them may be the vendor's own (SSDP_SIGNATURES)."""
+    answered, space-separated, since one of them may be the vendor's own (SSDP_SIGNATURES). A search that
+    cannot be sent finds nobody."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     try:
         s.bind(("", 0))
         if on_bound:
             on_bound(s.getsockname()[1])
-        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(bind_ip))
         s.settimeout(0.5)
-        for st in SSDP_TARGETS:
-            msg = (
-                f'M-SEARCH * HTTP/1.1\r\nHOST: {SSDP_GROUP[0]}:{SSDP_GROUP[1]}\r\nMAN: "ssdp:discover"\r\n'
-                f"MX: 3\r\nST: {st}\r\nUSER-AGENT: tvgw UPnP/1.1\r\n\r\n"
-            ).encode()
-            try:
+        try:
+            # refused while no interface has bind_ip, as on a new computer before setup's bring-up pass
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(bind_ip))
+            for st in SSDP_TARGETS:
+                msg = (
+                    f"M-SEARCH * HTTP/1.1\r\nHOST: {SSDP_GROUP[0]}:{SSDP_GROUP[1]}\r\n"
+                    f'MAN: "ssdp:discover"\r\nMX: 3\r\nST: {st}\r\nUSER-AGENT: tvgw UPnP/1.1\r\n\r\n'
+                ).encode()
                 s.sendto(msg, SSDP_GROUP)
-            except OSError:
-                return {}
+        except OSError:
+            return {}
         seen: dict[str, dict[str, str]] = {}
         targets: dict[str, list[str]] = {}
         deadline = time.monotonic() + timeout

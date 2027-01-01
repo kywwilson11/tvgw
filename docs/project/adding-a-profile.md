@@ -154,7 +154,7 @@ A TV without a battery clock takes its time from a vendor server; on webOS that 
 
 A port signature takes precedence for the vendor and platform: a hostname hint fills only what the signature left empty. When SSDP answers, the UPnP description's manufacturer fills an empty vendor too. Devices with a profile are listed first.
 
-`assign()` gives a device the profile of a row only when the device answered that `SSDP_SIGNATURES` target, or when every port of a `PORT_SIGNATURES` row accepted a connection and a `HOSTNAME_HINTS` entry names the same profile, and only a profile the package ships. One signal alone, the ports, the host name or the UPnP manufacturer, names a vendor and no profile; a host name is only what the device says about itself. `vendor_profile()` then finds the profile whose `[profile] vendor` is that brand, and `tvgw setup` asks the TV's owner whether the TV is one ([what setup does](../install/README.md#what-setup-does)).
+`assign()` gives a device the profile of a row only when the device answered that `SSDP_SIGNATURES` target, or when every port of a `PORT_SIGNATURES` row accepted a connection and a `HOSTNAME_HINTS` entry names the same profile, and only a profile the package ships. One signal alone, the ports, the host name or the UPnP manufacturer, names a vendor and no profile; a host name is only what the device says about itself. `vendor_profile()` then finds the profile whose `[profile] vendor` is that brand, and `tvgw setup` asks the TV's owner whether the TV is one ([how setup picks your TV's profile](../tv/README.md#how-setup-picks-your-tvs-profile)).
 
 The shipped rows:
 

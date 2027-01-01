@@ -172,6 +172,22 @@
 - **What you must do.** Nothing on a new gateway. On one you already have, `sudo tvgw setup --automatic` switches it on. A wall you put up yourself with `HOME_WALL=on` has one rule more after this update: run `sudo tvgw home try`, then `sudo tvgw home confirm` from a new ssh connection, once.
 - For developers: `homeauto.misfit`, `refresh`, `tell`, `notes` and `open_`; `verify.PLAIN_FOUND`; `heal.Remedy.last`; `setup.LOCKED`; `updates.MENDED_ITSELF`; `tvgw-home-refresh.timer` and its service; the kernel's set `refused`; `watch.Watch.walled` reads the port walls only; [design decision 163](docs/design-decisions.md#163-the-home-side-wall-is-held-to-what-listens-now-every-10-minutes-and-comes-down-when-it-cannot-let-ssh-in).
 
+### Installing tvgw is one page, read once (2027-01-01)
+
+- **What went wrong.** A typical owner had to read 7,826 words, over several pages, to install tvgw and reach the first day. Most of them explained choices the gateway now makes by itself. The hardest step was the filter's first-run page: a tunnel in a second terminal, a browser, and three answers about interfaces and ports.
+- **Now.** [Install tvgw](docs/install/README.md) goes from what you need to how to tell it worked, in under 2,000 words, and was followed command by command on an empty Debian 13 system. One command installs the filter, with no browser. The questions setup asks are in one table, in its order, each with its answer.
+- **What moved.** The filter's first-run page is in [other ways to install](docs/install/advanced.md#install-the-filter-by-hand), beside the package and every message setup can stop with. How setup picks your TV's profile is in [which TVs work](docs/tv/README.md#how-setup-picks-your-tvs-profile). The analyst's key is in [turn on the analyst](docs/use/analyst.md#add-the-key). The front page's "Get started" is the same four steps, and shorter.
+- **What you must do.** Nothing on a gateway that runs.
+- For developers: `tools/check_doc_words.py` gives the front page and each page under `docs/install/` and `docs/use/` a word ceiling, 2,000 for the install page, and `make gate` runs it ([writing these pages](docs/project/writing-docs.md)). `tests/unit/test_check_commands.py` holds each command on the install page to this checkout's own parser and files.
+
+### Setup finishes on a new computer with Enter at every question (2027-01-01)
+
+- **What went wrong.** On a new computer, `sudo tvgw setup` stopped with a Python error before its first question. It searched for the TV from an address the TV's port did not have yet. Past that, it offered the example router from the settings template as your router's address. Enter there ended in `Result: NOT done`.
+- **Now.** Setup asks its questions, and Enter is a right answer to each. It offers the router your computer uses. It also keeps following that router when its address changes, as it was meant to on a new gateway.
+- When the filter (AdGuard Home) is missing, the installers no longer send you to its first-run page in a browser. They name `sudo tvgw adguard install`, which sets it up for you.
+- **What you must do.** Nothing. A gateway that runs keeps its settings, and setup run again on it changes nothing.
+- For developers: `discover.ssdp_search` finds nobody when its search cannot be sent, and `Setup.step_settings` takes the file's values for the owner's only when the file names a TV. `tests/container/test_container_setup.py` types the install page's commands into an empty Debian 13 and presses Enter at every question ([the container tier](tests/container/README.md)).
+
 ### The part of the gateway that builds your TV's firewall can touch less of the computer (2026-12-31)
 
 - **What went wrong.** Four of the gateway's programs could still change almost anything on the computer: the one that builds the firewall, the one that checks it every 10 minutes, the one that fixes what the check finds, and the one that closes ports at night. A fault in one of them could have damaged files that have nothing to do with your TV.

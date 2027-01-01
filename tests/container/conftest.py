@@ -10,9 +10,11 @@ failed, instead of failing for its reason."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -77,28 +79,29 @@ def docker() -> ctr.Docker:
     return d
 
 
-@pytest.fixture(scope="session")
-def image(docker) -> str:
-    """TVGW_CONTAINER_IMAGE when CI built it already; otherwise built here and tagged by what goes into
-    it (the Dockerfile and image/, the whole build context), so an unchanged image is built once."""
-    named = os.environ.get("TVGW_CONTAINER_IMAGE")
-    if named:
-        return named
+def built(docker: ctr.Docker, name: str, files: list[Path]) -> str:
+    """The image the Dockerfile `files[0]` makes, tagged by what goes into it, so an unchanged one is built
+    once."""
     h = hashlib.sha256()
-    for path in ctr.image_files():
+    for path in files:
         h.update(str(path.relative_to(ctr.HERE)).encode() + b"\0" + path.read_bytes())
-    tag = f"tvgw-container:{h.hexdigest()[:12]}"
+    tag = f"{name}:{h.hexdigest()[:12]}"
     if docker("image", "inspect", tag, check=False).returncode != 0:
-        docker("build", "--tag", tag, str(ctr.HERE), timeout=1800)
+        docker("build", "--tag", tag, "--file", str(files[0]), str(ctr.HERE), timeout=1800)
     return tag
 
 
-@pytest.fixture(scope="module")
-def gateway(request, docker, image, artifacts) -> ctr.Gateway:
-    """A booted gateway for one module: the checkout copied in and tvgw in its virtualenv (Gateway.prepare),
-    and nothing else of tvgw. The container is saved to the artifacts and removed when the module ends,
-    however it ends."""
-    name = ctr.container_name(request.module.__name__.rpartition(".")[2])
+@pytest.fixture(scope="session")
+def image(docker) -> str:
+    """TVGW_CONTAINER_IMAGE when CI built it already; otherwise built here."""
+    return os.environ.get("TVGW_CONTAINER_IMAGE") or built(docker, "tvgw-container", ctr.image_files())
+
+
+@contextlib.contextmanager
+def booted(module: str, docker: ctr.Docker, image: str, artifacts: Path) -> Iterator[ctr.Gateway]:
+    """A container of `image` for one module, once systemd has booted it. It is saved to the artifacts and
+    removed when the module ends, however it ends."""
+    name = ctr.container_name(module.rpartition(".")[2])
     docker(*ctr.run_argv(image, name, ctr.ROOT), timeout=300)
     gw = ctr.Gateway(docker, name, artifacts)
     try:
@@ -106,8 +109,26 @@ def gateway(request, docker, image, artifacts) -> ctr.Gateway:
         gw.keep(
             "boot.txt", f"systemd: {state}\n" + gw.sh("systemctl --failed --no-pager", check=False).stdout
         )
-        gw.prepare()
         yield gw
     finally:
         gw.save()
         gw.remove()
+
+
+@pytest.fixture(scope="module")
+def gateway(request, docker, image, artifacts) -> Iterator[ctr.Gateway]:
+    """A booted gateway for one module: the checkout copied in and tvgw in its virtualenv (Gateway.prepare),
+    and nothing else of tvgw."""
+    with booted(request.module.__name__, docker, image, artifacts) as gw:
+        gw.prepare()
+        yield gw
+
+
+@pytest.fixture(scope="module")
+def computer(request, docker, artifacts) -> Iterator[ctr.Gateway]:
+    """The computer the install page starts from, with its network named as a Raspberry Pi's: nothing of
+    tvgw, and none of the programs tvgw needs."""
+    bare = built(docker, "tvgw-computer", ctr.image_files("bare.Dockerfile", ("image", "bare")))
+    with booted(request.module.__name__, docker, bare, artifacts) as gw:
+        gw.name_ports_as_a_pi()
+        yield gw

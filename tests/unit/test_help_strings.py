@@ -32,6 +32,7 @@ def test_every_tvgw_command_formats_its_help():
     [
         "companies_snapshot",
         "check_docs_links",
+        "check_doc_words",
         "check_deploy_window",
         "rewrite_doc_paths",
         "docgen",
