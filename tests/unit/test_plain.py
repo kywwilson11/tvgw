@@ -103,6 +103,7 @@ def test_the_golden_plain_brief_of_the_rich_fixture(lg):
         # (tripwire) the fixture's While off/asleep line has traffic, and no names
         "  While off: Between two hourly checks that found it switched off, the TV went online: 3 lookups and"
         " 1 connection. Either it was switched on in between, or it goes online while it is off.",
+        "  The gateway took back its own block of beat.example: by the owner.",  # (decision 157)
         "  Uplink: The gateway's Wi-Fi to your router lost its connection once while the TV was on or just"
         " after. The gateway's Wi-Fi to your router was weak for about 2 hours while the TV was on (as low as"
         " -79 dBm). Over 10 minutes the TV downloaded 14 Mbit/s on average, more than half the rate the"
@@ -146,7 +147,7 @@ def test_the_act_tier_comes_before_the_doctor_tier_and_detail_is_left_out(lg):
         ("doctor", "The gateway's self-check failed at least once.", plain.doctor_action()),
     ]
     assert plain.action(o, lg)[1].endswith("1 more thing needs a look: tvgw brief --full.")
-    only_detail = {**measured_day(), "red_lines": ["ingest warnings: 2", "machine rule ||x^ has spent"]}
+    only_detail = {**measured_day(), "red_lines": ["ingest warnings: 2", "Encrypted ClientHello in 2 hellos"]}
     assert plain.action(only_detail, lg) is None  # (D14) transients and engineering stay in --full
 
 
@@ -924,8 +925,8 @@ def test_the_daily_report_with_the_plain_brief_first(capsys, store, rich_day, lg
 def test_a_days_json_always_carries_its_plain_brief_and_the_brief_json_does_not(capsys, store, rich_day):
     day = json.loads(run(capsys, store, "report", "--day", "2026-10-26", "--json"))
     # seven lines, (tripwire) the While off note the rich fixture's standby traffic adds and (uplink
-    # quality) the Uplink note its findings add
-    assert day["plain"][0] == "tvgw brief, Monday 26 October 2026 (24 hours)" and len(day["plain"]) == 9
+    # quality) the Uplink note its findings add, (decision 157) after the line of the block taken back
+    assert day["plain"][0] == "tvgw brief, Monday 26 October 2026 (24 hours)" and len(day["plain"]) == 10
     assert "plain" not in json.loads(run(capsys, store, "brief", "2026-10-26", "--json"))
     week = json.loads(run(capsys, store, "report", "--week", "2026-W44", "--json"))
     assert "plain" not in week

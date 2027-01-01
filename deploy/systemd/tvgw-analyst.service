@@ -8,23 +8,29 @@ Wants=network-online.target
 # charset, which is latin-1, and the first ellipsis in the analyst's own text crashed a run)
 Environment=PYTHONUTF8=1
 Type=oneshot
-# a oneshot has no start timeout unless given one; one streamed request, a few minutes at most
-TimeoutStartSec=20min
+# a oneshot has no start timeout unless given one; one streamed request, a few minutes at most,
+# and (decision 157) a short second one and an AdGuard apply on the rare day a block passes the gate
+TimeoutStartSec=30min
 ExecStart=/usr/local/bin/tvgw analyst
 # proposals are root:adm 640 under the reports directory (setgid adm)
 UMask=0027
 Nice=10
 # (sandbox) It reads the store, the key (root-only) and the rules in force, writes the proposals and its
-# verdicts under the state directory, and talks to the API (design decision 150). CAP_DAC_READ_SEARCH, and no
-# other capability: the owner's own rules file (LOCAL_RULES) may belong to another account, and one the
-# analyst cannot read counts as none, unsaid. No IPAddressDeny=: the API's addresses change
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+# verdicts under the state directory, and talks to the API (design decision 150). (decision 157) With
+# ANALYST_APPLY=auto it also adds a block of the gateway's own, and with any value it puts back in step a filter
+# that does not hold what the gateway's file says: the file and the rules lock are under the state directory,
+# the filter's settings under /opt/AdGuardHome, and systemd restarts the filter. CAP_DAC_OVERRIDE, and no other
+# capability: an AdGuard Home set up by hand can leave its directory to the account its archive named, and the
+# owner's own rules file (LOCAL_RULES) may belong to another one, which the analyst must still read. No
+# SystemCallArchitectures=: the apply has AdGuard Home's own binary check the config, whatever architecture it
+# was installed for. No IPAddressDeny=: the API's addresses change
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/tvgw
+ReadWritePaths=/var/lib/tvgw /opt/AdGuardHome
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
@@ -37,6 +43,5 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM

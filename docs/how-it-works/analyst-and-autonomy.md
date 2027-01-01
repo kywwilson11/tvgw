@@ -1,17 +1,17 @@
 # The analyst
 
-This page owns the analyst as built: what each pass reads, sends and decides, every constant it uses, and the machine's rules file an older version wrote. It is for anyone reviewing what the analyst sends and what it proposes.
+This page owns the analyst as built: what each pass reads, sends and decides, every constant it uses, and the blocks the gateway may add on its own. It is for anyone reviewing what the analyst sends and what it proposes.
 
 ## What it does
 
-`tvgw analyst` (`src/tvgw/analyst.py`) reads one window of the store, builds a minimized evidence pack and, when the window holds something new, asks a Claude model for proposals in one request answered inside a JSON schema. It vets each proposal as a profile rule would be vetted and writes the result to `reports/proposals/`. That is all: nothing it proposes is applied, and the owner adopts a rule by editing the profile or with `sudo tvgw block` ([design decision 19](../history/design-decisions-1-95.md#19-a-daily-analyst-that-only-proposes)). An older version could also apply a block on its own, watch the TV and revert it; [design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own) removed that.
+`tvgw analyst` (`src/tvgw/analyst.py`) reads one window of the store, builds a minimized evidence pack and, when the window holds something new, asks a Claude model for proposals in one request answered inside a JSON schema. It vets each proposal as a profile rule would be vetted and writes the result to `reports/proposals/`. With `ANALYST_APPLY=off`, the default, that is all: nothing it proposes is applied, and the owner adopts a rule by editing the profile or with `sudo tvgw block` ([design decision 19](../history/design-decisions-1-95.md#19-a-daily-analyst-that-only-proposes)). With `ANALYST_APPLY=auto`, a vetted block that passes the gateway's own checks and a second model takes effect in the same run ([the gateway's own blocks](#the-gateways-own-blocks), [design decision 157](../design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)).
 
 A run, in order:
 
-1. `tvgw-analyst.timer` starts `tvgw analyst`, which reads the window from the store read-only (`mode=ro`).
+1. `tvgw-analyst.timer` starts `tvgw analyst`, which first makes the filter hold what the machine's rules file says ([settling](#settling)), then reads the window from the store read-only (`mode=ro`).
 2. It builds and scrubs the pack, then checks it for novelty; with nothing new it makes no request.
 3. It writes the pack it is about to send as `<stem>.pack.json`. The request sends the pack and the schema; the answer is the proposals.
-4. It vets each proposal, remembers its judgments, and writes the proposals as `.md` and `.json` to `reports/proposals/`.
+4. It vets each proposal and, with `ANALYST_APPLY=auto`, puts each vetted block to the gate and a second model. It remembers its judgments, and writes the proposals as `.md` and `.json` to `reports/proposals/`.
 
 ## The daily and weekly passes
 
@@ -44,7 +44,7 @@ Both passes run the same code: the pack, the novelty check, the request and the 
 | `current_rules` | Every rule AdGuard is given (`analyst.rules_in_place`): the profile's, the generated ones included, then (site rules) the owner's site rules and the machine's own, each that pass the lint (a site rules file the analyst cannot read is left out here; the apply refuses to plan without it). The list is sent whole, past `LIST_CAP`, so the model sees every rule it must not propose again |
 | `shapes` | The traffic shape (`analyst.shapes`) of up to 60 candidate names: new hosts, allowed names outside the expected categories, periodic names, blocked names reached, named top-upload destinations and DNS oddities |
 | `previous_judgments` | Up to 40 names judged in the 7 days before the window's end, with the kind, the days since and the reason: real verdicts first, newest first, then the `quiet` ones (a pass that looked and proposed nothing). The whole judged set stays on the gateway under the pack's `_judged` key, which `analyst.public` strips before anything is written or sent; only the novelty check reads it |
-| `changes_in_effect` | (ledger) Counts only, from `ledger.pack_entry`: change kinds with their counts, the hour classes (off, no demand, confounded, clean), the confounder labels with the hours each cost, the number of firmware changes and of machine rules on trial. Never a subject, a time, a trigger or a detail; `{}` with `LEDGER=off` or when the section failed |
+| `changes_in_effect` | (ledger) Counts only, from `ledger.pack_entry`: change kinds with their counts, the hour classes (off, no demand, confounded, clean), the confounder labels with the hours each cost, and the number of firmware changes. Never a subject, a time, a trigger or a detail; `{}` with `LEDGER=off` or when the section failed |
 
 The pack never carries the hourly timeline: hours on and the apps seen stand in for it.
 
@@ -70,7 +70,7 @@ A second run over the same window, once the first has judged its names, usually 
 
 ## Proposals and vetting
 
-`analyst.call` sends one streamed request: the model, `MAX_TOKENS = 64000` (the streaming default; thinking counts toward it, so a deep weekly pass needs the room), the system prompt `SYSTEM`, the pack as JSON in the user message, the effort, and the JSON schema `SCHEMA`. The client retries twice and waits up to 600 seconds. The answer is a summary, a `nothing_to_do` flag and a list of proposals.
+`analyst.call` sends one streamed request: the model, `MAX_TOKENS = 64000` (the streaming default; thinking counts toward it, so a deep weekly pass needs the room), the system prompt (`system_prompt()`: `SYSTEM`, which says that nothing takes effect on its own, or with `ANALYST_APPLY=auto` what does), the pack as JSON in the user message, the effort, and the JSON schema `SCHEMA`. The client retries twice and waits up to 600 seconds. The answer is a summary, a `nothing_to_do` flag and a list of proposals.
 
 - **A refusal.** When the model's safety layer declines, the run writes a `<stem>.md` saying so, with the refusal's category, and a `<stem>.json` record with `refused`, the usage and the cost and no proposals, so an earlier run's proposals for the same window do not outlive it. It exits 0.
 - **A cut-off answer.** An answer that reaches `MAX_TOKENS` before it is complete was billed all the same: the run writes a `<stem>.json` record with `cut_off: true`, the usage and the cost, and a `<stem>.md` that says nothing was proposed, prints `tvgw analyst: the answer was cut off (max_tokens); its cost is in <base>.json`, and exits 1. Any stop reason but `end_turn` and a refusal is treated the same, with that reason in the sentence (`model_context_window_exceeded`, for one).
@@ -97,15 +97,59 @@ Each proposal has a kind (`block`, `allow`, `unblock`, `watch` or `question`), t
 
 `Vetted: ok` means the rule passes the lint the profile must pass, carries no modifier but `$important` (or, on a block of one named host, `$dnstype=HTTPS|SVCB`), and acts on the name it is headed with; `Vetted: refused: ...` says why it does not. The modifier check exists because the heading says block or allow and the modifier decides what the rule does: `$badfilter` disables the rule it names, `$dnsrewrite` answers with an address, `$client`, `$ctag` and `$denyallow` change whom it is for. The heading check exists because the owner reads the heading, and the pack's shape for that name is what the model judged. No proposal is dropped, so the owner sees every refusal. The vetting reads the whole, unscrubbed `current_rules`, the machine's rules included, so a rule already in the machine's file is "already in place" and an `unblock` of one is vetted `ok`. To adopt a proposal by hand, add its rule to the profile's `.rules` file with a dated comment, run `make gate` and deploy.
 
+## The gateway's own blocks
+
+With `ANALYST_APPLY=auto`, `analyst.run` hands each `block` with `Vetted: ok` to `machine.consider` (`src/tvgw/machine.py`). It goes into force when the gate, which is code alone, and then a second model both let it through. What became of it is one line of the proposal, in the `.json` as `applied` and in the `.md` as `Applied: yes, on its own (checked by the gateway, reviewed by <model>)` or `Applied: no: <why>`. With `off`, nothing is gated or asked and no such line is written.
+
+Nothing watches a block once it stands. A refusal is remembered for a week, as any verdict. Four are no verdict on the name, and the name may be asked about again at the next run: `one block a day`, `the check of effects could not run`, `the second model could not be asked`, and a check that stopped or found the rules being changed by something else (`NOT_VERDICTS`).
+
+### The gate
+
+`machine.gate` asks these in order, and the first that fails is the refusal. The rule reaches the name and every name under it, so the gate judges all the names the store saw there, never the one in the heading alone.
+
+| Check | Refusal |
+|---|---|
+| The rule is exactly `\|\|NAME^` for the proposal's own name, in lower case: no wildcard, no modifier, no regex | `no: the rule is wider than the name` |
+| The name is a public name and no public suffix (`names.PUBLIC_SUFFIXES`) | `no: the name is an ending, not a site` |
+| The proposer rated the risk `low` | `no: not rated low risk` |
+| The name does not read like an instruction (`analyst.instruction_shaped`) | `no: the name reads like an instruction` |
+| The gateway never took back a block of this name, or of a name under it | `no: the gateway took this block back on <day>` |
+| The store holds a reading of the TV's power state from the last `RECENT_DAYS = 14` days; `unknown` is no reading | `no: this TV cannot be watched, so the gateway does not block on its own` |
+| Fewer than `PER_DAY = 1` blocks were added in the last 24 hours, and fewer than `STANDING = 50` stand | `no: one block a day`, `no: 50 blocks of its own stand` |
+| The name was looked up on at least `MIN_DAYS = 2` distinct days of the last 14 | `no: looked up on only <N> day(s)` |
+| No name seen at or under it in the last `REACH_DAYS = 30` days is in one of the profile's expected categories | `no: <category> runs under it` |
+| Over the pack's window, each of those names has a median under `analyst.MAX_MEDIAN_DOWN` (16 KB) down per connection, and together they have under `analyst.MAX_TOTAL_DOWN` (2 MB) down | `no: its connections carried content` |
+| With no named connection at all, the names got an address in an answer and no connection went to any of those addresses | `no: no observed connections` |
+| With the rule added, the model of the filter ([the admission check](adguard.md#the-admission-check)) changes the answer of no protected name, and of no name the TV used in the last 14 days but the name and those under it | `no: it would change what the filter answers for <name>`, `no: the check of effects could not run` |
+
+The numbers the gate read go into the proposal's record as `margins`.
+
+### The second model
+
+`machine.second_look` makes one more request, for a block the gate passed and for nothing else. The model is never the one that made the proposal (`second_model`): `ANALYST_WEEKLY_MODEL` when it is a model and another one, else the first of `SECOND_MODELS` (`claude-fable-5-2`, `claude-opus-5-5`) that is another one. The effort is `high`. It is asked to refute the block. It gets the kind, the name, the rule, the category, the gate's numbers and limits, and the apps that were in front (an app id that reads like an instruction is withheld). It never gets the proposer's reason, evidence or rollback, so one injection cannot reach both models. What it gets is scrubbed and masked as [the pack](#the-evidence-pack) is.
+
+It answers `safe`, a `confidence` and a `reason` inside a schema. Only `safe` with `medium` or `high` confidence lets the block through. Anything else is `no: a second model judged it unsafe: <reason>`; a refusal, a cut-off answer or an error is `no: the second model could not be asked`.
+
+### Adding a block and taking one back
+
+Both happen under the rules lock every change of the filter's rules takes (`localrules.exclusive`).
+
+- **Adding** (`machine.add`). The rule goes into the machine's rules file under a dated note. Then the filter is written, as `tvgw block` writes it, with a busy filter tried again (`adguardcfg.retry_busy`). Then the gateway asks the filter about the name, as `tvgw check` does, and the name must be refused by that very rule. Then the record: a row of `auto_rules`, a judgment of kind `applied`, and the ledger's `machine_rule_add`. When the filter does not take the rule, the rule leaves the file, the filter is written once more, and the proposal says `no: the filter did not take the rule, so it was taken out again`.
+- **Taking back** (`machine.take_back`, `sudo tvgw machine take-back NAME`). The file is written first, whole: the rule and its note leave, and the line `! <YYYY-MM-DD> taken back: <name>` stays for good. That line is the gateway's memory, so it holds with a store that is lost or restored. Then the filter, then the record. A store that is busy does not stop it.
+
+### Settling
+
+`machine.settle` makes the filter and the record match the file. It runs at the start of every analyst run but a dry one, whatever `ANALYST_APPLY` says, and as `sudo tvgw machine settle`. It writes the filter when the filter's settings lack a rule the file admits, or hold a `||name^` that no file of tvgw's holds. A rule in the file with no row in `auto_rules` gets one, with the source `adopted`; a row whose rule has left the file is closed as `reverted`. On a gateway with no such file and no such row it does nothing. Between runs, the check `machine_rules_live` of [`tvgw verify`](../reference/verify-checks.md) warns while the two differ.
+
 ## The machine's rules file
 
-`AUTO_RULES` is the file in which an older version kept the blocks it added on its own; the default path is in [the settings file](../reference/settings.md). Nothing adds to it now ([design decision 142](../history/design-decisions-137-148.md#142-the-analyst-only-proposes-the-gateway-no-longer-blocks-on-its-own)), and a rule already in it stays in force until the owner takes it out.
+`AUTO_RULES` is the file in which the gateway keeps the blocks it added on its own; the default path is in [the settings file](../reference/settings.md). A rule in it stays in force until the gateway or the owner takes it out, whatever `ANALYST_APPLY` says.
 
-- **Format.** The first line is `localrules.MACHINE_HEADER`: `! rules added by tvgw itself (design decision 20); delete this file to undo them all`. Each rule follows a note line, `! <YYYY-MM-DD HH:MM> <stem>: <name>`. Lines that start with `!` are comments. `localrules.machine_rules` returns the rest.
+- **Format.** The first line is `localrules.MACHINE_HEADER`: `! rules added by tvgw itself (design decision 20); delete this file to undo them all`. Each rule follows a note line, `! <YYYY-MM-DD> blocked by the gateway: <reason>`, the reason cut at `REASON_CAP = 200` characters. A block taken back leaves `! <YYYY-MM-DD> taken back: <name>`. Lines that start with `!` are comments. `localrules.machine_rules` returns the rest.
 - **The apply.** `tvgw adguard apply`, and every apply of the owner's commands, append after the profile's rules and the site rules every rule that passes `localrules.machine_admissible` and is not already planned, which runs the profile's strict lint with the rule beside the profile's own and refuses on what the rule adds. A rule that fails is left out with `tvgw adguard: machine rule dropped: <rule>: <problem>` on stderr, so a machine rule can never cover a must-allow host.
-- **Taking a rule out.** (site rules) `sudo tvgw allow <name>` takes every machine block under the name, or a machine rule withholding its records (`$dnstype`), out of this file in the same step as the allow (`localrules.remove_machine_rule`, which writes a temporary file and renames it over the old one). To take one out without an allow, delete its line and its note line and run `sudo tvgw adguard apply`. A block the owner also holds in the site rules stays in AdGuard when its machine copy leaves.
+- **Taking a rule out.** (site rules) `sudo tvgw allow <name>` takes every machine block under the name, or a machine rule withholding its records (`$dnstype`), out of this file in the same step as the allow (`localrules.remove_machine_rule`), and leaves its `taken back` line, so the gateway does not add it again. `sudo tvgw machine take-back <name>` takes one out without an allow. A block the owner also holds in the site rules stays in AdGuard when its machine copy leaves.
 
-The analyst reads the file too: its rules are in the pack's `current_rules`, so it never proposes one again. The hardware suite's `test_the_machines_rules_file_passes_the_lint_and_only_the_pause_check_writes_adguard` checks that no rule in the file is refused.
+The analyst reads the file too: its rules are in the pack's `current_rules`, so it never proposes one again. The hardware suite's `test_the_machines_rules_file_passes_the_lint_and_its_writers_may_write_adguard` checks that no rule in the file is refused.
 
 ## The change ledger
 
@@ -126,7 +170,7 @@ These writers feed the `changes` table, one row per change, append-only, with no
 | (quiet) `tvgw verify --record` | One spool line when a run's failed checks passed when it looked again 8 seconds later: the first look's failed check names, never a detail ([what tvgw verify checks](../reference/verify-checks.md#how-it-runs)) | `check_recheck`, class B: it changed nothing |
 | (home) `tvgw home confirm` and `tvgw home off` | One spool line when the owner confirms the home-side wall, takes it down, or leaves it unconfirmed and its timer takes it down ([design decision 140](../history/design-decisions-137-148.md#140-a-firewall-for-the-home-side-off-until-the-owner-tries-it-and-confirms-it-from-a-new-ssh-connection)) | `home_wall`, class B: it filters nothing of the TV's |
 | (decision 114) `tvgw verify --record` | One spool line when the home router has been silent in two recorded runs in a row, with the first silent run's time; one when it answers again after that, with the minutes it was silent; the same two for the uplink with its link and no address, from the first run that finds it to the first that finds an address or no link, each line ending with its cause, `silent` or `no_address`; with `UPLINK_REJOIN=on`, one per try to rejoin the Wi-Fi, `ok` or `failed`; and one per check whose level changed since the recorded run before, with its name and the two levels ([how it runs](../reference/verify-checks.md#how-it-runs)) | `uplink_dead` at the silence's start, known to 10 minutes, and `uplink_back` (class A), with the cause as subject and `why`; `uplink_rejoin` (class A, controllable); `check_level` (class B), which the brief's change list leaves out |
-| The sampler and the ingest | Events derived from consecutive gateway samples, and the machine rules copied from `auto_rules` | `reboot`, `tv_flap`, `wan_flap`, `vpn_flap`, `vpn_gone`, `vpn_back`, `pia_down`, `adguard_restart`, `ct_drop`, `ct_pressure`, (plain) `wan_addr_change` and `wan_gw_change` (class A); `list_refresh`, `list_removed` (class B); `machine_rule_add` and `machine_rule_reverted` (class A), `machine_rule_passed` (class B) |
+| The sampler and the ingest | Events derived from consecutive gateway samples, and the gateway's own blocks copied from `auto_rules` | `reboot`, `tv_flap`, `wan_flap`, `vpn_flap`, `vpn_gone`, `vpn_back`, `pia_down`, `adguard_restart`, `ct_drop`, `ct_pressure`, (plain) `wan_addr_change` and `wan_gw_change` (class A); `list_refresh`, `list_removed` (class B); `machine_rule_add` and `machine_rule_reverted` (class A); `machine_rule_passed` (class B) is read from an old store and written by nothing |
 
 The shell writers append to `/var/lib/tvgw/changes.spool`, a file and not the store, because they are shell or run while the store may be locked; a failed write never fails them. The hourly ingest loads the spool exactly once (`changes` in `ingest_state`) and renames it to `changes.spool.1` once it is read whole and over 256 KB.
 
@@ -189,10 +233,10 @@ The analyst writes into `reports/proposals/` under the reports directory. Their 
 | File | Written | Holds |
 |---|---|---|
 | `<stem>.md` | A quiet window, a refusal, a cut-off answer, or an answer | The proposals for the owner, the refusal, the cut-off notice, or the quiet-window text |
-| `<stem>.json` | Every request the model answered: an answer, a refusal or a cut-off | The record: `window`, `since`, `until`, `model`, `effort`, `generated`, `pack_sha256_16`, `usage`, `cost_usd`, `reasons`, `never_quiet`, `summary`, `nothing_to_do`, `proposals` (each with `vetted`) and `vetted_ok`; `refused` with the category on a refusal, `cut_off: true` on an answer cut off at `MAX_TOKENS` or stopped for another reason |
+| `<stem>.json` | Every request the model answered: an answer, a refusal or a cut-off | The record: `window`, `since`, `until`, `model`, `effort`, `generated`, `pack_sha256_16`, `usage`, `cost_usd`, `reasons`, `never_quiet`, `summary`, `nothing_to_do`, `proposals` (each with `vetted`, and with `ANALYST_APPLY=auto` each vetted block with `applied` and `margins`), `vetted_ok` and, with `auto`, `reviews` (each second request's model, answer, usage and cost); `refused` with the category on a refusal, `cut_off: true` on an answer cut off at `MAX_TOKENS` or stopped for another reason |
 | `<stem>.pack.json` | `--dry-run`, and every request sent | The pack as sent: scrubbed, identifiers as tokens, without the `_` keys; its SHA-256 starts with the record's `pack_sha256_16` |
 | `<stem>.prompt.txt` | `--dry-run` | The system prompt and the user message |
 
 The stem names the window: `<day>` (`YYYY-MM-DD`) for a day, `<YYYY-Www>` for an ISO week, and `<YYYY-MM-DDTHHMM>-<N>h` for a window of hours. A run with `--model` naming a model other than its pass's own appends `.<model>`, as in `<day>.<model>.md`, so a comparison sits beside the usual file. `tvgw analyst --show` prints the proposals file written last (`analyst.latest`, by modification time, not by name: a week's stem sorts after every day of its year).
 
-In the store, `judgments` holds every remembered verdict by name; its columns are in [tables](../reference/data-model.md#tables). The table `auto_rules` keeps what an older version wrote about the blocks it added, and the change ledger reads it for the brief's "Changes in effect"; `tvgw forget` empties it. The other records of those blocks left the store at schema 19 ([design decision 147](../history/design-decisions-137-148.md#147-the-store-drops-the-tables-of-the-removed-features)).
+In the store, `judgments` holds every remembered verdict by name; its columns are in [tables](../reference/data-model.md#tables). The table `auto_rules` keeps one row for each block the gateway added on its own, and the change ledger reads it for the brief's "Changes in effect"; `tvgw forget` keeps it, as it keeps the rules file. The other records of those blocks left the store at schema 19 ([design decision 147](../history/design-decisions-137-148.md#147-the-store-drops-the-tables-of-the-removed-features)).

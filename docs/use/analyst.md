@@ -1,12 +1,12 @@
 # Turn on the analyst
 
-You can add the optional analyst here: a Claude model that reads a scrubbed summary of each day and proposes what to block. This page shows how to give it a key, what it sends and to whom, and what it costs. It also shows how to take out a block an older version added on its own.
+You can add the optional analyst here: a Claude model that reads a scrubbed summary of each day and proposes what to block. This page shows how to give it a key, what it sends and to whom, and what it costs. It also shows how to let the gateway add a block by itself, and how to take one out.
 
 ## What it does
 
 The analyst is optional, and it needs an Anthropic API key. Once a day, and once a week, it sends a scrubbed summary of what the TV did to a Claude model, which proposes names to block.
 
-It only proposes. The proposals are files you read, and you decide. Nothing it proposes changes the filter by itself.
+As installed, it only proposes. The proposals are files you read, and you decide. You can let the gateway add a block by itself, as [let the gateway block by itself](#let-the-gateway-block-by-itself) shows.
 
 Every step and every check it passes is in [the analyst](../how-it-works/analyst-and-autonomy.md).
 
@@ -95,11 +95,36 @@ sudo tvgw analyst --day <day> --model claude-fable-5-1 --effort max --force
 
 It writes its proposals beside the day's own, under the model's name. `--force` is needed once the day's own run has judged its names.
 
+## Let the gateway block by itself
+
+This is off unless you switch it on. In the settings file, `/etc/tvgw/tvgw.conf`, add the line:
+
+```sh
+ANALYST_APPLY=auto
+```
+
+The next nightly run reads it. From then on, a block the analyst proposes takes effect at once when two things hold:
+
+- it passes the gateway's own checks. The block is of one name only. The TV used that name on more than one day, and received next to nothing from it. Nothing your apps need runs under it;
+- a second Claude model, which did not propose the block, finds no reason against it.
+
+The gateway adds at most one block a day. It adds none on a TV whose state it cannot read.
+
+> **What you must do.** Nothing watches such a block for you yet. If an app stops working, look at the list below first.
+
+To see the blocks the gateway added, and the ones it took back, on the gateway:
+
+```sh
+sudo tvgw machine
+```
+
+The brief says it too, on the day it happens. To switch it off, change `auto` in that line to `off`. The blocks already added stay until you take them out.
+
 ## Taking a rule out
 
-Older versions could add a block on their own, into the gateway's own rules file. Nothing adds to that file now, but a block already in it stays in force. You have two ways to take one out.
+You have two ways to take out a block the gateway added. Either way, the gateway does not add it again.
 
-To let a name through again, and take out every block of the gateway's own that covers it, run on the gateway:
+To let a name through, whatever the shared lists say of it, run on the gateway:
 
 ```sh
 sudo tvgw allow <name>
@@ -109,10 +134,14 @@ sudo tvgw allow <name>
 tvgw allow: the gateway's own rule ||<name>^ is out too
 ```
 
-To take a block out without letting the name through, delete its line from `/var/lib/tvgw/auto.rules`, and the comment line above it. Then apply the filter again:
+To take the gateway's block out and leave the rest as it is:
 
 ```sh
-sudo tvgw adguard apply
+sudo tvgw machine take-back <name>
+```
+
+```text
+tvgw machine: the gateway's own block of <name> is out; it will not add it again
 ```
 
 After a block comes out, the TV may keep the blocked answer for up to 60 seconds. Wait a minute before you retry the app.
@@ -139,7 +168,7 @@ The analyst records the cost of every request, at Anthropic's list prices of 202
 | `claude-fable-5-2` | $8.00 | $40.00 |
 | `claude-opus-5` | $5.00 | $25.00 |
 
-As of 2026-10, a day costs about $0.07 with the default daily model, `claude-opus-5-5`. A weekly pass with the default weekly model, `claude-fable-5-1`, costs about $0.40 to $0.60. A quiet day sends nothing and costs nothing.
+As of 2026-10, a day costs about $0.07 with the default daily model, `claude-opus-5-5`. A weekly pass with the default weekly model, `claude-fable-5-1`, costs about $0.40 to $0.60. A quiet day sends nothing and costs nothing. With the gateway blocking by itself, a day on which a block passes its checks sends one short request more.
 
 Each day's proposals end with the tokens used and the cost, to the cent. To see what the passes have cost so far, on the gateway:
 

@@ -52,7 +52,9 @@ def test_every_check_verify_can_run_has_a_plain_entry_in_run_order(lg):
     # (revert) and APPLY_CONFIRM set, which is when apply_held says whether an apply is held back
     # (cast) and the cast door open, which is when the cast check runs
     confirming = dataclasses.replace(S, apply_confirm="report", cast="airplay")
-    run = [c.name for c in verify.check(confirming, lg, **gateway(), resolve=resolver(), probe=passed).checks]
+    # (decision 157) and a file of the gateway's own blocks, which is when the filter is held against it
+    host = gateway(mtimes={confirming.auto_rules: NOW})
+    run = [c.name for c in verify.check(confirming, lg, **host, resolve=resolver(), probe=passed).checks]
     assert run == list(verify.PLAIN)  # the scan found what a run makes, and PLAIN is in run order
 
 
@@ -235,8 +237,9 @@ def test_every_run_writes_the_status_file_whole_and_readable_by_all(lg, monkeypa
     assert verify.main(S, lg) == 0
     # every check but tv_probe, which only a recorded run of a gateway with TV_PROBE=on makes, (revert)
     # apply_held, which a gateway with APPLY_CONFIRM off and no hold has no line for, and (cast) cast, which
-    # only CAST=airplay runs: the count a gateway with the door shut writes is the one it wrote before it
-    assert status_file.read_text(encoding="utf-8") == f"ok {int(NOW)} {len(verify.PLAIN) - 3}\n"
+    # only CAST=airplay runs: the count a gateway with the door shut writes is the one it wrote before it;
+    # (decision 157) nor machine_rules_live, which only a gateway with a file of its own blocks runs
+    assert status_file.read_text(encoding="utf-8") == f"ok {int(NOW)} {len(verify.PLAIN) - 4}\n"
     assert stat.S_IMODE(os.stat(status_file).st_mode) == 0o644
     assert os.listdir(status_file.parent) == ["status.txt"]  # no temporary file left beside it
     capsys.readouterr()

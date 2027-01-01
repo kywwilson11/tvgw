@@ -147,7 +147,6 @@ RED_LINE_PLAIN: tuple[tuple[str, str, str, str], ...] = (
         "On the TV: open its privacy or user-agreement settings and decline it again (tvgw brief --full"
         " names it).",
     ),
-    ("machine rule ", "detail", "", ""),
     ("TV was on but no ", "doctor", "Part of the gateway's record stopped while the TV was on.", DOCTOR),
     # (coverage) the live reading stopped answering while the TV was on; restarting it is the household's
     # to do, and it never touches the TV (design decision 100)
@@ -746,6 +745,7 @@ def plain_brief(
         *_names_note(o),  # (namebound)
         *_resolver_note(o),  # (units)
         *_sent_note(o),  # (units)
+        *_own_blocks(o),  # (decision 157)
         *_analyst_note(o),  # (decision 118)
         *_uplink_note(o),  # (uplink quality)
         *_clock_note(o),  # (ports)
@@ -881,6 +881,12 @@ def _analyst_note(o: dict) -> list[str]:
         f"  Analyst: it suggests {' and '.join(said)} the TV used (sudo tvgw analyst --show). Nothing was"
         " changed."
     ]
+
+
+def _own_blocks(o: dict) -> list[str]:
+    """(decision 157) A block the gateway added or took back by itself that day, one line each, in the words
+    the engineering brief prints (`ledger.own_blocks`)."""
+    return [f"  {line}" for line in (o.get("changes_in_effect") or {}).get("own_blocks") or []]
 
 
 def _by_name(sec: dict) -> str:

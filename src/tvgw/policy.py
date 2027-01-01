@@ -43,6 +43,7 @@ from tvgw.profile import Profile, covers, rule_target
 REPORT = "report"  # ADMIT's one value that runs the check; `off`, the default, runs nothing
 # what a change declares, by the path it came from
 DEPLOY, OWNER, PAUSE, RESOLVER = "deploy", "owner", "pause", "resolver"
+MACHINE = "machine"  # a block the gateway adds or takes back on its own (src/tvgw/machine.py)
 CUSTOM = "custom rules"  # the source of AdGuard's `user_rules` in the two engines
 STORE_WAIT = 5.0  # seconds the check waits for a busy store before it says it could not judge
 # seconds one check may take, the store's read included: the apply waits for it with AdGuard's lock held, and
@@ -91,11 +92,12 @@ class OverBudget(RuntimeError):
 
 @dataclass(frozen=True)
 class Admission:
-    """What the check found: the lines it would refuse the change for, and the rules the change adds that
-    the model cannot read, whose effect it did not judge."""
+    """What the check found: the lines it would refuse the change for, the rules the change adds that the
+    model cannot read, whose effect it did not judge, and the names the lines are about."""
 
     lines: tuple[str, ...] = ()
     unread: tuple[str, ...] = ()
+    names: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -146,6 +148,7 @@ def admit(
     rules the declaration does not cover. A name whose answer stays the same is never a line, so a change
     that changes nothing has none. Raises OverBudget once the monotonic clock passes `deadline`."""
     lines: list[str] = []
+    names: list[str] = []
     # the protected names always; the TV's other names when the change declared what it changes
     judged = list(dict.fromkeys([*guarded, *(recent if declared.names or declared.lists else ())]))
     for done, name in enumerate(judged):
@@ -158,6 +161,7 @@ def admit(
         if why is None:
             if not declared.covers(name, _sources(was, now)):
                 lines.append(f"would refuse: {_what(now, hit, name)}, which the change did not declare")
+                names.append(name)
             continue
         # a URL-filter host is hurt when it leaves its rewrite, any other when it is blocked or rewritten
         hurt = was.state == REWRITTEN if why == protected.URL_FILTER else now.state in (BLOCKED, REWRITTEN)
@@ -166,7 +170,8 @@ def admit(
         if hurt and not _sources(was, now) & set(declared.lists):
             shown = name.removeprefix(protected.ZONE_PROBE) if why == protected.ZONE else name
             lines.append(f"would refuse: {_what(now, hit, shown)}, {WHY[why]}")
-    return Admission(tuple(dict.fromkeys(lines)))
+            names.append(shown)
+    return Admission(tuple(dict.fromkeys(lines)), names=tuple(dict.fromkeys(names)))
 
 
 # ---- the two engines --------------------------------------------------------------------------------------
@@ -244,7 +249,7 @@ def judge(
     found = admit(before, after, declared, guarded, recent, deadline)
     had = set(_user_rules(current))
     unread = [t for t in _user_rules(planned) if t not in had and listguard.parse(t) is None]
-    return Admission(found.lines, tuple(unread))
+    return Admission(found.lines, tuple(unread), found.names)
 
 
 # ---- the hook ---------------------------------------------------------------------------------------------

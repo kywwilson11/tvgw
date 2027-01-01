@@ -36,7 +36,8 @@ STORE = "/var/lib/tvgw/tvgw.db"
 # the settings a gateway needs to load at all: documentation values, nothing of any real site. TV_NET must
 # be a private network, which no RFC 5737 range is, so the TV's side keeps the template's own addresses
 LOAD_VALUES = {"TV_MAC": "02:00:00:00:00:01", "TV_IF": "eth1", "WAN_IF": "eth0"}
-# the removed features' switches, set on as their owner could have had them
+# the switches of features 0.9.0 removed, set on as their owner could have had them (ANALYST_APPLY is read
+# again since design decision 157, with the same two values)
 ON_VALUES = {
     "THREAT_LISTS": "count",
     "ANALYST_APPLY": "auto",

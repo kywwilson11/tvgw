@@ -740,6 +740,10 @@ def _adguard(c: _Run) -> Iterator[Check]:
     c.record = c.meta()
     yield sentinel_check(c.profile, c.resolve, pause_of(c.record), c.r.t)
     yield no_update_check(c.run, c.read)
+    if (
+        c.mtime(c.s.auto_rules) is not None
+    ):  # (decision 157) only where the gateway has a file of its own blocks
+        yield machine_rules_check(c.s, c.profile)
 
 
 def _gate(c: _Run) -> Iterator[Check]:
@@ -1076,6 +1080,26 @@ def no_update_check(run: Runner, read: Callable[[str], str] = read_file) -> Chec
             " run sudo tvgw adguard service",
         )
     return Check("adguard_pinned", True, "")
+
+
+def machine_rules_check(s: Settings, profile: Profile) -> Check:
+    """(decision 157) The filter's settings hold exactly the blocks of the gateway's own that its file
+    admits: one the file has lost may still be refused, and one it holds may not be. Counts only, never a
+    name. A WARN at most, for good (FAIL_AFTER): the next analyst run settles it."""
+    from tvgw import machine  # here, not at the top: it brings the analyst with it
+
+    try:
+        missing, extra = machine.filter_drift(s, profile)
+    except Exception as e:  # no filter on this computer, or its settings or the rules cannot be read
+        level, detail = WARN, f"could not be compared ({type(e).__name__})"
+    else:
+        level, detail = OK, "the filter holds the gateway's own blocks as its file lists them"
+        if missing or extra:
+            level = WARN
+            detail = (
+                f"{len(missing)} not in the filter, {len(extra)} in the filter and not in the gateway's file"
+            )
+    return Check("machine_rules_live", *held("machine_rules_live", level, detail))
 
 
 def capture_check(s: Settings, run: Runner) -> Check:
@@ -1671,6 +1695,8 @@ FAIL_AFTER: dict[str, str] = {
     # (decision 140) never more: the home-side wall keeps the home network out, and the TV's path does not
     # turn on it
     "home_wall": WARN,
+    # (decision 157) never more: the next analyst run makes the filter match the file
+    "machine_rules_live": WARN,
 }
 PROMOTED: frozenset[str] = frozenset(
     {
@@ -3243,6 +3269,12 @@ PLAIN: dict[str, tuple[str, str, str]] = {
         "Nothing on the TV.",
         "Run sudo tvgw adguard service.",
     ),
+    # (decision 157) a warning at most (FAIL_AFTER)
+    "machine_rules_live": (
+        "The blocks the gateway added by itself and the ones its filter holds are not the same.",
+        "A block the gateway took back may still be in force, or one it added may not be.",
+        "Run sudo tvgw machine settle.",
+    ),
     "dnsgate": (
         "The gateway's count of connections to addresses the TV never looked up is missing. "
         "A warning instead says its list is more than half full.",
@@ -3517,6 +3549,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "doh4_held",  # (listguard)
         "adguard_version",
         "adguard_pinned",
+        "machine_rules_live",  # (decision 157)
         "dnsgate",
         "names_tap",  # (namebound)
     ),

@@ -7,7 +7,9 @@ names, request paths or query strings, or an hourly timeline (hours on and the a
 it). A final scrub over every string enforces that whatever the queries return. The model answers
 inside a JSON schema; every proposed rule is then vetted like a rule in the profile (the lint, the
 must-allow hosts, the rules already in place) before it is written, and the proposals land in
-reports/proposals/ for the owner. Nothing is ever applied (design decision 142). Strings in the pack
+reports/proposals/ for the owner. With ANALYST_APPLY=off, the default, none is applied; with auto, a vetted
+block that passes the gateway's own checks and a second model takes effect (`machine`, design decision 157).
+Strings in the pack
 come from the TV and the internet; the system prompt says so and treats them as data, and every
 free-text string is canonicalized (`canonical`) before any model reads it.
 
@@ -31,6 +33,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from tvgw import appfront, db, ledger, localrules, minimize, queries
 from tvgw.config import Settings
@@ -41,6 +44,9 @@ from tvgw.profile import (
     held_twin,
     rule_target,
 )
+
+if TYPE_CHECKING:
+    from tvgw import machine
 
 MODEL = "claude-opus-5-5"  # the default; ANALYST_MODEL and ANALYST_EFFORT in tvgw.conf override
 EFFORT = "high"
@@ -69,15 +75,13 @@ _RULE = re.compile(r"^(@@)?\|\|[a-z0-9*.-]+\^(\$[A-Za-z0-9=|,~.-]+)?$")  # one a
 KINDS = ("block", "allow", "unblock", "watch", "question")
 # red lines about the gateway's own health, not the TV's behaviour: the model cannot act on them, and they
 # must not buy a request on their own (design decision 22); the brief and `tvgw verify` carry them
-# (events) "the Pi's own lookups": the Pi's DNS leaving outside the VPN; (ledger) "machine rule ": judge
-# v2's stalled-trial line, which says the shadow judge lacks hours, never what the TV did
+# (events) "the Pi's own lookups": the Pi's DNS leaving outside the VPN
 HEALTH_RED_LINES = (
     "firewall checks",
     "ingest warnings",
     "TV was on but no ",
     "the live reading has been silent",  # (coverage) a producer gone quiet, as the line above (decision 100)
     "the Pi's own lookups",
-    "machine rule ",
     "gateway hardware:",  # (reliability)
     # (listguard) a subscribed list's line over the TV's rules: about the lists, which the model cannot change
     "a list can refuse",
@@ -173,6 +177,23 @@ plain sentences, no hedging stacks. Each evidence entry names the pack field it 
 Answer only with the JSON object the schema asks for. `nothing_to_do` true with an empty list is a fine answer
 on a quiet day.
 """
+_OWNER_DECIDES = """\
+Nothing you propose takes effect on its own: the owner reads your proposals once a day and
+decides.
+"""
+# (decision 157) what the prompt says in its place under ANALYST_APPLY=auto: a model told that nothing takes
+# effect proposes what it would not stand behind unread
+_SOME_APPLIED = """\
+A block that passes the gateway's own checks and a second model's
+review takes effect at once, on its own. The gateway watches it and takes it back the moment an app fails
+behind it. Propose a block only of one name, as `||name^`, and only when you would stand behind it unread.
+Everything else you propose is read by the owner.
+"""
+
+
+def system_prompt(s: Settings) -> str:
+    """SYSTEM, which says what is true of ANALYST_APPLY=off, or what is true with auto."""
+    return SYSTEM.replace(_OWNER_DECIDES, _SOME_APPLIED) if s.analyst_apply == "auto" else SYSTEM
 
 
 # characters a model reads and the owner never sees: format characters (zero-width ones, the
@@ -959,14 +980,18 @@ def render(
         lines += [head, ""]
         if p["rule"]:
             lines += [f"    {p['rule']}", ""]
-        lines += [f"- Vetted: {p['vetted']}", f"- Risk to the TV: {p['risk']}", f"- Why: {p['reason']}"]
+        lines += [f"- Vetted: {p['vetted']}"]
+        lines += [f"- Applied: {p['applied']}"] if "applied" in p else []  # (decision 157)
+        lines += [f"- Risk to the TV: {p['risk']}", f"- Why: {p['reason']}"]
         lines += [f"- Evidence: {e}" for e in p["evidence"]]
         lines += [f"- Rollback: {p['rollback']}", ""]
+    stand = [p["name"] for p in vetted["proposals"] if p.get("applied", "").startswith("yes")]
     lines += [
         "---",
-        "Nothing here is applied. To adopt a rule: add it to the profile's .rules file with a dated"
-        " comment, run the gate, deploy. `refused:` proposals failed the same lint the profile must"
-        " pass, or carried a modifier no proposal may.",
+        *(f"{name} is blocked now. To undo it: sudo tvgw allow {name}" for name in stand),
+        f"Nothing {'else ' if stand else ''}here is applied. To adopt a rule: add it to the profile's"
+        " .rules file with a dated comment, run the gate, deploy. `refused:` proposals failed the same lint"
+        " the profile must pass, or carried a modifier no proposal may.",
     ]
     if usage:
         tokens = f"Tokens in {usage.get('input_tokens', 0)}, out {usage.get('output_tokens', 0)}"
@@ -1056,9 +1081,11 @@ def run(
     week: str | None = None,
     weekly: bool = False,
     force: bool = False,
+    system: machine.System | None = None,
 ) -> int:
     """`weekly` reads the ISO week that ended most recently with the weekly pass's own model and effort
-    (ANALYST_WEEKLY_*; `off` skips); otherwise the daily settings apply."""
+    (ANALYST_WEEKLY_*; `off` skips); otherwise the daily settings apply. `system` stands in for what
+    `machine` asks of the filter."""
     out = out or sys.stdout
     if weekly and week is None:
         week = last_week()
@@ -1067,6 +1094,11 @@ def run(
     if weekly and default_model == "off" and not model:
         print("tvgw analyst: the weekly pass is off (ANALYST_WEEKLY_MODEL=off)", file=out)
         return 0
+    from tvgw import machine  # here, not at the top: it uses this module
+
+    if not dry_run:  # (decision 157) whatever ANALYST_APPLY says: a block taken back must leave the filter
+        for line in machine.settle(s, prof, system or machine.live(s, prof)).lines:
+            print(line, file=out)
     a, b, label, stem = window(s, day, since_hours, week=week)
     chosen_model, chosen_effort = model or default_model, effort or default_effort
     if model and model != default_model:
@@ -1091,7 +1123,8 @@ def run(
         return 0
     if dry_run:
         _write(base + ".pack.json", json.dumps(sent, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
-        _write(base + ".prompt.txt", SYSTEM + "\n\n----- user message -----\n" + user_message(sent) + "\n")
+        prompt = system_prompt(s) + "\n\n----- user message -----\n" + user_message(sent) + "\n"
+        _write(base + ".prompt.txt", prompt)
         would = "ask: " + "; ".join(reasons) if reasons else "find nothing new and ask nothing"
         print(
             f"tvgw analyst: dry run; pack {digest} and prompt written to {proposals_dir(s)}; nothing sent;"
@@ -1122,7 +1155,8 @@ def run(
     # and scored; the same scrubbed and masked pack a dry run writes, without the `_` keys
     _write(base + ".pack.json", json.dumps(sent, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
     try:
-        result, usage = call(make_client(key), SYSTEM, user_message(sent), chosen_model, chosen_effort)
+        client = make_client(key)
+        result, usage = call(client, system_prompt(s), user_message(sent), chosen_model, chosen_effort)
         result = mask.show(result)  # the names and rules as they are, for the vetting and for the owner
     except CutOff as e:  # billed all the same: the record keeps the spend, and the next run asks again
         cut = {
@@ -1155,10 +1189,26 @@ def run(
         return 0
     in_place = rules_in_place(prof, s)  # whole and unscrubbed: the pack's copy has the TV's address out
     vetted = vet(result, prof, in_place, localrules.owner_allows(s.local_rules))
+    extra = {}
+    if s.analyst_apply == "auto":  # (decision 157)
+        extra["reviews"] = machine.consider(
+            s,
+            prof,
+            vetted["proposals"],
+            proposer=chosen_model,
+            client=client,
+            window=(a, b),
+            source=stem,
+            mask=mask,
+            system=system,
+        )
+    applied = sum(map(machine.stands, vetted["proposals"]))
     rw = db.connect(s.db_path, timeout=30)  # (reliability) refuses a store a newer tvgw wrote
     try:
-        # a verdict is remembered for a week so the same name is not bought again
-        remember(rw, vetted["proposals"], stem, time.time())
+        # a verdict is remembered for a week so the same name is not bought again; (decision 157) not one
+        # of a block in force, whose verdict `machine.add` kept, nor of one that only its turn kept out
+        kept = [p_ for p_ in vetted["proposals"] if not machine.stands(p_) and not machine.ask_again(p_)]
+        remember(rw, kept, stem, time.time())
         # the names that bought this request and drew no proposal are quiet for a week (decision 22);
         # a fresh real verdict is never overwritten, so this comes after `remember`
         proposed = {p_["name"] for p_ in vetted["proposals"]}
@@ -1169,14 +1219,16 @@ def run(
     finally:
         rw.close()
     # the names held instead of quiet because they read like instructions, in the record
-    record = _record(head, usage, never_quiet=list(held), **vetted)
+    record = _record(head, usage, never_quiet=list(held), **vetted, **extra)
     _write(base + ".json", json.dumps(record, indent=1, ensure_ascii=False) + "\n")
     c = cost(usage, chosen_model)
+    if c is not None:  # (decision 157) what the run cost, the second model's answers included
+        c += sum(review["cost_usd"] or 0 for review in extra.get("reviews", ()))
     _write(base + ".md", render(label, vetted, usage, model=chosen_model, effort=chosen_effort))
     price = f"${c:.2f}" if c is not None else "price unknown"
     print(
         f"tvgw analyst: {len(vetted['proposals'])} proposal(s), {vetted['vetted_ok']} vetted ok,"
-        f" {price} ({chosen_model}, effort {chosen_effort}); see {base}.md",
+        f" {applied} applied on its own, {price} ({chosen_model}, effort {chosen_effort}); see {base}.md",
         file=out,
     )
     return 0

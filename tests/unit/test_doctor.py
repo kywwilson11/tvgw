@@ -239,25 +239,30 @@ def test_an_old_file_that_asked_for_the_hold_of_dns_answers_loads_and_the_doctor
 
 
 RETIRED_142 = (
-    "ANALYST_APPLY=auto\nANALYST_VERIFIER_MODEL=claude-opus-5-5\nANALYST_VERIFIER_EFFORT=max\n"
-    "DECISIONS_DAYS=30\nJUDGE2_CLEAN_HOURS=9\n"
+    "ANALYST_VERIFIER_MODEL=claude-opus-5-5\nANALYST_VERIFIER_EFFORT=max\nDECISIONS_DAYS=30\n"
+    "JUDGE2_CLEAN_HOURS=9\n"
 )
 
 
-@pytest.mark.parametrize(("line", "said"), [(RETIRED_142, 1), ("ANALYST_APPLY=off\n", 0), ("", 0)])
-def test_a_settings_file_that_still_asks_the_analyst_to_apply_loads_and_the_doctor_says_so_once(
-    tmp_path, lg, line, said
+@pytest.mark.parametrize(
+    ("line", "apply", "said"),
+    [(RETIRED_142 + "ANALYST_APPLY=auto\n", "auto", 1), ("ANALYST_APPLY=off\n", "off", 0), ("", "off", 0)],
+)
+def test_the_analysts_four_retired_settings_are_told_and_analyst_apply_is_read_again(
+    tmp_path, lg, line, apply, said
 ):
-    """Design decision 142 removed the analyst's own applies and their four settings: a settings file that
-    still sets them loads as before, and the doctor says once that ANALYST_APPLY is not read."""
+    """Design decision 142 removed the analyst's own applies with five settings; 157 reads ANALYST_APPLY again
+    and none of the other four: a settings file that still sets them loads, and the doctor says so once."""
     conf = tmp_path / "tvgw.conf"
     conf.write_text(line, encoding="utf-8")
-    assert config.load(conf) == config.Settings()
+    assert config.load(conf) == config.Settings(analyst_apply=apply)
     fake = Fake([OK_RUN])
     env = dataclasses.replace(fake.env(), notes=doctor.live_env(S, lg, str(conf)).notes)
     assert doctor.main(S, lg, env) == 0
-    sentence = "ANALYST_APPLY is no longer read: the analyst no longer applies a rule on its own (design decision 142)."
-    assert fake.said.count(sentence) == said and fake.said[-1] == doctor.BYPASS
+    for key in RETIRED_142.split():
+        name = key.partition("=")[0]
+        assert sum(x.startswith(f"{name} is no longer read: ") for x in fake.said) == said
+    assert not any("ANALYST_APPLY" in x for x in fake.said) and fake.said[-1] == doctor.BYPASS
 
 
 @pytest.mark.parametrize(
@@ -305,7 +310,7 @@ V080_CONF_KEYS = frozenset(
 
 # the 0.8.0 default of each retired key whose default was not off or empty, the three paths aside (their own
 # sentence, FIXED_PATHS): a file that only repeats it asked for nothing. ATTENTION_WALL=count is told all the
-# same (design decision 144 says so: the count ran by default), and ANALYST_APPLY was off.
+# same (design decision 144 says so: the count ran by default).
 V080_RETIRED_DEFAULTS = {
     "UPLOAD_CEILING": "auto",
     "ATTENTION_WALL": "count",

@@ -68,6 +68,9 @@ class Settings:
     analyst_weekly_model: str = "claude-fable-5-1"  # the weekly pass over the whole week; off disables it
     analyst_weekly_effort: str = "high"
     analyst_weekly_schedule: str = "Mon 04:10"  # Day HH:MM | a systemd calendar expression
+    # off | auto: with auto, a block the gateway's own checks and a second model pass takes effect on its own
+    # (src/tvgw/machine.py, design decision 157)
+    analyst_apply: str = "off"
     auto_rules: str = (
         "/var/lib/tvgw/auto.rules"  # the machine-owned rules file; the profile's .rules is never touched
     )
@@ -240,6 +243,7 @@ CONF_KEYS = {
     "ANALYST_WEEKLY_MODEL": "analyst_weekly_model",
     "ANALYST_WEEKLY_EFFORT": "analyst_weekly_effort",
     "ANALYST_WEEKLY_SCHEDULE": "analyst_weekly_schedule",
+    "ANALYST_APPLY": "analyst_apply",
     "AUTO_RULES": "auto_rules",
     "LEDGER": "ledger",  # (ledger)
     # checked by load() for their form, beyond the types of the fields
@@ -269,6 +273,7 @@ CONF_KEYS = {
 # switches tvgw-apply reads with an exact `case`; a near miss (`Yes`, `on`) must fail here, not there
 # the analyst's reasoning depth, checked here (tvgw-apply never reads it, so it is not in CHOICES)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+APPLY_MODES = ("off", "auto")  # ANALYST_APPLY's, checked here for the same reason
 LEDGER_MODES = ("on", "off")  # (ledger)
 # (record) checked here: tvgw-apply never reads them, so they are not in CHOICES
 URI_MODES = ("keep", "lengths")
@@ -421,6 +426,10 @@ def load(path: str | Path = "/etc/tvgw/tvgw.conf", **overrides) -> Settings:
     j = s.journal_days
     if j != "off" and not (re.fullmatch(r"[1-9][0-9]{0,3}", j) and int(j) <= JOURNAL_MAX_DAYS):
         raise ValueError(f"JOURNAL_DAYS={j!r} in tvgw.conf: expected 1 to {JOURNAL_MAX_DAYS} days, or off")
+    if s.analyst_apply not in APPLY_MODES:
+        raise ValueError(
+            f"ANALYST_APPLY={s.analyst_apply!r} in tvgw.conf: expected one of {', '.join(APPLY_MODES)}"
+        )
     w = s.analyst_window
     if w != "day" and not (re.fullmatch(r"\d{1,3}h", w) and 1 <= int(w[:-1]) <= 168):
         raise ValueError(f"ANALYST_WINDOW={w!r} in tvgw.conf: expected day or 1h..168h")

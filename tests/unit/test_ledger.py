@@ -12,7 +12,7 @@ import pytest
 from conftest import pin_paths
 from ledger_store import APP, CDN, H0, HDMI, HOUR, Synth
 
-from tvgw import cli, config, db, ingest, ledger, queries
+from tvgw import cli, config, db, ingest, ledger, plain, queries
 from tvgw.config import Settings
 
 
@@ -345,8 +345,12 @@ def test_derive_all_is_incremental_and_a_pia_outage_is_one_row_when_it_ends(s, s
     assert ledger.derive_all(synth.conn, s) == 0
 
 
-def test_machine_rules_are_copied_and_a_second_trial_keeps_the_first(s, synth):
+def test_machine_rules_are_copied_and_a_second_add_keeps_the_first(s, synth):
     c = synth.conn
+    c.execute("INSERT INTO auto_rules(rule, name, added_t, verdict, decided_t) VALUES ('||p.example^', 'p.example', ?, 'passed', ?)", (H0, H0 + 3600))  # fmt: skip
+    assert ledger.from_auto_rules(c) == 1  # (decision 157) nothing writes machine_rule_passed any more
+    c.execute("DELETE FROM auto_rules")
+    c.execute("DELETE FROM changes")
     c.execute("INSERT INTO auto_rules(rule, name, added_t, verdict, decided_t) VALUES ('||t.example^', 't.example', ?, 'reverted', ?)", (H0, H0 + 3600))  # fmt: skip
     c.commit()
     assert ledger.from_auto_rules(c) == 2
@@ -545,7 +549,6 @@ def test_the_pack_gets_counts_and_never_a_subject_or_a_time(synth, lg):
         "hours": {"off": 19, "no_demand": 1, "confounded": 1, "clean": 3},
         "confounded_by": {"PIA not connected": 1},
         "firmware_changes": 0,
-        "machine_rules_on_trial": 0,
     }
     text = json.dumps(entry)
     assert "wlan0" not in text and "Reconnecting" not in text and "nm-dispatcher" not in text
@@ -555,40 +558,37 @@ def test_the_pack_gets_counts_and_never_a_subject_or_a_time(synth, lg):
     assert entry["confounded_by"] == {"PIA not connected": 2} and "Interrupted" not in json.dumps(entry)
 
 
-def test_a_trial_short_of_clean_hours_past_half_its_ceiling_is_a_red_line(synth, lg):
+ADD = "INSERT INTO auto_rules(rule, name, added_t, reason) VALUES ('||t.example^', 't.example', ?, 'It reports.')"
+BLOCKED = "The gateway blocked t.example by itself: It reports. To undo it: sudo tvgw allow t.example"
+
+
+def test_a_block_of_the_gateways_own_is_in_both_briefs_of_its_day_and_no_red_line(synth, lg):
+    """(decision 157) It was an "On trial" line, and a red line once its trial had stalled."""
     build_day(synth)
-    added = H0 - 8 * 86400
-    synth.conn.execute("INSERT INTO auto_rules(rule, name, added_t, trial_until) VALUES ('||t.example^', 't.example', ?, ?)", (added, added + 86400))  # fmt: skip
+    synth.conn.execute(ADD, (H0 + 3600,))
     synth.conn.commit()
     o = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400)
-    assert any(
-        "has spent more than half of judge v2's 14-day ceiling with 3 of 6 clean TV hours" in r
-        for r in o["red_lines"]
-    )
     buf = io.StringIO()
     cli.render_brief(o, buf)
     text = buf.getvalue()
-    assert (
-        "  On trial   ||t.example^   added 10-18 00:00; clean TV hours 3 of 6 needed; judge: watching\n"
-        in text
-    )
-    # after the red lines and the summary lines, before the tables and the machine rules
-    assert text.index("RED LINE") < text.index("Changes in effect") < text.index("New hosts")
+    assert f"  {BLOCKED}\n" in text and "On trial" not in text
+    # before the tables
+    assert text.index("Changes in effect") < text.index(BLOCKED) < text.index("New hosts")
+    assert f"  {BLOCKED}" in plain.plain_brief(o, profile=lg)
+    assert not any("t.example" in r for r in o["red_lines"])
 
 
-def test_ledger_off_drops_the_section_and_k_is_the_ledgers_own(synth, lg, tmp_path, monkeypatch):
+def test_ledger_off_drops_the_section(synth, lg, tmp_path, monkeypatch):
     build_day(synth)
-    added = H0 - 8 * 86400
-    synth.conn.execute("INSERT INTO auto_rules(rule, name, added_t, trial_until) VALUES ('||t.example^', 't.example', ?, ?)", (added, added + 86400))  # fmt: skip
+    synth.conn.execute(ADD, (H0 + 3600,))
     synth.conn.commit()
     off = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=False)
-    assert off["changes_in_effect"] is None and not any("machine rule" in r for r in off["red_lines"])
+    assert off["changes_in_effect"] is None
     on = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400, ledger_on=True)
-    assert on["changes_in_effect"]["on_trial"][0]["k"] == 6  # no shadow row yet: the ledger's own K
-    assert any("of 6 clean TV hours" in r for r in on["red_lines"])
+    assert on["changes_in_effect"]["own_blocks"] == [BLOCKED]
     # a caller that passes nothing gets the default, never a file read behind its back
     default = queries.brief(synth.conn, "2026-10-26", lg, now=H0 + 86400)["changes_in_effect"]
-    assert default["on_trial"] == on["changes_in_effect"]["on_trial"] and config.Settings().ledger == "on"
+    assert default == on["changes_in_effect"] and config.Settings().ledger == "on"
     # the CLI passes its Settings
     conf = tmp_path / "tvgw.conf"
     pin_paths(monkeypatch, db_path=str(synth.path))

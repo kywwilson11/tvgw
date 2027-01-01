@@ -58,6 +58,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `listpause.py` | `tvgw pause`: the shared tracker lists off for a few minutes, back on their own, then the names they were stopping. | `adguardcfg`, `cli` (`tvgw pause`, `tvgw adguard diff`), `verify` |
 | `listguard.py` | What a subscribed blocklist can do to the TV's own rules, and what each update of one changed. | `ingest`, `queries`, `cli`, `policy` |
 | `logtail.py` | Reads new complete lines from a growing log and survives `copytruncate` and rename rotation. | `ingest` |
+| `machine.py` | The gateway's own blocks: which it may add, how one goes in and how one comes out. | `analyst`, `cli`, `localrules` (the record of an allow), `verify` |
 | `minimize.py` | What ingest keeps of a row, and `IdMask`, which withholds identifier-shaped runs from what the analyst sends and puts them back in the answer. | `ingest` |
 | `msgtap.py` | The message tap's kernel: what the TV sends inside one connection, rebuilt from packet headers alone. | `msgtaprun` |
 | `msgtaprun.py` | `tvgw experiment-tap`: the message tap's shadow run. | `cli` |
@@ -114,7 +115,7 @@ The figure groups the modules by layer, and each arrow points from a layer to th
 - **AdGuard and the resolver.** `adguardcfg` builds AdGuard Home's configuration from the profile and the machine's rules file, which it reads through `localrules`, and waits for the resolver with `dnsq`. `verify` asks the resolver through `dnsq` as well. (adguard) `namecheck` asks AdGuard's API about one name through `aghinstall` and names the source of the rule from `adguardcfg`'s plan. (refused) `refused` reads the query log through `adguard` and `aghinstall`, and names each refused name's source and fix through `namecheck`; `companies` gives `namecheck`, `refused` and `plain` the company behind a name. `dnsq` and `dnsgate` decode answers with `dnsmsg`.
 - **The standalone modules.** `dnsgate`, `discover`, `lgwebos`, (samsung) `tizen` and `backup` are called from `cli`, and `discover` asks `tizen` whether a device another signal names Samsung is a Samsung TV. `setup` strings `discover`, `lgwebos`, `config`'s writer, the installer and `verify` together for `tvgw setup`. `lgwebos` also gives `queries` the Live Plus key (`ACR_KEY`).
 
-Data comes back in one place. `analyst` writes the `judgments` rows and reads them back for its next pass; `auto_rules` keeps what an older version's own blocks wrote (design decision 142).
+Data comes back in one place. `analyst` writes the `judgments` rows and reads them back for its next pass; `machine` writes the `auto_rules` rows, which follow the gateway's own rules file ([design decision 157](../../docs/design-decisions.md#157-the-gateway-blocks-on-its-own-again-one-name-checked-by-the-gateway-and-by-a-second-model-and-made-to-match-one-file)).
 
 ## Rules of the code
 

@@ -1855,8 +1855,11 @@ def build_parser() -> argparse.ArgumentParser:
     rl.set_defaults(fn=cmd_rules)
     sub.add_parser("size", help="row counts and file size").set_defaults(fn=cmd_size)
     _add_review_parser(sub)  # (review) design decision 128
+    _add_machine_parser(sub)  # (decision 157)
     an = sub.add_parser(
-        "analyst", help="one day's evidence read by Claude as proposals (never applied); needs the key file"
+        "analyst",
+        help="one day's evidence read by Claude as proposals; needs the key file. None is applied unless"
+        " ANALYST_APPLY=auto",
     )
     an.add_argument("--day", help="YYYY-MM-DD (default: ANALYST_WINDOW, normally yesterday)")
     an.add_argument("--since", help="the last N hours instead of a day, e.g. 6h")
@@ -2287,6 +2290,46 @@ def _add_localrules_parser(sub) -> None:
                 help="allow a whole domain the profile files under tracking (ads, telemetry, ACR)",
             )
         sp.set_defaults(fn=cmd_localrules, verb=name)
+
+
+def _add_machine_parser(sub) -> None:
+    """(decision 157) `tvgw machine`: the blocks the gateway added by itself."""
+    mc = sub.add_parser("machine", help="the blocks the gateway added by itself, and the ones it took back")
+    verbs = mc.add_subparsers(dest="verb", metavar="settle | take-back NAME")
+    verbs.add_parser("settle", help="make the filter hold exactly the blocks in the gateway's own file")
+    tb = verbs.add_parser("take-back", help="take one of the gateway's own blocks out, for good")
+    tb.add_argument("name", help="the name, as tvgw machine lists it")
+    mc.set_defaults(fn=cmd_machine)
+
+
+def cmd_machine(a, s, prof) -> int:
+    """(decision 157) The list only reads; `settle` and `take-back` are root's, since they write the machine's
+    file and restart AdGuard. Every line goes through clean(): a reason is a model's."""
+    from tvgw import localrules, machine
+
+    if a.verb and os.geteuid() != 0:
+        said = " ".join(["tvgw machine", a.verb, *([a.name] if a.verb == "take-back" else [])])
+        print(f"tvgw machine: it changes AdGuard Home's rules; run it with sudo: sudo {clean(said)}")
+        return 1
+    try:
+        if not a.verb:
+            lines, code = machine.report(s), 0
+        elif a.verb == "settle":
+            done = machine.settle(s, prof, machine.live(s, prof))
+            code = done.code
+            lines = done.lines or [
+                "tvgw machine: the filter already holds the gateway's own blocks; nothing changed"
+            ]
+        else:
+            name = a.name.strip().lower().rstrip(".")
+            rule = machine.standing_rule(s, name) or localrules.Rule(localrules.BLOCK, name).text
+            done = machine.take_back(s, rule, "by the owner", machine.live(s, prof))
+            lines, code = done.lines, done.code
+    except OSError as e:
+        lines, code = [f"tvgw machine: cannot read {s.auto_rules} ({e.strerror or e}); run it with sudo"], 1
+    for line in lines:
+        print(clean(line))
+    return code
 
 
 def _add_check_parser(sub) -> None:

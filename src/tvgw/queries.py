@@ -2686,8 +2686,6 @@ def red_lines(o: dict, hours: bool = True) -> list[str]:
         out.append(
             f"TV consent flag {x['flag']} turned on (at {stamp(x['t'])}): an agreement was accepted on the TV"
         )
-    for line in (o.get("changes_in_effect") or {}).get("red_lines", []):  # (ledger)
-        out.append(line)
     cov = o.get("coverage") or {}
     # an hour of the TV on with nothing from a producer is the producer gone quiet, not a quiet TV
     observed = min(o["until"], o["generated"]) - o["since"] if "generated" in o else 0
