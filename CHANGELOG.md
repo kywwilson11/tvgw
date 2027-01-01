@@ -188,6 +188,13 @@
 - **What you must do.** Nothing. A gateway that runs keeps its settings, and setup run again on it changes nothing.
 - For developers: `discover.ssdp_search` finds nobody when its search cannot be sent, and `Setup.step_settings` takes the file's values for the owner's only when the file names a TV. `tests/container/test_container_setup.py` types the install page's commands into an empty Debian 13 and presses Enter at every question ([the container tier](tests/container/README.md)).
 
+### The code's types are checked before a change lands (2027-01-01)
+
+- **What went wrong.** Nothing checked that one part of tvgw calls another with the kind of value it takes. Such a mistake showed only when that line ran, on somebody's gateway.
+- **Now.** `make gate` runs mypy, a type checker, over the package, and CI runs it on every pull request. 44 of the 97 modules had no errors and must stay that way. The other 53 are on a list that only gets shorter.
+- **What you must do.** Nothing. What runs on a gateway has not changed.
+- For developers: `tools/check_types.py` and `make types` ([the type check](tools/README.md#the-type-check)).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

@@ -28,7 +28,7 @@ PYTEST_PAR ?= $(shell $(PY) -c 'import xdist' >/dev/null 2>&1 && echo '-n auto')
 # docs/site/requirements.lock, hash-checked, made again whenever the lock changes
 SITE_VENV := build/site-venv
 
-.PHONY: dev lint test links docgen apply gate site mutmut hardware deploy deployed window backup backup-plain clean lock wheel deb
+.PHONY: dev lint test types links docgen apply gate site mutmut hardware deploy deployed window backup backup-plain clean lock wheel deb
 
 dev:            ## install the package editable with dev extras
 	$(PY) -m pip install -e ".[dev]"
@@ -41,6 +41,9 @@ lint:           ## ruff check + format check, shellcheck when installed
 test:           ## unit tests
 	$(PY) -m pytest
 
+types:          ## mypy over the package: no errors outside pyproject.toml's list, and no clean module on it
+	$(PY) tools/check_types.py
+
 links:          ## every Markdown link and anchor, and every docs path other files name, resolves
 	$(PY) tools/check_docs_links.py
 
@@ -50,7 +53,7 @@ docgen:         ## write the docs' tables that copy the code (support, verify's 
 apply:          ## write deploy/nftables/tvgw-apply from the per-feature files in deploy/nftables/apply/
 	$(PY) tools/assemble_apply.py
 
-gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the pages' word ceilings, the generated tables, the assembled firewall script, unit tests, profile lint
+gate:           ## exactly what CI runs: lint, format check, shellcheck when installed, the deploy-window trailers, the docs links, the pages' word ceilings, the generated tables, the assembled firewall script, the types, unit tests, profile lint
 	ruff check $(LINT_PATHS)
 	ruff format --check $(LINT_PATHS)
 	@$(SHELLCHECK)
@@ -59,6 +62,7 @@ gate:           ## exactly what CI runs: lint, format check, shellcheck when ins
 	$(PY) tools/check_doc_words.py
 	$(PY) tools/docgen.py --check
 	$(PY) tools/assemble_apply.py --check
+	$(PY) tools/check_types.py
 	$(PY) -m pytest -q $(PYTEST_PAR)
 
 # the last step is reported, not enforced: CI publishes main only while it passes against the latest release
