@@ -287,7 +287,7 @@ sudo apt remove tvgw      # or: sudo apt purge tvgw
 | dnsmasq, when the one-line installer installed it for tvgw | stopped and switched off, since on its own it would answer DNS for your whole network; a message names `sudo apt purge dnsmasq` | the same |
 | The other programs apt installed for tvgw (nginx, the capture tools, and NetworkManager on a computer that lacked it) | left installed; nginx serves nothing once tvgw's files are gone | the same; `sudo apt autoremove` removes what nothing else needs |
 | `/var/lib/tvgw`: the store, the pcaps, the reports, the TV pairing key | kept | kept, with a message: `sudo rm -rf /var/lib/tvgw` deletes it |
-| AdGuard Home, its configuration, its `workdir.conf` drop-in, the `tvgw-pcap` user, the mask on `nftables.service`, avahi's `deny-interfaces` line (its original is `avahi-daemon.conf.tvgw-backup`) | left as they are | left as they are |
+| AdGuard Home, its configuration, its `workdir.conf` drop-in, its `30-tvgw-user.conf` drop-in and the user `tvgw-agh` it runs as, the `tvgw-pcap` user, the mask on `nftables.service`, avahi's `deny-interfaces` line (its original is `avahi-daemon.conf.tvgw-backup`) | left as they are | left as they are |
 
 Purge keeps the record on purpose: it is up to a year of evidence, and a habitual purge must not destroy it. AdGuard Home keeps the rules tvgw last applied. The system's own firewall service stays masked; unmask it with `sudo systemctl unmask nftables` if you want it.
 

@@ -48,7 +48,7 @@ CEILINGS: Mapping[str, int] = {
     "docs/use/maintenance.md": 3200,
     "docs/use/privacy.md": 3200,
     "docs/use/receipt.md": 1900,
-    "docs/use/troubleshooting.md": 8000,
+    "docs/use/troubleshooting.md": 8100,
 }
 
 # a fence opens with three or more backticks or tildes at any indent, as tools/check_docs_links.py reads it

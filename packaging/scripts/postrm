@@ -3,8 +3,8 @@
 # itself. `remove` keeps the settings (/etc/tvgw), the logs and the store; `purge` also removes the
 # settings, the logs and the tv-lan connection, and keeps the store, /var/lib/tvgw, which is a year
 # of evidence a habitual purge must not destroy (design decision 23): it says how to
-# delete it. AdGuard Home, its configuration and the tvgw-pcap and tvgw-web system users are left as they
-# are.
+# delete it. AdGuard Home, its configuration, its drop-ins and the system users tvgw-pcap, tvgw-web and
+# tvgw-agh, which AdGuard Home runs as (design decision 165), are left as they are.
 # (uninstall) What the postinst recorded the install changed is given back: a dnsmasq apt installed for
 # tvgw is stopped and switched off, since without tvgw's file it would answer DNS on every network the
 # computer is on; on a purge, which deletes tv-lan, each connection install.sh had stopped from connecting

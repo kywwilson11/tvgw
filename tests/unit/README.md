@@ -117,6 +117,7 @@ ingest.run(
 | `test_adguard_discipline.py` | AdGuard Home's upgrade and outage discipline: the keys the plan now owns, the schema ceiling, the restart guard, `upgrade()` with its rollback, and the --no-check-update drop-in. |
 | `test_adguard_listen.py` | ADGUARD_LISTEN: which addresses AdGuard Home answers DNS on. |
 | `test_adguardcfg.py` | AdGuard Home config-as-code: planning, diffing and applying against a realistic YAML. |
+| `test_aghuser.py` | AdGuard Home runs as a user of its own, or as root again in the same run with the reason kept. |
 | `test_aghinstall.py` | AdGuard Home without the wizard: the pinned release, its archive, the wizard's API, whose AdGuard a computer runs, and the install with its run-scoped rollback. |
 | `test_analyst.py` | The daily analyst: what leaves the Pi, how the answer is vetted, and the files it writes. |
 | `test_apply.py` | `tvgw-apply` run for real against stub commands (`nft`, `sysctl`, `ip`, `modprobe`, `flock`) with its paths under `tmp_path`: the shell logic and the rules it hands nft. |

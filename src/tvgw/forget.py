@@ -281,6 +281,7 @@ STATE_ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("onscreen.log", KEEP, "(plain) the owner's dated word on TV settings the TV does not report"),
     (".adguard-installed-by-tvgw", KEEP, "(adguard) the AdGuard Home version tvgw adguard install installed"),
     (".adguard-install.lock", KEEP, "(adguard) tvgw adguard install's lock"),
+    ("adguard-user.json", KEEP, "(adguard) why AdGuard Home still runs as root, and since when"),
     (".installed-by-tvgw", KEEP, "(uninstall) what the install changed that removing the package gives back"),
     (".installed-by-tvgw.new", KEEP, "(uninstall) that record being written"),
     # (evidence) nothing writes this file since design decision 123 removed `tvgw evidence`; a gateway may

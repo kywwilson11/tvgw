@@ -15,11 +15,13 @@ UMask=0027
 Nice=10
 # (sandbox) It reads the store and, for a pause past its end, writes it and AdGuard's config and has systemd
 # restart AdGuard Home (design decision 150); not inside tvgw-analyze, whose read-only system would make the
-# apply fail. CAP_DAC_OVERRIDE, and no other capability: an AdGuard Home set up by hand can leave its
-# directory to the account its archive named. No SystemCallArchitectures=: the apply has AdGuard Home's own
+# apply fail. CAP_DAC_OVERRIDE and CAP_CHOWN, and no other capability: an AdGuard Home set up by hand can leave
+# its directory to the account its archive named. No SystemCallArchitectures=: the apply has AdGuard Home's own
 # binary check the config, whatever architecture it was installed for. No IPAddressDeny=: before a restart
 # during an outage it asks the upstreams themselves
-CapabilityBoundingSet=CAP_DAC_OVERRIDE
+# CAP_CHOWN: the settings file it replaces stays its own user's, or the filter could not start again (design
+# decision 165)
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

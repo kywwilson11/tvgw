@@ -37,6 +37,7 @@ Everything that touches the gateway is a parameter, and the unit tests pass fake
 | `/proc`, for the flow logger's event socket | `verify.check(sockets=)` and `flowlog.event_sockets(pid, proc)` | the scripted socket in `unit/test_verify.py`, fake `/proc` trees in `unit/test_flowlog.py` |
 | tcpdump and `nft`, for the DNS gate feeder | `dnsgate.feed(read, nft, log, clock)` | fakes in `unit/test_dnsgate.py` |
 | The kernel's log group, for the live name count | `nametap.Tap(gw_ip, now, assessed_from)`, `nametap.run(sock, tap, stop, publish, started, clock=)` and `nametap.LogSocket(sock=)` | fakes in `unit/test_nametap.py` |
+| (adguard) How AdGuard Home runs | `aghuser.Host` (systemctl, useradd, AdGuard Home's answers, the clock) | `Box` in `unit/test_aghuser.py` |
 | The AdGuard Home service and binary | `adguardcfg.apply(control, ready, check, guard)`, `adguardcfg.upgrade(control, ready, check, verify, guard, version)`, `adguardcfg.ensure_service(control, ready, effective, guard)` | functions that record the calls in `unit/test_adguardcfg.py` and `unit/test_adguard_discipline.py` |
 | The Anthropic API | `analyst.run(make_client=, key_path=)` | `FakeClient` in `unit/test_analyst.py` |
 | The TV, the clocks, the TV port's counter and the key store, for the live reading | `tvlive.run(env=)` and `tvlive.held(env=)` with `tvlive.Env`, one callable each | `Sim` (days in fast time) and `Bench` (one session against `FakeTv` on localhost) in `unit/test_tvlive.py` |

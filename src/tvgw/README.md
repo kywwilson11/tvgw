@@ -18,6 +18,7 @@ Every module in `src/tvgw`, alphabetically, with the modules that import it.
 | `adguard.py` | AdGuard Home: its on-disk query log and its user rules. | `ingest`, `gfts`, `refused` |
 | `adguardcfg.py` | AdGuard Home as configuration: lists, rules and settings the gateway needs, applied to AdGuardHome.yaml. | `cli`, `analyst` |
 | `analyst.py` | The daily analyst: one reading of one day's evidence by Claude, as proposals. | `cli` |
+| `aghuser.py` | AdGuard Home without root: a user of its own, one capability, and the way back. | `cli`, `aghinstall`, `verify` |
 | `aghinstall.py` | AdGuard Home without the wizard: AdGuard's own release, pinned and hash-checked, set up through its first-run API on loopback. | `cli`, `namecheck`, `refused` |
 | `backup.py` | A daily, checked copy of the store beside it. | `cli` |
 | `clienthello.py` | A TLS ClientHello read from raw bytes (never raises; a cut hello comes back incomplete), and `ja4()`/`ja4_r()`, the JA4 fingerprint of a hello however it was read ([the extractor](../../docs/how-it-works/extractor.md#ja4)). | `tshark` |

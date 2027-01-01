@@ -694,7 +694,9 @@ def guard_for(path: str, d: Desired) -> Callable[[], None]:
 def _locked(directory: str, busy: str):
     """(lists) The one AdGuard lock (`.tvgw-adguard.lock` beside AdGuardHome.yaml), taken without waiting:
     apply, upgrade and the service drop-in never restart AdGuard under each other."""
-    lock = os.open(os.path.join(directory, ".tvgw-adguard.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    # no link followed: AdGuard Home may make files there (design decision 165)
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+    lock = os.open(os.path.join(directory, ".tvgw-adguard.lock"), flags, 0o600)
     try:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -727,9 +729,19 @@ def check_config(path: str, binary: str | None = None) -> tuple[bool, str]:
     return (True, "") if r.returncode == 0 else (False, (r.stderr + r.stdout)[-1500:])
 
 
+def _keep_owner(tmp: str, path: str) -> None:
+    """(decision 165) The staged file takes the owner and group of the settings file it is to replace.
+    AdGuard Home runs as a user of its own, and a file left root's would keep it from its next start."""
+    want, have = os.stat(path), os.stat(tmp)
+    if (have.st_uid, have.st_gid) != (want.st_uid, want.st_gid):
+        os.chown(tmp, want.st_uid, want.st_gid)
+
+
 def _stage(beside: str, data: bytes, mode_from: str) -> str:
-    """`data` in a new file in the directory of `beside`, fsynced, with the permissions of `mode_from`.
-    The caller moves it into place or unlinks it; the live file is never written in place."""
+    """`data` in a new file in the directory of `beside`, fsynced, with the permissions of `mode_from` and
+    the owner of `beside`, the live file (`_keep_owner`; the mode first, since only a file's owner may set it
+    without CAP_FOWNER). The caller moves it into place or unlinks it; the live file is never written in
+    place."""
     fd, tmp = tempfile.mkstemp(
         prefix=".AdGuardHome.", suffix=".yaml", dir=os.path.dirname(os.path.abspath(beside))
     )
@@ -739,6 +751,7 @@ def _stage(beside: str, data: bytes, mode_from: str) -> str:
             fh.flush()
             os.fsync(fh.fileno())
         shutil.copymode(mode_from, tmp)
+        _keep_owner(tmp, beside)
     except BaseException:
         os.unlink(tmp)
         raise
@@ -864,6 +877,7 @@ def apply(
             ok, detail = check(tmp)
             if not ok:
                 raise RuntimeError(f"AdGuard Home rejected the planned {path}; nothing changed\n{detail}")
+            _keep_owner(tmp, path)  # again: a check that migrates writes the file anew, as root
             backup = _backup(path, now)
         except BaseException:
             os.unlink(tmp)
@@ -977,9 +991,8 @@ def upgrade(
         check_schema(migrated, f"{path} as {newbin} migrates it")
         (guard or (lambda: restart_guard("example.com", wait=upstream_wait(current))))()
         failing_before = verify()
-        stamp = time.strftime("%Y%m%d%H%M%SZ", time.gmtime(time.time() if now is None else now))
-        bin_backup = f"{exe}.bak-{stamp}-{os.getpid()}"
-        shutil.copy2(exe, bin_backup)
+        now = time.time() if now is None else now  # one stamp for the two
+        bin_backup = _backup(exe, now)  # a file of its own, never written through a name already there
         yaml_backup = _backup(path, now)
         staged = _copy_beside(newbin, exe, ".AdGuardHome.new.", mode_from=exe)
         held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGHUP, signal.SIGINT})

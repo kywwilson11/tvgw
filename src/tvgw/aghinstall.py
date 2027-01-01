@@ -45,7 +45,7 @@ from typing import BinaryIO
 
 import yaml
 
-from tvgw import __version__, adguard, adguardcfg, durable
+from tvgw import __version__, adguard, adguardcfg, aghuser, durable
 from tvgw.config import Settings
 from tvgw.profile import Profile
 
@@ -952,6 +952,8 @@ def _set_up(host: Host, yaml_path: str, home: str, exe: str, marker: str, admin:
         if out.returncode != 0:
             raise InstallError(f"could not stop AdGuard Home's first run: {_tail(out)}")
         started = False
+        # (decision 165) the service of an AdGuard Home that was here before may name a user of its own
+        aghuser.mend(home)
         served = True
         if service:
             out = run(["systemctl", "start", SERVICE])

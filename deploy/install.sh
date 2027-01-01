@@ -998,6 +998,16 @@ if [ -f /opt/AdGuardHome/AdGuardHome.yaml ]; then
 			;;
 		*) die "tvgw adguard apply failed (exit $agh_rc)" ;;
 	esac
+	# (adguard) AdGuard Home as a user of its own, not as root (design decision 165): after the apply, since the
+	# move is proven by a name the profile blocks. It proves itself in seconds or root comes back in the same
+	# run, with the reason kept for `tvgw verify`; neither stops the install
+	agh_rc=0
+	tvgw adguard user || agh_rc=$?
+	case $agh_rc in
+		0) ;;
+		3) echo "tvgw: AdGuard Home keeps the user it runs as: upstream down; the next install tries" >&2 ;;
+		*) echo "tvgw: AdGuard Home keeps the user it runs as (see above); the gateway tries again with its next version" >&2 ;;
+	esac
 else
 	echo "tvgw: AdGuard Home not set up yet; run sudo tvgw adguard install, then sudo tvgw adguard apply"
 fi
