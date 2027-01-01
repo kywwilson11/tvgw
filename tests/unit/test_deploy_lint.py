@@ -377,8 +377,8 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
         sandbox("tvgw-verify.service"),
         {
             "CapabilityBoundingSet": (
-                sandbox("tvgw.service")["CapabilityBoundingSet"],
-                "the apply's modprobe",
+                sandbox("tvgw.service")["CapabilityBoundingSet"] + " CAP_CHOWN",
+                "the apply's modprobe, and AdGuard Home's settings given to the user it runs as",
             ),
             "ProtectKernelModules": (None, "it hides the modules from the apply's modprobe"),
             "SystemCallFilter": ("@system-service @mount @module", "the apply's modprobe loads"),

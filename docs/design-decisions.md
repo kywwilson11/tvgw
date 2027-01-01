@@ -674,7 +674,7 @@ One line may never be crossed, and it is the one the page holds for a person: on
   | `tvgw` | 8.2 | 4.1 | `/var/lib/tvgw`, `/run` | `CAP_SYS_MODULE` and `@module`, for `modprobe` | every device, memory both writable and executable, system calls of another architecture |
   | `tvgw-walls` | 8.2 | 4.1 | the same | the same | the same |
   | `tvgw-verify` | 8.4 | 3.9 | the same | `/dev/vcio` | every other real device, the kernel's modules |
-  | `tvgw-heal` | 8.4 | 4.4 | the same, and `/opt/AdGuardHome`, `/etc/systemd/system`, `/etc/avahi/services` | `/dev/vcio`; `CAP_SYS_MODULE` and `@module` | every other real device |
+  | `tvgw-heal` | 8.4 | 4.6 | the same, and `/opt/AdGuardHome`, `/etc/systemd/system`, `/etc/avahi/services` | `/dev/vcio`; `CAP_SYS_MODULE` and `@module`; `CAP_CHOWN`, to give the filter's settings to the user AdGuard Home runs as | every other real device |
 
 - **The refresh of the home-side wall runs no apply**, so `tvgw-home-refresh` holds far less and goes from 8.2 to 2.2. It may write `/var/lib/tvgw` and `/run/tvgw`. It has three capabilities (`CAP_NET_ADMIN` to load one table, `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH` to name the program behind each listening socket), and no namespace, no kernel switch, no module, no device, no socket but to the kernel and to programs on this computer, and no address.
 - **The check keeps one device.** On a Raspberry Pi, `vcgencmd` asks the firmware about the power supply and the heat through `/dev/vcio`. With `PrivateDevices=yes` the record would have lost both readings, and no check would have said so.

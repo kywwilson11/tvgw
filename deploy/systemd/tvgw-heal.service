@@ -18,7 +18,8 @@ Nice=10
 # the two hold together, and each line that is missing is missing for the reason one of them gives (design
 # decision 164). Beyond what they write, its other fixes write the filter's settings under /opt/AdGuardHome,
 # AdGuard Home's drop-in under /etc/systemd/system, and the TV's announcement under /etc/avahi/services. What it
-# starts through systemd runs in that unit's own sandbox
+# starts through systemd runs in that unit's own sandbox. CAP_CHOWN is for the filter's settings where AdGuard Home
+# runs as a user of its own: the new file is given to that user before it takes the old one's place
 NoNewPrivileges=yes
 PrivateTmp=yes
 DevicePolicy=closed
@@ -37,4 +38,4 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=net mnt
 SystemCallFilter=@system-service @mount @module
 SystemCallErrorNumber=EPERM
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_PTRACE CAP_DAC_OVERRIDE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_SYS_ADMIN CAP_SYS_MODULE CAP_SYS_PTRACE CAP_DAC_OVERRIDE CAP_CHOWN
