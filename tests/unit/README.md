@@ -178,7 +178,7 @@ ingest.run(
 | `test_get_sh.py` | The one-line installer, get.sh (docs/project/packaging.md#the-installer-getsh), run for real under sh. |
 | `test_gfts.py` | nginx URL-filter lines and `biz_code`; a sample substituted for every variable of the deployed `log_format`. |
 | `test_guard.py` | The guard of design decision 42 as text and logic: the template's placeholders, transaction shape, rule order and unique comments; the unit's ordering and refused stop; `CO_TENANT_UNITS`. |
-| `test_heal.py` | The gateway's own fixes of design decision 156: the rule over the table, when a recorded run asks, the tries and their waits, the order, the locks and the pause, and what is told. |
+| `test_heal.py` | The gateway's own fixes of design decision 156: the rule over the table, when a recorded run asks, the tries and their waits, a fix that keeps being undone, the order, the locks and the pause, and what is told. |
 | `test_guard_install.py` | install.sh's guard block run for real against fakes of systemctl, ss, nft and nginx, its paths moved under tmp_path. |
 | `test_health.py` | The gateway's own health (src/tvgw/health.py, design decision 73). |
 | `test_help_strings.py` | Every command's `--help` can be printed. |

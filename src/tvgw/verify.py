@@ -2853,6 +2853,7 @@ def note_recheck(s: Settings, first: Result) -> None:
 LEVELS_FILE = "check-levels.json"  # in STATE_DIR: the last recorded run's time and each check's level
 NOTES = "notes.txt"  # beside STATUS: `<key> <epoch>` for each note that holds, for `tvgw status`
 HEAL_NEXT = "heal.next"  # (heal) beside STATUS: `<check> <epoch>`, when the gateway next tries to fix it
+HEAL_UNDONE = "undone:"  # (heal) before a check's name in HEAL_NEXT: no fix until then, each was undone
 REJOIN_LAST = "rejoin.last"  # beside STATUS: when the gateway last tried to rejoin its Wi-Fi
 REJOIN_EVERY = 3600  # seconds: one try an hour at most
 REJOIN_WAIT = 60  # seconds: a try that has not ended by then is killed (nmcli itself waits 45)

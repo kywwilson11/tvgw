@@ -89,8 +89,11 @@ class Box:
         )
         return set(verify.read_file(verify.beside(heal.REQUEST)).split())
 
-    def tries(self) -> dict:
+    def kept(self) -> dict:
         return json.loads(verify.read_file(f"{self.s.state_dir}/{heal.TRIES}") or "{}")
+
+    def tries(self) -> dict:
+        return {name: rows for name, rows in self.kept().items() if name not in (heal.HELD, heal.TOLD)}
 
     def spool(self) -> list[list[str]]:
         return [x.split("\t") for x in verify.read_file(ledger.spool_path(self.s)).splitlines()]
@@ -110,12 +113,13 @@ def status_now(now) -> tuple[list[str], int]:
 
 
 def commands() -> dict[str, set[tuple[str, ...]]]:
-    """Every command each remedy can run, over both capture modes and findings that turn steps on."""
+    """Every command each remedy can run, over both capture modes and findings that turn steps on. This file
+    stands for AdGuard Home's settings, which are there."""
     found = {}
     for name, remedy in heal.REMEDIES.items():
-        for detail in ("", "down: tvgw-pcap, AdGuardHome, tvgw-prune.timer, tvgw"):
+        for detail in ("", "down: tvgw-pcap, AdGuardHome, dnsmasq, nginx, tvgw-prune.timer, tvgw"):
             for mode in ("full", "headers"):
-                s = dataclasses.replace(VERIFY_S, capture_mode=mode)
+                s = dataclasses.replace(VERIFY_S, capture_mode=mode, adguard_yaml=__file__)
                 found.setdefault(name, set()).update(remedy.steps(Check(name, False, detail), s))
     return found
 
@@ -142,7 +146,8 @@ def test_what_a_person_must_decide_or_the_gateway_undid_on_purpose_never_has_a_r
 @pytest.mark.parametrize("name", heal.REMEDIES)
 def test_a_remedy_runs_only_commands_of_tvgws_own_that_the_checks_words_name(name):
     """The rule of the table: the command is one `verify.PLAIN` tells a person to type, and a unit it starts
-    or restarts is one this repository ships. `start` may stand for `enable --now`, and the unit that does a
+    or restarts is one this repository ships, or one of the three the TV's path runs through, which is only
+    ever started. `start` may stand for `enable --now`, and the unit that does a
     job for the command that does it."""
     fix = verify.PLAIN[name][2]
     by_hand = {"tvgw-backup": "tvgw backup", "tvgw-analyze": "tvgw-analyze.timer"}
@@ -154,6 +159,9 @@ def test_a_remedy_runs_only_commands_of_tvgws_own_that_the_checks_words_name(nam
         verb, units = argv[1], argv[2:]
         assert verb in ("start", "restart", "reload-or-restart") and units
         for unit in units:
+            if unit in config.NOT_CO_TENANTS:
+                assert (name, verb) == ("services", "start"), unit
+                continue
             assert (UNITS / (unit if "." in unit else f"{unit}.service")).is_file(), unit
             assert verb == "start" or unit != "tvgw", "a restart of tvgw.service darkens the TV"
             if name != "services":
@@ -168,11 +176,17 @@ def test_a_check_that_can_only_warn_has_no_remedy():
 @pytest.mark.parametrize(
     ("check", "steps"),
     [
-        (Check("services", False, "down: AdGuardHome, dnsmasq"), ()),
         (
-            Check("services", False, "down: AdGuardHome, tvgw-pcap, tvgw-prune.timer"),
+            Check("services", False, "down: tvgw-pcap, tvgw-prune.timer"),
             (("systemctl", "start", "tvgw-pcap", "tvgw-prune.timer"),),
         ),
+        *(
+            (Check("services", False, f"down: {unit}"), (("systemctl", "start", unit),))
+            for unit in ("dnsmasq", "nginx")
+        ),
+        (Check("services", False, "down: smbd, dnsmasq-other"), ()),
+        (Check("services", False, "down: smbd, nginx"), (("systemctl", "start", "nginx"),)),
+        (Check("services", False, "no answer"), ()),
         (Check("cast", False, "avahi-daemon is not running, so nothing announces the TV"), ()),
         (Check("cast", False, "the announcement is not the TV's last record"), (("tvgw", "cast", "--refresh"),)),
         (Check("doh4_fresh", False, "9.0 days old (the last refresh taken); refreshes held back since"), ()),
@@ -182,8 +196,22 @@ def test_a_check_that_can_only_warn_has_no_remedy():
     ],
 )  # fmt: skip
 def test_a_finding_that_is_a_persons_to_fix_has_no_steps(check, steps):
-    """Another program's unit is not tvgw's to start, and a held list refresh is a person's to accept."""
+    """A program that neither is tvgw's nor serves the TV is not the gateway's to start, and a held list refresh
+    is a person's to accept."""
     assert heal.steps(check, VERIFY_S) == steps
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_a_stopped_filter_is_started_only_with_its_settings_file(tmp_path, there):
+    """A failed `tvgw adguard install` leaves AdGuard Home stopped and no file: started, it would serve its
+    first-run page, with no password, on every address of the gateway."""
+    yaml = tmp_path / "AdGuardHome.yaml"
+    if there:
+        yaml.touch()
+    s = dataclasses.replace(VERIFY_S, adguard_yaml=str(yaml))
+    units = ("AdGuardHome", "tvgw-pcap") if there else ("tvgw-pcap",)
+    found = Check("services", False, "down: AdGuardHome, tvgw-pcap")
+    assert heal.steps(found, s) == (("systemctl", "start", *units),)
 
 
 @pytest.mark.parametrize(("mode", "first"), [("full", ()), ("headers", (APPLY,))])
@@ -311,7 +339,8 @@ def test_a_check_that_may_only_be_starting_is_not_asked_for_yet(tmp_path, up, ap
 
 def test_a_check_that_held_once_has_its_three_tries_again(tmp_path):
     box = Box(tmp_path, "ruleset", "ipv6_off")
-    heal.write_tries(box.s.state_dir, dict.fromkeys(["ruleset", "ipv6_off"], [(T - 9 * HOUR, 1)] * 3))
+    spent = dict.fromkeys(["ruleset", "ipv6_off"], [(T - 9 * HOUR, 1)] * 3)
+    heal.write_kept(box.s.state_dir, heal.Kept(spent))
     assert box.recorded() == set()
     del box.broken["ruleset"]
     assert box.recorded() == set() and set(box.tries()) == {"ipv6_off"}
@@ -401,11 +430,111 @@ def test_a_try_that_cannot_be_kept_is_not_made(tmp_path, capsys):
 @pytest.mark.parametrize(
     "text",
     ["", "{", "[]", '{"ruleset": 3}', '{"ruleset": [[1]]}', '{"ruleset": []}', '{"ruleset": [["x", 1]]}',
-     '{"ruleset": [[1e999, 1]]}', '{"disk": [[5, 1]]}'],
+     '{"ruleset": [[1e999, 1]]}', '{"disk": [[5, 1]]}', '{"held": 3, "told": 3}', '{"held": ["ruleset"]}',
+     '{"held": {"ruleset": [], "disk": [5]}, "told": ["ruleset"]}', '{"held": {"ruleset": [5, 1e999]}}'],
 )  # fmt: skip
 def test_a_file_of_tries_that_cannot_be_read_holds_nothing_off(tmp_path, text):
     (tmp_path / heal.TRIES).write_text(text)
-    assert heal.read_tries(str(tmp_path)) == {}
+    assert heal.read_kept(str(tmp_path)) == heal.Kept()
+
+
+def test_what_is_kept_is_read_back_and_an_older_versions_file_has_no_fix_that_held(tmp_path):
+    kept = heal.Kept({"ruleset": [(T, None)]}, {"web": [T - 60.0, T]}, frozenset({"web"}))
+    heal.write_kept(str(tmp_path), kept)
+    assert heal.read_kept(str(tmp_path)) == kept
+    (tmp_path / heal.TRIES).write_text('{"ruleset": [[5, 1]]}')
+    assert heal.read_kept(str(tmp_path)) == heal.Kept({"ruleset": [(5.0, 1)]})
+
+
+# ---- a fix that keeps being undone -----------------------------------------------------------------------
+
+UNDONE = "the gateway fixed ipv6_off 6 times in a day and it keeps coming back: it needs you"
+MINUTES = 60
+
+
+def undone_again_and_again(box, hours, every=10 * MINUTES, name="ipv6_off") -> list[float]:
+    """Recorded runs every 10 minutes for `hours`, with `name` broken again `every` seconds; when a fix ran."""
+    fixed, broken_at, start = [], box.now, box.now
+    while box.now < start + hours * HOUR:
+        if box.now >= broken_at:
+            box.broken[name] = ""
+            broken_at = box.now + every
+        if box.recorded() and box.heal():
+            fixed.append(box.now - start)
+        box.now += 10 * MINUTES
+    return fixed
+
+
+def test_a_fix_that_is_undone_every_time_is_run_six_times_and_then_waits_a_day(tmp_path, status_file):
+    """It was made every 10 minutes for ever, and nobody was told."""
+    box = Box(tmp_path, mends={APPLY: ["ipv6_off"]})
+    assert undone_again_and_again(box, 1) == [i * 10 * MINUTES for i in range(6)]
+    assert UNDONE not in said()
+    last = box.now - 10 * MINUTES
+    assert undone_again_and_again(box, 23.8) == []
+    assert said()[-1] == UNDONE and said().count(UNDONE) == 1
+    assert verify.read_file(verify.beside(heal.NEXT)) == f"undone:ipv6_off {last + 24 * HOUR:.0f}\n"
+    assert box.now == pytest.approx(last + 24 * HOUR, abs=10 * MINUTES)
+    assert len(undone_again_and_again(box, 1)) == 6 and said().count(UNDONE) == 1
+    box.broken["ipv6_off"] = ""
+    box.recorded()
+    assert said().count(UNDONE) == 2  # a second day of it is said again
+
+
+@pytest.mark.parametrize(
+    ("fixed", "until"),
+    [
+        ([], None),
+        ([5, 4, 3, 2, 1], None),
+        ([6, 5, 4, 3, 2, 1], 23),
+        ([23, 22, 21, 20, 19, 0], 24),
+        ([24, 22, 21, 20, 19, 0], None),  # six, but not in a day
+        ([30, 29, 28, 27, 26, 23.9], 0.1),  # the day is counted from the last fix, not from the first
+        ([30, 29, 28, 27, 26, 24], None),
+        ([6, 5, 4, 3, 2, -1], None),  # the clock went back
+    ],
+)
+def test_six_fixes_in_a_day_hold_the_next_off_until_a_day_after_the_last(fixed, until):
+    """`fixed`: hours ago; `until`: hours from now."""
+    found = heal.undone_until([T - h * HOUR for h in fixed], T)
+    assert found == (None if until is None else pytest.approx(T + until * HOUR))
+
+
+@pytest.mark.parametrize("fixes", [5, 6])
+def test_the_count_is_forgotten_a_day_after_the_last_fix(tmp_path, fixes):
+    times = [T - 24 * HOUR - i for i in reversed(range(fixes))]
+    box = Box(tmp_path, "ipv6_off", mends={APPLY: ["ipv6_off"]})
+    heal.write_kept(box.s.state_dir, heal.Kept({}, {"ipv6_off": times}, frozenset({"ipv6_off"})))
+    assert box.recorded() == {"ipv6_off"} and box.kept() == {}
+    box.heal()
+    assert box.kept() == {"held": {"ipv6_off": [T]}}
+
+
+def test_a_persons_fix_is_made_however_often_the_gateways_was_undone_and_is_not_counted(tmp_path):
+    box = Box(tmp_path, "ipv6_off", mends={APPLY: ["ipv6_off"]})
+    times = [T - i * HOUR for i in range(6, 0, -1)]
+    heal.write_kept(box.s.state_dir, heal.Kept({}, {"ipv6_off": times}))
+    Path(verify.beside(heal.REQUEST)).write_text("ipv6_off\n")
+    assert box.heal() == []  # asked for a moment before the sixth was kept
+    assert box.heal(requested=False) == [APPLY] and "it holds again" in box.said[0]
+    assert box.kept() == {"held": {"ipv6_off": times}}
+
+
+def test_a_check_that_keeps_coming_back_is_not_forgotten_in_the_fix_of_another(tmp_path):
+    box = Box(tmp_path, "ipv6_off", "capture")
+    times = [T - i * HOUR for i in range(6, 0, -1)]
+    heal.write_kept(box.s.state_dir, heal.Kept({}, {"ipv6_off": times}))
+    assert box.recorded() == {"capture"}
+    assert box.heal() == [("systemctl", "restart", "tvgw-pcap")]
+    assert set(verify.read_file(verify.beside(heal.NEXT)).split()[::2]) == {"undone:ipv6_off", "capture"}
+
+
+@pytest.mark.parametrize(("up", "told"), [(updates.SETTLE_WAIT - 1, 0), (updates.SETTLE_WAIT, 1)])
+def test_a_check_that_may_only_be_starting_is_not_said_to_come_back(tmp_path, up, told):
+    box = Box(tmp_path, CAPTURE_DOWN)
+    times = [T - i * HOUR for i in range(6, 0, -1)]
+    heal.write_kept(box.s.state_dir, heal.Kept({}, {"services": times}))
+    assert box.recorded(up=up) == set() and len(said()) == told
 
 
 # ---- one heal --------------------------------------------------------------------------------------------
@@ -434,6 +563,20 @@ def test_a_fix_is_run_checked_and_told_and_leaves_the_status_as_it_found_the_gat
 
 def box_start(*units: str) -> tuple[str, ...]:
     return ("systemctl", "start", *units)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_service_the_tv_needs_is_started_and_named_as_that(tmp_path, held):
+    """Alone or beside one of tvgw's own. The TV has no internet without it, and that waited for a person."""
+    start = box_start("dnsmasq", "tvgw-pcap")
+    box = Box(
+        tmp_path, ("services", "down: dnsmasq, tvgw-pcap"), mends={start: ["services"]} if held else None
+    )
+    box.recorded()
+    assert box.heal() == [start]
+    did = "the gateway started a service the TV needs that had stopped"
+    ends = f" and {did}; it holds again" if held else f"; {did}, and it still fails"
+    assert said() == [f"a check failed (services){ends}"]
 
 
 def test_the_firewall_goes_first_then_the_filter_then_the_rest_and_one_apply_serves_every_check(tmp_path):
@@ -526,6 +669,10 @@ def test_a_failed_test_from_the_tvs_place_stays_in_the_status_a_heal_did_not_run
 # ---- what is told ----------------------------------------------------------------------------------------
 
 FIXING = "The gateway is fixing this itself; it tries again at {}."
+COMES_BACK = (
+    "ruleset keeps coming back: the gateway fixed it 6 times in a day and something undoes it each time."
+    " Run: sudo tvgw doctor"
+)
 
 
 @pytest.mark.parametrize(
@@ -541,10 +688,18 @@ FIXING = "The gateway is fixing this itself; it tries again at {}."
             {"ruleset": T + HOUR},
             [f"{status.ACT} Then run: sudo tvgw doctor", f"ruleset: {FIXING}"],
         ),
+        (["ruleset"], {"undone:ruleset": T + HOUR}, [COMES_BACK]),
+        (["ruleset", "disk"], {"undone:ruleset": T + HOUR}, [status.DOCTOR, COMES_BACK]),
+        (
+            ["ruleset", "ipv6_off"],
+            {"undone:ruleset": T + 9 * HOUR, "ipv6_off": T + HOUR},
+            [COMES_BACK, f"ipv6_off: {FIXING}"],
+        ),
     ],
 )
 def test_status_says_the_gateway_is_fixing_it_while_a_try_is_left(tmp_path, broken, nexts, third):
-    """In the doctor's place when that is all that failed; a finding that needs a person keeps its line."""
+    """Or that it keeps coming back. In the doctor's place when that is all that failed; a finding that needs a
+    person keeps its line."""
     verify.write_status(Box(tmp_path, *broken).result(), verify.STATUS)
     verify.write_notes(nexts, verify.beside(heal.NEXT))
     os.utime(verify.beside(heal.NEXT), (T, T))
@@ -554,7 +709,7 @@ def test_status_says_the_gateway_is_fixing_it_while_a_try_is_left(tmp_path, brok
 
 def test_after_the_third_try_status_sends_the_reader_to_the_doctor_again(tmp_path):
     box = Box(tmp_path, "ipv6_off")
-    heal.write_tries(box.s.state_dir, {"ipv6_off": [(T - 8 * HOUR, 1), (T - 7 * HOUR, 1)]})
+    heal.write_kept(box.s.state_dir, heal.Kept({"ipv6_off": [(T - 8 * HOUR, 1), (T - 7 * HOUR, 1)]}))
     assert box.recorded() == {"ipv6_off"}
     box.heal()
     assert not os.path.exists(verify.beside(heal.NEXT))
@@ -584,7 +739,7 @@ def test_a_persons_run_fixes_every_failing_check_now_and_says_what_came_of_each(
     box = Box(
         tmp_path, "ruleset", "doh4_loaded", "ipv6_off", "disk", mends={APPLY: ["ruleset", "doh4_loaded"]}
     )
-    heal.write_tries(box.s.state_dir, {"ipv6_off": [(T - 1, 1)] * 3})
+    heal.write_kept(box.s.state_dir, heal.Kept({"ipv6_off": [(T - 1, 1)] * 3}))
     assert box.heal(requested=False) == [START_TVGW, APPLY]
     assert box.said == [
         "ruleset: the gateway put its firewall rules back in force; it holds again",

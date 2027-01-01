@@ -184,7 +184,7 @@ The settling checks, which may fail for a few minutes after an install or a rest
 | `guard_present` | `systemctl reload-or-restart tvgw-guard` |
 | `resolver_rewrite`, `resolver_must_allow` | `tvgw adguard apply`, never while the shared lists are paused |
 | `adguard_pinned` | `tvgw adguard service`, likewise |
-| `services` | `systemctl start` of each stopped unit of tvgw's own; AdGuard Home, dnsmasq and nginx are left to a person |
+| `services` | `systemctl start` of each stopped unit the check names: tvgw's own, AdGuard Home, dnsmasq and nginx. AdGuard Home is left to a person while its settings file, `AdGuardHome.yaml`, is missing: it would serve its first-run page, which asks for no password |
 | `capture` | `systemctl restart tvgw-pcap`, with `CAPTURE_MODE=headers` after `tvgw-apply` |
 | `flowlog_events` | `tvgw-apply`, then `systemctl start tvgw-flowlog` |
 | `web` | `systemctl restart tvgw-web`, when the page is open where it should not be |
@@ -194,8 +194,9 @@ The settling checks, which may fail for a few minutes after an install or a rest
 | `ingest_fresh` | `systemctl start tvgw-analyze` |
 
 - **Three tries.** The second comes an hour after the first, the third 6 hours after the second (`WAITS` in src/tvgw/heal.py). Then the check waits for a person, until it has held once.
+- **Six fixes in a day.** When a check's last six fixes that held were made within 24 hours (`HELD_A_DAY` in src/tvgw/heal.py) and it fails again, something undoes them. The gateway runs no fix for it until 24 hours have passed since the last one. `tvgw status` says `<check> keeps coming back: the gateway fixed it 6 times in a day and something undoes it each time. Run: sudo tvgw doctor`.
 - **What you see.** Each try is a line in `tvgw status` and a `heal` change in `tvgw changes`. While a try is left, `tvgw status` says `The gateway is fixing this itself; it tries again at HH:MM.`
-- **By hand.** `sudo tvgw heal` runs the fixes for every check that fails now, and says what came of each. `sudo tvgw heal --dry-run` prints what it would run.
+- **By hand.** `sudo tvgw heal` runs the fixes for every check that fails now, whatever the gateway tried, and says what came of each. A fix run by hand is not one of the six. `sudo tvgw heal --dry-run` prints what it would run.
 - **Nothing runs** while an install holds the install lock, before setup has found the TV, or once you switched it off with `sudo systemctl disable --now tvgw-heal.path`.
 
 ## The doctor

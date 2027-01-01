@@ -122,6 +122,13 @@
 - **What you must do.** Nothing. A gateway set up before this version keeps its setting: `sudo tvgw setup --automatic` hands this over with the rest. To have proposals only, set `ANALYST_APPLY=off`.
 - For developers: `src/tvgw/watch.py`, `tvgw-watch.path` and `tvgw-watch.service`, `tests/unit/test_watch.py`, `tests/container/test_container_watch.py`; `tx` and `rx` on the live reading's lines (`tvlive.port_reader`); `didit.judged` and `Verdict.unshown`; `machine.NOT_WRITTEN`, `EFFECTS_BUDGET` and `System.lookup`; `policy.judge`'s `budget`; [design decision 158](docs/design-decisions.md#158-a-block-of-the-gateways-own-is-watched-for-as-long-as-it-stands-and-taken-back-the-moment-an-app-fails-to-start-behind-it).
 
+### A fix that keeps being undone ends, and a filter that stopped is started (2026-12-31)
+
+- **What went wrong.** When something undid the gateway's fix every time, the gateway made it again every 10 minutes for ever, and never said that it needed you. And when the filter, the TV's address service or the web filter had stopped, the TV could be without internet until a person started it: the gateway restarted only services of its own.
+- **Now.** After six fixes of one check in a day, the gateway stops when the check fails again, and `tvgw status` says that it keeps coming back and needs you. It tries again once a day has passed without a fix. It also starts those three services when they have stopped. It never restarts one that runs, and it leaves the filter alone when its settings file is missing.
+- **What you must do.** Nothing. `sudo tvgw heal` still runs a fix at once, however often the gateway ran it.
+- For developers: `heal.HELD_A_DAY`, `heal.undone_until`, `heal.Kept` and `heal.own_units`; `verify.HEAL_UNDONE` in `heal.next`; `seed` in `tests/container/test_container_confined_jobs.py`, which now waits until the capture has written what the TV sent before it stops it; the note under [design decision 156](docs/design-decisions.md#156-a-failed-check-whose-fix-is-a-command-the-gateway-may-run-is-fixed-by-the-gateway-and-the-owner-hears-when-that-did-not-help).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights
