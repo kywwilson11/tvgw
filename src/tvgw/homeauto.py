@@ -586,10 +586,12 @@ def _closed(home: Home) -> bool:
 
 def _render_again(s: Settings, home: Home, base: str, count: Count, now: float) -> tuple[str, Count]:
     """The closing form loaded for what listens now, a program that listens on nothing at the moment with the
-    ports it had: "", or why it must not stand, and home.used as it was built from."""
+    ports it had: "", or why it must not stand, and home.used as it was built from. sshd too: one that is
+    stopped for the moment (an update of it, a slow start) is let in on the ports its settings name, as at a
+    start, and the next check holds the wall to where it then listens."""
     heard, last = listeners(s, home), {k.program: k for k in last_kept(count)}
     kept = [k if k.ports else last.get(k.program, k) for k in keep(count, heard)]
-    why = _close(home, base, kept, ssh_ports(home, heard))
+    why = _close(home, base, kept, ssh_ports(home, heard, starting=True))
     if not why and misfit(s, home, home.look(LISTING)) == homewall.SSH_SHUT:
         why = homewall.SSH_SHUT
     return why, built_from(count, kept)
