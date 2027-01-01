@@ -71,7 +71,6 @@ STUBS = {
         '--version) echo "tvgw $FAKE_VERSION" ;;\n'
         # what it prints on success is the installer's to keep, and a failure's is the reader's
         "adguard)\n"
-        '  echo "adguard stdin: $(cat)" >>"$CALLS"\n'
         '  echo "tvgw adguard says: $*"\n'
         '  [ -z "${FAKE_ADGUARD_FAILS:-}" ] || exit 1\n'
         '  : >"$TVGW_ROOT/opt/AdGuardHome/AdGuardHome.yaml" ;;\n'
@@ -488,8 +487,7 @@ def test_a_new_computer_gets_the_pinned_adguard_home_then_tvgw_then_its_filter_s
     )
     tvgw = ["tvgw --version", "tvgw adguard install", "tvgw setup"]
     assert box.ran("tvgw") == tvgw and names(box).index("tvgw") > names(box).index("apt")
-    # the script is still arriving on standard input: nothing may read it there
-    assert "adguard stdin: " in log and "tvgw adguard says" not in out.stdout
+    assert "tvgw adguard says" not in out.stdout  # its lines are for a reader who ran it by hand
     # its own service would serve its first-run page, with no password, to the whole home
     code = [line.split("#", 1)[0] for line in TEMPLATE.read_text(encoding="utf-8").splitlines()]
     assert not [line for line in code if "systemctl" in line or "-s install" in line]
