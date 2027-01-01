@@ -41,14 +41,14 @@ NEW = (
     "tv_side_others",  # (bounds) design decision 107: below
     "uplink_router",  # (decision 114) its own tests are in test_uplink_router.py
     "listeners",  # (decision 129) a WARN for good; its own tests are in test_guard.py
-    "home_wall",  # (decision 140) a WARN for good; its own tests are in test_homewall.py
+    "home_wall",  # (decisions 140, 163) its own tests are in test_homewall.py and test_homeauto.py
     "machine_rules_live",  # (decision 157) a WARN for good; its own tests are in test_machine.py
 )
 # (decision 137) the checks promoted to FAIL
 PROMOTED = frozenset(
     {
         "disk", "clock_synced", "store_backup", "ingest_fresh", "uplink_ipv4", "uplink_router", "wan_gateway",
-        "forward_policy", "input_policy", "web", "cast", "tv_side_others", "tv_probe",
+        "forward_policy", "input_policy", "web", "cast", "tv_side_others", "tv_probe", "home_wall",
     }
 )  # fmt: skip
 TV_MAC = "00:00:5e:00:53:17"  # documentation MACs (RFC 7042)
@@ -80,9 +80,10 @@ def level(c: verify.Check) -> str:
 
 
 # ---- the promotion rule ---------------------------------------------------------------------------------
-def test_every_new_check_names_the_level_it_is_promoted_to_and_thirteen_are_promoted():
+def test_every_new_check_names_the_level_it_is_promoted_to_and_fourteen_are_promoted():
     """(decision 137) Twelve were promoted together once an update was put back only for a check it broke, and
-    (decision 146) the probe once it was no longer a count. No check of FAIL level waits, and a check of WARN
+    (decision 146) the probe once it was no longer a count; (decision 163) the home-side wall came with what
+    mends it. No check of FAIL level waits, and a check of WARN
     level never becomes more."""
     assert tuple(verify.FAIL_AFTER) == NEW
     assert set(verify.FAIL_AFTER.values()) <= {verify.WARN, verify.FAIL}
@@ -216,7 +217,9 @@ def test_whatever_they_find_only_the_promoted_new_checks_fail_and_none_carries_a
     checks = run_checks(lg, s, **broken_host())
     for name in NEW:
         c = checks[name]
-        assert (c.ok, c.warn) == ((False, False) if name in PROMOTED else (True, True)), c.line()
+        # (decision 163) the home-side wall fails only where the gateway put it up, and here it is off
+        fails = name in PROMOTED and name != "home_wall"
+        assert (c.ok, c.warn) == ((False, False) if fails else (True, True)), c.line()
         for planted in ("192.0.2", "198.51.100", "2001:db8", "00:00:5e", "gateway-under-test", ROUTER):
             assert planted not in c.detail, c.line()
     held = [n for n in NEW if checks[n].held]
@@ -922,7 +925,7 @@ def test_a_legacy_iptables_table_or_variant_is_a_warning_before_a_kernel_upgrade
 
 
 # ---- (decision 92) the timers' services, and a held finding ------------------------------------------
-THE_NINE = (
+THE_TEN = (
     "pause-fallback",
     "analyze",
     "backup",
@@ -932,6 +935,7 @@ THE_NINE = (
     "analyst",
     "analyst-weekly",
     "walls",
+    "home-refresh",
 )
 
 
@@ -970,10 +974,10 @@ def test_a_job_whose_last_run_failed_is_named_in_a_warning(answer, line):
     assert (check.line(), check.held) == (line, False)
     # one command for the services, and not tvgw-verify, which exits 1 whenever a check fails
     show = ["systemctl", "show", "-p", "Id,LoadState,Result", "--"]
-    assert asked == [show + [f"tvgw-{job}.service" for job in (*THE_NINE, "heal", "watch")]]
-    # (heal, watch) the last two are started by path units; the nine are every service a timer of this repository runs, but the checks' own
+    assert asked == [show + [f"tvgw-{job}.service" for job in (*THE_TEN[:-1], "heal", THE_TEN[-1], "watch")]]
+    # (heal, watch) heal and watch are started by path units; the ten are every service a timer of this repository runs, but the checks' own
     # (cast) and not tvgw-cast, which runs only with CAST=airplay and whose work the cast check reads
-    assert {f"tvgw-{job}" for job in THE_NINE} == {t.stem for t in UNITS.glob("*.timer")} - {
+    assert {f"tvgw-{job}" for job in THE_TEN} == {t.stem for t in UNITS.glob("*.timer")} - {
         "tvgw-verify",
         "tvgw-cast",
     }

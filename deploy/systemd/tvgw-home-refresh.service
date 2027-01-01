@@ -1,0 +1,23 @@
+[Unit]
+Description=tvgw: render the home-side wall again for what listens now (HOME_WALL=auto)
+After=tvgw-home.service
+
+[Service]
+# Python reads, writes and prints UTF-8 whatever the system locale says
+Environment=PYTHONUTF8=1
+Type=oneshot
+# it waits up to 10 minutes for an install to end (tvgw.setup's LOCK_WAIT); its own work takes seconds
+TimeoutStartSec=15min
+ExecStart=/usr/local/bin/tvgw home refresh
+# 4: it took the wall down, because it could not let ssh in. That is its work done, not a failed job
+SuccessExitStatus=4
+Nice=10
+# (sandbox) It reads which program listens on each port, as the night does, so it holds tvgw-walls.service's lines
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+ProtectHome=yes

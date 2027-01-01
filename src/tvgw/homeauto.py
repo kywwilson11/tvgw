@@ -17,10 +17,13 @@ listens on is accepted before the last rule (`_close`). That is as much as this 
 whether ssh gets in from another one takes that other one. So where a step fails before the wall is up, it
 stays open and the count goes on.
 
-A rule names a program by its control group, which the kernel knows by a number that a restart of the program
-changes. So each night renders the wall again, and until then a program that restarted is reached on the ports
-it had.
-"""
+(design decision 163) A loaded wall stops fitting: sshd moves to another port, and a rule names a program by
+its control group, which the kernel knows by a number that a restart of the program changes. So the 10-minute
+check holds the loaded table to what listens now (`misfit`), and `tvgw home refresh` (`refresh`) renders the
+wall again, as it does once after every start. A wall that cannot be right comes down: nobody watches this one
+go up, so it must not lock its owner out. While it is up it remembers what it refuses as the count does, in
+the set `refused`, and the night names each program that was refused (`tell`), which `tvgw home open`
+(`open_`) opens."""
 
 from __future__ import annotations
 
@@ -30,25 +33,44 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass
+from contextlib import AbstractContextManager, ExitStack
+from dataclasses import dataclass, replace
 
-from tvgw import durable, guard, homewall, ports
+from tvgw import config, durable, guard, homewall, ledger, ports, setup
 from tvgw.config import Settings
-from tvgw.homewall import ASKED, TABLE, Home
+from tvgw.homewall import ASKED, REFUSED_SET, TABLE, Home
 
 COUNT_DAYS = 14  # how long the count runs, and how long the kernel remembers an attempt
 UP_DAYS = 7  # of those days, the ones this computer must have been on for the count to say anything
+AFTER_START = 180  # seconds after a start at which the wall is rendered again (tvgw-home-refresh.timer)
+TELL_DAYS = 7  # days a refused program is named for, and before which it is not named again
 DAY = 86400
-FINAL = (  # the template's last rule, the one the two forms differ in
-    f'add rule inet {TABLE} input counter drop comment "home: nothing else from outside the TV\'s side"'
-)
-ADD_ASKED = (  # one entry each protocol and port, so the set can never be full
-    f"add set inet {TABLE} {ASKED} {{ type inet_proto . inet_service; flags dynamic,timeout;"
-    f" timeout {COUNT_DAYS}d; size 131072; }}"
-)
+LAST = 'comment "home: nothing else from outside the TV\'s side"'
+FINAL = f"add rule inet {TABLE} input counter drop {LAST}"  # the template's last rule, where the forms differ
+
+
+def _add(name: str) -> str:
+    """One entry each protocol and port, so the set can never be full."""
+    return (
+        f"add set inet {TABLE} {name} {{ type inet_proto . inet_service; flags dynamic,timeout;"
+        f" timeout {COUNT_DAYS}d; size 131072; }}"
+    )
+
+
+def _note_in(name: str, said: str) -> str:
+    return (
+        f"add rule inet {TABLE} input meta l4proto {{ tcp, udp }} update @{name}"
+        f' {{ meta l4proto . th dport }} comment "home: {said}"'
+    )
+
+
+def _without(name: str) -> tuple[str, str]:
+    """The other form's set gone: added first, or there may be none to delete."""
+    return _add(name), f"delete set inet {TABLE} {name}"
+
+
 COUNT_RULES = (
-    f"add rule inet {TABLE} input meta l4proto {{ tcp, udp }} update @{ASKED} {{ meta l4proto . th dport }}"
-    ' comment "home: asked for"',
+    _note_in(ASKED, "asked for"),
     f'add rule inet {TABLE} input counter accept comment "home: let through while the gateway counts"',
 )
 SYSTEM = "the system itself"  # who listens when no program can be named: the kernel, or systemd for a program
@@ -57,19 +79,32 @@ COMMENT = 100  # characters of a program's name in a rule's comment, which the k
 # a control group's path as systemd names units: nft reads it between quotes, without escapes
 _PROGRAM = r"[A-Za-z0-9_@:.\\/-]+"
 _LINE = re.compile(rf"(tcp|udp) (\d{{1,5}}) (\d{{1,11}}) (-|{_PROGRAM})")
+_TOLD = re.compile(rf"told (\d{{1,11}}) ({_PROGRAM})")
+LISTING = ["nft", "-s", "-t", "list", "table", "inet", TABLE]  # the loaded table, without what its sets hold
 
 NO_SSH = "no ssh server was found listening, and the wall goes up only where ssh can be seen to stay open"
 NOT_TRIED = (
     "tvgw home: HOME_WALL is auto, so there is nothing to try or to confirm: the gateway puts the wall up by"
     " itself. sudo tvgw home says where it stands."
 )
+NOT_AUTO = (
+    "tvgw home: this goes with HOME_WALL=auto only. Otherwise list the port in HOME_PORTS in"
+    " /etc/tvgw/tvgw.conf and run the installer again (sudo /usr/lib/tvgw/deploy/install.sh)."
+)
 NOT_LOADED = (
     "auto, but nothing is loaded. Run the installer again (sudo /usr/lib/tvgw/deploy/install.sh), then this"
     " again."
 )
 NOT_APART = (
-    "This computer's kernel cannot tell programs apart, so a program that changes its port is reachable again"
-    " only after the next night."
+    "This computer's kernel cannot tell programs apart, so a program that changes its port is reachable there"
+    " only about 10 minutes later."
+)
+NOT_UP = "tvgw home: the gateway has not closed this computer to your home network, so nothing was refreshed."
+RENDERED = "tvgw home: the gateway rendered the wall on its home side again"
+DOWN_TOLD = "tvgw home: the gateway takes the wall on its home side down"
+NO_SUCH = (
+    "tvgw home: no program called {0} listens on your home network now. Start it first, or name its port:"
+    " sudo tvgw home open tcp:<port>"
 )
 
 
@@ -85,10 +120,12 @@ class Used:
 
 @dataclass(frozen=True)
 class Count:
-    """home.used: since when the gateway counts, and what it found."""
+    """home.used: since when the gateway counts, what it found, and the programs the wall refused that the
+    owner was told of, each by its control group, or as `tcp:<port>` where none can be named, with the day."""
 
     since: float
     used: tuple[Used, ...] = ()
+    told: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -123,18 +160,23 @@ def ssh_ports(home: Home, heard: Iterable[guard.Heard], starting: bool = False) 
     """Every port that ssh needs: those sshd listens on now, and those `sshd -T` names, which it takes at its
     next start. Empty when none of them is listened on now, unless this computer is `starting`, and sshd with
     it."""
-    named = set(re.findall(r"^port (\d+)$", home.look(["sshd", "-T"]), re.MULTILINE))
-    now = {
-        h.port for h in heard if h.proto == "tcp" and (h.program.startswith(homewall.SSHD) or h.port in named)
-    }
+    now, named = _ssh(home, heard)
     return now | named if now or starting else set()
 
 
-def asked(home: Home, now: float) -> dict[tuple[str, str], float] | None:
-    """The kernel's set: when each protocol and port was last asked for. None when there is no such set, so
-    the table that is loaded, if any, is not counting."""
+def _ssh(home: Home, heard: Iterable[guard.Heard]) -> tuple[set[str], set[str]]:
+    """The ports sshd listens on now, and those its settings name."""
+    named = set(re.findall(r"^port (\d+)$", home.look(["sshd", "-T"]), re.MULTILINE))
+    return {
+        h.port for h in heard if h.proto == "tcp" and (h.program.startswith(homewall.SSHD) or h.port in named)
+    }, named
+
+
+def asked(home: Home, now: float, name: str = ASKED) -> dict[tuple[str, str], float] | None:
+    """The kernel's set: when each protocol and port was last asked for, or with REFUSED_SET last refused.
+    None when there is no such set, so the table that is loaded, if any, is of the other form."""
     try:
-        listed = json.loads(home.look(["nft", "-j", "list", "set", "inet", TABLE, ASKED]))["nftables"]
+        listed = json.loads(home.look(["nft", "-j", "list", "set", "inet", TABLE, name]))["nftables"]
     except (ValueError, KeyError):
         return None
     found = {}
@@ -155,13 +197,19 @@ def read_used(home: Home) -> Count | None:
     if since is None:
         return None
     rows = filter(None, map(_LINE.fullmatch, lines))
-    return Count(float(since[1]), tuple(Used(m[1], m[2], m[4].strip("-"), float(m[3])) for m in rows))
+    told = filter(None, map(_TOLD.fullmatch, lines))
+    return Count(
+        float(since[1]),
+        tuple(Used(m[1], m[2], "" if m[4] == "-" else m[4], float(m[3])) for m in rows),
+        tuple((m[2], float(m[1])) for m in told),
+    )
 
 
 def write_used(home: Home, count: Count) -> None:
     """home.used, whole. Root's alone: it says which programs this home uses."""
     rows = "".join(f"{u.proto} {u.port} {u.day:.0f} {u.program or '-'}\n" for u in sorted(count.used))
-    durable.replace(home.used, f"since {count.since:.0f}\n{rows}", mode=0o600)
+    told = "".join(f"told {day:.0f} {whom}\n" for whom, day in sorted(count.told))
+    durable.replace(home.used, f"since {count.since:.0f}\n{rows}{told}", mode=0o600)
 
 
 def remember(
@@ -177,12 +225,15 @@ def remember(
             key = (proto, port, program)
             days[key] = max(days.get(key, 0.0), ports.midnight(last))
     oldest = ports.midnight(now - COUNT_DAYS * DAY)
-    return Count(count.since, tuple(Used(*key, day) for key, day in days.items() if not day or day >= oldest))
+    return replace(
+        count, used=tuple(Used(*key, day) for key, day in days.items() if not day or day >= oldest)
+    )
 
 
 def forget(s: Settings, home: Home) -> None:
-    """`tvgw forget`: the days go, from the file and from the kernel's set, whose entries say when each was
-    last asked for. The ports and the programs stay, since the wall is built from them."""
+    """`tvgw forget`: the days go, from the file and from the kernel's sets, whose entries say when each was
+    last asked for or refused, and so does which refused program was named when. The ports and the programs
+    stay, since the wall is built from them."""
     count, now = read_used(home), home.clock()
     if count is None:
         return
@@ -191,8 +242,9 @@ def forget(s: Settings, home: Home) -> None:
         # the set is read into the file first: a port asked for since last night is kept too
         count = remember(count, found, listeners(s, home), now)
     write_used(home, Count(count.since, tuple(Used(u.proto, u.port, u.program) for u in count.used)))
-    if found:
-        home.run(["nft", "flush", "set", "inet", TABLE, ASKED], None)
+    for name, held in ((ASKED, found), (REFUSED_SET, asked(home, now, REFUSED_SET))):
+        if held:
+            home.run(["nft", "flush", "set", "inet", TABLE, name], None)
 
 
 # ---- the decision ----------------------------------------------------------------------------------------
@@ -219,7 +271,7 @@ def keep(count: Count, heard: Iterable[guard.Heard]) -> list[Kept]:
         program, pair = program_of(h.cgroup), (h.proto, h.port)
         if h.program.startswith(homewall.SSHD) and program and not program.startswith("user.slice"):
             found.setdefault(program, set())
-        if program in found:
+        if program and program in found:
             found[program].add(pair)
         elif pair in alone:
             found.setdefault("", set()).add(pair)
@@ -244,7 +296,7 @@ def built_from(count: Count, kept: Iterable[Kept]) -> Count:
         for proto, port in k.ports
     }
     moved = {k.program for k in kept if k.program and k.ports}
-    return Count(count.since, tuple(here | {u for u in count.used if u.program not in moved}))
+    return replace(count, used=tuple(here | {u for u in count.used if u.program not in moved}))
 
 
 # ---- the two forms ---------------------------------------------------------------------------------------
@@ -261,7 +313,7 @@ def _head(base: str) -> str:
 def counting(base: str, used: Iterable[Used] = (), now: float = 0.0) -> str:
     """The form that refuses nothing and remembers what is asked for; `used` puts back what the set held
     before a restart, as far as its days say."""
-    rules = [ADD_ASKED, *COUNT_RULES]
+    rules = [*_without(REFUSED_SET), _add(ASKED), *COUNT_RULES]
     last: dict[str, float] = {}
     for u in used:
         if u.day:  # noon, or now: a day read back from the set is then the same day, whatever it rounds to
@@ -281,11 +333,11 @@ def _name(program: str) -> str:
 
 
 def closing(base: str, kept: Iterable[Kept], ssh: Collection[str], apart: Collection[str] = ()) -> str:
-    """The form that refuses: the rendering with ssh's ports and what is kept before its last rule, and the
-    counting form's set gone. A port the rendering accepts already gets no second rule. `apart` names the
-    programs to keep open whatever port they listen on."""
+    """The form that refuses: the rendering with ssh's ports and what is kept before its last rule, and what
+    that one refuses remembered as the count does it. A port the rendering accepts already gets no second
+    rule. `apart` names the programs to keep open whatever port they listen on."""
     open_already = homewall.admitted(base)
-    rules = [ADD_ASKED, f"delete set inet {TABLE} {ASKED}"]  # added first, or there may be none to delete
+    rules = [*_without(ASKED), _add(REFUSED_SET)]
     for k in [Kept(SSH_UNITS[0], frozenset(("tcp", port) for port in ssh)), *kept]:
         end = f'accept comment "home: {_name(k.program)}"'
         for proto in ("tcp", "udp"):
@@ -297,7 +349,7 @@ def closing(base: str, kept: Iterable[Kept], ssh: Collection[str], apart: Collec
             level = k.program.count("/") + 1
             rules.append(f'add rule inet {TABLE} input socket cgroupv2 level {level} "{k.program}" {end}')
         open_already |= k.ports
-    return _head(base) + "\n".join([*rules, FINAL]) + "\n"
+    return _head(base) + "\n".join([*rules, _note_in(REFUSED_SET, "refused"), FINAL]) + "\n"
 
 
 def shuts_ssh(text: str, ssh: Iterable[str]) -> list[str]:
@@ -386,7 +438,11 @@ def night(
     heard, held = listeners(s, home), asked(home, now)
     try:
         count = count or _begin(s, home, now)
-        if not up:
+        if up:
+            told = tell(count, asked(home, now, REFUSED_SET) or {}, heard, now)
+            if told != count:
+                write_used(home, count := told)
+        else:
             count = remember(count, held or {}, heard, now)
             write_used(home, count)
             was = decide(count.since, days_up(now - COUNT_DAYS * DAY), was, now)
@@ -425,7 +481,7 @@ def boot(s: Settings, home: Home) -> int:
         why = _close(home, found[0], last_kept(count), ssh_ports(home, listeners(s, home), starting=True))
         if not why:
             return 0
-        print(f"tvgw home: the home-side wall stays open until the next night: {why}")
+        print(f"tvgw home: the home-side wall is open for now: {why}")
     if count is None:
         count = Count(now)
         try:
@@ -447,6 +503,221 @@ def off(s: Settings, home: Home) -> int:
     homewall._note(home, "off")
     print(f"{homewall.DOWN} The gateway leaves it down until {_date(ports.held_off_until(d))}.")
     return 0
+
+
+# ---- held to what listens now (design decision 163) ------------------------------------------------------
+
+
+def misfit(s: Settings, home: Home, listing: str) -> str:
+    """What the wall in nft's `listing` shuts out and must let in: homewall.SSH_SHUT, homewall.KEPT_SHUT, or
+    "". A port is let in by its own rule, or by one for the program that listens there, if every socket on the
+    port is that program's: systemd may hold one for it, which no rule for the program matches."""
+    heard, count = listeners(s, home), read_used(home)
+    rules = listing.partition(LAST)[0]
+    ports_in = homewall.accepted(rules)
+    groups = set(re.findall(r'\bsocket cgroupv2 level \d+ "?([^" ]+)"? accept', rules))
+
+    def shut(pair: tuple[str, str]) -> bool:
+        holders = {program_of(h.cgroup) for h in heard if (h.proto, h.port) == pair}
+        return pair not in ports_in and not all(_group_names(home, p) & groups for p in holders)
+
+    if any(shut(("tcp", port)) for port in _ssh(home, heard)[0]):
+        return homewall.SSH_SHUT
+    kept = keep(count, heard) if count else []
+    return homewall.KEPT_SHUT if any(shut(pair) for k in kept for pair in k.ports) else ""
+
+
+def _group_names(home: Home, program: str) -> set[str]:
+    """How nft lists a rule that matches the program's control group as it is now: by its path, or by its
+    number where it finds none. The rule of a group that is gone keeps a number no group has any more."""
+    try:
+        return {program, str(os.stat(os.path.join(home.cgroups, program)).st_ino)} if program else set()
+    except OSError:
+        return set()
+
+
+def refresh(s: Settings, home: Home, lock: Callable[[], AbstractContextManager], down: bool = False) -> int:
+    """`tvgw home refresh`: the wall rendered again from home.used and what listens now, and down when that
+    cannot let ssh in, or with `down`, heal's word once its tries are spent. 0, TOOK_DOWN, or 1 when something
+    failed; while another install holds the lock nothing is changed, and the next check asks again."""
+    return _under(lock, lambda: _refresh(s, home, down))
+
+
+def _under(lock: Callable[[], AbstractContextManager], do: Callable[[], int]) -> int:
+    with ExitStack() as held:
+        try:
+            held.enter_context(lock())
+        except (setup.SetupError, OSError) as e:
+            print(f"tvgw home: {e}; nothing was changed")
+            return 0
+        return do()
+
+
+def _refresh(s: Settings, home: Home, down: bool = False) -> int:
+    now, found, (was, count) = home.clock(), homewall.rendering(home), standing(s, home)
+    up = was is not None and was.value == ports.HOME_UP and count is not None
+    if not up and not _closed(home):
+        print(NOT_UP)
+        return 0
+    if down:
+        why = "rendering it again did not help"
+    elif found is None:
+        why = f"{home.rules} is not there"
+    elif not up:
+        why = "nothing says any more what it is to keep open"
+    else:
+        why, count = _render_again(s, home, found[0], count, now)
+    if why:
+        print(f"{DOWN_TOLD}: {why}")
+        return _take_down(s, home, found[0] if found else None, count or Count(now), now)
+    try:
+        write_used(home, count)
+    except OSError as e:
+        return homewall._say(f"tvgw home: the wall was rendered again, but not what it keeps open: {e}")
+    print(RENDERED)
+    return 0
+
+
+def _closed(home: Home) -> bool:
+    """Whether a table is loaded that refuses."""
+    listing = home.look(LISTING)
+    return bool(listing.strip()) and f"set {ASKED} " not in listing
+
+
+def _render_again(s: Settings, home: Home, base: str, count: Count, now: float) -> tuple[str, Count]:
+    """The closing form loaded for what listens now, a program that listens on nothing at the moment with the
+    ports it had: "", or why it must not stand, and home.used as it was built from."""
+    heard, last = listeners(s, home), {k.program: k for k in last_kept(count)}
+    kept = [k if k.ports else last.get(k.program, k) for k in keep(count, heard)]
+    why = _close(home, base, kept, ssh_ports(home, heard))
+    if not why and misfit(s, home, home.look(LISTING)) == homewall.SSH_SHUT:
+        why = homewall.SSH_SHUT
+    return why, built_from(count, kept)
+
+
+def _take_down(s: Settings, home: Home, base: str | None, count: Count, now: float) -> int:
+    """Open first, with the counting form, or with no table where that cannot be loaded; then written down and
+    held off as a port wall is."""
+    if base is None or _open(home, base, count, now):
+        home.run(["nft", "delete", "table", "inet", TABLE], None)
+    if _closed(home):
+        return homewall._say("tvgw home: the wall on the home side could not be taken down")
+    d = ports.taken_down(ports.HOME, now)
+    try:
+        ports.put_decided(s.state_dir, ports.HOME, d)
+        ledger.append_spool(home.spool, ["ports", "down", ports.HOME, "watch"], now)
+    except OSError as e:
+        homewall._say(f"tvgw home: that the wall is down could not be written down: {e}")
+    print(f"{homewall.DOWN} The gateway leaves it down until {_date(ports.held_off_until(d))}.")
+    return homewall.TOOK_DOWN
+
+
+# ---- a program the wall refused (design decision 163) ----------------------------------------------------
+
+
+def _holders(heard: Iterable[guard.Heard], pair: tuple[str, str]) -> set[str]:
+    """The programs that listen on a port; "" alone when none of them can be named."""
+    found = {program_of(h.cgroup) for h in heard if (h.proto, h.port) == pair}
+    return found - {""} or found
+
+
+def _own(program: str) -> bool:
+    """tvgw's own, or one of those that serve the TV: closing them to the home network is what the wall is
+    for."""
+    name = guard.unit_name(program.rsplit("/", 1)[-1])
+    return name.startswith("tvgw") or name in config.NOT_CO_TENANTS
+
+
+def tell(
+    count: Count, refused: Mapping[tuple[str, str], float], heard: Collection[guard.Heard], now: float
+) -> Count:
+    """`count` with each program that listens on a port the wall refused as told of today: one that was not
+    told of yet, or was refused again TELL_DAYS after it was."""
+    told, used = dict(count.told), {u.program or (u.proto, u.port) for u in count.used}
+    for pair, last in refused.items():
+        for program in _holders(heard, pair):
+            whom = program or ":".join(pair)
+            if {program, pair} & used or _own(program):
+                continue
+            if whom not in told or last >= told[whom] + TELL_DAYS * DAY:
+                told[whom] = ports.midnight(now)
+    return replace(count, told=tuple(told.items()))
+
+
+def refused_programs(home: Home) -> dict[str, float]:
+    """Each program home.used says the owner was told of, as `tvgw home open` takes it, and the day. Nothing
+    where the file may not be read: it is root's."""
+    try:
+        count = read_used(home)
+    except PermissionError:
+        return {}
+    return {_name(whom): day for whom, day in count.told} if count else {}
+
+
+def notes(s: Settings, home: Home, now: float) -> dict[str, float]:
+    """The recorded run's notes for `tvgw status`: each program told of in the last TELL_DAYS, while the wall
+    is up."""
+    was = ports.read_decided(s.state_dir).get(ports.HOME)
+    if was is None or was.value != ports.HOME_UP:
+        return {}
+    return {
+        homewall.REFUSED_NOTE + name: day
+        for name, day in refused_programs(home).items()
+        if now < day + TELL_DAYS * DAY
+    }
+
+
+def brief_lines(home: Home, a: float, b: float) -> list[str]:
+    """(brief) The programs the owner was told of on that day, which is all home.used says of when."""
+    return [
+        homewall.TRIED_TO_REACH.format(name)
+        for name, day in refused_programs(home).items()
+        if ports.midnight(a) <= day < b
+    ]
+
+
+def open_(s: Settings, home: Home, lock: Callable[[], AbstractContextManager], what: str) -> int:
+    """`tvgw home open PROGRAM`, or `tcp:<port>` or `udp:<port>`: kept open from now on as if the home network
+    had used it today."""
+    return _under(lock, lambda: _open_one(s, home, what))
+
+
+def _open_one(s: Settings, home: Home, what: str) -> int:
+    count, now, heard = read_used(home), home.clock(), listeners(s, home)
+    if count is None:
+        return homewall._say(f"tvgw home: {NOT_LOADED}")
+    if re.fullmatch(r"(tcp|udp):\S*", what):
+        try:
+            config.home_ports(what)
+        except ValueError:
+            return homewall._say(
+                f"tvgw home: {what} is not tcp:<port> or udp:<port>, with a port of 1 to 65535"
+            )
+        proto, _, port = what.partition(":")
+        mine = {("", proto, port)}
+        opened_now = _holders(heard, (proto, port)) | {what}
+    else:
+        names = {what, f"{what}.service"}
+        mine = {
+            (program, h.proto, h.port)
+            for h in heard
+            if (program := program_of(h.cgroup)) and _name(program) in names
+        }
+        if not mine:
+            return homewall._say(NO_SUCH.format(what))
+        opened_now = {program for program, _, _ in mine}
+    used = {(u.program, u.proto, u.port): u for u in count.used}
+    used |= {(p, proto, port): Used(proto, port, p, ports.midnight(now)) for p, proto, port in mine}
+    told = tuple(x for x in count.told if x[0] not in opened_now)
+    write_used(home, replace(count, used=tuple(used.values()), told=told))
+    was = standing(s, home)[0]
+    if was is None or was.value != ports.HOME_UP:
+        print(f"{what} stays open to your home network when the gateway closes the rest.")
+        return 0
+    code = _refresh(s, home)
+    if code == 0:
+        print(f"{what} is open to your home network, and stays open.")
+    return code
 
 
 # ---- `tvgw home` -----------------------------------------------------------------------------------------
@@ -473,7 +744,7 @@ def opened(listing: str) -> list[str]:
 def state(s: Settings, home: Home, days_up: Callable[[float], int]) -> list[str]:
     """`tvgw home` on auto: where the wall stands, since when, and what it keeps open."""
     now, found = home.clock(), homewall.rendering(home)
-    listing = home.look(["nft", "-s", "-t", "list", "table", "inet", TABLE])
+    listing = home.look(LISTING)
     was, count = standing(s, home)
     if found is None or count is None or not listing.strip():
         return [NOT_LOADED]
@@ -481,8 +752,8 @@ def state(s: Settings, home: Home, days_up: Callable[[float], int]) -> list[str]
     if was and was.value == ports.HOME_UP:
         if counts:
             return [
-                "open for now: the wall did not come back when this computer started. The gateway puts it up"
-                " again tonight."
+                "open for now: the wall did not come back when this computer started. The gateway tries again"
+                " a few minutes after the start, and each night."
             ]
         lines = [f"up since {_date(was.since)}: closed to your home network, but for:", *opened(listing)]
         running = _running(home, last_kept(count))[:1]

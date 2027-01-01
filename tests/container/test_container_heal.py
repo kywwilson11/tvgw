@@ -4,9 +4,14 @@ The firewall's table is deleted and the capture stopped, as by another program o
 runs under its own unit, `tvgw-heal.path` must start `tvgw-heal.service`, and both must be back with nothing
 typed. The unit tests hold what a heal decides; what they cannot show is here: that the check's unit can leave
 the request, that the path unit sees it and sees it replaced, and that the service can do the work under its
-sandbox."""
+sandbox.
+
+The home-side wall the gateway put up is held to what listens now the same way (design decision 163). The image
+has no ssh server, so a program whose process is called sshd listens in its place, and a script answers `sshd -T`."""
 
 from __future__ import annotations
+
+import re
 
 import ctr
 import pytest
@@ -118,6 +123,70 @@ def test_a_request_an_install_held_up_waits_for_the_next_run_and_does_not_start_
     gw.sh("systemctl stop tvgw-container-install")
     recorded_run(gw)
     assert starts(gw) == before + 2 and capture_runs(gw)
+
+
+HOME_USED, DECIDED = "/var/lib/tvgw/home.used", "/var/lib/tvgw/walls.decided"
+HOME_TABLE = "nft -s list table inet tvgw_home"
+
+
+def ssh_listens_on(gw: ctr.Gateway, port: int) -> None:
+    gw.sh("systemctl stop ssh.service", check=False)
+    gw.write("/opt/standin/ports", f"port {port}\n")
+    gw.sh(f"systemd-run --unit ssh /opt/standin/sshd -m http.server {port} --bind 0.0.0.0")
+    listening = f"ss -Hltn 'sport = :{port}' | grep -q LISTEN"
+    assert ctr.poll(lambda: gw.sh(listening, check=False).returncode == 0, timeout=20, interval=1)
+
+
+def journal(gw: ctr.Gateway, *units: str) -> str:
+    named = " ".join(f"-u {unit}" for unit in units)
+    text = gw.sh(f"journalctl --sync; journalctl {named} -o cat --no-pager").stdout
+    gw.keep("home-wall.txt", text)
+    return text
+
+
+@pytest.fixture(scope="module")
+def walled(gw) -> ctr.Gateway:
+    """The gateway counted for 15 days and decided to put its home-side wall up, and then it started."""
+    assert "HOME_WALL=auto" in gw.read("/etc/tvgw/tvgw.conf").splitlines()
+    gw.sh('mkdir -p /opt/standin && ln -sf "$(command -v python3)" /opt/standin/sshd')
+    gw.write("/usr/local/sbin/sshd", "#!/bin/sh\nexec cat /opt/standin/ports\n", mode="0755")
+    ssh_listens_on(gw, 22)
+    gw.sh(f"echo since $(date -d '15 days ago' +%s) >{HOME_USED}; chmod 600 {HOME_USED}")
+    gw.sh(f"echo home up $(date +%s) counted >>{DECIDED}")
+    gw.sh("systemctl restart tvgw-home.service")
+    return gw
+
+
+def test_the_home_side_wall_is_loaded_at_a_start_under_its_units_sandbox(walled):
+    table, said = walled.sh(HOME_TABLE).stdout, journal(walled, "tvgw-home.service")
+    assert "set refused {" in table and "set asked {" not in table, said
+    assert re.search(r'tcp dport (22|\{ 22 \}) accept comment "home: ssh"', table), table
+    assert not ctr.REFUSED.search(said), said
+
+
+def test_a_wall_that_shuts_ssh_out_of_its_new_port_is_rendered_again_by_the_gateway(walled):
+    gw = walled
+    ssh_listens_on(gw, 2222)
+    assert "2222" not in gw.sh(HOME_TABLE).stdout
+    recorded_run(gw)
+    said = journal(gw, "tvgw-verify.service", "tvgw-heal.service")
+    assert healed(gw)[-1:] == [["home_wall", "tvgw-home-refresh", "0", "held"]], said
+    assert re.search(r"tcp dport (2222|\{ 2222 \}) accept", gw.sh(HOME_TABLE).stdout), said
+    assert not ctr.REFUSED.search(said), said
+
+
+def test_the_refresh_after_a_start_runs_under_its_own_unit(walled):
+    gw = walled
+    assert gw.sh("systemctl is-active tvgw-home-refresh.timer").stdout.strip() == "active"
+    ssh_listens_on(gw, 2223)
+    gw.sh("systemctl start tvgw-home-refresh.service", check=False, timeout=900)
+    said = journal(gw, "tvgw-home-refresh.service")
+    assert (
+        "the gateway rendered the wall on its home side again" in said and "2223" in gw.sh(HOME_TABLE).stdout
+    )
+    assert gw.sh("systemctl show tvgw-home-refresh.service -P Result").stdout.strip() == "success", said
+    assert not ctr.REFUSED.search(said), said
+    gw.sh("tvgw home off; systemctl stop ssh.service; rm /usr/local/sbin/sshd")
 
 
 def test_an_owner_who_switched_it_off_has_no_fix_made_and_no_finding_for_it(gw):

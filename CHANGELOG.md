@@ -163,6 +163,14 @@
 - **What you must do.** Nothing. `auto` is not switched on for anybody yet: a later change first lets the gateway take the wall down again when it is in your way. A wall you put up yourself with `HOME_WALL=on` works as before.
 - For developers: `src/tvgw/homeauto.py` and `home.used`; `ports.HOME` in `walls.decided`; `wallnight.Env.home`; `guard.Heard.program` and `cgroup`; `home_auto` in `install.sh`; `tests/virtual/test_virtual_homeauto.py`; [design decision 162](docs/design-decisions.md#162-the-home-side-wall-counts-what-the-home-network-uses-on-this-computer-and-then-goes-up-by-itself-with-that-kept-open).
 
+### A new gateway closes itself to your home network, and never locks you out (2026-12-31)
+
+- **What went wrong.** The gateway could close itself to your home network by itself, but no gateway was told to. The wall did not follow ssh to another port, nor a program that was restarted. Both stayed shut out until the next night, and nothing told you of a program it refused.
+- **Now.** Every 10 minutes the gateway checks that its wall lets in ssh and each program your home uses. When it does not, the gateway builds the wall again at once. When that cannot let ssh in, or does not help, it takes the wall down for 30 days. `tvgw status` and the brief name a program that the wall refused, with the one command that opens it: `sudo tvgw home open PROGRAM`. With that in place, a new gateway has `HOME_WALL=auto`: it counts for two weeks, then closes the rest at night.
+- `home_wall` promoted: a wall the gateway put up does not let in ssh, or a program your home uses. Its other findings still only warn.
+- **What you must do.** Nothing on a new gateway. On one you already have, `sudo tvgw setup --automatic` switches it on. A wall you put up yourself with `HOME_WALL=on` works as before.
+- For developers: `homeauto.misfit`, `refresh`, `tell`, `notes` and `open_`; `verify.PLAIN_FOUND`; `heal.Remedy.last`; `setup.LOCKED`; `updates.MENDED_ITSELF`; `tvgw-home-refresh.timer` and its service; the kernel's set `refused`; `watch.Watch.walled` reads the port walls only; [design decision 163](docs/design-decisions.md#163-the-home-side-wall-is-held-to-what-listens-now-every-10-minutes-and-comes-down-when-it-cannot-let-ssh-in).
+
 ## 0.9.0 (2026-12-23)
 
 ### Highlights

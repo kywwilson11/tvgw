@@ -497,12 +497,17 @@ home_auto() { # HOME_WALL=auto: loaded by its unit, now and at every start; neve
 	if ! { systemctl -q enable tvgw-home.service && systemctl restart tvgw-home.service; }; then
 		echo "tvgw: WARNING: tvgw-home.service did not start (journalctl -u tvgw-home.service); this computer stays open to your home network" >&2
 	fi
+	# the wall rendered again once the programs it keeps open have started (design decision 163)
+	if ! { systemctl -q enable tvgw-home-refresh.timer && systemctl restart tvgw-home-refresh.timer; }; then
+		echo "tvgw: WARNING: tvgw-home-refresh.timer did not start (journalctl -u tvgw-home-refresh.timer); the 10-minute check alone holds the home-side wall to what listens" >&2
+	fi
 }
 home_wall() { # HOME_WALL=on: rendered and checked, and the owner told when what is loaded is not it
 	if [ "$HOME_WALL" = off ]; then
 		rm -f "$HOME_NFT" "$HOME_CONFIRMED" "$HOME_TRIED" "$HOME_USED"
 		! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home
 		systemctl -q disable tvgw-home.service 2>/dev/null || true
+		systemctl -q disable --now tvgw-home-refresh.timer 2>/dev/null || true
 		systemctl stop tvgw-home-revert.timer 2>/dev/null || true
 		return 0
 	fi
@@ -517,6 +522,7 @@ home_wall() { # HOME_WALL=on: rendered and checked, and the owner told when what
 		rm -f "$HOME_USED"
 		! nft list table inet tvgw_home >/dev/null 2>&1 || nft delete table inet tvgw_home
 		systemctl -q disable tvgw-home.service 2>/dev/null || true
+		systemctl -q disable --now tvgw-home-refresh.timer 2>/dev/null || true
 	fi
 	local confirmed
 	confirmed=$(cut -d ' ' -f 1 "$HOME_CONFIRMED" 2>/dev/null || true)

@@ -196,6 +196,7 @@ def test_with_the_wall_off_the_installer_takes_every_part_of_it_away(tmp_path, l
         "nft list table inet tvgw_home",
         *deleted,
         "systemctl -q disable tvgw-home.service",
+        "systemctl -q disable --now tvgw-home-refresh.timer",
         "systemctl stop tvgw-home-revert.timer",
     ]
 
@@ -627,7 +628,7 @@ def wall(s=ON, listing=LISTING, tried="", kept=KEPT, rules=RULES, applied=LISTIN
 )
 def test_home_wall_warns_unless_the_wall_is_as_home_wall_asks_and_never_fails(c, detail):
     assert c.ok and c.warn is (detail not in ("up and confirmed", "off")) and c.detail == detail
-    assert not c.held and verify.FAIL_AFTER["home_wall"] == verify.WARN  # a warning, for good
+    assert not c.held
 
 
 def test_home_wall_says_its_sentences_exactly():
