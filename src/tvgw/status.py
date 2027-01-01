@@ -6,13 +6,14 @@ and no `adm` group, and it works when the settings file cannot be read. The firs
 protection held at the last check, the second how old that check is, the third what to do.
 (decision 114) A note the last recorded run left in `notes.txt` beside the status takes the third line's
 place: a router that has stopped answering the gateway, or has given it no address, is said in plain words,
-with what to do. (decision 120) The notes of the updates follow it, or take its place when it says
-nothing needs your attention: a put-back of the update guard, a restart held back, security updates that
-have waited too long. (decision 156) While the gateway has a try left at a failed check it can fix itself,
-the third line says when, from `heal.next` beside the status; for one whose fixes something keeps undoing, it
-says that. (decision 130) Last, when `/var/lib/tvgw/status-events.log` can be read: what changed since the
-account running it last looked, or in the last 7 days, or in `--since`'s period (tvgw.since); nothing at all,
-and the exit status as it was, when the log cannot be read.
+with what to do. (decision 163) So are the programs on this computer that the home-side wall refused a device
+at home, each with the command that opens it. (decision 120) The notes of the updates follow it, or take its
+place when it says nothing needs your attention: a put-back of the update guard, a restart held back, security
+updates that have waited too long. (decision 156) While the gateway has a try left at a failed check it can
+fix itself, the third line says when, from `heal.next` beside the status; for one whose fixes something keeps
+undoing, it says that. (decision 130) Last, when `/var/lib/tvgw/status-events.log` can be read: what changed
+since the account running it last looked, or in the last 7 days, or in `--since`'s period (tvgw.since);
+nothing at all, and the exit status as it was, when the log cannot be read.
 
 The exit status is the tier of what needs doing (design 4.3): 0 nothing, 1 the gateway itself (run
 `sudo tvgw doctor`), 2 something on the TV (ACT_CHECKS: a check whose fix is at the TV's own menus).
@@ -29,7 +30,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple
 
-from tvgw import since, updates, uplink, verify
+from tvgw import homewall, since, updates, uplink, verify
 
 STALE = 30 * 60  # tvgw-verify.timer runs every 10 minutes: three missed runs are a stopped check
 ACT_CHECKS = frozenset({"tv_paths"})  # failed checks whose fix is on the TV, not on the gateway
@@ -237,6 +238,14 @@ def update_lines(notes: dict[str, float]) -> tuple[list[str], int]:
     return said, DOCTOR_EXIT if NEEDS_A_LOOK & notes.keys() else FINE_EXIT
 
 
+def refused_lines(notes: dict[str, float]) -> list[str]:
+    """(decision 163) Each program the home-side wall refused a device at home. For the owner to judge, so the
+    exit status is as it was."""
+    prefix = homewall.REFUSED_NOTE
+    names = [key.removeprefix(prefix) for key in notes if key.startswith(prefix)]
+    return [homewall.TRIED_TO_REACH.format(name) for name in names]
+
+
 def main(
     path: str | None = None,
     now: float | None = None,
@@ -261,6 +270,7 @@ def main(
         said = router_lines(held[0], now, not ROUTER_CHECKS.issuperset(got.failed), held[1])
         shown, code = [*shown[:2], *said], max(code, DOCTOR_EXIT)
     said, needs = update_lines(notes) if got is not None else ([], FINE_EXIT)
+    said += refused_lines(notes) if got is not None else []
     if said:  # (decision 120) after the third line, or in its place when that says nothing needs doing
         shown, code = [*(shown[:2] if shown[2:] == [FINE] else shown), *said], max(code, needs)
     # (decision 130) what changed since you last looked: never a reason for this command to fail, so anything

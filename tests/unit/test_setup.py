@@ -1731,6 +1731,7 @@ def test_the_template_is_what_was_proven_and_a_file_without_a_key_still_means_of
             "AUTO_ALLOW": "on",
             "STRICT_PORTS": "auto",
             "CLOCK_PORT": "auto",
+            "HOME_WALL": "auto",
         }
     )
     assert {k: getattr(config.Settings(), config.CONF_KEYS[k]) for k in OLD} == OLD
@@ -1797,13 +1798,16 @@ def test_automatic_hands_over_what_a_new_gateway_does_and_touches_nothing_else(t
         ("STRICT_PORTS=yes\nCLOCK_PORT=profile\n", {"CLOCK_PORT": "auto"}),
         ("STRICT_PORTS=no\nCLOCK_PORT=none\n", {"STRICT_PORTS": "auto"}),
         ("", {"STRICT_PORTS": "auto", "CLOCK_PORT": "auto"}),
+        ("HOME_WALL=on\n", {}),
+        ("HOME_WALL=off\n", {"HOME_WALL": "auto"}),
     ],
 )
 def test_automatic_leaves_a_wall_that_is_already_up(tmp_path, text, changed):
-    """Design decision 160: `auto` starts from an open port, so over `yes` it would lower the wall."""
-    (walls,) = [d for d in setup.DUTIES if "STRICT_PORTS" in d.keys]
+    """Design decisions 160 and 163: `auto` starts from an open port, so over `yes` it would lower the wall."""
+    key = "HOME_WALL" if "HOME_WALL" in text else "STRICT_PORTS"
+    (walls,) = [d for d in setup.DUTIES if key in d.keys]
     fake = Fake(tmp_path, installed=True)
-    before = without(SET_UP, "STRICT_PORTS", "CLOCK_PORT") + text
+    before = without(SET_UP, *walls.keys) + text
     st, out, conf = make(tmp_path, fake, conf_text=before)  # --yes
     assert st.automatic() == 0, out.getvalue()
     assert (setup.AUTOMATIC_DONE in out.getvalue()) == (not changed) == (walls.said not in out.getvalue())

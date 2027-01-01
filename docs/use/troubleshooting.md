@@ -8,6 +8,8 @@ The gateway checks itself every 10 minutes and fixes by itself what it can: a fi
 
 An app that stops opening is also the gateway's to fix, when it can tell why. If one of its own blocks was behind it, it takes that block out. If a shared blocklist refused a name the app needs, it allows that one name, and takes the allow back if the app still fails. If a port it closed by itself refused something the app sent, it opens that port again.
 
+If a device at home cannot reach a program on the gateway computer, run `tvgw status`. It names a program that [the home-side wall](home-side-wall.md) refused, and the command that opens it.
+
 Open the app two or three times, a minute apart. If it still does not open, go to [if an app stopped working](#if-an-app-stopped-working).
 
 What is left to you is an app the gateway has not seen working before, a name your TV's profile or your own rules block, and a fault inside an app that does open. The gateway must be able to read which app is in front, so on other TVs all of it is left to you.

@@ -126,6 +126,7 @@ def test_the_oneshot_list_is_what_the_tree_holds():
         "tvgw-doh-update.service",
         "tvgw-guard.service",  # (guard)
         "tvgw-heal.service",  # (heal)
+        "tvgw-home-refresh.service",  # (home)
         "tvgw-home.service",  # (home)
         "tvgw-pause-fallback.service",  # (pause)
         "tvgw-prune.service",
@@ -386,6 +387,23 @@ SANDBOXES: dict[str, tuple[dict[str, str], dict[str, tuple[str | None, str]]]] =
                 " -/etc/avahi/services",
                 "its fixes write AdGuard Home's config and drop-in, and the announcement avahi reads",
             ),
+        },
+    ),
+    # (home) what listens, and whose it is, and one table loaded: no apply, so less than tvgw-walls holds
+    "tvgw-home-refresh.service": (
+        RECORD,
+        {
+            "CapabilityBoundingSet": (
+                "CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH",
+                "nft loads the table, and ss names the program behind each socket, whoever's it is",
+            ),
+            "ReadWritePaths": (
+                f"{STATE} -/run/tvgw",
+                "home.used and the decision; the install lock and the table's listing",
+            ),
+            "ReadOnlyPaths": ANALYST["ReadOnlyPaths"],
+            "RestrictAddressFamilies": ("AF_UNIX AF_NETLINK", "ss and nft ask the kernel over netlink"),
+            "IPAddressDeny": ("any", "it reaches no address"),
         },
     ),
     # (sandbox) the six jobs that read what the TV sent (design decision 150)

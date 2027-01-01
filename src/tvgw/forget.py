@@ -717,8 +717,9 @@ def _home_used(s, dry_run: bool, out: Result) -> None:
     if count is None:
         return
     try:
-        lines = sum(1 for u in count.used if u.day)
-        out.steps.append(Step("cut", path, lines, why="the day each port was last used: the ports stay"))
+        lines = sum(1 for u in count.used if u.day) + len(count.told)
+        why = "the day each port was last used, and what the wall refused: the ports stay"
+        out.steps.append(Step("cut", path, lines, why=why))
         if not dry_run:
             homeauto.forget(s, home)
     except OSError as e:

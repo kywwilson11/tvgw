@@ -693,6 +693,8 @@ def test_removal_takes_the_home_side_wall_down_as_tvgw_home_off_does(tmp_path):
     seen = calls(tmp_path)
     home = [c for c in seen if "tvgw_home" in c or "tvgw-home" in c]
     assert home == [
+        "systemctl disable --now tvgw-home-refresh.timer",  # first, or its run would load the wall again
+        "systemctl stop tvgw-home-refresh.timer tvgw-home-refresh.service",
         "nft list table inet tvgw_home",
         "nft delete table inet tvgw_home",
         "systemctl disable --now tvgw-home.service",

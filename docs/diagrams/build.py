@@ -62,6 +62,8 @@ TIMER_LANES = {
     "tvgw-update": None,
     # (ports) it looks each night and acts once or twice in a gateway's life (design decisions 160 and 161)
     "tvgw-walls": None,
+    # (home) once after a start or an install, so at no time of the day (design decision 163)
+    "tvgw-home-refresh": None,
     # (cast) enabled only with CAST=airplay (design decision 126), and off the axis's room as tvgw-update is
     "tvgw-cast": None,
 }

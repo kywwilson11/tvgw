@@ -1,0 +1,49 @@
+[Unit]
+Description=tvgw: render the home-side wall again for what listens now (HOME_WALL=auto)
+After=tvgw-home.service
+
+[Service]
+# Python reads, writes and prints UTF-8 whatever the system locale says
+Environment=PYTHONUTF8=1
+Type=oneshot
+# it waits up to 10 minutes for an install to end (tvgw.setup's LOCK_WAIT); its own work takes seconds
+TimeoutStartSec=15min
+ExecStart=/usr/local/bin/tvgw home refresh
+# 4: it took the wall down, because it could not let ssh in. That is its work done, not a failed job
+SuccessExitStatus=4
+Nice=10
+# (sandbox) What `tvgw home refresh` needs, and it did its work under each of these lines in a whole gateway, as
+# without them (design decision 164). It asks `ss` which program holds each listening socket, `sshd -T` for ssh's
+# ports and nft for the table, and loads that one table. It writes home.used, walls.decided and the change ledger's
+# spool in the state directory, and the install lock and the table's listing in /run/tvgw. Nothing else in /run:
+# systemd 257 leaves /run writable under ProtectSystem=strict beside ProtectControlGroups=, so it is named.
+# It runs no apply and no probe, so it makes no namespace, sets no kernel switch and loads no module. The sockets are
+# netlink for ss and nft and unix for the name service, and it reaches no address
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tvgw -/run/tvgw
+ReadOnlyPaths=/run
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0027
+# nft needs CAP_NET_ADMIN. CAP_SYS_PTRACE and CAP_DAC_READ_SEARCH name the program behind each socket, whoever's it
+# is: without them the wall would keep a port open for nobody. The second also reads the owner's settings, whoever
+# owns them. With CAP_SYS_PTRACE ProtectProc= would hide nothing, so it is not here
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
