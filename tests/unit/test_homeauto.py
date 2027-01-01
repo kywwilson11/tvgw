@@ -1,9 +1,12 @@
 """(home) The home-side wall on auto (design decision 162): tvgw.homeauto against a computer whose nft, ss and
 sshd are stood in for, and whose kernel's set is a dict. The two renderings and the two checks before a load,
 what the count keeps and forgets, the decision, and the night, the start and the person's `off` that each load
-one of the two. tests/virtual/test_virtual_homeauto.py runs the same on a kernel."""
+one of the two. Then (design decision 163) what the 10-minute check finds of a loaded wall, the refresh that
+mends it or takes it down, and the programs it refused. tests/virtual/test_virtual_homeauto.py runs the same on a kernel."""
 
+import contextlib
 import json
+import os
 import re
 import sqlite3
 import time
@@ -17,7 +20,22 @@ import test_homewall
 import test_wallnight
 from test_homewall import PREFIX, TEMPLATE
 
-from tvgw import cli, db, forget, guard, homeauto, homewall, ledger, ports, since, verify, wallnight
+from tvgw import (
+    cli,
+    db,
+    forget,
+    guard,
+    homeauto,
+    homewall,
+    ledger,
+    ports,
+    setup,
+    since,
+    status,
+    updates,
+    verify,
+    wallnight,
+)
 from tvgw.config import Settings
 from tvgw.homeauto import COUNT_DAYS, DAY, Count, Kept, Used
 
@@ -48,8 +66,8 @@ def rules(text: str) -> list[str]:
 
 
 class Computer:
-    """A gateway on auto: `listens` holds (program, control group, protocol, local address, port), `asked` the
-    kernel's set, None without one, and `loaded` the text nft took last."""
+    """A gateway on auto: `listens` holds (program, control group, protocol, local address, port), `asked` and
+    `refused` the kernel's sets, None without one, and `loaded` the text nft took last."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.dir = tmp_path
@@ -61,7 +79,10 @@ class Computer:
         ]
         self.sshd_t = "port 22\naddressfamily any\n"
         self.asked: dict[tuple[str, int], float] | None = None
+        self.refused: dict[tuple[str, int], float] | None = None
         self.loaded = ""
+        self.groups: dict[str, str] = {}  # the control groups the loaded rules name, by their numbers then
+        self.busy = False  # another install holds the lock
         self.refuses = "\0"  # nft refuses a text that holds this
         self.breaks = "\0"  # and fails to load one that holds this
         self.now, self.days, self.said = NOW, 14, []
@@ -90,19 +111,31 @@ class Computer:
             if self.breaks in text:
                 return 1, "busy"
             self.loaded = text
-            if "delete set" in text:
-                self.asked = None
+            self.groups = {p: self.number(p) for p in re.findall(r'cgroupv2 level \d+ "(.*?)"', text)}
+            if "delete set inet tvgw_home asked" in text:
+                self.asked, self.refused = None, self.refused or {}
             else:
+                self.refused = None
                 back = re.findall(r"(tcp|udp) \. (\d+) timeout 14d expires (\d+)s", text)
                 old = self.asked or {}
                 self.asked = old | {
                     (p, int(n)): self.now - COUNT_DAYS * DAY + int(left) for p, n, left in back
                 }
         elif line.startswith("nft flush set"):
-            self.asked = {}
+            setattr(self, argv[-1], {})
         elif line.startswith("nft delete table"):
-            self.loaded, self.asked = "", None
+            self.loaded, self.asked, self.refused = "", None, None
         return 0, ""
+
+    def number(self, program: str) -> str:
+        """A control group's, which one made again under the same name does not have."""
+        path = self.dir / "cgroup" / program
+        return str(path.stat().st_ino) if path.exists() else ""
+
+    def restart(self, program: str) -> None:
+        old = self.dir / "cgroup" / program
+        old.rename(old.with_name("gone"))
+        old.mkdir()
 
     def look(self, argv):
         line = " ".join(argv)
@@ -110,12 +143,18 @@ class Computer:
             return self.sshd_t
         if line == "ss -H -tulpn":
             return "".join(self.socket(pid, *row) for pid, row in enumerate(self.listens, 100))
-        if line == "nft -j list set inet tvgw_home asked":
-            return "" if self.asked is None else self.as_json()
+        if line.startswith("nft -j list set inet tvgw_home "):
+            held = getattr(self, argv[-1])
+            return "" if held is None else self.as_json(held)
         assert line == "nft -s -t list table inet tvgw_home"
         listed = [f"\t\t{rule}" for rule in rules(self.loaded)]
-        if self.asked is not None:
-            listed.insert(0, "\tset asked {")
+        for (
+            program,
+            number,
+        ) in self.groups.items():  # by its name only while that is still the group it matches
+            if self.number(program) != number:
+                listed = [rule.replace(f'"{program}"', number) for rule in listed]
+        listed.insert(0, "\tset refused {" if self.asked is None else "\tset asked {")
         return "\n".join(["table inet tvgw_home {", *listed, "}\n"]) if self.loaded else ""
 
     def socket(self, pid: int, program, cgroup, proto, address, port) -> str:
@@ -124,10 +163,10 @@ class Computer:
         held = f'users:(("{program}",pid={pid},fd=3))' if program else ""
         return f"{proto} LISTEN 0 50 {address}:{port} 0.0.0.0:* {held}\n"
 
-    def as_json(self) -> str:
+    def as_json(self, held) -> str:
         elem = [
             {"elem": {"val": {"concat": [proto, port]}, "expires": int(COUNT_DAYS * DAY - (self.now - last))}}
-            for (proto, port), last in self.asked.items()
+            for (proto, port), last in held.items()
         ]
         return json.dumps({"nftables": [{"metainfo": {}}, {"set": {"name": "asked", "elem": elem}}]})
 
@@ -146,6 +185,26 @@ class Computer:
 
     def form(self) -> str:
         return "" if not self.loaded else "counting" if self.asked is not None else "closed"
+
+    @contextlib.contextmanager
+    def lock(self):
+        if self.busy:
+            raise setup.InstallBusy("another install is running")
+        yield
+
+    def refresh(self, **how) -> int:
+        return homeauto.refresh(self.s, self.home, self.lock, **how)
+
+    def open(self, what: str) -> int:
+        return homeauto.open_(self.s, self.home, self.lock, what)
+
+    def check(self) -> verify.Check:
+        """The 10-minute check's finding."""
+        files = {homewall.APPLIED: self.home.applied}
+        read = lambda path: verify.read_file(files[path])  # noqa: E731
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(homewall, "Home", lambda **k: self.home)
+            return verify.home_wall_check(self.s, self.look, read)
 
     def state(self) -> list[str]:
         return homeauto.state(self.s, self.home, lambda since: self.days)
@@ -223,15 +282,18 @@ def test_the_closing_form_is_the_wall_with_ssh_and_what_is_kept_before_its_last_
         'tcp dport { 445 } accept comment "home: smbd.service"',
         'udp dport { 137, 138 } accept comment "home: smbd.service"',
         *([group.format(SHARE, "smbd.service"), group.format(SSH, "ssh")] if apart else []),
+        'meta l4proto { tcp, udp } update @refused { meta l4proto . th dport } comment "home: refused"',
         rules(BASE)[-1],
     ]
     assert rules(text) == wanted
-    assert text.index("add set inet") < text.index("delete set inet")  # there may be none to delete
+    for form, gone in ((text, "asked"), (homeauto.counting(BASE), "refused")):  # each without the other's set
+        added, deleted = (form.index(f"{x} set inet tvgw_home {gone}") for x in ("add", "delete"))
+        assert added < deleted  # there may be none to delete
 
 
 def test_a_long_program_name_fits_the_kernels_comment():
     name = "x" * 200 + ".service"
-    (rule,) = rules(homeauto.closing(BASE, [Kept(name, frozenset({("tcp", "9")}))], ()))[-2:-1]
+    (rule,) = rules(homeauto.closing(BASE, [Kept(name, frozenset({("tcp", "9")}))], ()))[-3:-2]
     assert len(re.search(r'comment "(.*)"', rule)[1]) < 128
 
 
@@ -310,6 +372,7 @@ def test_sshs_ports_are_those_it_listens_on_and_those_its_settings_name(pc, list
         ([("445", SHARE)], [], {SHARE: set()}),
         ([("2049", "")], [], {}),
         ([("2049", "")], [("2049", "")], {"": {"2049"}}),
+        ([("2049", "")], [("2049", ""), ("111", "")], {"": {"2049"}}),  # and no other of the kernel's
         ([], [("7100", "/system.slice/odd.service")], {}),
     ],
 )
@@ -468,7 +531,7 @@ def test_a_kernel_that_cannot_tell_programs_apart_gets_the_ports_alone_and_tvgw_
         "  ssh (tcp 22)",
         "  smbd.service (tcp 445)",
         "This computer's kernel cannot tell programs apart, so a program that changes its port is reachable"
-        " again only after the next night.",
+        " there only about 10 minutes later.",
     ]
 
 
@@ -525,14 +588,14 @@ def test_an_install_while_it_counts_keeps_what_the_set_holds(pc):
     assert homeauto.boot(pc.s, pc.home) == 0 and pc.asked == {("tcp", 445): NOW}
 
 
-def test_a_start_that_cannot_see_ssh_stays_open_until_the_night_and_says_so(pc, capsys):
+def test_a_start_that_cannot_see_ssh_stays_open_for_now_and_says_so(pc, capsys):
     pc.counted(Used("tcp", "445", SHARE, TODAY), decided=UP)
     pc.listens, pc.sshd_t = pc.listens[1:], ""
     assert homeauto.boot(pc.s, pc.home) == 0 and pc.form() == "counting" and pc.decided() == UP
     assert homeauto.NO_SSH in capsys.readouterr().out
     assert pc.state() == [
-        "open for now: the wall did not come back when this computer started. The gateway puts it up again"
-        " tonight."
+        "open for now: the wall did not come back when this computer started. The gateway tries again a few"
+        " minutes after the start, and each night."
     ]
 
 
@@ -616,6 +679,12 @@ def test_what_is_open_is_read_from_the_rules_the_kernel_holds(pc):
         (["try"], 1, homeauto.NOT_TRIED),
         (["confirm"], 1, homeauto.NOT_TRIED),
         (["off", "--timer"], 0, homewall.DOWN),  # the timer of a try made before
+        (["refresh"], 0, homeauto.NOT_UP),
+        (["refresh", "--down"], 0, homeauto.NOT_UP),
+        (["open", "smbd"], 0, "smbd stays open to your home network when the gateway closes the rest."),
+        (["open"], 2, "goes with open only"),
+        (["off", "smbd"], 2, "goes with open only"),
+        (["off", "--down"], 2, "--down with refresh"),
     ],
 )
 def test_each_action_on_auto(pc, monkeypatch, capsys, argv, code, said):
@@ -623,6 +692,7 @@ def test_each_action_on_auto(pc, monkeypatch, capsys, argv, code, said):
     monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
     monkeypatch.setattr(homewall, "Home", lambda **k: pc.home)
     monkeypatch.setattr(cli.config, "load", lambda *a, **k: pc.s)
+    monkeypatch.setenv(setup.LOCKED, "1")  # as the gateway's own fix runs it, under the lock it holds
     assert cli.main(["home", *argv]) == code
     out = capsys.readouterr()
     assert said in (out.err if code else out.out)
@@ -634,11 +704,14 @@ def test_each_action_on_auto(pc, monkeypatch, capsys, argv, code, said):
 
 def test_forget_takes_the_days_and_keeps_the_ports_and_the_programs(pc, monkeypatch):
     """The kernel's set says when each port was last asked for: a night that read it would put the days back."""
-    pc.counted(Used("udp", "137", SHARE, OLD))
+    homeauto.write_used(pc.home, Count(LONG_AGO, (Used("udp", "137", SHARE, OLD),), (("odd.service", OLD),)))
     pc.asked = {("tcp", 445): NOW}
     homeauto.forget(pc.s, pc.home)
     assert pc.used() == Count(LONG_AGO, (Used("tcp", "445", SHARE), Used("udp", "137", SHARE)))
     assert pc.asked == {}
+    pc.asked, pc.refused = None, {("tcp", 7100): NOW}
+    homeauto.forget(pc.s, pc.home)
+    assert pc.refused == {}
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
@@ -647,9 +720,12 @@ def test_tvgw_forget_lists_the_file_and_cuts_its_days(pc, monkeypatch, dry_run):
     s = replace(
         pc.s, db_path=str(pc.dir / "none.db"), pcap_dir=str(pc.dir / "pcap"), auto_rules=str(pc.dir / "no")
     )
-    pc.counted(Used("tcp", "445", SHARE, TODAY), Used("tcp", "22", SSH))
+    count = Count(
+        LONG_AGO, (Used("tcp", "445", SHARE, TODAY), Used("tcp", "22", SSH)), (("odd.service", OLD),)
+    )
+    homeauto.write_used(pc.home, count)
     done = forget.run(s, dry_run=dry_run, live=lambda d: set(), backup=lambda *a: None)
-    assert [(x.action, x.count) for x in done.steps if x.what == pc.home.used] == [("keep", 1), ("cut", 1)]
+    assert [(x.action, x.count) for x in done.steps if x.what == pc.home.used] == [("keep", 1), ("cut", 2)]
     assert [u.day for u in pc.used().used] == [0.0, TODAY if dry_run else 0.0]
 
 
@@ -669,6 +745,8 @@ CLOSED = 'table inet tvgw_home {\n\ttcp dport 22 accept\n\tsocket cgroupv2 level
     ],
 )
 def test_home_wall_on_auto_warns_when_nothing_is_loaded_or_it_was_changed_by_hand(live, kept, detail):
+    """Nothing listens here that it could shut out."""
+
     def run(cmd):
         return live if cmd == ["nft", "-s", "-t", "list", "table", "inet", "tvgw_home"] else ""
 
@@ -678,6 +756,327 @@ def test_home_wall_on_auto_warns_when_nothing_is_loaded_or_it_was_changed_by_han
         and c.detail == detail
         and c.warn is (detail in (verify.HOME_AUTO_DRIFTED, verify.HOME_AUTO_NOT_LOADED))
     )
+
+
+# ---- held to what listens now (design decision 163) -----------------------------------------------------
+
+
+@pytest.fixture
+def up(pc) -> Computer:
+    """The wall is up, for ssh on 22 and the file share on 445."""
+    pc.counted(Used("tcp", "445", SHARE, TODAY))
+    assert pc.night() == (0, True) and pc.check().detail == "up, but for what was used"
+    return pc
+
+
+def moves(pc: Computer, i: int, port: int, restarted: bool) -> None:
+    program, cgroup, proto, address, _ = pc.listens[i]
+    pc.listens[i] = (program, cgroup, proto, address, port)
+    if restarted:
+        pc.restart(cgroup[1:])
+
+
+NEW_SSH, NEW_PORT = (0, 2222), (1, 4450)
+
+
+@pytest.mark.parametrize("apart", [True, False], ids=["the kernel tells programs apart", "it does not"])
+@pytest.mark.parametrize(
+    ("moved", "restarted", "found"),
+    [
+        ([], False, ("", "")),
+        ([], True, ("", "")),  # on the port it had
+        ([NEW_SSH], True, (homewall.SSH_SHUT, homewall.SSH_SHUT)),
+        ([NEW_PORT], True, (homewall.KEPT_SHUT, homewall.KEPT_SHUT)),
+        ([NEW_PORT, NEW_SSH], True, (homewall.SSH_SHUT, homewall.SSH_SHUT)),  # ssh is said first
+        ([NEW_SSH], False, ("", homewall.SSH_SHUT)),  # reached by its control group, where the kernel can
+        ([NEW_PORT], False, ("", homewall.KEPT_SHUT)),
+    ],
+)
+def test_the_check_fails_when_the_wall_shuts_out_ssh_or_a_program_that_was_used(
+    pc, apart, moved, restarted, found
+):
+    if not apart:
+        pc.refuses = "socket cgroupv2"
+    pc.counted(Used("tcp", "445", SHARE, TODAY))
+    pc.night()
+    for i, port in moved:
+        moves(pc, i, port, restarted)
+    if restarted and not moved:
+        pc.restart(SHARE)
+    c, shut = pc.check(), found[0 if apart else 1]
+    assert (c.ok, c.warn, c.detail) == (not shut, False, shut or "up, but for what was used")
+    assert pc.refresh() == 0 and pc.check().ok, "what it found, a refresh mends"
+
+
+def test_a_port_systemd_holds_for_a_program_is_not_let_in_by_the_programs_rule(up):
+    """The kernel keeps the control group a socket was opened in, which is systemd's."""
+    up.sshd_t = "port 2222\n"
+    up.listens[0] = ("sshd", f"/{SSH}", "tcp", "0.0.0.0", 2222)
+    assert up.check().ok
+    up.listens.append(("systemd", "/init.scope", "tcp", "0.0.0.0", 2222))
+    assert up.check().detail == homewall.SSH_SHUT
+
+
+def test_a_rule_listed_by_its_groups_number_lets_the_program_in_while_that_is_its_number(up):
+    moves(up, 1, 4450, restarted=False)
+    listing = up.look(LIST).replace(f'"{SHARE}"', up.number(SHARE))
+    assert up.number(SHARE) in listing and homeauto.misfit(up.s, up.home, listing) == ""
+
+
+def test_nothing_is_found_of_a_program_nobody_used_nor_while_the_gateway_counts(up):
+    up.listens.append(("odd", "/system.slice/odd.service", "tcp", "0.0.0.0", 7200))
+    assert up.check().ok
+    homeauto.off(up.s, up.home)
+    moves(up, *NEW_SSH, restarted=True)
+    assert up.check().ok and up.form() == "counting"
+
+
+def test_the_two_findings_have_plain_words_of_their_own():
+    fix = (
+        "The gateway renders the wall again by itself, and takes it down if it cannot. To do it now: sudo tvgw"
+        " home refresh."
+    )
+    said = {d: verify.in_plain_words(verify.Check("home_wall", False, d)) for d in verify.PLAIN_FOUND}
+    assert said == {
+        homewall.SSH_SHUT: (
+            "The wall on the home side does not let ssh in on a port it listens on.",
+            "You may not be able to reach this computer over ssh.",
+            fix,
+        ),
+        homewall.KEPT_SHUT: (
+            "A program the home network uses on this computer is not reachable through the wall on the home"
+            " side.",
+            "A device at home may not reach it.",
+            fix,
+        ),
+    }
+    other = verify.Check("home_wall", True, verify.HOME_AUTO_DRIFTED, warn=True)
+    assert verify.in_plain_words(other) == verify.PLAIN["home_wall"]
+    assert "home_wall" not in verify.SETTLING  # a start or an install holds neither finding back
+
+
+def test_a_refresh_renders_the_wall_for_what_listens_now_and_keeps_what_does_not_run_at_the_moment(
+    up, capsys
+):
+    used, decided = up.used(), up.decided()
+    del up.listens[1]
+    up.listens[0] = ("sshd", f"/{SSH}", "tcp", "0.0.0.0", 2222)
+    assert up.refresh() == 0
+    assert capsys.readouterr().out == "tvgw home: the gateway rendered the wall on its home side again\n"
+    assert {("tcp", "22"), ("tcp", "2222"), ("tcp", "445")} <= homewall.admitted(up.loaded)
+    assert set(up.used().used) - {Used("tcp", "2222", SSH)} == set(used.used) - {Used("tcp", "22", SSH)}
+    assert (
+        up.decided() == decided
+        and up.form() == "closed"
+        and Path(up.home.applied).read_text() == up.look(LIST)
+    )
+
+
+@pytest.mark.parametrize("loads", [True, False], ids=["it counts again", "nothing is loaded"])
+@pytest.mark.parametrize(
+    ("fault", "why"),
+    [
+        ("no sshd", homeauto.NO_SSH),
+        ("nft", "nft refused its rules: no such thing"),
+        ("load", "nft did not load its rules: busy"),
+        ("loaded wrong", homewall.SSH_SHUT),
+        ("no rendering", "is not there"),
+        ("no count", "nothing says any more what it is to keep open"),
+        ("gave up", "rendering it again did not help"),
+    ],
+)
+def test_a_wall_that_cannot_be_right_comes_down_at_once_and_for_thirty_days(
+    up, monkeypatch, capsys, fault, why, loads
+):
+    if fault == "no sshd":
+        del up.listens[0]
+    elif fault == "nft":
+        up.refuses = "445"
+    elif fault == "load":
+        up.breaks = "dport { 445 }"
+    elif fault == "loaded wrong":
+        monkeypatch.setattr(homeauto, "misfit", lambda *a: homewall.SSH_SHUT)
+    elif fault == "no rendering":
+        (up.dir / "home.nft").unlink()
+    elif fault == "no count":
+        os.unlink(up.home.used)
+    if not loads:
+        up.breaks = "add table" if fault == "load" else "@asked"
+    assert up.refresh(down=fault == "gave up") == homewall.TOOK_DOWN
+    assert up.form() == ("counting" if loads and fault != "no rendering" else "")
+    assert up.decided() == ports.taken_down("home", NOW) and "drop" not in rules(up.loaded)[-1:]
+    assert test_homewall.spooled(up.home) == [["ports", "down", "home", "watch"]]
+    assert f"takes the wall on its home side down: {why}" in capsys.readouterr().out.replace(
+        up.home.rules + " ", ""
+    )
+    up.breaks = up.refuses = "\0"
+    assert up.refresh() == 0 and up.night() == (0, False) and up.form() != "closed", "it stays down"
+    assert homeauto.decide(LONG_AGO, 14, up.decided(), NOW + 31 * DAY).value == "up"
+
+
+def test_a_wall_that_cannot_be_taken_down_is_said_and_is_not_written_down_as_down(up, monkeypatch, capsys):
+    up.breaks = "@asked"
+    monkeypatch.setattr(up, "run", lambda argv, text: (1, "busy"))
+    up.home = replace(up.home, run=up.run)
+    assert up.refresh() == 1 and up.decided().value == ports.HOME_UP
+    assert "could not be taken down" in capsys.readouterr().err
+
+
+def test_a_full_disk_neither_keeps_a_wrong_wall_up_nor_takes_a_right_one_down(up, monkeypatch, capsys):
+    def full(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(homeauto, "write_used", full)
+    assert up.refresh() == 1 and up.form() == "closed" and "disk full" in capsys.readouterr().err
+    monkeypatch.setattr(ports, "put_decided", full)
+    assert up.refresh(down=True) == homewall.TOOK_DOWN and up.form() == "counting"
+
+
+@pytest.mark.parametrize("act", [Computer.refresh, lambda pc: pc.open("odd")])
+def test_while_an_install_holds_the_lock_nothing_is_changed(up, capsys, act):
+    up.busy, before, used = True, up.loaded, up.used()
+    moves(up, *NEW_SSH, restarted=True)
+    assert act(up) == 0 and up.loaded is before and up.used() == used
+    assert capsys.readouterr().out == "tvgw home: another install is running; nothing was changed\n"
+
+
+def test_a_start_names_the_programs_once_they_run(pc):
+    """The wall loads before them, so until the refresh no rule names one that takes a new port."""
+    pc.counted(Used("tcp", "445", SHARE, TODAY), decided=UP)
+    listens, pc.listens = pc.listens, []
+    (pc.dir / "cgroup" / SHARE).rmdir()
+    assert homeauto.boot(pc.s, pc.home) == 0 and f'"{SHARE}"' not in pc.loaded
+    pc.listens = listens
+    (pc.dir / "cgroup" / SHARE).mkdir()
+    assert pc.refresh() == 0 and f'"{SHARE}"' in pc.loaded
+
+
+def test_the_refresh_after_a_start_is_a_timers_and_taking_the_wall_down_is_no_failure():
+    units = {
+        x: (test_homewall.ROOT / f"deploy/systemd/tvgw-home-refresh.{x}").read_text()
+        for x in ("timer", "service")
+    }
+    assert f"\nOnActiveSec={homeauto.AFTER_START}\n" in units["timer"] and homeauto.AFTER_START == 180
+    assert "\nExecStart=/usr/local/bin/tvgw home refresh\n" in units["service"]
+    assert f"\nSuccessExitStatus={homewall.TOOK_DOWN}\n" in units["service"]
+    minutes = int(re.search(r"^TimeoutStartSec=(\d+)min$", units["service"], re.M)[1])
+    assert minutes * 60 > setup.LOCK_WAIT and "tvgw-home-refresh" in verify.JOBS
+
+
+def test_what_the_gateway_took_down_is_one_line_of_the_ledger_and_of_the_status():
+    row = ledger._spool_row([f"{NOW:.0f}", "ports", "down", "home", "watch"], Settings(), None)
+    assert (row.kind, row.subject, row.detail) == ("wall_down", "home", {"by": "watch"})
+    assert since.ledger_words("wall_failed_home", 1) == "the gateway took the wall on its home side down"
+
+
+def test_an_update_is_not_put_back_for_a_wall_the_gateway_mends_itself(monkeypatch):
+    """A program that an update restarted may listen on another port."""
+    checks = [{"name": name, "ok": False} for name in ("home_wall", "disk")]
+    monkeypatch.setattr(updates, "_run", lambda *a, **k: (1, json.dumps({"checks": checks})))
+    assert updates.live_env(Settings(), None, "/etc/x.conf").verify() == ["disk"]
+
+
+# ---- a program the wall refused (design decision 163) ----------------------------------------------------
+ODD = "system.slice/odd.service"
+LINE = (
+    "A device on your home network tried to reach {0} on this computer, and the gateway refused it. If that was"
+    " yours, run: sudo tvgw home open {0}"
+)
+
+
+@pytest.mark.parametrize(
+    ("refused", "told", "after"),
+    [
+        ({7100: NOW}, {}, {ODD: TODAY}),
+        ({9999: NOW}, {}, {}),  # nothing listens there
+        ({3000: NOW, 8443: NOW, 53: NOW}, {}, {}),  # tvgw's own, and what serves the TV
+        ({445: NOW, 139: NOW, 2049: NOW}, {}, {}),  # kept open, and refused before it was
+        ({631: NOW}, {}, {"tcp:631": TODAY}),  # no program can be named
+        ({632: NOW}, {}, {"system.slice/cups.service": TODAY}),  # systemd holds it too
+        ({7100: NOW}, {ODD: OLD}, {ODD: OLD}),
+        ({7100: NOW}, {ODD: midnight(NOW - 7 * DAY)}, {ODD: TODAY}),
+        ({7100: NOW - 2 * DAY}, {ODD: midnight(NOW - 7 * DAY)}, {ODD: midnight(NOW - 7 * DAY)}),  # not since
+    ],
+)
+def test_a_refused_program_is_told_once_and_again_only_when_it_is_refused_a_week_later(refused, told, after):
+    count = Count(0, (Used("tcp", "445", SHARE), Used("tcp", "2049", "")), tuple(told.items()))
+    listens = [
+        ("445", SHARE), ("139", SHARE), ("7100", ODD), ("2049", ""), ("631", ""), ("632", "init.scope"),
+        ("632", "system.slice/cups.service"), ("3000", "system.slice/AdGuardHome.service"),
+        ("8443", "system.slice/tvgw-web.service"), ("53", "system.slice/dnsmasq.service"),
+    ]  # fmt: skip
+    found = homeauto.tell(
+        count,
+        {("tcp", str(port)): last for port, last in refused.items()},
+        [heard("x", f"/{program}", "tcp", port) for port, program in listens],
+        NOW,
+    )
+    assert dict(found.told) == after and found.used == count.used
+
+
+def test_the_night_reads_what_was_refused_and_the_status_and_the_brief_name_it(up, monkeypatch, status_file):
+    up.refused = {("tcp", 7100): NOW}
+    assert up.night(in_window=False) == (0, False) and up.used().told == ((ODD, TODAY),)
+    assert f"told {TODAY:.0f} {ODD}\n" in Path(up.home.used).read_text()
+    monkeypatch.setattr(homewall, "Home", lambda **k: up.home)
+    for t, lines in ((NOW, [LINE.format("odd.service")]), (TODAY + 7 * DAY, [status.FINE])):
+        verify.keep_after(up.s, verify.Result(checks=[], t=t))
+        status_file.write_text(f"ok {t:.0f} 50\n")
+        os.utime(verify.beside(verify.NOTES), (t, t))
+        said = []
+        assert status.main(now=t, out=said.append, mark=False) == status.FINE_EXIT
+        assert said[2:3] == lines
+    for a, b, lines in ((NOW - DAY, NOW, 1), (NOW, NOW + DAY, 1), (NOW + DAY, NOW + 2 * DAY, 0)):
+        o = {"since": a, "until": b}
+        cli._with_walls(o, None, up.s)
+        assert o["port_walls"] == [LINE.format("odd.service")] * lines
+    homeauto.off(up.s, up.home)
+    assert homeauto.notes(up.s, up.home, NOW) == {}, "an open wall refuses nothing"
+
+
+def test_a_brief_by_an_account_that_may_not_read_the_file_names_no_program(pc, monkeypatch):
+    def denied(path):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(homewall, "_read", denied)
+    assert homeauto.brief_lines(pc.home, 0, NOW) == []
+
+
+@pytest.mark.parametrize(
+    ("what", "line"),
+    [
+        ("odd", Used("tcp", "7100", ODD, TODAY)),
+        ("odd.service", Used("tcp", "7100", ODD, TODAY)),
+        ("tcp:7100", Used("tcp", "7100", "", TODAY)),
+    ],
+)
+def test_open_lets_a_program_in_at_once_and_keeps_it_as_used_today(up, capsys, what, line):
+    homeauto.write_used(up.home, replace(up.used(), told=((ODD, TODAY), ("tcp:9", TODAY))))
+    assert up.open(what) == 0 and up.form() == "closed"
+    assert ("tcp", "7100") in homewall.admitted(up.loaded)
+    assert line in up.used().used and up.used().told == (("tcp:9", TODAY),)
+    assert capsys.readouterr().out.endswith(f"{what} is open to your home network, and stays open.\n")
+    up.refused = {("tcp", 7100): NOW}
+    assert up.night() == (0, False) and ("tcp", "7100") in homewall.admitted(up.loaded)
+    assert up.used().told == (("tcp:9", TODAY),)
+
+
+@pytest.mark.parametrize("what", ["nothing", "tcp:0", "tcp:", "udp:70000", "tcp:1 tcp:2", "sctp:9", ""])
+def test_open_refuses_what_it_cannot_find(up, capsys, what):
+    used = up.used()
+    assert up.open(what) == 1 and up.used() == used and "tvgw home: " in capsys.readouterr().err
+
+
+def test_open_before_the_count_began_says_what_to_run(pc, capsys):
+    assert pc.open("odd") == 1 and homeauto.NOT_LOADED in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("wall", ["off", "on"])
+@pytest.mark.parametrize("argv", [["refresh"], ["open", "smbd"]])
+def test_refresh_and_open_go_with_auto_only(pc, monkeypatch, capsys, wall, argv):
+    monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(cli.config, "load", lambda *a, **k: replace(pc.s, home_wall=wall))
+    assert cli.main(["home", *argv]) == 1 and homeauto.NOT_AUTO in capsys.readouterr().err
 
 
 # ---- the night of tvgw-walls.service, and the installer ---------------------------------------------------
@@ -733,6 +1132,8 @@ def test_on_auto_the_installer_renders_the_wall_and_has_its_unit_load_it(tmp_pat
         "systemctl stop tvgw-home-revert.timer",
         "systemctl -q enable tvgw-home.service",
         "systemctl restart tvgw-home.service",
+        "systemctl -q enable tvgw-home-refresh.timer",
+        "systemctl restart tvgw-home-refresh.timer",
     ]
 
 
@@ -744,3 +1145,4 @@ def test_leaving_auto_takes_down_what_the_gateway_loaded_by_itself(tmp_path, val
     rc, _, calls = test_homewall.install(tmp_path, "home_wall", active=("tvgw-guard",), HOME_WALL=value)
     assert rc == 0 and not used.exists()
     assert "nft delete table inet tvgw_home" in calls and "systemctl -q disable tvgw-home.service" in calls
+    assert "systemctl -q disable --now tvgw-home-refresh.timer" in calls

@@ -541,7 +541,12 @@ class Watch:
         if not self.on_auto():
             return False
         day, decided = ports.midnight(t), ports.read_decided(self.s.state_dir)
-        gone = {w: day for w, d in decided.items() if d.why == ports.TAKEN_DOWN and d.since >= day}
+        # the port walls alone: the home-side wall's line says nothing of an app (design decision 163)
+        gone = {
+            w: day
+            for w, d in decided.items()
+            if w in ports.KIND and d.why == ports.TAKEN_DOWN and d.since >= day
+        }
         return bool(self.walls_behind(*window, gone))
 
     def expired(self, now: float) -> bool:

@@ -1060,14 +1060,17 @@ def _with_resolver(o: dict, s) -> None:
 
 def _with_walls(o: dict, conn, s) -> None:
     """(ports) The day's end of a port wall's count: the TV uses what the wall would refuse, so the gateway
-    leaves it open (design decision 160). No key with no wall on auto. A failure costs the line, never the
-    report."""
-    from tvgw import ports
+    leaves it open (design decision 160). And a program of this computer that the home-side wall refused
+    (design decision 163). No key with no wall on auto. A failure costs the line, never the report."""
+    from tvgw import homeauto, homewall, ports
 
-    if not ports.on_auto(s):
+    if not ports.on_auto(s) and s.home_wall != homewall.AUTO:
         return
     try:
         o["port_walls"] = ports.brief_lines(conn, s, o["since"], o["until"])
+        if s.home_wall == homewall.AUTO:
+            home = homewall.Home(spool=ledger.spool_path(s))
+            o["port_walls"] += homeauto.brief_lines(home, o["since"], o["until"])
     except Exception as e:
         o.setdefault("warnings", []).append(f"port walls: {type(e).__name__}: {e}")
 
@@ -1656,22 +1659,28 @@ def cmd_seal(a, s, prof) -> int:
 
 
 def cmd_home(a, s, prof) -> int:
-    """(home) `tvgw home [try|confirm|off|boot]`: the home-side wall, src/tvgw/homewall.py (design decision
-    140), and with HOME_WALL=auto src/tvgw/homeauto.py (design decision 162). Root only: each action loads,
-    deletes or reads what only root may."""
-    from tvgw import homewall
+    """(home) `tvgw home [try|confirm|off|boot|refresh|open]`: the home-side wall, src/tvgw/homewall.py
+    (design decision 140), and with HOME_WALL=auto src/tvgw/homeauto.py (design decision 162). Root only: each
+    action loads, deletes or reads what only root may."""
+    from tvgw import homeauto, homewall
 
+    if (a.action == "open") != (a.program is not None) or (a.down and a.action != "refresh"):
+        print("tvgw home: a program or a port goes with open only, and --down with refresh", file=sys.stderr)
+        return 2
     if os.geteuid() != 0:
         print("tvgw home: the home-side wall is root's: run it with sudo", file=sys.stderr)
         return 2
     home = homewall.Home(spool=ledger.spool_path(s))
     if s.home_wall == homewall.AUTO and not a.timer:  # the timer is that of a try made before
-        return _home_auto(a.action, s, home)
+        return _home_auto(a, s, home)
     if a.action is None:
         print(homewall.state(s, home))
         if s.home_wall == "on":  # what the wall refuses, or would once up
             homewall.tell_refused(s, home)
         return 0
+    if a.action in ("refresh", "open"):
+        print(homeauto.NOT_AUTO, file=sys.stderr)
+        return 1
     if a.timer and a.action != "off":
         print("tvgw home: --timer goes with off only", file=sys.stderr)
         return 2
@@ -1684,10 +1693,18 @@ def cmd_home(a, s, prof) -> int:
     return homewall.boot(home)
 
 
-def _home_auto(action: str | None, s, home) -> int:
-    """(home) The same actions on auto, where only `off` is a person's."""
-    from tvgw import homeauto
+def _home_auto(a, s, home) -> int:
+    """(home) The same actions on auto, where only `off` and `open` are a person's."""
+    from tvgw import homeauto, setup
 
+    def lock():  # held already by the heal that runs this
+        return contextlib.nullcontext() if os.environ.get(setup.LOCKED) else setup.install_lock()
+
+    action = a.action
+    if action == "refresh":
+        return homeauto.refresh(s, home, lock, down=a.down)
+    if action == "open":
+        return homeauto.open_(s, home, lock, a.program)
     if action == "boot":
         return homeauto.boot(s, home)
     if action == "off":
@@ -1992,9 +2009,15 @@ def build_parser() -> argparse.ArgumentParser:
     hm = sub.add_parser(
         "home",
         help="with HOME_WALL=on, the firewall for the home network's side: try it, confirm it from a new ssh"
-        " connection, or take it down; alone, its state (root)",
+        " connection, or take it down; with HOME_WALL=auto, keep a program open; alone, its state (root)",
     )
-    hm.add_argument("action", nargs="?", choices=("try", "confirm", "off", "boot"))
+    hm.add_argument("action", nargs="?", choices=("try", "confirm", "off", "boot", "refresh", "open"))
+    hm.add_argument("program", nargs="?", help="with open: a service's name, or tcp:<port> or udp:<port>")
+    hm.add_argument(
+        "--down",
+        action="store_true",
+        help="with refresh: take the wall down, as the gateway's own fix gives up",
+    )
     hm.add_argument(
         "--timer", action="store_true", help="with off: the try's timer runs it, as the owner did not confirm"
     )

@@ -94,7 +94,7 @@ The list is short on purpose. A switch is in it only when it was read on the ser
 
 ## What the gateway notes of your home network
 
-Your phones and laptops are not in the gateway's record. One setting notes something of them. With [the home-side wall](home-side-wall.md) left to the gateway, it keeps a short list of its own programs that your home network used. Each line holds the port, the program's name and the day it was last used. It never holds which device it was.
+Your phones and laptops are not in the gateway's record. One setting notes something of them. With [the home-side wall](home-side-wall.md) left to the gateway, it keeps a short list of its own programs that your home network used. Each line holds the port, the program's name and the day it was last used. The list also names the programs the wall refused, with the day you were told. It never holds which device it was.
 
 ## Forget the viewing record
 

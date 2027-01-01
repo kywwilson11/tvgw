@@ -16,7 +16,7 @@ from conftest import ROOT, exec_lines
 from test_verify import S as VERIFY_S
 from test_verify import gateway, resolver
 
-from tvgw import cli, config, heal, ledger, setup, since, status, updates, verify
+from tvgw import cli, config, heal, homewall, ledger, setup, since, status, updates, verify
 from tvgw.verify import Check, Result
 
 UNITS = ROOT / "deploy" / "systemd"
@@ -25,6 +25,8 @@ HOUR = 3600
 APPLY = ("/usr/local/sbin/tvgw-apply",)
 START_TVGW = ("systemctl", "start", "tvgw")
 ADGUARD = ("tvgw", "adguard", "apply")
+REFRESH = ("tvgw", "home", "refresh")
+DOWN = (*REFRESH, "--down")
 CAPTURE_DOWN = ("services", "down: tvgw-pcap")
 
 
@@ -117,7 +119,8 @@ def commands() -> dict[str, set[tuple[str, ...]]]:
     stands for AdGuard Home's settings, which are there."""
     found = {}
     for name, remedy in heal.REMEDIES.items():
-        for detail in ("", "down: tvgw-pcap, AdGuardHome, dnsmasq, nginx, tvgw-prune.timer, tvgw"):
+        down = "down: tvgw-pcap, AdGuardHome, dnsmasq, nginx, tvgw-prune.timer, tvgw"
+        for detail in ("", down, homewall.SSH_SHUT):
             for mode in ("full", "headers"):
                 s = dataclasses.replace(VERIFY_S, capture_mode=mode, adguard_yaml=__file__)
                 found.setdefault(name, set()).update(remedy.steps(Check(name, False, detail), s))
@@ -134,7 +137,7 @@ def test_every_check_has_a_remedy_or_the_reason_it_has_none():
 @pytest.mark.parametrize(
     "name",
     [
-        *("apply_held", "tv_probe", "home_wall", "updates", "uplink_ipv4", "uplink_router", "uplink_quality"),
+        *("apply_held", "tv_probe", "updates", "uplink_ipv4", "uplink_router", "uplink_quality"),
         *("wan_gateway", "disk", "clock_synced", "gateway_health", "tv_paths", "listeners"),
         *("adguard_version", "store_version", "jobs", "quic_fallback", "iptables_legacy"),
     ],
@@ -193,6 +196,8 @@ def test_a_check_that_can_only_warn_has_no_remedy():
         (Check("doh4_fresh", False, "9.0 days old"), (("systemctl", "start", "tvgw-doh-update"),)),
         (Check("ruleset", True, "a warning", warn=True), ()),
         (Check("tv_paths", False, "second path: Wi-Fi connected"), ()),
+        *((Check("home_wall", False, d), (REFRESH,)) for d in (homewall.SSH_SHUT, homewall.KEPT_SHUT)),
+        (Check("home_wall", False, verify.HOME_AUTO_DRIFTED), ()),
     ],
 )  # fmt: skip
 def test_a_finding_that_is_a_persons_to_fix_has_no_steps(check, steps):
@@ -535,6 +540,73 @@ def test_a_check_that_may_only_be_starting_is_not_said_to_come_back(tmp_path, up
     times = [T - i * HOUR for i in range(6, 0, -1)]
     heal.write_kept(box.s.state_dir, heal.Kept({}, {"services": times}))
     assert box.recorded(up=up) == set() and len(said()) == told
+
+
+# ---- the home-side wall, which comes down when its fix does not help (design decision 163) ----------------
+SHUT = ("home_wall", homewall.SSH_SHUT)
+OUT = "the gateway took the wall on its home side down, since "
+
+
+@pytest.mark.parametrize(
+    ("mends", "code", "ran", "told"),
+    [
+        ({REFRESH: ["home_wall"]}, 0, [(0, REFRESH)], ["and the gateway rendered the wall on its home side again; it holds again"]),
+        ({REFRESH: ["home_wall"]}, 4, [(0, REFRESH)], [f"and {OUT}it could not let ssh in; it holds again"]),
+        (
+            {DOWN: ["home_wall"]},
+            1,
+            [(0, REFRESH), (HOUR, REFRESH), (7 * HOUR, REFRESH), (7 * HOUR + 600, DOWN)],
+            [
+                *["; the gateway rendered the wall on its home side again, and it still fails"] * 3,
+                f"and {OUT}rendering it again did not help; it holds again",
+            ],
+        ),
+    ],
+    ids=["rendered again", "down at once", "down after three tries"],
+)  # fmt: skip
+def test_a_wall_that_shuts_ssh_out_is_rendered_again_and_never_left_wrong(tmp_path, mends, code, ran, told):
+    """After the third try nobody is told to look: the owner may not be able to get in."""
+    box, seen = Box(tmp_path, SHUT, mends=mends), []
+    box.exit = code
+    while box.now < T + 12 * HOUR:
+        if box.recorded():
+            seen += [(box.now - T, argv) for argv in box.heal()]
+        box.now += 600
+    assert seen == ran and box.tries() == {}
+    assert said() == ["a check failed (home_wall)" + (" " if x[0] == "a" else "") + x for x in told]
+
+
+def test_a_wall_that_needs_its_fix_seven_times_in_a_day_comes_down(tmp_path):
+    box = Box(tmp_path, mends={REFRESH: ["home_wall"], DOWN: ["home_wall"]})
+    ran = []
+    for _ in range(7):
+        box.broken["home_wall"] = homewall.KEPT_SHUT
+        assert box.recorded() == {"home_wall"}
+        ran += box.heal()
+        box.now += 600
+    assert ran == [REFRESH] * 6 + [DOWN]
+    assert not [x for x in said() if "needs you" in x]
+
+
+def test_a_person_renders_it_again_however_often_the_gateway_tried(tmp_path):
+    box = Box(tmp_path, SHUT, mends={REFRESH: ["home_wall"]})
+    heal.write_kept(box.s.state_dir, heal.Kept({"home_wall": [(T - 1, 1)] * 3}))
+    assert box.heal(requested=False) == [REFRESH]
+    assert box.said == ["home_wall: the gateway rendered the wall on its home side again; it holds again"]
+
+
+def test_a_command_run_under_the_heals_lock_is_told_that_it_holds_it(tmp_path, monkeypatch, lg):
+    """`tvgw home refresh` takes that lock when a person or its timer runs it."""
+    monkeypatch.setattr(
+        setup, "install_lock", lambda wait, real=setup.install_lock: real(str(tmp_path / "lock"), wait)
+    )
+    env = heal.live_env(VERIFY_S, lg, "/etc/x.conf")
+    monkeypatch.delenv(setup.LOCKED, raising=False)
+    with env.lock():
+        assert os.environ[setup.LOCKED] == "1"
+        with pytest.raises(setup.InstallBusy), setup.install_lock(0):
+            pass
+    assert setup.LOCKED not in os.environ
 
 
 # ---- one heal --------------------------------------------------------------------------------------------
